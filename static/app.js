@@ -1031,7 +1031,7 @@ function makePane(root) {
             ws.readyState === 1 &&
             document.hasFocus() &&
             document.visibilityState === "visible";
-          bindTerminalKeys(term, copyText, paneActive, () => epoch);
+          bindTerminalKeys(term, copyText, paneActive);
           historyTools = terminalHistory(term, root);
           term.element.addEventListener(
             "paste",

@@ -204,7 +204,7 @@ function bindTerminalInput(term, send, accessEpoch) {
   });
 }
 
-function bindTerminalKeys(t, copyText, paneActive, accessEpoch) {
+function bindTerminalKeys(t, copyText, paneActive) {
   t.attachCustomKeyEventHandler((e) => {
     if (
       e.key === "Enter" &&
@@ -236,60 +236,11 @@ function bindTerminalKeys(t, copyText, paneActive, accessEpoch) {
     return false;
   });
 
-  // Pi sends OSC 52 on mouse release. Grant one write only after a real
-  // drag in this live, writable pane. Never answer clipboard queries.
+  // Shell commands and editors can copy without a pointer gesture.
+  // Only the active writable pane may write. Never answer OSC 52 queries.
   if (!t.parser?.registerOscHandler) return;
-  let start, grant;
-  t.element.addEventListener(
-    "pointerdown",
-    (e) => {
-      grant = start = null;
-      if (
-        e.isTrusted &&
-        e.button === 0 &&
-        e.isPrimary &&
-        !e.shiftKey &&
-        paneActive() &&
-        t.modes.mouseTrackingMode !== "none"
-      )
-        start = {
-          x: e.clientX,
-          y: e.clientY,
-          pointer: e.pointerId,
-          epoch: accessEpoch(),
-        };
-    },
-    true,
-  );
-  t.element.addEventListener(
-    "pointerup",
-    (e) => {
-      const down = start;
-      start = null;
-      if (
-        down &&
-        e.isTrusted &&
-        e.pointerId === down.pointer &&
-        down.epoch === accessEpoch() &&
-        paneActive() &&
-        Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4
-      )
-        grant = { epoch: accessEpoch(), expires: performance.now() + 2000 };
-    },
-    true,
-  );
-  t.element.addEventListener("pointercancel", () => {
-    start = grant = null;
-  });
   t.parser.registerOscHandler(52, (data) => {
-    if (
-      !grant ||
-      !paneActive() ||
-      grant.epoch !== accessEpoch() ||
-      performance.now() > grant.expires
-    )
-      return true;
-    grant = null;
+    if (!paneActive() || t.options.disableStdin) return true;
     if (data.length > 1_400_000 || !/^(?:c)?;[A-Za-z0-9+/]+={0,2}$/.test(data))
       return true;
     try {

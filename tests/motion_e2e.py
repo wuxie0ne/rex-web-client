@@ -232,9 +232,9 @@ async def exercise_pi(browser, url, sid):
     ), (mouse, copied)
     print("Pi drag and Ctrl+C copied 16 characters, draft preserved", mouse)
     await pg.evaluate(
-        r"""()=>new Promise(done=>term.write('\x1b]52;c;YmFk\x07',done))"""
+        r"""()=>new Promise(done=>term.write('\x1b]52;c;eWFuaw==\x07',done))"""
     )
-    assert await pg.evaluate("navigator.clipboard.readText()") == selected
+    await until(pg, "async()=>await navigator.clipboard.readText()==='yank'")
     await pg.evaluate("samples.splice(0)")
     await pg.evaluate("s=>navigator.clipboard.writeText(s)", PAYLOAD)
     await paste_text(pg)

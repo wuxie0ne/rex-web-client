@@ -19,9 +19,28 @@ async def run():
           term.focus();
           window.keys = [];
           window.epoch = 0;
-          bindTerminalKeys(term, () => {}, () => true, () => epoch);
+          window.copies = [];
+          window.activePane = true;
+          bindTerminalKeys(term, text => copies.push(text), () => activePane);
           bindTerminalInput(term, msg => keys.push(msg.data), () => epoch);
         }""")
+        # OSC 52 writes need no drag. Queries must never generate PTY replies.
+        await page.evaluate(r"""async () => {
+          const write = data => new Promise(done =>
+            term.write("\x1b]52;" + data + "\x07", done));
+          await write("c;eWFuaw==");
+          await write(";5Lit5paH");
+          activePane = false;
+          await write("c;YmFk");
+          activePane = true;
+          term.options.disableStdin = true;
+          await write("c;YmFk");
+          term.options.disableStdin = false;
+          for (const data of ["c;?", "c;!bad", "c;AA==", "c;/w==", "p;YmFk"])
+            await write(data);
+        }""")
+        assert await page.evaluate("copies") == ["yank", "中文"]
+        assert await page.evaluate("keys") == []
         cdp = await page.context.new_cdp_session(page)
 
         async def compose(text):

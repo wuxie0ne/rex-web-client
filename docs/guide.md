@@ -60,7 +60,7 @@ Read-only panes retain the program's size and allow scrolling. Desktop input ena
 
 - Right-click a terminal to copy, paste, select all or split. If the program captures the mouse, right-click the title bar. Shift + right-click opens the browser menu. Use the arrow keys, Enter and Esc in menus. Text inputs and touch long-press keep platform behavior.
 - Hold Shift while dragging (Option on macOS) for a local selection. Use Ctrl+C, Command+C on macOS, or the copy button. Without a selection, Ctrl+C reaches the terminal. Clipboard operations require browser permission.
-- In a writable Pi pane, drag and release to copy. Rex Web accepts one OSC 52 write within two seconds of a real drag in the active pane. It rejects clipboard reads. The remote program supplies the text, so check it before pasting into a shell.
+- While the page is focused and visible, programs in the active writable pane can use OSC 52 to write text to your clipboard without a mouse selection. This supports shell tools such as `yank`, editor commands and Pi drag selection. Rex Web ignores OSC 52 clipboard reads. The remote program supplies the text, so check it before pasting into a shell.
 
 ## Paste screenshots
 
