@@ -1,8 +1,10 @@
-# 测试指南
+# Testing
 
-[首页](../README.md) · [贡献指南](../CONTRIBUTING.md) · [实测记录](results.md)
+[Home](../README.md) · [Contributing](../CONTRIBUTING.md) · [Results](results.md)
 
-## 本地检查
+## Local checks
+
+Complete [setup](setup.md) first. The browser tests require Playwright Chromium and its runtime libraries. Leave `REX_TEST_DOWNLOAD` unset for local file checks.
 
 ```sh
 mise run test
@@ -12,13 +14,13 @@ mise run appearance-test
 mise run password-test
 ```
 
-## 需要 Rex 的集成测试
+## Integration tests with Rex
 
-部分命令会创建临时会话、写文件或连接远端。请使用专用测试环境。
+Use dedicated test hosts. These commands can create temporary sessions, write files and connect to remote machines. Replace `devbox` with a trusted test SSH alias.
 
 ```sh
 mise run doctor
-mise run tui-test  # 需要本机 Rex、vi（Vim）和 tmux，结束后删除临时会话
+mise run tui-test
 mise run https-test
 mise run activity-test
 mise run native-files-test
@@ -26,19 +28,30 @@ REX_TEST_SSH=devbox mise run machines-test
 REX_TEST_SSH=devbox mise run write-test
 ```
 
-要复测已配置的真实 HTTPS 主机，在 Web 主机、运行 Web 的账号下执行以下命令。将 `HOST_ID` 替换为 `mise run doctor` 输出行首的主机 ID。
+| Task | Prerequisites and scope |
+| --- | --- |
+| `doctor` | Checks configured endpoints and API compatibility. |
+| `tui-test` | Requires local Rex, vi backed by Vim, and tmux. Exercises editing and shortcuts in a disposable session. |
+| `https-test` | Requires OpenSSL and Rex. Uses temporary certificates, a loopback mutual TLS proxy, a temporary cat pane and a private directory in `/var/tmp`. Does not test network identity policy. |
+| `activity-test` | Checks session creation, rename, OSC 7501 events and deletion in two Chromium pages. Accepts `REX_TEST_SOCKET`. |
+| `native-files-test` | Creates a temporary Rex FS session and private directory in `/var/tmp`, transfers random data both ways and cleans up. |
+| `machines-test`, `write-test` | Create temporary sessions or files on the specified SSH host. |
+
+For remote `https-test` and `native-files-test`, set both `REX_TEST_SOCKET` and `REX_TEST_SSH` for the same account and host. SSH prepares and cleans up the fixture. Native transfers use the Rex data channel. The native file probe downloads a random marker to verify the destination before uploading.
+
+## Live HTTPS without SSH
+
+Run the following as the Web service user on the Web host. Replace `HOST_ID` with the ID at the start of a line from the first command.
 
 ```sh
 mise run doctor
 mise run https-live-test HOST_ID
 ```
 
-`https-live-test` 仅接受已启用且在允许名单中的 HTTPS 主机。它通过官方 Rex CLI 在目标机创建临时 Python 3 会话，在 /var/tmp 创建私有目录。隔离的 Web 测试实例通过真实 HTTPS/WSS 连接，Chromium 验证回显、断线只读恢复、文件冲突和下载内容。无需 SSH。测试结束会清理临时目录并复核测试会话已退出。若网络中断导致清理失败，请核对输出中的完整 session ID。该测试不会修改线上机器配置，也不验证其他 Tailnet 设备的授权。浏览器需要 Playwright Chromium 及运行库。在缺少系统依赖的 Linux 环境可使用预备好的用户级 `~/.local/share/rex-web/playwright/lib` 和同级 fonts.conf。
+The target must be an enabled HTTPS host on the allowlist. The official Rex CLI starts a temporary Python 3 session on the target and creates a private directory in `/var/tmp`. An isolated Web instance connects over real HTTPS/WSS. Chromium checks echo, read-only recovery after disconnection, filename conflicts and downloaded bytes.
 
-https-test 需要 openssl 和官方 Rex，用临时证书和仅回环双向 TLS 转发测试真实终端，在当前机器新建并清理临时 cat 窗格。同时用 /var/tmp 临时目录验证浏览器上传下载。远端测试需同时传入 REX_TEST_SOCKET 和对应的 REX_TEST_SSH 用于准备目录并测试可选 SSH 开关。此测试不验证 Tailscale 身份策略。
+The test removes the directory and checks that the session exited. If the network fails during cleanup, check the full session ID printed by the test. It does not change production host settings or verify authorization for other devices. On Linux, the browser helper can use preinstalled user libraries in `~/.local/share/rex-web/playwright/lib` and a sibling `fonts.conf`.
 
-activity-test 用两个 Chromium 页面观察临时会话的创建、改名、OSC 7501 上报和删除。可指定 REX_TEST_SOCKET。
+## Legacy probes
 
-native-files-test 创建临时 Rex FS 会话和 /var/tmp 下的私有临时目录，验证随机文件双向传输，结束后清理。默认测本机。测试远端时同时提供指向目标 Rex 的 REX_TEST_SOCKET 和同机的 REX_TEST_SSH 别名。SSH 用于准备与清理测试目录，传输使用 Rex 数据通道。先下载随机标记确认两者指向相同目录，再上传。网页在此协议上仅开放单文件传输。
-
-将 devbox 换成测试用 SSH 别名。machines-test 和 write-test 会创建临时会话或文件。历史双机工作台、模型附件和性能脚本仍依赖专用测试环境，不能直接套用到新安装。旧双机探针中的 `B`、`C` 是测试代号，无需在运行配置中添加同名字段。探针默认使用本机 socket 和 `tunnel.sh` 的 `/run/user/<uid>/rex-web/c.sock`。测试别名用 `REX_TEST_SSH` 指定，无需配置 `legacy_tunnel`。
+The older dual-host, model attachment and performance scripts assume a dedicated environment. Their `B` and `C` labels are fixture IDs. A normal installation needs neither field. The probes default to the local socket and `/run/user/<uid>/rex-web/c.sock` from [tunnel.sh](../tunnel.sh). Set `REX_TEST_SSH` to a test alias instead of adding a legacy tunnel to the application configuration.

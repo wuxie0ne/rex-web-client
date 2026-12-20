@@ -1,95 +1,104 @@
-# 工作台使用
+# Using Rex Web
 
-[首页](../README.md) · [安装与接入](setup.md)
+[Home](../README.md) · [Setup](setup.md) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
 
-## 界面语言
+## Open a terminal
 
-首次访问默认使用 English。登录页可直接选择「简体中文」。登录后在 Settings → Language 切换，中文界面对应「设置 → 语言」。选择保存在当前浏览器的 `rexLanguage` 中，同一站点刷新后继续使用。不同设备可分别设置。
+Click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. On desktop, the menu appears on hover, focus or selection. Touch devices always show it.
 
-切换语言不用刷新页面。它只改变界面文案，保留当前终端连接、输入权限、打开的文件和未保存草稿。会话名称、命令输出、路径、文件内容和程序上报的消息保留原文。不要用刷新来切换语言，刷新会丢失内存中的草稿。
+Each connection starts read-only. Only the host, session and block you choose receive the input request. A blue border, lock and **Enable input** button mark read-only panes. If you type or paste while locked, enable input and try again. **Refreshing or reconnecting restores read-only mode and never replays input.**
 
-## 连接延迟与光标
+- **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the local one. Rex assigns the name.
+- **Find** a session by name or working directory. The first line shows the directory and foreground program, such as `src · vim`. Shells show just the folder. The second line keeps the Rex name. Hover for the path. Missing process data falls back to the session name.
+- **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
+- **Close view** disconnects the view and leaves the session running. **Delete session** asks you to check the host and name, then terminates every window and program in the session.
 
-在 Settings → Preferences（设置 → 终端外观）中调整，两项偏好按浏览器保存。
+## Arrange the workspace
 
-- 连接延迟默认显示。每个可见的已连接窗格约每 12 秒采样一次。标题栏的 ms 是浏览器经 Web 服务到目标 Rex 控制连接再返回的耗时，包含浏览器和服务调度，不包含远端程序回显及绘制。只读窗格也能显示。等待首次采样或超时时显示「—」，后台或隐藏时暂停探测。
-- 光标动效默认平滑，可选弹性或关闭。聚焦窗格按远端返回的位置移动可见光标。长行回车会从行尾连续滑到下一行开头，连续按键时保留移动速度。支持 Pi 这类隐藏原生光标、在终端光标位置用单个反色字符表示插入点的 TUI。输入、中文候选框和终端内容不等待动效结束。只读、回看历史或开启系统减少动态效果时使用原生光标。
+On desktop, split horizontally or vertically and choose another pane. View up to four terminals across hosts. Drag a divider to resize, double-click to equalize, or maximize one pane to focus. Splits belong to the browser and leave the native Rex layout intact.
 
-## 工作台与会话
+The browser remembers desktop splits, ratios and focus per site. A refresh restores the tab's layout read-only. A new tab uses the last saved layout. Clearing site data removes these preferences. Switching sessions keeps up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Other visible splits retain their input settings.
 
-切换会话时，工作台会把刚离开视图的终端切为只读，保留实时输出最多 90 秒。每个网页在桌面最多保留 3 个后台窗格，窄屏保留 1 个。期间仍有后台流量。切回时复用现有画面，按打开方式决定是否开启输入。关闭视图、刷新或连接失效后需要重新同步。分屏中仍可见的窗格保留各自的输入状态。
+On mobile, tap a session for a full-screen pane and use the top-left control to return. The touch bar offers Enter, arrows, Esc and Ctrl combinations reserved by browsers. Compose text with the mobile input field, then tap **Insert**. Changing pages leaves remote jobs running.
 
-- 点主机旁的「＋」直接在该机器创建并连接一个原生 Shell。全局「＋」和空窗格的「新建终端」沿用最近聚焦的终端主机，首次默认为本机。要指定机器请用主机旁的按钮。新建时由 Rex 自动分配会话名。
-- 侧栏第一行显示当前目录名和前台程序，例如 `src · herdr`。普通 Shell 只显示目录，家目录缩写为 `~`。第二行保留原生会话名，悬停可看路径，也可以按路径搜索。标题栏、最近打开和总览也显示工作信息。未拿到进程信息时回退到会话名。
-- 信息来自 Rex 的 `terminal.process`，通过进程与工作目录事件合并刷新受影响的窗格。显示目录不改变文件浏览器的授权范围。
-- 点窗格标题直接修改会话名，Enter 保存，Esc 或点外部取消。会话行「…」和右键打开同一个菜单。选「重命名」后直接在当前行修改，按 Enter 或点勾保存，按 Esc 或点外部取消。程序通过 OSC 0/2 上报的标题另行显示，不会修改会话名。
-- 从会话行选择「删除会话…」，在按钮旁的浮层核对主机和名称，再点「确认删除」，无需输入名称。默认焦点在「取消」。**删除会终止该会话内所有窗口和程序**。右上角的关闭按钮只断开视图。登录设备具备这些管理权限。
-- 桌面在「设置 → 终端外观」选择左、右、顶、底四种导航位置和舒适或紧凑间距。布局选项参考 [Rex Mac 设置](https://www.superlogical.com/rex/docs/reference/mac-settings)。顶部和底部的会话标签可水平滚动。外观偏好存于当前浏览器。
-- 点左右或上下分割图标，再选目标窗格。最多同时看四个终端，可跨主机，拖动分隔线调整比例，双击均分。放大图标切换聚焦。分屏属于当前网页，不修改 Rex 原生窗口布局。同一桌面标签刷新后按上次分屏只读重新 attach。
-- 桌面保留终端主体，手机使用独立会话页、单窗格和触摸按键。总览、设置为独立页面，桌面文件面板与终端可同时打开。切到别页不会暂停远端进程。
-- 本地提供 JetBrains Mono 拉丁字符和粗体，中文依赖系统字体。可调字体、字号、行高和配色。自动渲染会检测 WebGL 2 并避开已知软件渲染器，初始化失败或丢失上下文时回退 DOM。可手动切换。已有部署升级时需先运行 `mise run setup` 安装锁定的字体和渲染依赖。
+### Preferences
 
-## 窗格输入与截图粘贴
+Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-点击左侧会话行会打开对应窗格并开启输入，通过「…」或右键选择「只读打开」可仅查看。桌面端悬停、键盘聚焦或选中时显示「…」，触摸屏常驻。会话行仅显示已上报的程序状态，未上报时留空，总览仍标为未知。每条 WebSocket 都从只读开始，页面只为本次点击选定的主机、会话、窗格单独申请输入，可随时关闭。刷新或重连恢复只读，不重放旧输入。手机选择窗格后进入全屏终端，左上角回到会话页。
+In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom tabs scroll horizontally. JetBrains Mono ships locally for Latin text. Other scripts use system fonts. Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
 
-目标机上已有的 Codex 输入框就绪后，在开启输入的网页终端按 Ctrl+V（或 Cmd+V）粘贴 PNG 截图。网页截获浏览器剪贴板图片，避免把 Ctrl+V 作为控制字符交给无桌面的目标机。服务端检查前台进程和 bracketed paste 模式，在目标机保存 PNG，复核 PID 后用一次 bracketed paste 交给 Codex 自身识别。看到 [Image #1] 后才能确认挂载，可退格移除，按 Enter 需要自己操作。粘贴时不要切换前台程序或提交。
+The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures the round trip from browser through Rex Web to the Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling.
 
-本机和 SSH 窗格的附件存到窗格所在主机。Pi、agy 弹出确认后才插入，Pi 需提示使用 read 读取路径，agy 需核对 media attached。临时附件限制 12 MiB、3200 万像素。各主机私有区 `/run/user/<uid>/rex-web-attachments` 独立于项目文件。后续粘贴时清理超过 24 小时的 clip-*.png，Codex 自己管理的副本不在此范围。Web 不启动或重启 Codex，也不保管模型凭据。
+Cursor motion defaults to smooth. Choose a spring effect or turn motion off. Animation follows positions received from the host, including some inverse-cell cursors in Pi. Input and IME composition proceed independently. Read-only panes, scrollback and reduced-motion settings use the native cursor.
 
-只读窗格带有冰蓝色边框、锁标识和底部「开启输入」按钮。直接键入或粘贴时会提示先切换模式。开启后需重新输入。
+### Overview and sizing
 
-手机开启输入后可使用中文输入框完成组词，再点「插入」送到终端。回车、方向键、Esc 和浏览器保留的 Ctrl 组合键在横向按键栏。复制选区和粘贴需要浏览器剪贴板权限。
+**Overview** groups panes by host. Tap a card to return to it. Status comes from [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status). Missing reports appear as unknown in Overview and leave the session row blank. Rex Web never infers progress from terminal text.
 
-## Pi 终端内图片
+Visible pages share one status control connection per host. Updates are batched for about 180 ms. After 45 seconds without relevant events, the service checks a snapshot. Host configuration is checked about every 20 seconds. If the subscription fails, the browser uses HTTP while retrying. The last subscriber leaving closes the connection. These subscriptions cannot send terminal input.
 
-Pi 读取后发出的 [Kitty 图片指令](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 可在预留区域内显示。实时链路支持 Pi 使用的直接 PNG 分片、按 ID 重放和删除。重新连接则在 Ghostty 解码成功后，根据[固定版本的快照格式](https://github.com/ghostty-org/ghostty/blob/18a63623ef8699cfe2c98e1c001935613c9d362d/src/terminal/snapshot/snapshot.ksy)恢复当前屏幕中带行列定位的静态图像。浏览器不根据终端输出读取文件路径，也不向程序重新发送输入。
+Read-only panes retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **Fit to window**. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Disabling input releases sizing control. Other clients can still type independently.
 
-每个窗格最多缓存 24 张、合计 3200 万像素，实时 PNG 每张上限 12 MiB。仅覆盖常用静态子集，未实现动画、相对或虚拟放置、复杂裁剪、同一图片多位置及完整滚屏历史。未随快照返回的图片无法从服务器还原。
+## Keyboard, mouse and clipboard
 
-## 桌面右键
+- Right-click a terminal to copy, paste, select all or split. If the program captures the mouse, right-click the title bar. Shift + right-click opens the browser menu. Use the arrow keys, Enter and Esc in menus. Text inputs and touch long-press keep platform behavior.
+- Hold Shift while dragging (Option on macOS) for a local selection. Use Ctrl+C, Command+C on macOS, or the copy button. Without a selection, Ctrl+C reaches the terminal. Clipboard operations require browser permission.
+- In a writable Pi pane, drag and release to copy. Rex Web accepts one OSC 52 write within two seconds of a real drag in the active pane. It rejects clipboard reads. The remote program supplies the text, so check it before pasting into a shell.
 
-- 在可输入的 Pi 窗格里，鼠标拖选后松开即可复制到浏览器所在设备。Pi 通过 OSC 52 返回文本，网页只在当前窗格收到真实拖选后两秒内接受一次写入，拒绝读取请求。复制内容由远端程序提供，粘贴到命令行前请核对。
-- 想直接复制屏幕上的内容，可按住 Shift 拖选（macOS 用 Option），再按 Ctrl+C（macOS 用 Command+C）或点「复制选区」。没有本地选区时 Ctrl+C 仍发送到终端。浏览器需允许当前 HTTPS 站点写入剪贴板。
-- 右键会话可只读打开、改名或进入删除确认。终端内可复制、粘贴、全选和分屏。「关闭视图」保留远端会话。只读时禁止粘贴。
-- 右键目录能在该目录内新建子目录。右键普通文件或目录可重命名、删除。改名使用 Linux renameat2 的 RENAME_NOREPLACE，不覆盖已有目标。涉及未保存草稿或正在保存的标签时会阻止操作。已打开的干净标签跟随改名后的路径重新加载。
-- 右键「删除…」后核对机器和完整路径。浮层默认聚焦「取消」，点击「永久删除」立即删除，无需输入名称。**删除目录会永久删除其中全部内容，无法撤销。** 不跟随内部符号链接，不跨入挂载点。大目录删除不是原子操作，权限不足、中断或遇到挂载点时可能已经删除部分内容，请刷新核对。操作前复核条目标识，无法完全消除与外部程序并发改名的竞争。
-- 右键文件可打开、复制目标机器上的绝对路径或下载磁盘版本。右键编辑区可查找和全选，可编辑文本还可以进入编辑、粘贴和保存。右键目录树空白处对当前目录操作。
-- 方向键选择，Enter 执行，Esc 取消。按住 Shift 右键可使用浏览器菜单。普通输入框和触摸长按保留系统操作。启用鼠标跟踪的终端程序优先处理鼠标，工作台操作可从标题栏右键打开。剪贴板读写需要浏览器授权。
+## Paste screenshots
 
-## 文件传输任务
+Use a local pane or a host with SSH file access. With input enabled, paste a PNG using Ctrl+V or Command+V. The attachment goes to the pane's host. Keep the same foreground program active until the paste completes.
 
-- 窗格标题栏上箭头可多选本地文件，选好后查询该窗格的工作目录，按原名上传。下箭头先显示当前目录，输入单个文件名并按 Enter 下载。可修改预填的上次文件名。路径只取自目标窗格，不能在文件名里指定目录。前台程序未提供目录时使用子进程目录，两者都不可用时停止。
-- 「文件」入口的数字表示未结束任务数，感叹号表示有失败记录。打开文件面板，底部「传输任务」汇总本标签页所有主机和窗格的上传、下载。可折叠列表、查看阶段进度和平均速度、点 × 单独取消或清除已结束记录。最多保留 40 条记录。最终提交期间无法撤销。
-- 同时执行最多 3 个任务，其余自动排队。入队后目标固定，切换会话、关闭窗格或收起文件页都可继续传输。刷新、关闭网页或退出登录会中断任务并清空记录。只读锁控制终端输入，文件操作独立。
-- HTTPS 使用 Rex 原生单文件接口，分段显示浏览器与 Web、Web 与 Rex 的传输。Rex 下载阶段按归档流字节估算，校验通过后才传给浏览器。取消仅停止后续传输，已经送达 Rex 的内容无法保证回滚。原生限制 64 MiB。本机和 SSH 下载超过 256 MiB 时转交浏览器下载管理器，请在那里查看进度和取消。浏览器可能要求授权多文件下载。
+- **Codex** — Wait for its input field. Rex Web checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
+- **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
+- **agy** — Confirm insertion and check for the media attachment indicator.
 
-## 无 SSH 文件传输
+Rex Web never starts or restarts these tools or stores model credentials. Attachments are limited to 12 MiB and 32 million pixels. Each host stores them outside the project in `/run/user/<uid>/rex-web-attachments`. Later pastes remove `clip-*.png` files older than 24 hours. Copies managed by other programs have their own lifecycle.
 
-选择 HTTPS 主机并打开「文件」。上传目录默认跟随当前会话，获取不到时使用 `~`。输入已有目录，点击「选择文件」上传。成功后下载框会填入目标文件路径。下载也可输入完整路径，例如 `~/src/README.md`。仅支持单个普通文件，路径以 `/` 或 `~/` 开头，不支持通配符、目录打包或图片自动粘贴。每个文件最大 64 MiB，Web 在 /var/tmp 临时缓冲，下载还需浏览器内存。
+### Inline images
 
-传输使用 Rex rev 31 的 FS 块与 rex.data.bytes.v1。每次临时创建 `rex-web-transfer-*` 会话并在结束时销毁，不向终端输入内容。若控制连接异常中断，可能留下临时会话，可核对后手动删除。文件先暂存到 Web，再向 Rex 传输。Rex 可能要求目标文件系统保留至少 2 GiB 空闲。已存在的同名文件会被预检查拒绝，Rex 没有提供排他创建保证，其他进程在检查后新建同名文件仍可能被覆盖。路径解析和权限由目标 Rex 决定，不能假设与下述本机或 SSH 文件接口的符号链接处理相同。
+Pi can send [Kitty graphics commands](https://sw.kovidgoyal.net/kitty/graphics-protocol/) for direct, chunked PNGs, replay by ID and deletion. Reconnection restores static images positioned by row and column when present in the [pinned Ghostty snapshot format](https://github.com/ghostty-org/ghostty/blob/18a63623ef8699cfe2c98e1c001935613c9d362d/src/terminal/snapshot/snapshot.ksy). The browser never opens paths from terminal output to recover an image.
 
-## 本机与 SSH 文件树和编辑
+Each pane caches up to 24 images and 32 million pixels total. Live PNGs are limited to 12 MiB each. Animation, relative or virtual placement, complex cropping, multiple placements per image and complete image scrollback are unsupported.
 
-打开「文件」时跟随当前窗格的工作目录，无法获取时回到该机器的用户目录。路径栏输入绝对路径、相对路径、文件名或 `~` 后回车。也可从机器列表切换或返回当前会话目录。本机和 SSH 机器支持读写，实际能力取决于系统账号权限和文件系统。
+## File transfers
 
-- **布局**。左侧会话栏下方显示文件树，右侧是编辑区。右侧会话栏时镜像排列。上下标签模式下，右侧文件区按约 1∶1 并排显示目录树和查看或编辑区。直接点树切换文件。拖动两栏之间的分隔线调整比例，浏览器记住比例，双击恢复均分。拖动分隔线调整编辑区宽度、侧栏内文件树高度，双击重置。放大编辑区或空间不足时终端视图暂时隐藏，点「终端」可返回原有分屏。手机分别显示目录和文件内容。
-- **导航**。目录按层加载，每页 80 项。放大镜筛选当前目录。标签显示主机和文件名。最多同时打开 10 个文件，到达上限优先回收非编辑的旧标签。切换文件树主机不改变已打开文件的读写目标，保存和下载以标签上的主机和路径为准。
-- **编辑**。点铅笔进入编辑。CodeMirror 6 提供语法高亮、行号、撤销、缩进、自动换行开关和查找替换。用 Ctrl / Cmd + F 查找，Ctrl / Cmd + S 保存。圆点表示有未保存的修改。切换标签、收起文件区和修改导航布局都会保留内存草稿，刷新、关闭浏览器会丢失。删除标签或重读文件前若有改动会请求确认。
-- **Markdown**。默认显示排版预览，可切换源码。编辑时切回预览显示当前草稿。相对文件链接在原主机上打开，HTTP(S) 链接由用户点击后打开新标签页。禁用原始 HTML 与自动图片请求。下载取得当前磁盘版本。
-- **构建**。`mise run setup` 安装锁定依赖并生成静态编辑器包。修改 editor.js 后执行 `mise run build`。浏览器仅在首次打开文本文件时请求这个本地包。
-- PNG、JPEG、GIF、WebP 按文件头识别，12 MiB 以内可直接预览。点击切换原始尺寸与适应窗口。超限图片可下载。SVG 不作为网页图像执行。
+Use the up arrow on a pane to select local files. The down arrow asks for a single filename in that pane's current directory. The host supplies the directory from the foreground process or its child shell. If neither is available, the shortcut stops. Use **Files** to specify a path.
 
-- 展开目录或点路径旁的文件夹图标选择目标，核对顶部路径，使用「新建目录」或「上传文件」。新建目录输入框浮在按钮旁，Esc 取消。进度和结果在传输任务列表中。目标机确认每个 256 KiB 分块后更新进度，提交前可取消。匿名临时文件只有收到提交信号才会以新名字链接到目录，不覆盖同名项。提交阶段断线请刷新确认。目标文件系统需支持 O_TMPFILE。
-- 自己所有、可写、单硬链接且不超过 128 KiB 的 UTF-8 普通文件可编辑。保存前检查版本。冲突时保留当前页草稿并显示磁盘内容，核对后可手动合并再保存。离开编辑会提示，草稿不持久化。统一 CRLF 文件沿用 CRLF，混合换行会统一为 LF。
-- 保存接口 POST `/api/{host}/files/save` 在同目录准备完整新文件、保留普通权限位、复查版本后原子替换。不会原地半写，不能杜绝外部 CLI 在最终检查与替换之间写入的覆盖风险。不会复制旧 inode 的 ACL 和扩展属性。
-- 文件操作依赖 Linux openat2 和 /proc/self/fd。路径栏会解析为真实路径，写入不跟随符号链接。排除 /proc、/sys、/dev 目录树和设备等特殊文件。文件名含反斜杠时不支持。
+**Files → Transfers** collects tasks across hosts and panes in this tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
 
-## 进度总览与尺寸
+Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. For local and SSH downloads over 256 MiB, use the browser download manager to monitor or cancel.
 
-「总览」按主机列出窗格与 Rex [程序状态](https://www.superlogical.com/rex/docs/build/program-status)，由 WebSocket 推送变化，点击卡片回到对应窗格。没有上报显示未知。只获取状态元数据，不解析屏幕文字。会话栏显隐保存在本机，刷新同一标签页会重新连接上次目标，不保存输入授权。
+### HTTPS without SSH
 
-同一主机的可见页面共享一条只订阅状态的 Rex 控制连接。浏览器隐藏或退出时释放订阅，最后一个订阅者离开后关闭连接。事件合并窗口约 180 ms，连续 45 秒没有相关变化时重新核对快照。机器配置仍约每 20 秒核对，订阅中断时回退到 HTTP 查询并延时重试。侧栏正在改名、打开菜单或确认删除时暂缓替换行。状态订阅不持有终端输入权限。
+In **Files**, enter an existing upload directory. It defaults to the current working directory or `~`. After upload, the download field contains the target path. You can also enter an absolute or home-relative file path such as `~/src/README.md`.
 
-只读时沿用目标程序当前尺寸，视口允许滚动。桌面开启输入后默认自动适配，手机或关闭自动适配时手动点击「适应窗口」，按当前终端单元格大小计算行列，使用 session.own_block 的 request 模式申请尺寸控制。其他客户端已持有时保留当前尺寸并退出排队。关闭输入释放本连接的尺寸控制权。不同客户端仍可分别开启输入，尺寸所有权不等于独占写入。
+Native transfers support single regular files up to 64 MiB. Wildcards, directory archives and screenshot paste are unavailable. Rex Web stages data in `/var/tmp` and downloads also use browser memory. Rex may require at least 2 GiB of free space at the destination.
+
+Transfers use a temporary `rex-web-transfer-*` session with a Rex FS block and `rex.data.bytes.v1`. They send no terminal input. If a control connection fails, check for a leftover session before removing it. Progress separates browser and Rex stages. The download estimate uses archive bytes and verification finishes before browser delivery.
+
+Existing filenames fail a preflight check. Another process can create a file after that check and Rex may overwrite it. Canceling cannot guarantee rollback of bytes already delivered. Remote Rex determines path resolution, permissions and symlink behavior.
+
+## Browse and edit files
+
+The local host and SSH-enabled hosts provide directory access under the connected OS account. **Files** starts in the pane's working directory or falls back to the account's home. Enter an absolute or relative path, filename or `~` and press Enter. You can switch hosts independently of the terminal.
+
+- **Layout** — With side navigation, the tree sits below the session list. With top or bottom tabs, the tree and editor share the right panel equally by default. Drag dividers to resize and double-click to reset. Return to **Terminal** to restore hidden splits. Mobile shows the tree and file contents separately.
+- **Navigation** — Folders load on demand in pages of 80. Search filters the current directory. Open up to ten tabs. Older non-editing tabs are reused first. Each tab keeps its host and path when you switch the tree to another host.
+- **Editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
+- **Preview** — Markdown opens rendered. Switch to source or preview the draft. Relative links stay on the file's host. External HTTP(S) links open on click. Raw HTML and automatic image requests are disabled. Downloads use the saved version.
+- **Images** — PNG, JPEG, GIF and WebP files up to 12 MiB are identified by signature. Click to toggle original size and fit. Download larger images. SVG is never executed as a web image.
+
+### File operations and limits
+
+Right-click a folder to create a subfolder. Right-click a file to open it, copy its absolute path or download it. The blank tree area targets the current directory. Rename uses `renameat2` with `RENAME_NOREPLACE`. Clean tabs follow the new path. Pending edits or saves block conflicting operations.
+
+**Permanent deletion cannot be undone.** Verify the host and full path before confirming. Directory removal deletes contents recursively without following symlinks or crossing mount points. Errors or interruptions can leave a partially deleted tree. Refresh to check. Identity checks cannot rule out simultaneous external renames.
+
+For uploads, verify the destination first. Progress advances after each 256 KiB chunk is acknowledged. The target filesystem must support `O_TMPFILE`. The anonymous temporary file gets its name only at commit, without replacing an existing entry. If you disconnect during commit, refresh to check the result.
+
+Editing requires a writable UTF-8 regular file owned by the account, with one hard link and a maximum size of 128 KiB. Uniform CRLF endings are preserved. Mixed endings become LF. A version conflict keeps the draft and shows the on-disk content for manual merging.
+
+Saving prepares a complete file in the same directory, preserves ordinary permission bits, rechecks the version and replaces the file atomically. An external writer can still race the final check. ACLs and extended attributes are not copied.
+
+These operations require Linux `openat2` and `/proc/self/fd`. The path bar resolves real paths. Writes do not follow symbolic links. Special files, `/proc`, `/sys`, `/dev` and filenames containing backslashes are excluded.

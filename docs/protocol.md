@@ -1,81 +1,82 @@
-# Rex rev31 控制连接与终端流协议
+# Rex revision 31 protocol notes
 
-> 本文仅根据给定的公开接口文档片段整理，未连接实机、未执行测试，不代表相应实现已经验证。
+[Architecture](architecture.md) · [Test results](results.md) · [Rex API](https://www.superlogical.com/rex/docs/reference/api)
 
-## 控制连接
+These notes summarize the protocol documentation. They describe capabilities beyond those exercised by Rex Web. **Rex Web reconnects by attaching again and taking a fresh snapshot.** Byte-level resumption is documented below for reference and has not been tested here.
 
-- 客户端使用 WebSocket `GET /api/control`，子协议为 `rex.control.v1`，并在运行期间保持连接。
-- 双向消息均为单条 WebSocket 文本消息中的 JSON 对象。服务端支持无上下文保持的 `permessage-deflate`，客户端可不启用。
-- 服务端消息分为首条 `welcome`、应答 `response` 和主动事件 `event`。两端都应跳过未知 `type`；但旧服务端可能直接断开，因此新消息类型只能在 `welcome` 的 `api_revision` 明确支持后使用。
-- 客户端须在连接建立后 5 秒内发送唯一一条 `hello`，之后只能发 `request`。`hello` 总长应小于 512 字节且不压缩，以免泄露重连令牌。
+## Control connection
 
-### 版本与会话建立
+Open a persistent WebSocket at `GET /api/control` with subprotocol `rex.control.v1`. Each WebSocket text message carries one JSON object. The server supports optional `permessage-deflate` without context takeover.
 
-- `hello` 通过 `api_revision` 和 `api_min_revision` 声明可用版本范围；rev31 客户端应声明 `api_revision: 31`。服务端在 `welcome.api_revision` 中确定后续统一使用的版本；无共同版本时以 `1008` 关闭。
-- `welcome.protocol` 必须为 `rex.control.v1`。`limits.max_message_bytes` 不低于 65536，双方发送上限取它与客户端自身上限的较小值。
-- `hello` 可携带上一次 `welcome` 返回的 `reconnect_token`。服务端可为不支持续接的旧实现省略 `welcome.client`；若返回该对象，`resumed` 表示是否真正续接成功，失败时会按新客户端处理。每次 `welcome` 都签发新令牌，应保存最新值；若连接在收到新 `welcome` 前断开，仍使用手中旧令牌。令牌不得写入日志。
+The client sends exactly one `hello` within five seconds of connecting, followed only by `request` messages. Keep the hello under 512 bytes and uncompressed to avoid exposing reconnect tokens through compression. The server starts with `welcome` and then sends `response` and `event` messages. Ignore unknown types. Older servers may close the connection, so send new message types only when the negotiated revision supports them.
 
-### 请求、应答与顺序
+### Negotiation
 
-- `request.id` 必须是非空字符串，且在等待应答的请求中唯一；重复会导致服务端关闭连接。`response` 通过相同 `id` 对应请求。
-- `response.seq` 表示服务端开始处理该请求前已排入连接的最后一个事件序号。客户端应以该结果为基准，将 `seq` 更大的事件叠加到结果之上。
-- 失败应答使用 `error` 而非 `payload`，包含稳定的 `code`、供人阅读的 `message` 和类 HTTP 语义的 `status`；未知错误码应依据 `status` 处理。
+- `hello.api_revision` and `hello.api_min_revision` declare the supported range. Rex Web requests revision 31. The server selects `welcome.api_revision` or closes with `1008` if the ranges do not overlap.
+- Require `welcome.protocol` to equal `rex.control.v1`. The server advertises at least 65,536 bytes in `limits.max_message_bytes`. Enforce the lower of the local and advertised limits.
+- A client attempting control reconnection may send the latest `reconnect_token` in `hello`. Older servers may omit `welcome.client`. When present, `resumed` indicates whether the previous client identity was restored. Otherwise treat the connection as new. Each welcome issues a replacement token. Retain the previous one until a new welcome arrives. Never log tokens.
 
-## 数据连接与终端握手
+### Requests and events
 
-### 建立步骤
+Each `request.id` must be a nonempty string unique among outstanding requests. Reuse while pending closes the connection. Match replies by `response.id`. The response's `seq` is the last event sequence queued before the server started processing that request. Apply subsequent events with higher sequence numbers on top of the result.
 
-1. 先通过 `session.attach` 或 `session.bootstrap` 将控制连接附着到目标会话；仅调用 `session.attach_all` 不满足要求。
-2. 调用 `data.connect`，终端使用 `data_ref_id: "terminal"` 和子协议 `rex.data.terminal.v1`。返回的票据为 16 字节，以无填充 base64url 编码为 22 个字符；票据仅能使用一次、60 秒内有效，且只能由与控制连接属于同一用户的连接使用。
-3. 打开 WebSocket `GET /api/data`，携带相同子协议。数据连接不压缩。
-4. 连接建立后 5 秒内发送一条二进制 `HELLO`：`0x01` 后接解码后的 16 字节票据，共 17 字节。
-5. 服务端返回单条二进制 `WELCOME` 或 `REJECT`；拒绝后以 `data handshake rejected` 关闭连接。`WELCOME` 后服务端发送的每个二进制消息都是流字节，每条 1 至 65536 字节，按顺序拼接，消息边界本身无意义；客户端此后发送的消息会被忽略。
+Failures contain `error` instead of `payload`, with a stable `code`, human-readable `message` and HTTP-style `status`. Use the status for unfamiliar error codes.
 
-### 握手格式
+## Open a terminal stream
 
-整数均为无符号小端。
+1. Attach the control connection to the session with `session.attach` or `session.bootstrap`. Listing via `session.attach_all` alone is insufficient.
+2. Call `data.connect` with `data_ref_id` set to `terminal` and subprotocol `rex.data.terminal.v1`. The ticket is 16 bytes encoded as 22 unpadded base64url characters. It is single-use, valid for 60 seconds and bound to the control connection's user.
+3. Connect to `GET /api/data` with the same data subprotocol and compression disabled.
+4. Within five seconds, send a binary `HELLO` containing `0x01` followed by the 16 decoded ticket bytes.
+5. Expect a single binary `WELCOME` or `REJECT`. Rejection closes the connection with reason `data handshake rejected`. After acceptance, concatenate the binary messages in order. Each carries 1 to 65,536 stream bytes. WebSocket message boundaries have no stream meaning.
 
-| 消息 | 长度 | 内容 |
-| --- | --- | --- |
-| `HELLO` | 17 | `0x01` + 16 字节票据 |
-| `RESUME` | 25 | `0x02` + 16 字节最新重连令牌 + 64 位“已接收字节数” |
-| `WELCOME` | 32 | `0x81` + 16 字节新重连令牌 + 3 字节零 + 32 位保留毫秒数 + 非零 64 位通道 nonce |
-| `REJECT` | 2 | `0x82` + 原因码 |
+### Handshake layout
 
-`HELLO` 和 `RESUME` 固定部分之后的额外字节会被忽略，便于扩展；`WELCOME` 固定为 32 字节。
+All integers are unsigned and little-endian.
 
-### 拒绝原因
+| Message | Bytes | Fields in wire order |
+| --- | ---: | --- |
+| `HELLO` | 17 | `0x01`, 16-byte ticket |
+| `RESUME` | 25 | `0x02`, latest 16-byte stream token, 64-bit received byte count |
+| `WELCOME` | 32 | `0x81`, new 16-byte stream token, three zero bytes, 32-bit retention in milliseconds, nonzero 64-bit channel nonce |
+| `REJECT` | 2 | `0x82`, reason code |
 
-- `0x01`：票据或令牌未知、过期、已用、属于他人，或会话已不存在。
-- `0x02`：该客户端对同一块、同一数据源已有连接；若旧连接已断，应改用 `RESUME` 替换。
-- `0x03`：流不可用，例如块已关闭，或续传计数少于服务端已发送字节数。
-- `0x04`：触及连接上限，可稍后重试；当前服务端尚未使用此原因。
-- `0x05`：握手畸形、超时，或续传计数大于服务端已发送字节数。
-- `0x06`：服务端内部失败。
-- `0x07`：票据或令牌对应其他子协议。
+Extra bytes after the fixed parts of `HELLO` and `RESUME` are ignored for extensibility. `WELCOME` is exactly 32 bytes.
 
-未知原因一律按失败处理。`HELLO` 即使被拒也会消耗票据，重试前必须重新申请；`RESUME` 被拒后应改为新票据加 `HELLO` 重新建流。
+### Rejection codes
 
-## 终端流与快照边界
+| Code | Meaning |
+| --- | --- |
+| `0x01` | Unknown, expired, used or wrong-user ticket or token, or missing session |
+| `0x02` | Existing connection for this client, block and data source |
+| `0x03` | Stream unavailable, block closed or resume count below the server's sent count |
+| `0x04` | Connection limit reached, reserved for retry later |
+| `0x05` | Malformed handshake, timeout or resume count above the sent count |
+| `0x06` | Internal server failure |
+| `0x07` | Ticket or token belongs to another subprotocol |
 
-- 每条终端流以 Ghostty 快照格式的终端状态开头，随后是程序输出；Rex 自身消息只插入在可安全应用的位置。
-- Rex 消息形如 `ESC _ rex1;<nonce>;<json> ESC \`，其中 `<nonce>` 是 `WELCOME` 中 nonce 的十进制文本。nonce 不匹配的片段可能由程序伪造，应跳过；未知 JSON `type` 也应跳过。
-- `resize` 提供 `cols`、`rows`、单元格像素尺寸（未知为 0）及尺寸设定时的块所有者。它在快照后立即出现一次，此后尺寸变化时再出现；仅所有者变化不触发。
-- `theme` 提供默认前景色、背景色、光标色和 256 色调色板变更，后到的消息整体替换前值；颜色缺省表示使用内置值。首个 `resize` 后通常跟随一次主题消息，但全部为内置色时可省略；颜色变化时再发送。
-- `child_exited` 表示程序退出及退出码。此后不再有程序输出，但流本身保持打开。
-- 快照边界仅位于流的最开头：快照之后都是增量输出和安全插入的控制消息。续传不会重放已接收字节，也不会重新发送快照，因此客户端必须跨连接保存已使用的流位置与终端状态。若要重新获得快照，只能放弃旧流并以新票据新建流；若只需屏幕文本，可调用 `com.superlogical.terminal.format`，无需自行解析 Ghostty 快照。
+Treat unknown codes as failures. A rejected `HELLO` still consumes the ticket. After a rejected `RESUME`, obtain a new ticket and start a fresh stream with `HELLO`.
 
-## 重连与数据丢失风险
+## Snapshot and stream boundaries
 
-- 数据连接断开后，服务端保留流及其输出 60 秒。客户端应停止读取旧连接，新建同子协议数据连接并发送 `RESUME`：使用最新 `WELCOME` 的令牌及累计已接收字节数。
-- 续传成功时返回新令牌但保持同一通道 nonce，并从首个未接收字节继续，不需要票据，也不需要控制连接。新 `WELCOME` 中的保留时长以毫秒给出。
-- 计数必须精确覆盖该流所有连接上“代码实际使用过”的流字节，不包含握手 `WELCOME`，也不能把 WebSocket 库预读但业务尚未消费的字节算入；否则可能被拒并导致流结束。
-- 续传被拒、超出保留时间、积压输出超过服务端保留能力（关闭码 `1013`）或需要重新开始时，必须申请新票据并发送 `HELLO`。新流会终止等待中的旧流并从头开始，旧流尚未消费的数据将不可恢复。
-- 同一客户端对同一块同一数据源只允许一条活动连接；旧连接未确认断开时直接重连可能收到 `0x02`。正确做法仍是使用 `RESUME` 替换旧连接。
-- 关闭码 `1000` 表示流结束；客户端以 `1000` 关闭也会主动结束流。`1001` 的 `keepalive timeout` 应续传；`4000 block closed` 表示块已关闭，不应重连。其余服务端关闭可能表示提供方取消、能力不可用、内部失败或必须新建流，应结合关闭码和原因处理。服务端还会按与控制连接相同的节奏发送 ping。
+A fresh stream starts with one Ghostty terminal snapshot, followed by program output. Rex inserts control records at safe boundaries. The record format is `ESC _ rex1;<nonce>;<json> ESC \`. Compare the decimal nonce with the value in `WELCOME`. Ignore mismatches and unknown JSON types.
 
-## 只读与写入边界
+- `resize` carries columns, rows, cell dimensions in pixels (zero if unknown) and the block owner at the time the size was set. It appears immediately after the snapshot and on size changes. Ownership changes alone do not emit it.
+- `theme` replaces the previous foreground, background, cursor and 256-color palette settings. Omitted colors use built-in defaults. The first theme normally follows the initial resize and can be omitted for default colors.
+- `child_exited` reports the exit code. Program output ends but the stream stays open.
 
-- 数据面是单向只读通道：流字节只从服务端发往客户端。向终端输入不能通过数据连接发送，而应在控制连接调用 `client.key` 或 `com.superlogical.terminal.write` 等块方法。
-- `WELCOME` 之后客户端发往数据连接的内容会被忽略；真正的写入入口集中在控制连接的方法调用中。终端块方法请求以 `session_id`、`block_id` 定位块，自身参数放在 `args` 下；不存在的方法返回 `method_not_found`。
-- 票据的一次性、60 秒时限和同用户绑定共同约束数据面的接入；握手超时、重复连接和未知/过期凭据会被拒绝。数据连接不启用压缩，控制连接中的小 `hello` 也不应压缩，以避免凭据通过压缩侧信道泄露。
+Resuming does not send another snapshot. A client must preserve its terminal state and exact stream position. To obtain a fresh snapshot, start a new stream. For plain screen text, the API also offers `com.superlogical.terminal.format`.
+
+## Stream resumption and data loss
+
+The documented retention window after disconnection is 60 seconds. Stop reading the old connection, open another data connection with the same subprotocol and send `RESUME` with the latest stream token and cumulative byte count. Only one connection may be active per client, block and data source. A second `HELLO` while the previous connection is still active can fail with `0x02`.
+
+A successful resume needs neither a ticket nor a control connection. The new `WELCOME` rotates the token, preserves the nonce and reports the retention period in milliseconds. Output resumes at the first unconsumed byte.
+
+Count only stream bytes the application actually consumed across all connections. Exclude handshake bytes and any bytes prefetched by the WebSocket library but not processed. An incorrect count can end the stream.
+
+After rejection, retention expiry or backlog overflow (`1013`), obtain a fresh ticket and send `HELLO`. A new stream discards any unconsumed output from the old stream. Close code `1000` ends the stream, including when sent by the client. A `1001` keepalive timeout calls for resumption. Do not reconnect after `4000 block closed`. Inspect other close codes and reasons for provider cancellation, unavailable capabilities or internal failure. Data and control connections use the same ping cadence.
+
+## Input boundary
+
+Terminal data flows from server to client. The server ignores client data after `WELCOME`. Use the control connection for input through `client.key` or `com.superlogical.terminal.write`. Block methods identify the target by `session_id` and `block_id` with method parameters under `args`. Missing methods return `method_not_found`.

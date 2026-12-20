@@ -1,19 +1,30 @@
-# 架构与兼容性
+# Architecture and compatibility
 
-[首页](../README.md) · [协议笔记](protocol.md) · [实测记录](results.md)
+[Home](../README.md) · [Protocol notes](protocol.md) · [Test results](results.md)
 
-浏览器只连接 Rex Web。每个窗格绑定主机、会话和 block ID。Web 负责登录、来源校验、目标选择与转发，官方 Rex Server 持有 PTY 和会话。
+The browser connects only to Rex Web. Each pane maps to a host, session and block ID. Rex Web authenticates the user, checks the request origin, selects the target and relays traffic. The official Rex Server on each host owns its sessions and PTYs.
 
-| 接入方式 | 终端与状态 | 文件 |
+| Connection | Terminal and status | Files |
 | --- | --- | --- |
-| 本机 Unix socket | Rex | 本机文件系统 |
-| HTTPS / WSS | Rex | 原生单文件传输，可另绑定 SSH |
-| SSH 转发 Unix socket | Rex | SSH 与远端 Python 3 |
+| Local Unix socket | Rex | Local filesystem |
+| HTTPS / WSS | Rex | Native single-file transfers, optional SSH for directory access |
+| Unix socket forwarded over SSH | Rex | SSH and remote Python 3 |
 
-## 选型与边界
+## Control and rendering
 
-协议依据为 [官方 API](https://www.superlogical.com/rex/docs/reference/api) 与通过两端 socket 读取的 GET /llms.txt、api describe。参考 [Rex Rune](https://github.com/shuv1337/rex-rune) 的 SSH 生命周期和 [Chompy](https://github.com/jeffarese/chompy) 的首屏边界。没有复制这些客户端代码，也没有引入 Rex SDK。
+Python and aiohttp handle HTTP and WebSockets over Unix sockets and HTTPS. `rexapi.py` negotiates revision 31 only. Control requests and terminal output travel over separate connections. The CLI is used for checks and temporary resources. It does not capture terminal screens.
 
-- Python + aiohttp 同时支持 Unix WebSocket 客户端和 HTTP 服务。rexapi.py 只协商 rev 31，控制与数据分离。正式链路无 CLI 抓屏。CLI 只用于对照及临时资源生命周期。
-- 浏览器先接尺寸与 GHOSTSNP，通过 Ghostty 官方 WASM 解码为 VT，再按顺序向 xterm.js 写入增量字节。该快照和后续输出来自同一数据流，避免另行 format 造成同步竞态。每次连接都重新 attach、换票、重建终端。未实现 RESUME 字节续传、完整历史、主题和复杂图形保真。快照缓冲上限 32 MiB，单个 Rex WS 消息 16 MiB，首屏 VT 输出 8 MiB。超限或解码失败须单独排查。
-- [Ghostty 官方 tip 发布物](https://github.com/ghostty-org/ghostty/releases/tag/tip) ghostty-vt-small.wasm 固定在 static/ghostty.wasm，发布元数据 target_commitish 为 18a63623ef8699cfe2c98e1c001935613c9d362d，SHA-256 为 1ffc6ea66cf61cc230ffd5a5454555ce6334b3c0604787f8e5b820db2f89793d，许可见 static/ghostty.LICENSE。tip 会变化，不能直接替换。升级前重验快照 ABI、协议 schema 和双机测试。
+The browser receives the dimensions and a `GHOSTSNP` snapshot, decodes the snapshot to VT with Ghostty WebAssembly, then writes incremental bytes to xterm.js in order. Both come from the same stream, avoiding a race between a separate screen request and live output.
+
+Each reconnect attaches again, gets a fresh ticket and rebuilds the terminal. Rex Web does not implement byte-level `RESUME`. Full scrollback, theme fidelity and complex graphics may be incomplete. Limits are 32 MiB for the snapshot buffer, 16 MiB per Rex WebSocket message and 8 MiB for the initial VT output.
+
+## Sources and dependencies
+
+The adapter follows the [official API](https://www.superlogical.com/rex/docs/reference/api) and the server's own `GET /llms.txt` and API descriptions. [Rex Rune](https://github.com/shuv1337/rex-rune) informed the SSH lifecycle and [Chompy](https://github.com/jeffarese/chompy) informed snapshot handling. The project uses its own adapter without copying either client or depending on a third-party Rex SDK.
+
+[Ghostty's tip release](https://github.com/ghostty-org/ghostty/releases/tag/tip) supplied `ghostty-vt-small.wasm`. The repository pins it as [static/ghostty.wasm](../static/ghostty.wasm) with the [upstream license](../static/ghostty.LICENSE).
+
+- Release target commit — `18a63623ef8699cfe2c98e1c001935613c9d362d`
+- SHA-256 — `1ffc6ea66cf61cc230ffd5a5454555ce6334b3c0604787f8e5b820db2f89793d`
+
+The tip release changes over time. Verify the snapshot ABI and protocol schema and repeat the multi-host tests before updating the binary.

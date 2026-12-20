@@ -1,43 +1,45 @@
-# 验证记录
+# Test results
 
-[首页](../README.md) · [复测方法](testing.md) · [协议笔记](protocol.md)
+[Home](../README.md) · [Reproduce the checks](testing.md) · [Protocol notes](protocol.md)
 
-以下是不同版本的抽样结果，使用 Linux 上的 Chromium。手机尺寸使用浏览器模拟，未在实体手机或 Windows 上验证。
+These spot checks cover several builds using Chromium on Linux. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
-## vi 和 tmux 输入 · 2026-12-20
+## Vim and tmux input · 2026-12-20
 
-本机 Rex 临时会话和 Chromium 中，vi 启动时 xterm 的设备回复被作为按键写回，其中模式报告以 `y` 结尾。修复前键入 `iHello World`、Esc、`:wq` 后文件只有空行和 ` World`。修复后相同步骤得到完整的 `Hello World`。保留焦点报告，其他输入依据 xterm 6 内部的 onUserInput 事件识别，升级 xterm 后需复测。
+In a temporary local Rex session, xterm device replies reached Vim as keystrokes during startup. One mode report ended in `y`. Before the fix, typing `iHello World`, pressing Esc and entering `:wq` saved a blank line followed by ` World`. After the fix, the same steps saved `Hello World`. The input filter preserves focus reports and relies on xterm 6's internal `onUserInput` event. Retest it after xterm upgrades.
 
-`mise run tui-test` 检查模式查询不会写回、vi 的 Esc、yyp、中文粘贴、Ctrl+[、保存退出和文件内容。tmux 3.5a 使用独立 socket 和默认绑定，检查 Ctrl+B 后 c、p、n、%、左箭头、[、双引号、d，以及 q 退出复制模式、Ctrl+C 中断 sleep、Ctrl+D 关闭 shell 窗格。55 项单测通过。未测远端机器、实体键盘或浏览器保留键。
+`mise run tui-test` checked that query replies stayed out of the input stream. It exercised Esc, `yyp`, Chinese text paste, Ctrl+[, save and exit, and checked the resulting file. With tmux 3.5a on a separate socket it covered the default Ctrl+B prefix followed by `c`, `p`, `n`, `%`, Left, `[`, `"` and `d`. It also checked `q` to leave copy mode, Ctrl+C to interrupt sleep and Ctrl+D to close a shell pane. All 55 unit tests passed. Remote terminals, physical keyboards and browser-reserved shortcuts were outside this run.
 
-## 登录密码 · 2026-12-20
+## Login password · 2026-12-20
 
-55 项单测通过。`mise run password-test` 在隔离的 Chromium 和临时状态目录中验证设置、改密和重新登录。未修改实际入口和登录密码。
+All 55 unit tests passed. `mise run password-test` used isolated Chromium and temporary state to check setup, password changes and subsequent login. The live endpoint and password were untouched.
 
-## 机器外观 · 2026-12-20
+## Host appearance · 2026-12-20
 
-52 项单测通过，包括 17 台旧机器自动配色、显式选择、非法值拒绝、外观保存失败回滚和连接绑定保持。离线 Chromium 测试 `mise run appearance-test` 用临时机器记录和模拟终端事件，验证本机取消与保存、新增远端自选样式、会话栏、标题栏、活动总览以及新浏览器上下文读取保存结果。测试了英文桌面和中文移动设置，320、360、390、410 像素宽度下检查了标题栏图标居中和横向溢出。未访问生产入口，未在实体手机或真实远端传输过程中改外观。
+The 52 unit tests at this stage covered automatic color assignment for 17 existing hosts, manual selection, validation, rollback and connection preservation. `mise run appearance-test` used temporary records and simulated events. It checked cancel and save, remote host styles, the session list, pane titles, Overview and persistence across browser contexts.
 
-## 多主机与传输 · 2026-12-19 至 20
+English desktop and Simplified Chinese mobile settings were exercised. Icon alignment and overflow were checked at widths of 320, 360, 390 and 410 pixels. This test used neither production endpoints nor physical phones or live transfers.
 
-- 在官方 Rex 1.0.1、API rev 31 上分别验证了本机 Unix socket、SSH 转发和 HTTPS/WSS。已有窗格只读接入，另建临时进程验证回显、尺寸变化与会话管理。断开测试用 SSH 转发后，本机仍能输入，恢复转发后可重新接入远端。
-- 直接通过远端 Rex HTTPS 验证了终端首屏与回显、断线后只读恢复、同名拒绝、取消和下载内容。未启用 SSH 时，390 像素视口下载的 825354 字节随机文件与原件一致。另用隔离 TLS 测试验证了可选 SSH 的绑定、切换目录树和解除绑定。
-- 文件树测试覆盖目录操作、上传取消、图片预览、编辑冲突与删除。保存时检查版本和原子替换，仍存在外部进程在最后一次检查与替换之间写入的风险。
-- 浏览器接入已运行的 Codex，粘贴 PNG 后可移除附件，手动提交后能读出随机标记。Pi 通过文件路径读取，agy 显示媒体附件。测试结果只适用于当时的应用版本。
+## Multiple hosts and transfers · 2026-12-19 to 2026-12-20
 
-## 重连证据
+- Official Rex 1.0.1 with API revision 31 worked over a local Unix socket, SSH forwarding and HTTPS/WSS. Existing panes were opened read-only. Temporary processes exercised echo, resizing and session management. Interrupting the test tunnel left the local terminal usable. Restoring it allowed the remote pane to reconnect.
+- Direct HTTPS checks covered the first screen, echo, read-only reconnection, name conflicts, cancellation and download contents. A 390-pixel viewport downloaded 825,354 random bytes without SSH and matched the original. An isolated TLS test covered linking optional SSH, switching to the directory tree and unlinking SSH.
+- File tests included folder operations, canceled uploads, image preview, edit conflicts and deletion. Atomic replacement still allows a race with an external writer after the last version check.
+- Chromium attached to an already running Codex instance. A pasted PNG appeared as a removable attachment. After manual submission the model read a random marker. Pi read a file path and agy showed a media attachment. These findings apply to the application versions tested.
 
-本次实测采用**重新 attach + 新票据 + 新快照**。页面重载或断线重试会重新建 WebSocket。服务端新建控制连接，重新 session.attach、data.connect，数据面发送 0x01 HELLO，按新 nonce 分离 GHOSTSNP、resize 和增量。没有发 0x02 RESUME，也没有使用控制面 reconnect_token 或按字节保存消费位置。
+## What reconnection proved
 
-编号测试仅证明这个短序列在重连后最终画面完整，断线时按键不排队。不能据此证明任意输出逐字节无损、滚出屏幕的历史可恢复或每个中间帧曾呈现。令牌轮换、保留窗口、拒绝码、流续传等见 [文档整理](protocol.md)，未进行 RESUME 实测。
+The tested client **attached again, obtained a fresh ticket and loaded a new snapshot**. It opened new WebSocket and control connections, called `session.attach` and `data.connect` and sent `0x01 HELLO`. It used the new nonce to separate control records from terminal bytes after the snapshot.
 
-## 历史延迟样本
+A short numbered sequence appeared complete after reconnecting. Keys typed offline were not queued. The test did not establish byte-for-byte recovery, complete scrollback or presentation of every intermediate frame. It did not exercise `0x02 RESUME`, control reconnect tokens or persisted byte counts. See the [protocol notes](protocol.md) for documented behavior.
 
-早期的 17 ms 只测到 PTY 回显进入终端缓冲区。复测在 Web 主机的无头 Chromium 中进行，远端关闭回显，收到按键后才生成随机标记。计时到浏览器截图中可识别该标记。各预热 3 次，测量 40 次。
+## Historical latency samples
 
-| 路径 | p50 | p95 |
+An early 17 ms reading measured PTY echo reaching the terminal buffer. The follow-up disabled echo and generated an unpredictable marker on the remote host after each key arrived. Timing stopped when the marker could be recognized in a browser screenshot. Headless Chromium ran on the Web host. Each path had three warm-ups and 40 measured samples.
+
+| Path | p50 | p95 |
 | --- | ---: | ---: |
-| 浏览器经 Rex Web 到远端 | 33.2 ms | 36.8 ms |
-| 浏览器经 Playwright PTY 桥到 Herdr 0.9.5 远端 | 55.2 ms | 75.0 ms |
+| Browser through Rex Web to the remote host | 33.2 ms | 36.8 ms |
+| Browser through a Playwright PTY bridge to remote Herdr 0.9.5 | 55.2 ms | 75.0 ms |
 
-两组使用不同桥接和终端布局。样本不包含用户设备到 Web 主机的网络耗时，也无法据此判断其他网络环境下的性能。
+The bridges and layouts differed. These measurements exclude the network between a user's device and the Web host and cannot predict performance on another network.
