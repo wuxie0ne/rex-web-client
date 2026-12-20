@@ -44,7 +44,7 @@ function terminalHistory(term, root) {
     if (!term.options.disableStdin) term.focus();
   }
   function key(e) {
-    if (e.isComposing) return;
+    if (e.isComposing || e.target.closest?.(".terminalDraft")) return;
     if (
       e.shiftKey &&
       (e.ctrlKey || e.metaKey) &&

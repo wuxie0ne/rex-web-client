@@ -12,7 +12,10 @@ mise exec -- .venv/bin/playwright install chromium --only-shell
 mise run files-test
 mise run appearance-test
 mise run password-test
+mise run input-test
 ```
+
+To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows xterm output before the client filters device replies.
 
 ## Integration tests with Rex
 

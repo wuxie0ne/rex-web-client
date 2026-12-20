@@ -21,6 +21,10 @@ The browser remembers desktop splits, ratios and focus per site. A refresh resto
 
 On mobile, tap a session for a full-screen pane and use the top-left control to return. The touch bar offers Enter, arrows, Esc and Ctrl combinations reserved by browsers. Compose text with the mobile input field, then tap **Insert**. Changing pages leaves remote jobs running.
 
+### Compose terminal input
+
+With input enabled, click the pencil beside the input switch or next to the mobile input field. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft in that pane until you submit it, disconnect or reload.
+
 ### Preferences
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
@@ -36,6 +40,7 @@ Cursor motion defaults to smooth. Choose a spring effect or turn motion off. Ani
 Use **Settings → Preferences → Scrollback lines** to keep 5,000 (default), 10,000 or 50,000 lines per pane in the browser. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
 
 - **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
+- **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Rex Web pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
 - **Find text** in the active buffer with Ctrl+Shift+F (Command+Shift+F on macOS), the search icon or the pane menu. Press Enter or Shift+Enter to move between matches and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
 - **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Rex Web also restores the underlying shell history if the snapshot contains it and it fits the decoder limits. For an inline Codex session, start `codex --no-alt-screen`.
 

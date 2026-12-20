@@ -512,6 +512,15 @@ function makePane(root) {
       observer.disconnect();
     },
   };
+  const draft = terminalDraft(root, () =>
+    active === panel &&
+    page === "panes" &&
+    socket?.readyState === 1 &&
+    term &&
+    !term.options.disableStdin
+      ? term
+      : null,
+  );
   panel.notice = showNotice;
   panel.transfer = paneTransfers(panel);
   panels.add(panel);
@@ -733,6 +742,7 @@ function makePane(root) {
   for (const type of guardEvents)
     document.addEventListener(type, warnLocked, true);
   function resetControls() {
+    draft.reset();
     inputGuard(false);
     historyTools?.dispose();
     historyTools = null;
@@ -1021,7 +1031,7 @@ function makePane(root) {
             ws.readyState === 1 &&
             document.hasFocus() &&
             document.visibilityState === "visible";
-          bindTerminalCopy(term, copyText, paneActive, () => epoch);
+          bindTerminalKeys(term, copyText, paneActive, () => epoch);
           historyTools = terminalHistory(term, root);
           term.element.addEventListener(
             "paste",
@@ -1042,7 +1052,7 @@ function makePane(root) {
             },
             true,
           );
-          bindTerminalInput(term, send);
+          bindTerminalInput(term, send, () => epoch);
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
         attempt = 0;
@@ -1096,6 +1106,7 @@ function makePane(root) {
         ready = m.writable;
         inputGuard(!ready);
         $("#fit").hidden = $("#keys").hidden = !ready;
+        draft.enable(ready);
         if (ready) setupInput();
         else $("#ime").value = "";
         term.options.disableStdin = !ready;

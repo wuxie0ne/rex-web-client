@@ -88,6 +88,14 @@
                 title="搜索终端"
                 hidden
               ></button>
+              <button
+                id="draftOpen"
+                class="desktop"
+                data-icon="pencil"
+                title="打开输入框"
+                aria-haspopup="dialog"
+                hidden
+              ></button>
               <button id="access" hidden></button>
               <button
                 id="retry"
@@ -153,6 +161,25 @@
                 title="关闭视图，保留会话"
               ></button>
             </nav>
+            <dialog class="terminalDraft" aria-label="终端输入">
+              <header>
+                <h2>终端输入</h2>
+                <span></span>
+                <button data-icon="x" title="关闭并保留草稿"></button>
+              </header>
+              <textarea
+                rows="7"
+                aria-label="终端输入"
+                placeholder="输入、粘贴或语音输入，按 Enter 换行"
+                autocomplete="off"
+                autofocus
+              ></textarea>
+              <footer>
+                <small class="desktop">Ctrl / ⌘ + Enter</small>
+                <button class="draftInsert" disabled>仅插入</button>
+                <button class="primary" disabled>发送并回车</button>
+              </footer>
+            </dialog>
             <div class="terminalFind" role="search" hidden>
               <input
                 type="search"
@@ -194,6 +221,12 @@
             <div id="keys" hidden>
               <div id="keybar" aria-label="终端按键"></div>
               <div id="compose">
+                <button
+                  id="draftMobile"
+                  data-icon="pencil"
+                  title="打开输入框"
+                  aria-haspopup="dialog"
+                ></button>
                 <input
                   type="text"
                   id="ime"

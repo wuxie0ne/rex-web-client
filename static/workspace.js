@@ -494,6 +494,7 @@ function viewportHeight() {
   const viewport = window.visualViewport;
   document.body.style.height =
     small.matches && viewport?.scale === 1 ? viewport.height + "px" : "";
+  document.body.style.setProperty("--visible-height", document.body.style.height);
 }
 window.visualViewport?.addEventListener("resize", viewportHeight);
 small.addEventListener("change", viewportHeight);

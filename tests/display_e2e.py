@@ -39,6 +39,7 @@ async def run(tmp, registry, sid):
                 await pg.click("#login button")
                 await pg.click(f'#local button[data-session="{sid}"]')
                 await expect(pg.locator("#access")).to_have_text("Disable input")
+                await draft_input(pg)
                 await image_packets(pg)
                 await exercise(pg)
                 await mobile(pg)
@@ -46,6 +47,69 @@ async def run(tmp, registry, sid):
                 await b.close()
     finally:
         await app.close()
+
+
+async def draft_input(pg):
+    await pg.evaluate(r"""() => {
+      window.draftWrites = [];
+      window.savedSend = socket.send;
+      socket.send = function(data) {
+        const msg = typeof data === "string" && JSON.parse(data);
+        if (msg.type === "input" && !["\x1b[I", "\x1b[O"].includes(msg.data))
+          draftWrites.push(msg.data);
+        else savedSend.call(this, data);
+      };
+    }""")
+    dialog = pg.locator(".terminalDraft")
+    text = dialog.locator("textarea")
+    await pg.click("#draftOpen")
+    await expect(text).to_be_focused()
+    await expect(dialog.locator(".primary")).to_be_disabled()
+    cdp = await pg.context.new_cdp_session(pg)
+    await cdp.send(
+        "Input.imeSetComposition",
+        {"text": "测试输入", "selectionStart": 4, "selectionEnd": 4},
+    )
+    await pg.keyboard.insert_text("测试输入。")
+    await pg.keyboard.press("Enter")
+    await pg.keyboard.insert_text("第二行")
+    await pg.keyboard.press("Escape")
+    await expect(dialog).to_be_hidden()
+    assert await pg.evaluate("draftWrites") == []
+    await pg.click("#draftOpen")
+    await expect(text).to_have_value("测试输入。\n第二行")
+    # No bracketed paste in this pane. Dismissing the warning keeps the draft.
+    pg.once("dialog", lambda prompt: prompt.dismiss())
+    await dialog.locator(".primary").click()
+    await expect(text).to_have_value("测试输入。\n第二行")
+    assert await pg.evaluate("draftWrites") == []
+    await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004h", done))')
+    await dialog.locator(".primary").click()
+    assert await pg.evaluate("draftWrites.splice(0)") == [
+        "\x1b[200~测试输入。\r第二行\x1b[201~",
+        "\r",
+    ]
+    await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004l", done))')
+    await pg.click("#draftOpen")
+    await text.fill("确认插入")
+    await dialog.locator(".draftInsert").click()
+    await expect(dialog).to_be_hidden()
+    assert await pg.evaluate("draftWrites.splice(0)") == ["确认插入"]
+    await pg.click("#draftOpen")
+    await expect(text).to_have_value("")
+    await text.fill("确认发送")
+    await text.press("Control+Enter")
+    assert await pg.evaluate("draftWrites.splice(0)") == ["确认发送", "\r"]
+    size = pg.viewport_size
+    await pg.set_viewport_size({"width": 390, "height": 844})
+    await pg.click("#draftMobile")
+    await expect(text).to_be_focused()
+    await text.fill("手机发送")
+    await dialog.locator(".primary").click()
+    assert await pg.evaluate("draftWrites") == ["手机发送", "\r"]
+    await pg.set_viewport_size(size)
+    await pg.evaluate("() => {socket.send = savedSend}")
+    print("Native terminal draft, IME, cancel, insert and send OK")
 
 
 PROGRAM = r"""
@@ -219,6 +283,8 @@ async def exercise(pg):
         }""")
     await pg.reload()
     await expect(pg.locator("#access")).to_have_text("Enable input")
+    await expect(pg.locator("#draftOpen")).to_be_hidden()
+    await expect(pg.locator("#draftMobile")).to_be_hidden()
     assert await pg.evaluate("""term.buffer.active.type==='alternate' &&
         term.buffer.normal.baseY===5000 &&
         term.buffer.active.getLine(0).translateToString(true).startsWith('END-color')""")
@@ -269,6 +335,8 @@ async def exercise(pg):
 async def mobile(pg):
     await pg.click("#access")
     await expect(pg.locator("#access")).to_have_text("Enable input")
+    await expect(pg.locator("#draftOpen")).to_be_hidden()
+    await expect(pg.locator("#draftMobile")).to_be_hidden()
     await pg.click("#machineOpen")
     for limit in ["50000", "10000"]:
         await pg.select_option("#scrollback", limit)

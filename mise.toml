@@ -36,6 +36,9 @@ run = "python -m tests.write_e2e"
 [tasks.codex-test]
 run = "python -m tests.codex_e2e"
 
+[tasks.input-test]
+run = "python -m tests.terminal_input_e2e"
+
 [tasks.mobile-test]
 run = "python -m tests.mobile_e2e"
 
