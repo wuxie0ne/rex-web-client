@@ -20,6 +20,7 @@ Use dedicated test hosts. These commands can create temporary sessions, write fi
 
 ```sh
 mise run doctor
+mise run display-test
 mise run tui-test
 mise run https-test
 mise run activity-test
@@ -31,6 +32,7 @@ REX_TEST_SSH=devbox mise run write-test
 | Task | Prerequisites and scope |
 | --- | --- |
 | `doctor` | Checks configured endpoints and API compatibility. |
+| `display-test` | Uses local Rex and Chromium. Checks fragmented screen clears, dense color frames, paired buffers, PNG replacement, search, history retention and simulated touch scrolling. |
 | `tui-test` | Requires local Rex, vi backed by Vim, and tmux. Exercises editing and shortcuts in a disposable session. |
 | `https-test` | Requires OpenSSL and Rex. Uses temporary certificates, a loopback mutual TLS proxy, a temporary cat pane and a private directory in `/var/tmp`. Does not test network identity policy. |
 | `activity-test` | Checks session creation, rename, OSC 7501 events and deletion in two Chromium pages. Accepts `REX_TEST_SOCKET`. |

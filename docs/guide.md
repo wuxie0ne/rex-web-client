@@ -31,6 +31,18 @@ The latency indicator samples visible panes about every 12 seconds, including re
 
 Cursor motion defaults to smooth. Choose a spring effect or turn motion off. Animation follows positions received from the host, including some inverse-cell cursors in Pi. Input and IME composition proceed independently. Read-only panes, scrollback and reduced-motion settings use the native cursor.
 
+### Scrollback and full-screen apps
+
+Use **Settings → Preferences → Scrollback lines** to keep 5,000 (default), 10,000 or 50,000 lines per pane in the browser. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
+
+- **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
+- **Find text** in the active buffer with Ctrl+Shift+F (Command+Shift+F on macOS), the search icon or the pane menu. Press Enter or Shift+Enter to move between matches and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
+- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Rex Web also restores the underlying shell history if the snapshot contains it and it fits the decoder limits. For an inline Codex session, start `codex --no-alt-screen`.
+
+### Animated terminal output
+
+Start with **Renderer → Auto**. In a pane where repeated WebGL draws of dense true-color block rows are slow, Auto switches to the DOM renderer for the rest of the connection. This keeps the PTY running. A manual renderer selection takes precedence. Try **DOM** if a particular driver struggles with animated text. This affects drawing, not network bandwidth or the application's frame rate.
+
 ### Overview and sizing
 
 **Overview** groups panes by host. Tap a card to return to it. Status comes from [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status). Missing reports appear as unknown in Overview and leave the session row blank. Rex Web never infers progress from terminal text.

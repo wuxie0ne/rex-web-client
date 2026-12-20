@@ -1,7 +1,7 @@
 // Measure on the attached control connection, independently of terminal writes.
-function paneFeedback(term, ws, badge) {
+function paneFeedback(term, ws, badge, slowGraphics) {
   const cursor = cursorGlide(term);
-  const stopPaint = terminalPaint(term);
+  const stopPaint = terminalPaint(term, slowGraphics);
   let started = false,
     visible = false,
     seq = 0,

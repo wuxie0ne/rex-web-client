@@ -359,22 +359,21 @@ function makePane(root) {
     statusLine.textContent = tr(key) + suffix;
   }
   let gpu, renderMode, graphics, historyTools;
-  function setRenderer() {
-    if (renderMode === prefs.renderer) return;
-    renderMode = prefs.renderer;
+  function useDOM() {
     gpu?.dispose();
     gpu = null;
     root.dataset.renderer = "dom";
+  }
+  function setRenderer() {
+    if (renderMode === prefs.renderer) return;
+    renderMode = prefs.renderer;
+    useDOM();
     if (renderMode === "dom" || (renderMode === "auto" && !hardwareWebGL()))
       return;
     try {
       const addon = new WebglAddon.WebglAddon();
       addon.onContextLoss(() => {
-        if (gpu === addon) {
-          addon.dispose();
-          gpu = null;
-          root.dataset.renderer = "dom";
-        }
+        if (gpu === addon) useDOM();
       });
       term.loadAddon(addon);
       gpu = addon;
@@ -1090,7 +1089,9 @@ function makePane(root) {
           fit = new FitAddon.FitAddon();
           term.loadAddon(fit);
           term.open($("#screen"));
-          feedback = paneFeedback(term, ws, $("#latency"));
+          feedback = paneFeedback(term, ws, $("#latency"), () => {
+            if (id === generation && renderMode === "auto" && gpu) useDOM();
+          });
           term.onTitleChange?.(titleChanged);
           graphics =
             term.parser?.registerOscHandler && window.terminalImages

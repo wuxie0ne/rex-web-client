@@ -4,6 +4,19 @@
 
 These spot checks cover several builds using Chromium on Linux. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
+## Scrollback and redraws · 2026-12-20
+
+The local display test runs a disposable Rex process at a target of 30 frames per second for 54 frames per scene. Chromium counts distinct frame labels and blank first rows at xterm render events. These are renderer observations, not physical display FPS.
+
+| Synthetic scene | Before | After |
+| --- | --- | --- |
+| Full clears separated from the next draw by 10 ms | 52 blank renders in one run | 0 blank renders |
+| 20 rows of 76 independently colored half-blocks, DOM renderer | 17 distinct labels in one run | 48–54 distinct labels across runs |
+
+A separate forced software WebGL run showed 10 distinct color frames. In a diagnostic run that bypassed hardware detection to exercise automatic fallback, the pane switched to DOM and showed 37. Normal automatic selection avoids known software WebGL implementations. No physical GPU or personal Codex recap was tested.
+
+The browser restored 5,000 lines after reloading inside the alternate screen, then exiting it. Separate checks covered same-ID PNG updates and deletion, navigation under incoming output, a 390-pixel touch viewport and persisted limits. Startup and read-only reload checks used isolated home directories with Codex 0.179.0 (default and inline), Pi 1.10.0 and agy 1.6.1. No prompts were submitted.
+
 ## Vim and tmux input · 2026-12-20
 
 In a temporary local Rex session, xterm device replies reached Vim as keystrokes during startup. One mode report ended in `y`. Before the fix, typing `iHello World`, pressing Esc and entering `:wq` saved a blank line followed by ` World`. After the fix, the same steps saved `Hello World`. The input filter preserves focus reports and relies on xterm 6's internal `onUserInput` event. Retest it after xterm upgrades.
