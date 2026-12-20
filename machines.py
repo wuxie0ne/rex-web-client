@@ -311,6 +311,7 @@ class Machines:
         self.revision = secrets.token_hex(8)
         self.forwards = {}
         self.clients = {}
+        self.file_versions = {}
         self.checks = asyncio.Semaphore(3)
         self.lock = asyncio.Lock()
 
@@ -510,13 +511,16 @@ class Machines:
                 raise web.HTTPBadRequest()
             if len({r["label"].casefold() for r in rows.values()}) != len(rows):
                 raise web.HTTPConflict(text="请使用不同的机器名称")
-            previous = self.rows.get(h) if op == "appearance" else None
+            rebound = op == "fileSSH" and self.rows[h].get("fileSSH") != rows[h].get(
+                "fileSSH"
+            )
             self.save(rows)
-            if previous is not None:
-                # HTTPS + SSH uploads use row identity to detect rebinding.
-                # Publish cosmetic changes only after the atomic save succeeds.
-                previous.update(rows[h])
-                self.rows[h] = previous
+            # Disabling/removing disconnects all clients. Rebinding only revokes
+            # file writes, even if the previous alias is restored before commit.
+            if rebound:
+                self.file_versions[h] = self.file_versions.get(h, 0) + 1
+            if op == "remove":
+                self.file_versions.pop(h, None)
             if op in ("remove", "disable"):
                 await self.disconnect(h)
             return self.view()

@@ -198,6 +198,28 @@ async def pane_transfer(pg, root, native=True):
     )
 
 
+async def concurrent_upload(pg, origin, host, path):
+    # Independent connections bypass the per-tab transfer queue. Commit only
+    # after both payloads have arrived so that the preflight checks compete.
+    cookies = {c["name"]: c["value"] for c in await pg.context.cookies(origin)}
+    url = origin + "/api/" + host + "/native/write"
+    async with (
+        asyncio.timeout(30),
+        aiohttp.ClientSession(cookies=cookies) as client,
+        client.ws_connect(url, origin=origin) as first,
+        client.ws_connect(url, origin=origin) as second,
+    ):
+        for ws, data in ((first, b"a"), (second, b"b")):
+            await ws.send_json({"action": "upload", "path": path, "size": 1})
+            assert await ws.receive_json() == {"received": 0}
+            await ws.send_bytes(data)
+            assert await ws.receive_json() == {"received": 1}
+        await asyncio.gather(first.send_str("commit"), second.send_str("commit"))
+        results = await asyncio.gather(first.receive_json(), second.receive_json())
+        assert {"error": 409} in results and {"done": True} in results, results
+        return (b"a", b"b")[results.index({"done": True})]
+
+
 async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=None):
     alias = None if live_files else os.getenv("REX_TEST_SSH")
     cfg = {
@@ -227,11 +249,12 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             await pg.click("#machineOpen")
             await expect(pg.locator("#transport")).to_have_value("https")
             await expect(pg.locator("#extraSSH input")).not_to_be_checked()
+            if not live_files:
+                await expect(pg.locator("#httpsTarget")).to_be_empty()
             await pg.fill("#httpsTarget", "https://other.test")
             await expect(pg.locator("#machineAdd")).to_be_disabled()
             if not live_files:
                 await expect(pg.locator("#httpsPatterns")).to_contain_text("*.lab.test")
-                await expect(pg.locator("#httpsTarget")).to_be_empty()
                 for invalid in (
                     "*.lab.test",
                     "nested.rex.lab.test",
@@ -305,6 +328,13 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                     return (await (await handle.value).path()).read_bytes()
 
                 assert await download() == token
+                destination = root + "/concurrent.bin"
+                winner = await concurrent_upload(pg, origin, h, destination)
+                await pg.fill("#nativePath", destination)
+                assert await download() == winner
+                print(
+                    "Concurrent native uploads: one success, one conflict, winner intact"
+                )
                 name = "native 中文.bin"
 
                 async def upload(data):

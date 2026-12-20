@@ -223,6 +223,30 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("two", server.streams)
                 await second.close()
 
+    async def test_stream_failure_is_sanitized(self):
+        rex = AsyncMock()
+        rex.reader = asyncio.get_running_loop().create_future()
+
+        async def broken(*args):
+            raise AssertionError("private output")
+            yield
+
+        ws = AsyncMock()
+        ws.receive.side_effect = asyncio.Event().wait
+        with (
+            patch.object(
+                server,
+                "attach",
+                AsyncMock(return_value={"session_id": "s", "block_id": "b"}),
+            ),
+            patch.object(server, "frames", broken),
+            self.assertLogs("server") as logs,
+        ):
+            await asyncio.wait_for(server.bridge(ws, rex, "testhost", "s", "b"), 1)
+        self.assertIn("testhost output internal AssertionError", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
+        self.assertFalse(rex.reader.cancelled())
+
     async def test_exited_session(self):
         rex = AsyncMock()
         rex.call.return_value = {"view": {"session_id": "s"}}

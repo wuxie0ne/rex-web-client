@@ -306,7 +306,10 @@ function routeName(t) {
     .filter(Boolean)
     .join("  ·  ");
 }
-let recent = JSON.parse(sessionStorage.recent || "[]");
+const savedRecent = storedJSON(sessionStorage.recent);
+let recent = Array.isArray(savedRecent)
+  ? savedRecent.filter(validTarget).slice(0, 6)
+  : [];
 function drawRecent() {
   const bar = $("#recent");
   recent = recent.filter((t) => machine(t.host)?.available);
@@ -345,7 +348,7 @@ function makePane(root) {
   let term,
     feedback,
     socket,
-    timer,
+    cancelRetry,
     current,
     generation = 0,
     fit,
@@ -478,7 +481,8 @@ function makePane(root) {
     reset(message = "") {
       panel.transfer.bind(null);
       generation++;
-      clearTimeout(timer);
+      cancelRetry?.();
+      cancelRetry = null;
       clearTimeout(fitTimer);
       clearTimeout(noticeTimer);
       socket?.close();
@@ -738,7 +742,7 @@ function makePane(root) {
     $("#ime").value = "";
     $("#keybar").replaceChildren();
   }
-  function connect(target, enableInput = false) {
+  function connect(target, enableInput = false, attempt = 0) {
     $("#welcome").hidden = true;
     $("#hint").hidden = true;
     $("#hint").className = "";
@@ -748,7 +752,8 @@ function makePane(root) {
     resetControls();
     const start = performance.now(),
       id = ++generation;
-    clearTimeout(timer);
+    cancelRetry?.();
+    cancelRetry = null;
     socket?.close();
     graphics?.dispose();
     term?.dispose();
@@ -802,97 +807,6 @@ function makePane(root) {
         note(tr("浏览器不允许写剪贴板"), "error");
       }
     }
-    function setupCopy(t) {
-      // Let the browser copy an xterm selection instead of sending ETX to
-      // the program. Without a selection Ctrl+C keeps its terminal meaning.
-      t.attachCustomKeyEventHandler((e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return true;
-        const key = e.key.toLowerCase();
-        if (key === "v") return false;
-        if (key !== "c" || !t.hasSelection()) return true;
-        if (e.type === "keydown") {
-          e.preventDefault();
-          if (!e.repeat) copyText(t.getSelection());
-        }
-        return false;
-      });
-
-      // Pi sends OSC 52 on mouse release. Grant one write only after a real
-      // drag in this live, writable pane. Never answer clipboard queries.
-      if (!t.parser?.registerOscHandler) return;
-      let start, grant;
-      const paneActive = () =>
-        ready &&
-        id === generation &&
-        active === panel &&
-        page === "panes" &&
-        ws.readyState === 1 &&
-        document.hasFocus() &&
-        document.visibilityState === "visible";
-      t.element.addEventListener(
-        "pointerdown",
-        (e) => {
-          grant = start = null;
-          if (
-            e.isTrusted &&
-            e.button === 0 &&
-            e.isPrimary &&
-            !e.shiftKey &&
-            paneActive() &&
-            t.modes.mouseTrackingMode !== "none"
-          )
-            start = { x: e.clientX, y: e.clientY, pointer: e.pointerId, epoch };
-        },
-        true,
-      );
-      t.element.addEventListener(
-        "pointerup",
-        (e) => {
-          const down = start;
-          start = null;
-          if (
-            down &&
-            e.isTrusted &&
-            e.pointerId === down.pointer &&
-            down.epoch === epoch &&
-            paneActive() &&
-            Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 4
-          )
-            grant = { epoch, expires: performance.now() + 2000 };
-        },
-        true,
-      );
-      t.element.addEventListener("pointercancel", () => {
-        start = grant = null;
-      });
-      t.parser.registerOscHandler(52, (data) => {
-        if (
-          !grant ||
-          !paneActive() ||
-          grant.epoch !== epoch ||
-          performance.now() > grant.expires
-        )
-          return true;
-        grant = null;
-        if (
-          data.length > 1_400_000 ||
-          !/^(?:c)?;[A-Za-z0-9+/]+={0,2}$/.test(data)
-        )
-          return true;
-        try {
-          const bytes = Uint8Array.from(
-            atob(data.slice(data.indexOf(";") + 1)),
-            (c) => c.charCodeAt(0),
-          );
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          if (text && !text.includes("\0")) copyText(text);
-        } catch {
-          /* Reject malformed base64 or UTF-8. */
-        }
-        return true;
-      });
-    }
-
     async function pasteImage(image) {
       if (!ready || id !== generation || pasting) return;
       if (!machine(host)?.files) return note(tr("此机器暂未开放截图粘贴"));
@@ -1054,8 +968,8 @@ function makePane(root) {
         const snapshot = new Uint8Array(data)[0] === 83 ? bytes : null;
         if (snapshot) bytes = restore(await wasm, bytes, titleChanged);
         if (id === generation) {
-          if (graphics) bytes = graphics.convert(bytes);
-          if (bytes.length)
+          if (graphics) await graphics.write(bytes);
+          else if (bytes.length)
             await new Promise((resolve) => term.write(bytes, resolve));
           if (id === generation && snapshot) graphics?.restoreImages(snapshot);
           if (id !== generation) return;
@@ -1099,7 +1013,15 @@ function makePane(root) {
               : null;
           gpu = renderMode = null;
           setRenderer();
-          setupCopy(term);
+          const paneActive = () =>
+            ready &&
+            id === generation &&
+            active === panel &&
+            page === "panes" &&
+            ws.readyState === 1 &&
+            document.hasFocus() &&
+            document.visibilityState === "visible";
+          bindTerminalCopy(term, copyText, paneActive, () => epoch);
           historyTools = terminalHistory(term, root);
           term.element.addEventListener(
             "paste",
@@ -1120,28 +1042,10 @@ function makePane(root) {
             },
             true,
           );
-          // Rex owns the PTY. Feeding the renderer’s device replies back to
-          // it can execute Vim commands (e.g. the "y" ending a mode report).
-          // xterm 6 fires onUserInput immediately before the matching onData
-          // for keys, IME, paste and mouse. Focus reports are separate.
-          let userInput = false;
-          term._core.coreService.onUserInput(() => {
-            userInput = true;
-          });
-          term.onData((data) => {
-            const forward = userInput || data === "\x1b[I" || data === "\x1b[O";
-            userInput = false;
-            if (!forward) return;
-            for (let i = 0; i < data.length; ) {
-              let end = Math.min(data.length, i + 8192);
-              if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1]))
-                end--;
-              send({ type: "input", data: data.slice(i, end) });
-              i = end;
-            }
-          });
+          bindTerminalInput(term, send);
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
+        attempt = 0;
         feedback?.start();
         if (!recent.some((t) => t.host === host && t.block_id === block_id)) {
           recent = [target, ...recent].slice(0, 6);
@@ -1308,19 +1212,13 @@ function makePane(root) {
       $("#hint").hidden = true;
       $("#pasteStatus").textContent = "";
       status("已断开 · 等待重连");
-      if (!machine(host)?.fixed) {
-        try {
-          await syncFleet();
-        } catch {}
-        if (id !== generation) return;
-      }
-      list(host);
-      timer = setTimeout(() => {
-        if (id === generation) {
-          list(host);
-          connect(target);
-        }
-      }, 2000);
+      // The host event feed owns tree refresh and HTTP fallback. Do not
+      // queue another session.list for every disconnected pane.
+      if (!machine(host)?.fixed) refreshDisconnectedFleet();
+      cancelRetry = scheduleReconnect(attempt, () => {
+        if (id === generation && machine(host)?.available)
+          connect(target, false, attempt + 1);
+      });
     };
   }
 
@@ -1335,7 +1233,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
     document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
   ]);
-  const saved = JSON.parse(sessionStorage.pane || "null");
+  const saved = storedJSON(sessionStorage.pane);
   if (!form.hidden) return;
   const restored = restoreLayout();
   layoutReady = true;
@@ -1344,11 +1242,11 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!small.matches) toggleSidebar(localStorage.showSessions !== "false");
     return;
   }
-  if (saved && machine(saved.host)?.available) openPane(saved);
+  if (validTarget(saved) && machine(saved.host)?.available) openPane(saved);
   else if (small.matches) toggleSidebar(true);
   else navigate("panes");
   if (!small.matches)
-    toggleSidebar(!saved || localStorage.showSessions !== "false");
+    toggleSidebar(!validTarget(saved) || localStorage.showSessions !== "false");
 });
 
 window.addEventListener("rex-language", () => {

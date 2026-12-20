@@ -71,7 +71,7 @@ Rex Web never starts or restarts these tools or stores model credentials. Attach
 
 Pi can send [Kitty graphics commands](https://sw.kovidgoyal.net/kitty/graphics-protocol/) for direct, chunked PNGs, replay by ID and deletion. Reconnection restores static images positioned by row and column when present in the [pinned Ghostty snapshot format](https://github.com/ghostty-org/ghostty/blob/18a63623ef8699cfe2c98e1c001935613c9d362d/src/terminal/snapshot/snapshot.ksy). The browser never opens paths from terminal output to recover an image.
 
-Each pane caches up to 24 images and 32 million pixels total. Live PNGs are limited to 12 MiB each. Animation, relative or virtual placement, complex cropping, multiple placements per image and complete image scrollback are unsupported.
+Each pane caches up to 24 images and 32 million pixels total. An additional index holds up to 8 MiB of Base64 text per pane to reuse identical PNGs when an application retransmits them during scrolling. This saves decoding work in the browser. The full data still travels over the connection. Live PNGs are limited to 12 MiB each. Animation, relative or virtual placement, complex cropping, multiple placements per image and complete image scrollback are unsupported.
 
 ## File transfers
 
@@ -79,7 +79,7 @@ Use the up arrow on a pane to select local files. The down arrow asks for a sing
 
 **Files → Transfers** collects tasks across hosts and panes in this tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
 
-Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. For local and SSH downloads over 256 MiB, use the browser download manager to monitor or cancel.
+Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local and SSH downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
 
 ### HTTPS without SSH
 
@@ -89,7 +89,7 @@ Native transfers support single regular files up to 64 MiB. Wildcards, directory
 
 Transfers use a temporary `rex-web-transfer-*` session with a Rex FS block and `rex.data.bytes.v1`. They send no terminal input. If a control connection fails, check for a leftover session before removing it. Progress separates browser and Rex stages. The download estimate uses archive bytes and verification finishes before browser delivery.
 
-Existing filenames fail a preflight check. Another process can create a file after that check and Rex may overwrite it. Canceling cannot guarantee rollback of bytes already delivered. Remote Rex determines path resolution, permissions and symlink behavior.
+Rex Web serializes the preflight check and upload for the same HTTPS origin and literal path within one server process. Existing filenames fail the check. Other paths to the same file (including home-directory aliases), other server instances and external writers are outside this lock. Another process can create a file after that check and Rex may overwrite it. Canceling cannot guarantee rollback of bytes already delivered. Remote Rex determines path resolution, permissions and symlink behavior.
 
 ## Browse and edit files
 

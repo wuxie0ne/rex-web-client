@@ -39,6 +39,7 @@ async def run(tmp, registry, sid):
                 await pg.click("#login button")
                 await pg.click(f'#local button[data-session="{sid}"]')
                 await expect(pg.locator("#access")).to_have_text("Disable input")
+                await image_packets(pg)
                 await exercise(pg)
                 await mobile(pg)
                 assert not errors, errors
@@ -78,12 +79,59 @@ for style in ('split', 'color'):
     input()
 output('\x1b[?25h\x1b[?1049l')
 input('RETURNED')
-for png in ['FIRST_PNG', 'SECOND_PNG']:
-    output('\x1b[H\x1b_Ga=T,f=100,C=1,q=2,c=8,r=3,i=42;'+png+'\x1b\\')
+for row, png in [(1,'FIRST_PNG'), (6,'FIRST_PNG'), (6,'SECOND_PNG')]:
+    output(f'\x1b[{row};1H\x1b_Ga=T,f=100,C=1,q=2,c=8,r=3,i=42,m=1;'+png[:64]+'\x1b\\')
+    output('\x1b_Gm=0;'+png[64:]+'\x1b\\')
     input()
 output('\x1b_Ga=d,d=I,i=42,q=2\x1b\\')
 input('DONE')
 """
+
+
+async def image_packets(pg):
+    # Use the real parser with deterministic boundaries independent of PTY batching.
+    await pg.evaluate(
+        r"""async data => {
+        const root = document.body.appendChild(document.createElement("div"));
+        const t = new Terminal({cols:80,rows:24});
+        t.open(root);
+        const graphics = terminalImages(t);
+        const encode = s => new TextEncoder().encode(s);
+        const write = s => graphics.write(encode(s));
+        const image = id => '\x1b_Ga=T,f=100,c=8,r=3,i='+id+',m=1;'+data.slice(0,2048)+'\x1b\\'+
+            '\x1b_Gm=0;'+data.slice(2048)+'\x1b\\';
+        const first = image(1);
+        const revoked = [];
+        const revoke = URL.revokeObjectURL;
+        URL.revokeObjectURL = url => { revoked.push(url); revoke.call(URL,url); };
+        const images = () => [...root.querySelectorAll(".terminalImages img")];
+        const check = (ok, name) => { if (!ok) throw Error(name); };
+        try {
+          await write('\x1b[2;3H'+first+'\x1b[7;1H'+image(2)+'END');
+          const [a,b] = images();
+          await Promise.all([a.decode(), b.decode()]);
+          check(a.src === b.src && t.buffer.active.getLine(6).translateToString(true)==='END','order or URL');
+          check(a.style.transform !== b.style.transform, 'placement');
+          const url=a.src;
+          for(const i of [1,2,3,17,500,2050,first.length-1]) {
+            await write('\x1b[2J\x1b[4;1H'+first.slice(0,i));
+            await write(first.slice(i));
+            check(images().length===1 && images()[0]===a && a.src===url, 'split at '+i);
+          }
+          await write('\x1b_Ga=d,d=I,i=1\x1b\\\x1b_Ga=p,i=2,c=8,r=3\x1b\\');
+          check(images()[0]===b && !revoked.includes(url), 'shared resource was released early');
+          await write('\x1b_Ga=d,d=A\x1b\\');
+          check(!images().length && revoked.filter(u=>u===url).length===1, 'leaked object URL');
+        } finally {
+          URL.revokeObjectURL = revoke;
+          graphics.dispose();
+          t.dispose();
+          root.remove();
+        }
+    }""",
+        png((10, 20, 30)),
+    )
+    print("Kitty packet splits, ordering, shared resources and cleanup OK")
 
 
 async def exercise(pg):
@@ -184,14 +232,25 @@ async def exercise(pg):
     )
     print("Reload inside alternate screen and return to primary history OK")
 
-    for color in [(229, 93, 84), (15, 188, 139)]:
+    for row, color in [(1, (229, 93, 84)), (6, (229, 93, 84)), (6, (15, 188, 139))]:
         await press("Enter")
         img = pg.locator(".terminalImages img")
         await img.wait_for()
-        await until(
-            pg,
-            "() => {const img=document.querySelector('.terminalImages img');return img && img.src!==window.lastURL && img.complete}",
-        )
+        if row == 6 and color[0] == 229:
+            await until(
+                pg,
+                """() => {
+              const image=document.querySelector('.terminalImages img');
+              const screen=document.querySelector('.xterm-screen').getBoundingClientRect();
+              return image && Math.abs((image.getBoundingClientRect().top-screen.top)*term.rows/screen.height-5)<0.1;
+            }""",
+            )
+            assert await img.evaluate("el=>el===firstImage && el.src===lastURL")
+        else:
+            await until(
+                pg,
+                "() => {const img=document.querySelector('.terminalImages img');return img && img.src!==window.lastURL && img.complete}",
+            )
         assert await img.evaluate("""el=>{
           window.lastURL=el.src;
           window.firstImage??=el;
@@ -202,7 +261,9 @@ async def exercise(pg):
         )
     await press("Enter")
     await expect(img).to_have_count(0)
-    print("In-place Kitty PNG update, pixels and removal OK")
+    print(
+        "Kitty PNG retransmission, move without decode, changed pixels and removal OK"
+    )
 
 
 async def mobile(pg):
@@ -247,7 +308,7 @@ async def mobile(pg):
 
 def png(color):
     out = io.BytesIO()
-    Image.new("RGB", (64, 64), color).save(out, "PNG")
+    Image.new("RGB", (64, 64), color).save(out, "PNG", compress_level=0)
     return base64.b64encode(out.getvalue()).decode()
 
 

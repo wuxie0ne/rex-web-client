@@ -333,7 +333,6 @@ Host lab build
         self.assertEqual(remote["color"], default_color)
         self.assertNotEqual(remote["color"], self.m.rows[local]["color"])
         self.assertEqual(remote["icon"], "remote")
-        bound = self.m.rows[h]
         socket = AsyncMock()
         self.m.clients[h] = {socket}
         for host in (local, h):
@@ -349,8 +348,7 @@ Host lab build
                 ).status,
                 200,
             )
-        self.assertIs(self.m.rows[h], bound)
-        self.assertEqual(bound["alias"], "dev-ts")
+        self.assertEqual(self.m.rows[h]["alias"], "dev-ts")
         socket.close.assert_not_called()
         saved = Machines(self.config, self.state)
         self.assertEqual(saved.rows, self.m.rows)

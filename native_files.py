@@ -8,6 +8,7 @@ import tempfile
 import uuid
 from contextlib import asynccontextmanager
 from urllib.parse import quote
+from weakref import WeakValueDictionary
 
 from aiohttp import ClientError, WSMsgType, web
 
@@ -34,6 +35,7 @@ MESSAGES = {
     "conflict": 409,
 }
 active = set()
+_commit_locks = WeakValueDictionary()
 
 
 def literal(path):
@@ -224,7 +226,18 @@ async def download(request, endpoint, path):
 
 
 async def commit(endpoint, path, name, buf, size, authorized, report=None):
-    async with asyncio.timeout(120), filesystem(endpoint) as (r, ref):
+    # literal() already rejects repeated separators and dot components.
+    # Hold a strong reference while waiting and writing, then let idle locks expire.
+    key = (asyncio.get_running_loop(), endpoint, path)
+    lock = _commit_locks.setdefault(key, asyncio.Lock())
+    async with asyncio.timeout(120), lock:
+        if not authorized():
+            raise PermissionError
+        return await _commit_locked(endpoint, path, name, buf, size, authorized, report)
+
+
+async def _commit_locked(endpoint, path, name, buf, size, authorized, report):
+    async with filesystem(endpoint) as (r, ref):
         try:
             await begin(r, ref, "download", paths=[path])
         except RuntimeError as exc:

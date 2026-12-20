@@ -13,10 +13,9 @@ from machines import REGISTRY, SSH
 from remote_read import validate
 from rexapi import HttpsEndpoint
 
-code = base64.b64encode(
-    Path(__file__).with_name("remote_read.py").read_bytes()
-).decode()
-LOCAL = ("/usr/bin/python3", "-IBS", "-c", base64.b64decode(code).decode())
+script = Path(__file__).with_name("remote_read.py").read_text(encoding="utf-8")
+code = base64.b64encode(script.encode()).decode()
+LOCAL = ("/usr/bin/python3", "-IBS", "-c", script)
 
 
 def command(request):
@@ -124,7 +123,12 @@ async def file_request(request):
                     raise web.HTTPRequestEntityTooLarge(
                         max_size=20000, actual_size=20001
                     )
-                raise ERRORS[meta["error"]]()
+                error = ERRORS[meta["error"]]()
+                if action == "delete":
+                    error.headers["X-Delete-State"] = (
+                        "partial" if meta.get("partial") else "unstarted"
+                    )
+                raise error
             if action != "download":
                 return web.json_response(meta)
             response = web.StreamResponse(
@@ -194,11 +198,7 @@ async def upload(request):
     registry = request.app[REGISTRY]
     host = request.match_info["host"]
     clients = registry.clients.setdefault(host, set())
-    bound = (
-        registry.rows[host]
-        if "url" in registry.rows[host] and not isinstance(cmd, HttpsEndpoint)
-        else None
-    )
+    version = registry.file_versions.get(host, 0)
     clients.add(ws)
     request[STREAM] = ws
 
@@ -208,7 +208,10 @@ async def upload(request):
             and request[AUTHORIZED]()
             and registry.clients.get(host) is clients
             and registry.available(host)
-            and (bound is None or bound is registry.rows.get(host))
+            and (
+                isinstance(cmd, HttpsEndpoint)
+                or version == registry.file_versions.get(host, 0)
+            )
             and target(request) == cmd
         )
 

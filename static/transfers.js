@@ -63,7 +63,7 @@ const transfers = (() => {
     queueMicrotask(pump);
     callback?.(key, j.path);
   }
-  function enqueue(host, path, file, native, callback) {
+  function enqueue(host, path, file, native, callback, expectedSize) {
     const controller = new AbortController();
     const name = path.split("/").pop();
     const row = element("div", "", list);
@@ -101,6 +101,7 @@ const transfers = (() => {
       status,
       rate,
       cancel,
+      expectedSize,
       received: 0,
       parts: [],
     };
@@ -219,25 +220,37 @@ const transfers = (() => {
     j.parts.push(part);
     progress(j, "download", j.received, j.total);
   }
+  // Include completed Blob URLs until the browser has had time to start saving.
+  let blobBytes = 0;
+  function fitsInMemory(size) {
+    const limit = (small.matches ? 16 : 64) * 1024 * 1024;
+    if (!Number.isSafeInteger(size) || size < 0 || size > limit) return false;
+    let used = blobBytes;
+    for (const job of jobs) if (!job.done && !job.file) used += job.total || 0;
+    return used + size <= limit * 2;
+  }
+  function handOff(j, url) {
+    if (j.done) return;
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = j.name;
+    link.click();
+    finish(j, "已交给浏览器");
+  }
   async function localDownload(j) {
-    const res = await fetch(
-      j.base + "files/download?" + new URLSearchParams({ path: j.path }),
-      { signal: j.signal },
-    );
+    const url =
+      j.base + "files/download?" + new URLSearchParams({ path: j.path });
+    if (j.expectedSize != null && !fitsInMemory(j.expectedSize))
+      return handOff(j, url);
+    const res = await fetch(url, { signal: j.signal });
     if (!res.ok) throw res.status;
-    j.total = Number(res.headers.get("Content-Length"));
-    if (j.total > 256 * 1024 * 1024) {
-      // Keep large downloads streaming directly to the browser download manager.
+    // Preview sizes can be stale. Reserve only after checking the actual length.
+    const size = Number(res.headers.get("Content-Length") ?? NaN);
+    if (!fitsInMemory(size)) {
       await res.body.cancel();
-      if (!j.done) {
-        const link = document.createElement("a");
-        link.href = res.url;
-        link.download = j.name;
-        link.click();
-        finish(j, "已交给浏览器");
-      }
-      return;
+      return handOff(j, url);
     }
+    j.total = size;
     progress(j, "download", 0, j.total);
     const reader = res.body.getReader();
     while (true) {
@@ -261,7 +274,12 @@ const transfers = (() => {
         );
         link.download = j.name;
         link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        const size = j.total;
+        blobBytes += size;
+        setTimeout(() => {
+          URL.revokeObjectURL(link.href);
+          blobBytes -= size;
+        }, 60000);
       }
       finish(j, j.file ? "上传完成" : "已下载");
     } catch (code) {
@@ -283,6 +301,9 @@ const transfers = (() => {
   }
   return {
     enqueue,
+    download(host, path, size) {
+      enqueue(host, path, null, false, null, size);
+    },
     get busy() {
       return jobs.some(active);
     },

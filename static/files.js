@@ -85,7 +85,7 @@
       [
         tr("下载文件"),
         "download",
-        () => transfers.enqueue(t.host, t.path, null, false),
+        () => transfers.download(t.host, t.path, t.size),
       ],
     ];
   }
@@ -244,7 +244,7 @@
     link.hidden = !t.loaded;
     link.onclick = (e) => {
       e.preventDefault();
-      transfers.enqueue(t.host, t.path, null, false);
+      transfers.download(t.host, t.path, t.size);
     };
     editor.hidden = !source;
     preview.hidden = !!source;
@@ -285,6 +285,7 @@
       const data = await read("preview", t.path, signal, t.host);
       if (signal.aborted) return;
       t.loaded = true;
+      t.size = data.size;
       const size = () => countLabel(data.size, " 字节");
       t.meta = size;
       if (data.image) {
@@ -536,6 +537,7 @@
       busy(true);
 
       tree.inert = panel.inert = true;
+      let uncertain = deleting && directory;
       try {
         const response = await fetch(
           url(deleting ? "delete" : "rename", child, id),
@@ -545,14 +547,9 @@
             body: JSON.stringify(payload),
           },
         );
-        if (response.status === 401) login();
-        if (
-          deleting &&
-          directory &&
-          !response.ok &&
-          ![401, 412, 422].includes(response.status)
-        )
-          throw Error(tr("删除未完成，部分内容可能已删除，请刷新核对"));
+        if (response.status === 401) return login();
+        if (response.headers.get("X-Delete-State") === "unstarted")
+          uncertain = false;
         if (!response.ok)
           throw Error(
             tr(
@@ -567,6 +564,7 @@
             ),
           );
         const changed = await response.json();
+        uncertain = false;
         for (const t of affected) {
           if (deleting) remove(t);
           else {
@@ -592,6 +590,13 @@
           "check",
           3200,
         );
+      } catch (err) {
+        if (!uncertain) throw err;
+        if (id === host && container.isConnected) {
+          if (container.contains(box)) destination(path, container);
+          expand(container, path);
+        }
+        throw Error(tr("无法确认删除结果，部分内容可能已删除，请核对目录"));
       } finally {
         tree.inert = panel.inert = false;
         busy(false);
@@ -693,7 +698,7 @@
               ],
               ...(directory
                 ? [[tr("复制路径"), "copy", () => copyText(child)]]
-                : fileActions({ path: child, host: id })),
+                : fileActions({ path: child, host: id, size: entry.size })),
               ...entryActions(button, container, entry, path, child, id),
             ]);
           if (directory) {

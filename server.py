@@ -1,13 +1,14 @@
 import argparse
 import asyncio
 import json
+import logging
 import secrets
 import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from aiohttp import ClientError, web
+from aiohttp import ClientError, WSMessageTypeError, web
 
 import activity
 import attachments
@@ -394,7 +395,7 @@ async def collect_inputs(ws, inbox, is_ready):
             await inbox.put(msg)
 
 
-async def bridge(ws, r, h, sid, bid, *, alias=None, allow_images=True, registry=None):
+async def bridge(ws, r, h, sid, bid, *, registry=None):
     try:
         ref = await attach(r, sid, bid)
     except TerminalGone:
@@ -465,7 +466,7 @@ async def bridge(ws, r, h, sid, bid, *, alias=None, allow_images=True, registry=
             if isinstance(msg, bytes):
                 if not writable or pending:
                     return
-                if not allow_images or (registry and not registry.has_files(h)):
+                if registry is None or not registry.has_files(h):
                     await ws.send_json({"type": "imageError"})
                     continue
                 target = await attachments.recipient(r, ref)
@@ -473,7 +474,7 @@ async def bridge(ws, r, h, sid, bid, *, alias=None, allow_images=True, registry=
                     await ws.send_json({"type": "imageError"})
                     continue
                 try:
-                    source = registry.alias(h) if registry else alias
+                    source = registry.alias(h)
                     path = await attachments.store(source, msg)
                 except (ValueError, OSError, SyntaxError):
                     await ws.send_json({"type": "imageError"})
@@ -510,9 +511,10 @@ async def bridge(ws, r, h, sid, bid, *, alias=None, allow_images=True, registry=
                 target, path, source = pending
                 pending = None
                 if (
-                    registry
-                    and (not registry.has_files(h) or registry.alias(h) != source)
-                ) or target != await attachments.recipient(r, ref):
+                    not registry.has_files(h)
+                    or registry.alias(h) != source
+                    or target != await attachments.recipient(r, ref)
+                ):
                     await ws.send_json({"type": "imageError"})
                     continue
                 await r.call(
@@ -544,14 +546,40 @@ async def bridge(ws, r, h, sid, bid, *, alias=None, allow_images=True, registry=
             else:
                 raise ValueError("input")
 
-    tasks = [asyncio.create_task(fn()) for fn in (output, inputs, measure)]
-    tasks.append(asyncio.create_task(collect_inputs(ws, inbox, lambda: ready)))
+    tasks = {asyncio.create_task(fn()): fn.__name__ for fn in (output, inputs, measure)}
+    tasks[asyncio.create_task(collect_inputs(ws, inbox, lambda: ready))] = "receive"
+    # Rex owns the control reader. Observe it, but leave cancellation to Rex.
+    watched = {**tasks, r.reader: "control"}
     try:
-        await asyncio.wait([*tasks, r.reader], return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        for t in tasks:
-            t.cancel()
+        for task in tasks:
+            task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # Several tasks may fail in the same loop turn or during cancellation.
+        for task, operation in watched.items():
+            if task.done() and not task.cancelled() and (exc := task.exception()):
+                log_stream_error(h, operation, exc)
+
+
+def log_stream_error(host, operation, exc):
+    # Exception messages and tracebacks can contain PTY input or file paths.
+    if isinstance(exc, PermissionError):
+        category = "access"
+    elif isinstance(exc, (ClientError, OSError)):
+        category = "transport"
+    elif isinstance(exc, (ValueError, RuntimeError, WSMessageTypeError)):
+        category = "protocol"
+    else:
+        category = "internal"
+    logging.getLogger(__name__).log(
+        logging.ERROR if category == "internal" else logging.WARNING,
+        "%s %s %s %s",
+        host,
+        operation,
+        category,
+        type(exc).__name__,
+    )
 
 
 async def terminal(request):
@@ -580,7 +608,7 @@ async def terminal(request):
     except web.HTTPGone:
         await ws.close(code=4004)
     except REX_ERRORS as exc:
-        print(h, "stream", type(exc).__name__, flush=True)
+        log_stream_error(h, "attach", exc)
     finally:
         clients.discard(ws)
         await ws.close()
@@ -592,6 +620,7 @@ async def assets(request):
     if name in (
         "index.html",
         "app.js",
+        "terminal.js",
         "feedback.js",
         "paint.js",
         "history.js",

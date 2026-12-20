@@ -17,6 +17,12 @@ A separate forced software WebGL run showed 10 distinct color frames. In a diagn
 
 The browser restored 5,000 lines after reloading inside the alternate screen, then exiting it. Separate checks covered same-ID PNG updates and deletion, navigation under incoming output, a 390-pixel touch viewport and persisted limits. Startup and read-only reload checks used isolated home directories with Codex 0.179.0 (default and inline), Pi 1.10.0 and agy 1.6.1. No prompts were submitted.
 
+### Repeated PNGs during scrolling
+
+An isolated Chromium check moved the same 1200 × 700 PNG across nine rows of an alternate screen. Each update included one short line and the full image (350,224 bytes of Kitty commands in 4,096-character chunks). Over 30 updates after three warmups, time from input to the terminal parser through `img.decode()` was 24.9 ms median and 64.4 ms p95 at `66db678`. With payload reuse and compact parser markers it was 4.3 ms median and 7.3 ms p95. These timings exclude transport, the TUI process and final screen presentation. They measure identical retransmissions, not changing animation frames.
+
+`mise run display-test` checks movement without replacing the image URL, changed pixels under the same ID, fragmented input, cursor ordering, sharing and disposal. It does not enforce timing thresholds.
+
 ## Vim and tmux input · 2026-12-20
 
 In a temporary local Rex session, xterm device replies reached Vim as keystrokes during startup. One mode report ended in `y`. Before the fix, typing `iHello World`, pressing Esc and entering `:wq` saved a blank line followed by ` World`. After the fix, the same steps saved `Hello World`. The input filter preserves focus reports and relies on xterm 6's internal `onUserInput` event. Retest it after xterm upgrades.

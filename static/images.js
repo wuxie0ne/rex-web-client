@@ -6,6 +6,54 @@ function terminalImages(term) {
   layer.className = "terminalImages";
   screen.append(layer);
   const images = new Map();
+  // IDs describe placements, not immutable content. Match the complete PNG
+  // payload, including across different IDs, without trusting a short hash.
+  const payloads = new Map();
+  const payloadLimit = 8 << 20;
+  let retained = 0;
+  function unindex(resource) {
+    if (!resource.encoded) return;
+    payloads.delete(resource.encoded);
+    retained -= resource.encoded.length;
+    resource.encoded = null;
+  }
+  function release(resource) {
+    if (!resource || --resource.refs) return;
+    unindex(resource);
+    URL.revokeObjectURL(resource.url);
+  }
+  function pngResource(encoded) {
+    const hit = payloads.get(encoded);
+    if (hit) {
+      payloads.delete(encoded);
+      payloads.set(hit.encoded, hit);
+      return hit;
+    }
+    const bytes = Uint8Array.fromBase64
+      ? Uint8Array.fromBase64(encoded)
+      : Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    if (
+      bytes.length < 24 ||
+      bytes.length > 12 << 20 ||
+      bytes[0] !== 137 ||
+      new TextDecoder().decode(bytes.subarray(1, 8)) !== "PNG\r\n\x1a\n" ||
+      new TextDecoder().decode(bytes.subarray(12, 16)) !== "IHDR"
+    )
+      return;
+    const view = new DataView(bytes.buffer);
+    const pixels = view.getUint32(16) * view.getUint32(20);
+    if (!pixels || pixels > limit) return;
+    const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+    const resource = { url, pixels, refs: 0 };
+    if (encoded.length <= payloadLimit) {
+      while (retained + encoded.length > payloadLimit)
+        unindex(payloads.values().next().value);
+      resource.encoded = encoded;
+      payloads.set(encoded, resource);
+      retained += encoded.length;
+    }
+    return resource;
+  }
   let total = 0,
     parts,
     prefix = 0;
@@ -21,17 +69,17 @@ function terminalImages(term) {
     images.delete(id);
     total -= item.pixels;
     detach(item);
-    if (item.url) URL.revokeObjectURL(item.url);
+    release(item.resource);
   }
   function clear() {
     parts = null;
     for (const id of images.keys()) forget(id);
   }
-  function cache(id, el, pixels, url) {
+  function cache(id, el, pixels, resource) {
     forget(id);
     while (images.size >= 24 || total + pixels > limit)
       forget(images.keys().next().value);
-    images.set(id, { el, pixels, url });
+    images.set(id, { el, pixels, resource });
     total += pixels;
   }
   function paint(item) {
@@ -39,14 +87,20 @@ function terminalImages(term) {
     const line = item.marker?.line ?? item.line;
     const y = line - b.viewportY;
     const el = item.el;
-    el.hidden = b.type !== item.type || y + item.rows <= 0 || y >= term.rows;
-    if (el.hidden) return;
-    Object.assign(el.style, {
-      left: (100 * item.x) / term.cols + "%",
-      top: (100 * y) / term.rows + "%",
-      width: (100 * item.cols) / term.cols + "%",
-      height: (100 * item.rows) / term.rows + "%",
-    });
+    const hidden = b.type !== item.type || y + item.rows <= 0 || y >= term.rows;
+    if (el.hidden !== hidden) el.hidden = hidden;
+    if (hidden) return;
+    if (item.screenCols !== term.cols || item.screenRows !== term.rows) {
+      item.screenCols = term.cols;
+      item.screenRows = term.rows;
+      el.style.left = (100 * item.x) / term.cols + "%";
+      el.style.width = (100 * item.cols) / term.cols + "%";
+      el.style.height = (100 * item.rows) / term.rows + "%";
+    }
+    if (item.paintedY !== y) {
+      item.paintedY = y;
+      el.style.transform = "translateY(" + (100 * y) / item.rows + "%)";
+    }
   }
   function place(
     id,
@@ -57,8 +111,21 @@ function terminalImages(term) {
   ) {
     const item = images.get(id);
     if (!item || !(cols > 0 && cols <= 600 && rows > 0 && rows <= 240)) return;
-    item.marker?.dispose();
     const b = term.buffer.active;
+    if (
+      item.el.parentNode &&
+      item.type === b.type &&
+      !item.marker?.isDisposed &&
+      (item.marker?.line ?? item.line) === b.baseY + y &&
+      item.x === x &&
+      item.cols === cols &&
+      item.rows === rows
+    )
+      return;
+    if (item.x !== x || item.cols !== cols || item.rows !== rows) {
+      item.screenCols = item.paintedY = null;
+    }
+    item.marker?.dispose();
     const marker =
       b.type === "normal" ? term.registerMarker(y - b.cursorY) : null;
     Object.assign(item, {
@@ -72,7 +139,10 @@ function terminalImages(term) {
     if (!item.el.parentNode) layer.append(item.el);
     paint(item);
   }
+  let scrollFrame;
   function draw() {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = null;
     for (const [id, item] of images) {
       if (!item.el.parentNode) continue;
       if (item.marker?.isDisposed) forget(id);
@@ -80,7 +150,9 @@ function terminalImages(term) {
     }
   }
   term.onRender(draw);
-  term.onScroll(draw);
+  term.onScroll(() => {
+    if (images.size) scrollFrame ??= requestAnimationFrame(draw);
+  });
   term.onResize(draw);
   term.buffer.onBufferChange(draw);
   // A full repaint can reuse previously transmitted pixels with a=p.
@@ -129,23 +201,16 @@ function terminalImages(term) {
     if (h.m === "1") return;
     const { h: first, chunks } = parts;
     parts = null;
-    const encoded = chunks.join("");
-    const bytes = Uint8Array.fromBase64
-      ? Uint8Array.fromBase64(encoded)
-      : Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
-    if (
-      bytes.length < 24 ||
-      bytes.length > 12 << 20 ||
-      bytes[0] !== 137 ||
-      new TextDecoder().decode(bytes.subarray(1, 8)) !== "PNG\r\n\x1a\n" ||
-      new TextDecoder().decode(bytes.subarray(12, 16)) !== "IHDR"
-    )
-      return;
-    const view = new DataView(bytes.buffer);
-    const pixels = view.getUint32(16) * view.getUint32(20);
-    if (!pixels || pixels > limit) return;
+    const resource = pngResource(chunks.join(""));
+    if (!resource) return;
+    const { url, pixels } = resource;
     const id = Number(first.i || 0);
     const previous = images.get(id);
+    if (previous?.resource === resource) {
+      place(id, +first.c, +first.r);
+      return;
+    }
+    resource.refs++;
     const b = term.buffer.active;
     // For repeated frames at the same placement let the browser keep the
     // decoded pixels until the next PNG loads. Never reuse across screens.
@@ -160,31 +225,64 @@ function terminalImages(term) {
       previous.pixels === pixels;
     const img = reuse ? previous.el : new Image();
     img.alt = tr("终端图片");
-    const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     img.onerror = () => {
-      if (images.get(id)?.url === url) forget(id);
+      if (images.get(id)?.resource === resource) forget(id);
     };
     img.src = url;
     if (reuse) {
-      URL.revokeObjectURL(previous.url);
-      previous.url = url;
+      release(previous.resource);
+      previous.resource = resource;
       return;
     }
-    cache(id, img, pixels, url);
+    cache(id, img, pixels, resource);
     place(id, +first.c, +first.r);
   }
   // xterm.js 6 exposes OSC callbacks but no APC callback. Convert only
   // ESC _ G into a private OSC so the parser supplies exact cursor ordering.
   const apc = [27, 95, 71],
-    osc = new TextEncoder().encode("\x1b]98351;");
+    encoder = new TextEncoder(),
+    decoder = new TextDecoder("utf-8", { ignoreBOM: true }),
+    osc = encoder.encode("\x1b]98351;");
+  // Keep large, complete ASCII payloads out of xterm's character parser.
+  // The OSC placeholder stays at the exact cursor position. Its random
+  // namespace is private to this terminal and references live for one write.
+  const token =
+    "!" + crypto.getRandomValues(new Uint32Array(4)).join("-") + ":";
+  const packets = [];
   term.parser.registerOscHandler(98351, (data) => {
     try {
-      packet(data);
+      if (data.startsWith(token)) {
+        const key = Number(data.slice(token.length));
+        data = packets[key];
+        packets[key] = null;
+      }
+      if (data) packet(data);
     } catch {
       parts = null;
     }
     return true;
   });
+  function compact(bytes, start) {
+    const end = bytes.indexOf(27, start);
+    // Forward incomplete packets unchanged. The xterm OSC parser handles
+    // fragmentation and cancellation, including a split terminator.
+    if (end - start < 512 || end - start > 65536 || bytes[end + 1] !== 92)
+      return;
+    const payload = decoder.decode(bytes.subarray(start, end));
+    if (!/^[A-Za-z0-9=,]{1,256};[A-Za-z0-9+/=]+$/.test(payload)) return;
+    const marker = encoder.encode(token + packets.length);
+    packets.push(payload);
+    return { end, marker };
+  }
+  async function write(bytes) {
+    try {
+      const data = convert(bytes);
+      if (data.length)
+        await new Promise((resolve) => term.write(data, resolve));
+    } finally {
+      packets.length = 0;
+    }
+  }
   function convert(bytes) {
     if (prefix) {
       const joined = new Uint8Array(prefix + bytes.length);
@@ -194,6 +292,7 @@ function terminalImages(term) {
       prefix = 0;
     }
     const hits = [];
+    let savings = 0;
     for (let i = bytes.indexOf(27); i !== -1; i = bytes.indexOf(27, i + 1)) {
       if (i + 1 === bytes.length) {
         prefix = 1;
@@ -204,21 +303,30 @@ function terminalImages(term) {
         prefix = 2;
         break;
       }
-      if (bytes[i + 2] === 71) hits.push(i);
+      if (bytes[i + 2] === 71) {
+        const short = compact(bytes, i + 3);
+        if (short) savings += short.end - i - 3 - short.marker.length;
+        hits.push({ i, short });
+      }
     }
     if (prefix) bytes = bytes.subarray(0, bytes.length - prefix);
     if (!hits.length) return bytes;
     const result = new Uint8Array(
-      bytes.length + hits.length * (osc.length - 3),
+      bytes.length + hits.length * (osc.length - 3) - savings,
     );
     let src = 0,
       dst = 0;
-    for (const i of hits) {
+    for (const { i, short } of hits) {
       result.set(bytes.subarray(src, i), dst);
       dst += i - src;
       result.set(osc, dst);
       dst += osc.length;
       src = i + 3;
+      if (short) {
+        result.set(short.marker, dst);
+        dst += short.marker.length;
+        src = short.end;
+      }
     }
     result.set(bytes.subarray(src), dst);
     return result;
@@ -258,7 +366,14 @@ function terminalImages(term) {
       /* Ignore optional records not understood by this client. */
     }
   }
-  return { convert, restoreImages, dispose: clear };
+  return {
+    write,
+    restoreImages,
+    dispose() {
+      cancelAnimationFrame(scrollFrame);
+      clear();
+    },
+  };
 }
 
 // After the pinned Ghostty decoder has validated the snapshot, extract the

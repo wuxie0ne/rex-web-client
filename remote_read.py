@@ -195,6 +195,10 @@ def save(root, path, base, text):
         )
 
 
+class DeleteInterrupted(OSError):
+    """A recursive removal started, so earlier entries may already be gone."""
+
+
 def remove_entry(parent, name, st):
     if not stat.S_ISDIR(st.st_mode):
         # unlink removes a nested symlink itself, never its target.
@@ -238,7 +242,14 @@ def mutate(root, action, path, expected, name):
     if identity(st) != expected:
         raise OSError(errno.ESTALE, "entry changed")
     if action == "delete":
-        remove_entry(parent, source, st)
+        try:
+            remove_entry(parent, source, st)
+        except OSError as exc:
+            if stat.S_ISDIR(st.st_mode):
+                raise DeleteInterrupted(
+                    exc.errno, "recursive removal interrupted"
+                ) from exc
+            raise
         send({"done": True, "path": absolute})
         return
     validate(name)
@@ -376,4 +387,4 @@ if __name__ == "__main__":
             code = 422
         if e.errno in (errno.ENOSYS, errno.EINVAL):
             code = 503
-        send({"error": code})
+        send({"error": code, "partial": isinstance(e, DeleteInterrupted)})

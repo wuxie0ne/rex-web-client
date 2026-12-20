@@ -124,6 +124,25 @@ async def browse(browser):
                 await expect(dialog).to_contain_text(str(base / "renamed"))
                 await dialog.get_by_text("Cancel").click()
                 assert (base / "renamed/child").is_dir()
+
+                async def interrupted(route):
+                    (base / "refreshed").touch()
+                    await route.fulfill(
+                        status=412, headers={"X-Delete-State": "partial"}
+                    )
+
+                async def network_loss(route):
+                    await route.abort()
+
+                for failure in (interrupted, network_loss):
+                    await pg.route("**/files/delete?*", failure, times=1)
+                    await action("renamed", "Delete…")
+                    await dialog.get_by_text("Delete permanently").click()
+                    await expect(pg.locator("#result")).to_contain_text(
+                        "may have been deleted"
+                    )
+                    await tree.get_by_text("refreshed", exact=True).wait_for()
+                assert (base / "renamed/child").is_dir()
                 await action("renamed", "Delete…")
                 await expect(dialog).to_contain_text("all its contents")
                 await expect(dialog.get_by_text("Cancel")).to_be_focused()
@@ -175,6 +194,32 @@ async def browse(browser):
                     assert (
                         await (await event.value).path()
                     ).read_bytes() == path.read_bytes()
+                    # Intercept the handoff, without creating large fixtures.
+                    assert await pg.evaluate("""async () => {
+                        const links = [], requests = [];
+                        const click = HTMLAnchorElement.prototype.click, fetch = window.fetch;
+                        try {
+                            HTMLAnchorElement.prototype.click = function(){ links.push(this.download); };
+                            window.fetch = async (url, opts) => {
+                                requests.push(url);
+                                return new Response(new ReadableStream({
+                                    start(controller) {
+                                        opts.signal.addEventListener("abort", () => controller.close());
+                                    },
+                                }), {headers:{"Content-Length": 12 << 20}});
+                            };
+                            transfers.download("local", "/large", 17 << 20);
+                            for (const path of ["/first","/second","/third"]) {
+                                transfers.download("local", path, 12 << 20);
+                                await new Promise(resolve=>setTimeout(resolve,0));
+                            }
+                            return [links, requests.length];
+                        } finally {
+                            HTMLAnchorElement.prototype.click = click;
+                            window.fetch = fetch;
+                            transfers.reset();
+                        }
+                    }""") == [["large", "third"], 2]
                     await pg.click("#fileBack")
                     await pg.click("#rootTarget")
                     await expect(target).to_have_value(tmp)

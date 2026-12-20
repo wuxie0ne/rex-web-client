@@ -53,6 +53,41 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 nf.check_archive(buf, "a", 0)
 
+    async def test_same_destination_waits_through_commit(self):
+        started, release = asyncio.Event(), asyncio.Event()
+        checks = []
+
+        async def begin(r, ref, action, **data):
+            if action == "download":
+                checks.append(data["paths"][0])
+                if len(checks) == 1:
+                    raise RuntimeError("not_found")
+
+        async def finish(ws):
+            started.set()
+            await release.wait()
+
+        def send(path):
+            return nf.commit("endpoint", path, "a", io.BytesIO(), 0, lambda: True)
+
+        with (
+            patch.object(nf, "filesystem") as fs,
+            patch.object(nf, "begin", begin),
+            patch.object(nf, "channel"),
+            patch.object(nf, "finish", finish),
+        ):
+            fs.return_value.__aenter__.return_value = (None, None)
+            async with asyncio.timeout(2), asyncio.TaskGroup() as group:
+                first = group.create_task(send("~/a"))
+                await started.wait()
+                second = group.create_task(send("~/a"))
+                await asyncio.sleep(0)
+                await send("/tmp/a")
+                self.assertEqual(checks, ["~/a", "/tmp/a"])
+                release.set()
+            self.assertEqual(first.result(), {"done": True})
+            self.assertEqual(second.result(), {"error": 409})
+
     async def test_abort_and_revoke_before_commit(self):
         header = {"action": "upload", "path": "~/f", "size": 3}
         for final in ("cancel", "commit", ""):

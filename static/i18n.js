@@ -111,8 +111,8 @@ const messages = {
   "目标已变化，请刷新后重试": "Entry changed. Refresh and try again",
   "遇到挂载点，已停止删除，请刷新核对":
     "Stopped at a mount point. Refresh to check what was removed.",
-  "删除未完成，部分内容可能已删除，请刷新核对":
-    "Deletion incomplete. Some entries may have been deleted. Refresh to check.",
+  "无法确认删除结果，部分内容可能已删除，请核对目录":
+    "Deletion could not be confirmed. Some entries may have been deleted. Check the folder.",
   "此目录及其全部内容将被永久删除，无法撤销。":
     "This folder and all its contents will be permanently deleted. This cannot be undone.",
   "此文件将被永久删除，无法撤销。":

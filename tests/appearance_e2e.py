@@ -18,6 +18,7 @@ async def exercise(browser, state):
     config = {"ssh_targets": ["lab"], "labels": {"local": "Desktop"}}
     registry = Machines(config, state)
     errors = []
+    lists = []
 
     async def route(request):
         path = urlsplit(request.request.url).path
@@ -29,6 +30,9 @@ async def exercise(browser, state):
             await request.fulfill(json=data)
         elif path == "/api/auth":
             await request.fulfill(json={})
+        elif path.endswith("/sessions"):
+            lists.append(path)
+            await request.fulfill(status=503)
         elif path.startswith("/api/"):
             await request.fulfill(status=404)
         elif path == "/favicon.ico":
@@ -69,13 +73,42 @@ async def exercise(browser, state):
         pg.set_default_timeout(5000)
         await pg.route("**/*", route)
         await pg.route_web_socket("**/*", socket)
+        await pg.add_init_script("""
+            sessionStorage.recent = innerWidth > 500 ? "[" : '[null,{"host":"local"}]';
+            sessionStorage.pane = innerWidth > 500 ? '{"host":"local"}' : "bad";
+            localStorage.rexAppearance = innerWidth > 500
+              ? '{"obsolete":1,"family":{},"fontSize":999,"theme":"dark"}' : "{";
+        """)
         await pg.goto("https://workspace.test/")
         await expect(pg.locator("#local .tile")).to_be_visible()
+        assert await pg.evaluate(
+            "prefs.fontSize === 15 && !active.target && !recent.length"
+        )
+        assert await pg.evaluate("prefs.theme") == ("dark" if width > 500 else "system")
         return pg
 
     pg = await open_page(1366)
     await pg.click("#local .tile")
     await expect(pg.locator(".paneGlyph")).to_have_attribute("data-badge", "slate-host")
+    await pg.evaluate("active.socket.close()")
+    await pg.wait_for_function("active.socket.readyState === 3")
+    await pg.evaluate("window.dispatchEvent(new Event('online'))")
+    await pg.wait_for_function("active.generation === 2", timeout=1000)
+    assert not lists, "a pane disconnect should not refresh a healthy activity feed"
+    await pg.evaluate("""() => {
+      const delays = [];
+      const original = window.setTimeout;
+      try {
+        window.setTimeout = (_, ms) => delays.push(ms);
+        for (const attempt of [0,1,2,10]) {
+          const cancel = scheduleReconnect(attempt, () => {throw Error("stale retry")});
+          cancel();
+        }
+      } finally { window.setTimeout = original; }
+      window.dispatchEvent(new Event("online"));
+      if (!(delays[0] < delays[1] && delays[1] < delays[2] && delays[3] <= 30000))
+        throw Error("unexpected retry schedule");
+    }""")
     await pg.click("#machineOpen")
     assert await pg.evaluate("Object.keys(hostColors)") == list(COLORS)
     assert await pg.evaluate("Object.keys(hostIcons)") == list(ICONS)

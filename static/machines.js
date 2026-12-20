@@ -66,6 +66,16 @@ async function syncFleet(force = false) {
   if (n === requestNumber && (force || data.revision !== fleet.revision))
     setFleet(data);
 }
+let disconnectedFleet;
+function refreshDisconnectedFleet() {
+  disconnectedFleet ??= syncFleet()
+    .catch(() => {
+      // The periodic overview poll also retries the registry after network loss.
+    })
+    .finally(() => {
+      disconnectedFleet = null;
+    });
+}
 function report(text, bad = false) {
   notice.textContent = text;
   notice.classList.toggle("off", bad);

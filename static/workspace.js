@@ -82,7 +82,40 @@ const defaults = {
   leading: 1.2,
   autoFit: true,
 };
-let prefs = { ...defaults, ...JSON.parse(localStorage.rexAppearance || "{}") };
+function storedJSON(raw) {
+  try {
+    return JSON.parse(raw ?? "null");
+  } catch {
+    return null;
+  }
+}
+function validTarget(t) {
+  return (
+    t &&
+    ["host", "session_id", "block_id"].every(
+      (key) => typeof t[key] === "string" && t[key].length > 0,
+    ) &&
+    (t.label == null || typeof t.label === "string")
+  );
+}
+for (let i = 11; i <= 24; i++) $("#fontSize").add(new Option(i + " px", i));
+for (let i = 10; i <= 16; i++)
+  $("#leading").add(new Option((i / 10).toFixed(1), i / 10));
+function loadPreferences() {
+  const saved = storedJSON(localStorage.rexAppearance);
+  const result = { ...defaults };
+  for (const key of Object.keys(defaults)) {
+    const value = saved?.[key];
+    if (typeof value !== typeof defaults[key]) continue;
+    if (
+      key === "autoFit" ||
+      [...$("#" + key).options].some((o) => o.value === String(value))
+    )
+      result[key] = value;
+  }
+  return result;
+}
+let prefs = loadPreferences();
 function appearance() {
   const night =
     prefs.theme === "dark" || (prefs.theme === "system" && dark.matches);
@@ -151,9 +184,6 @@ function applyPrefs() {
   for (const p of panels) p.style();
   window.syncFiles?.();
 }
-for (let i = 11; i <= 24; i++) $("#fontSize").add(new Option(i + " px", i));
-for (let i = 10; i <= 16; i++)
-  $("#leading").add(new Option((i / 10).toFixed(1), i / 10));
 for (const k in defaults)
   $("#" + k).onchange = (e) => {
     const el = e.target;
@@ -267,26 +297,14 @@ function saveLayout() {
 }
 function restoreLayout() {
   if (small.matches) return false;
-  let layout;
-  try {
-    layout = JSON.parse(
-      sessionStorage.layout || localStorage.rexLayout || "null",
-    );
-  } catch {
-    return false;
-  }
+  const layout =
+    storedJSON(sessionStorage.layout) ?? storedJSON(localStorage.rexLayout);
   let leaves = 0;
   function valid(node, depth = 0) {
     if (!node || depth > 3 || typeof node !== "object") return false;
     if (!node.children) {
       const t = node.target;
-      return (
-        ++leaves <= 4 &&
-        (!t ||
-          ["host", "session_id", "block_id"].every(
-            (k) => typeof t[k] === "string",
-          ))
-      );
+      return ++leaves <= 4 && (!t || validTarget(t));
     }
     return (
       ["horizontal", "vertical"].includes(node.direction) &&
