@@ -593,6 +593,7 @@ async def assets(request):
         "index.html",
         "app.js",
         "feedback.js",
+        "paint.js",
         "workspace.js",
         "i18n.js",
         "sessions.js",

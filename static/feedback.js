@@ -1,6 +1,7 @@
 // Measure on the attached control connection, independently of terminal writes.
 function paneFeedback(term, ws, badge) {
   const cursor = cursorGlide(term);
+  const stopPaint = terminalPaint(term);
   let started = false,
     visible = false,
     seq = 0,
@@ -63,6 +64,7 @@ function paneFeedback(term, ws, badge) {
       observer.disconnect();
       document.removeEventListener("visibilitychange", configure);
       configure();
+      stopPaint?.();
       cursor.dispose();
     },
   };

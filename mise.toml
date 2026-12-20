@@ -83,3 +83,6 @@ run = "python -m tests.password_e2e"
 
 [tasks.tui-test]
 run = "python -m tests.tui_e2e"
+
+[tasks.display-test]
+run = "python -m tests.display_e2e"

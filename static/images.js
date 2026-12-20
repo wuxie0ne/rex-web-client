@@ -69,7 +69,7 @@ function terminalImages(term) {
       line: b.baseY + y,
       type: b.type,
     });
-    layer.append(item.el);
+    if (!item.el.parentNode) layer.append(item.el);
     paint(item);
   }
   function draw() {
@@ -129,26 +129,47 @@ function terminalImages(term) {
     if (h.m === "1") return;
     const { h: first, chunks } = parts;
     parts = null;
-    const raw = atob(chunks.join(""));
+    const encoded = chunks.join("");
+    const bytes = Uint8Array.fromBase64
+      ? Uint8Array.fromBase64(encoded)
+      : Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
     if (
-      raw.length < 24 ||
-      !raw.startsWith("\x89PNG\r\n\x1a\n") ||
-      raw.slice(12, 16) !== "IHDR"
+      bytes.length < 24 ||
+      bytes.length > 12 << 20 ||
+      bytes[0] !== 137 ||
+      new TextDecoder().decode(bytes.subarray(1, 8)) !== "PNG\r\n\x1a\n" ||
+      new TextDecoder().decode(bytes.subarray(12, 16)) !== "IHDR"
     )
       return;
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
     const view = new DataView(bytes.buffer);
     const pixels = view.getUint32(16) * view.getUint32(20);
     if (!pixels || pixels > limit) return;
     const id = Number(first.i || 0);
-    const img = new Image();
+    const previous = images.get(id);
+    const b = term.buffer.active;
+    // For repeated frames at the same placement let the browser keep the
+    // decoded pixels until the next PNG loads. Never reuse across screens.
+    const reuse =
+      previous?.el instanceof HTMLImageElement &&
+      previous.el.parentNode === layer &&
+      previous.type === b.type &&
+      previous.x === b.cursorX &&
+      (previous.marker?.line ?? previous.line) === b.baseY + b.cursorY &&
+      previous.cols === +first.c &&
+      previous.rows === +first.r &&
+      previous.pixels === pixels;
+    const img = reuse ? previous.el : new Image();
     img.alt = tr("终端图片");
     const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     img.onerror = () => {
-      if (images.get(id)?.el === img) forget(id);
+      if (images.get(id)?.url === url) forget(id);
     };
     img.src = url;
+    if (reuse) {
+      URL.revokeObjectURL(previous.url);
+      previous.url = url;
+      return;
+    }
     cache(id, img, pixels, url);
     place(id, +first.c, +first.r);
   }
