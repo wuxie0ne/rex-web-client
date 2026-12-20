@@ -1,0 +1,1355 @@
+(() => {
+  const tree = $("#fileTree"),
+    picker = $("#fileHost"),
+    dock = $("#fileDock"),
+    panel = $("#filesDialog"),
+    editor = $("#editor"),
+    preview = $("#preview"),
+    link = $("#download"),
+    info = $("#fileInfo");
+  const tabs = [];
+  const listings = new WeakMap();
+  let host,
+    shown = false,
+    reading = false,
+    full = false,
+    tab,
+    lastPane;
+  const dirty = (t) =>
+    t.cm &&
+    t.cm.view.state.doc !== t.initial &&
+    !t.cm.view.state.doc.eq(t.initial);
+  function canDrop(t) {
+    return (
+      !t.saving &&
+      (!dirty(t) ||
+        confirm(
+          tr("放弃 ") +
+            displayHost(t.host) +
+            " · " +
+            t.path +
+            tr(" 的未保存修改？"),
+        ))
+    );
+  }
+  const edited = () => tabs.some((t) => dirty(t) || t.saving);
+  window.hasFileWork = () => edited() || !!active || transfers.busy;
+  window.addEventListener("beforeunload", (e) => {
+    if (window.hasFileWork() && !window.rexSigningOut) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
+  function url(action, path, machine = host) {
+    return (
+      "/api/" +
+      machine +
+      "/files/" +
+      action +
+      "?" +
+      new URLSearchParams({ path })
+    );
+  }
+  async function read(action, path, signal, machine = host) {
+    const res = await fetch(url(action, path, machine), { signal });
+    if (res.status === 401) login();
+    if (!res.ok)
+      throw Error(
+        {
+          403: tr("不允许访问此路径"),
+          404: tr("文件已移动或删除"),
+          413: tr("此目录条目过多"),
+          429: tr("请求较多，请稍后重试"),
+        }[res.status] || tr("读取失败，请重试"),
+      );
+    return res.json();
+  }
+  function highlightFile() {
+    for (const el of tree.querySelectorAll("[data-path]"))
+      el.classList.toggle(
+        "active",
+        reading && tab?.host === host && el.dataset.path === tab.path,
+      );
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!active) notifyFile(tr("已复制"), "check", 1400);
+    } catch {
+      notifyFile(tr("无法写入剪贴板，请检查浏览器权限"));
+    }
+  }
+  function fileActions(t) {
+    return [
+      [tr("复制路径"), "copy", () => copyText(t.path)],
+      [
+        tr("下载文件"),
+        "download",
+        () => transfers.enqueue(t.host, t.path, null, false),
+      ],
+    ];
+  }
+  contextActions($(".reader"), () => {
+    const t = tab;
+    if (!t) return;
+    const view = !t.rendered && t.cm?.view;
+    const state = view?.state;
+    const selected = view
+      ? state.sliceDoc(state.selection.main.from, state.selection.main.to)
+      : getSelection().toString();
+    const editable = t.editing && !t.saving && view;
+    return [
+      [tr("复制"), "copy", selected && (() => copyText(selected))],
+      editable && [
+        tr("粘贴"),
+        "document",
+        async () => {
+          try {
+            const text = await navigator.clipboard.readText();
+            if (
+              !text ||
+              tab !== t ||
+              t.cm?.view !== view ||
+              view.state.doc !== state.doc ||
+              !view.state.selection.eq(state.selection) ||
+              !t.editing ||
+              t.saving
+            )
+              return;
+            view.dispatch(state.replaceSelection(text));
+            view.focus();
+          } catch {
+            info.textContent = tr("无法读取剪贴板，请使用系统粘贴");
+          }
+        },
+      ],
+      view && [
+        tr("全选"),
+        "rows",
+        () => {
+          view.focus();
+          view.dispatch({
+            selection: { anchor: 0, head: view.state.doc.length },
+          });
+        },
+      ],
+      view && [tr("查找"), "search", () => t.cm.search()],
+      null,
+      t.version &&
+        !t.editing && [
+          tr("编辑文件"),
+          "pencil",
+          () => tab === t && $("#edit").click(),
+        ],
+      editable && [tr("保存文件"), "document", () => tab === t && saveFile(t)],
+      ...fileActions(t),
+      null,
+      [tr("关闭标签"), "x", () => remove(t)],
+    ];
+  });
+  function drawTabs() {
+    const bar = $("#fileTabs");
+    bar.replaceChildren();
+    for (const t of tabs) {
+      const wrap = element("div", "", bar);
+      wrap.className = "fileTab";
+      wrap.classList.toggle("selected", t === tab);
+      const open = element("button", "", wrap);
+      icon(open, "document");
+      element(
+        "span",
+        displayHost(t.host) + " · " + t.path.split("/").pop(),
+        open,
+      );
+      open.title = displayHost(t.host) + " · " + t.path;
+      open.onclick = () => activate(t);
+      const close = element("button", "", wrap);
+      close.title = tr("关闭 ") + t.path;
+      icon(close, "x");
+      close.onclick = () => remove(t);
+      contextActions(wrap, () => [
+        ...fileActions(t),
+        null,
+        [tr("关闭标签"), "x", close.onclick],
+      ]);
+      t.label = wrap;
+      wrap.classList.toggle("dirty", !!dirty(t));
+    }
+    tab?.label.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function release(t) {
+    t.controller?.abort();
+    if (t.imageURL) URL.revokeObjectURL(t.imageURL);
+    t.cm?.destroy();
+  }
+  function remove(t) {
+    if (!canDrop(t)) return;
+    const idx = tabs.indexOf(t);
+    tabs.splice(idx, 1);
+    release(t);
+    if (tab === t) activate(tabs[Math.min(idx, tabs.length - 1)]);
+    else drawTabs();
+  }
+  function status(t) {
+    t.label?.classList.toggle("dirty", !!dirty(t));
+    if (t !== tab) return;
+    info.textContent = t.note
+      ? tr(t.note) + (t.note === "已保存 · " ? t.path : "")
+      : t.meta?.() || tr("读取中…");
+    $("#cursorInfo").textContent = "";
+    if (t.cm) {
+      const state = t.cm.view.state,
+        pos = state.selection.main.head,
+        line = state.doc.lineAt(pos);
+      if (!t.rendered)
+        $("#cursorInfo").textContent =
+          tr("行 ") + line.number + tr("  列 ") + (pos - line.from + 1);
+      if (!t.note)
+        info.textContent =
+          t.cm.language +
+          " · " +
+          countLabel(state.doc.lines, " 行") +
+          " · " +
+          (t.truncated ? tr("仅前 128 KiB") : "UTF-8") +
+          " · " +
+          (dirty(t)
+            ? tr("未保存")
+            : t.editing
+              ? tr("编辑中")
+              : t.version
+                ? tr("可编辑")
+                : tr("只读"));
+    }
+  }
+  function show(t) {
+    if (t !== tab || !t) return;
+    const md = t.md && t.cm;
+    const source = t.cm && !t.rendered;
+    $("#fileName").textContent = t.path;
+    $("#fileName").title = t.path;
+    $("#fileOrigin").textContent = displayHost(t.host);
+    $("#reloadFile").disabled = !!t.saving;
+    $("#findFile").hidden = $("#lineWrap").hidden = !source;
+    $("#lineWrap").classList.toggle("selected", !!t.wrap);
+    $("#edit").hidden = !t.version || !!t.editing;
+    $("#save").hidden = $("#discard").hidden = !t.editing;
+    $("#save").disabled = $("#discard").disabled = !!t.saving;
+    $("#mdToggle").hidden = !md;
+    $("#sourceMode").classList.toggle("selected", !t.rendered);
+    $("#renderMode").classList.toggle("selected", !!t.rendered);
+    $("#conflict").hidden = !t.conflict;
+    $("#diskText").textContent = t.conflict?.text ?? "";
+    $("#adopt").hidden = !t.conflict?.version;
+    link.href = url("download", t.path, t.host);
+    link.hidden = !t.loaded;
+    link.onclick = (e) => {
+      e.preventDefault();
+      transfers.enqueue(t.host, t.path, null, false);
+    };
+    editor.hidden = !source;
+    preview.hidden = !!source;
+    if (editor.firstChild !== t.node) editor.replaceChildren(t.node);
+    if (t.cm) {
+      t.cm.access(!t.editing || !!t.saving);
+      t.cm.view.requestMeasure();
+    }
+    preview.classList.toggle("markdown", !!t.rendered);
+    if (preview.firstChild !== t.content) preview.replaceChildren(t.content);
+    if (md && t.rendered && t.renderDoc !== t.cm.view.state.doc) {
+      t.lib.render(t.content, t.cm.text(), t.path, (path) =>
+        select(path, t.host),
+      );
+      t.renderDoc = t.cm.view.state.doc;
+    }
+    preview.scrollTop = t.scroll || 0;
+    status(t);
+  }
+  function activate(t) {
+    if (tab) tab.scroll = preview.scrollTop;
+    tab = t;
+    reading = !!t;
+    if (!reading) full = false;
+    syncFiles();
+    drawTabs();
+    if (!t) {
+      editor.replaceChildren();
+      preview.replaceChildren();
+      return;
+    }
+    show(t);
+  }
+  async function load(t) {
+    const controller = (t.controller = new AbortController()),
+      signal = controller.signal;
+    try {
+      const data = await read("preview", t.path, signal, t.host);
+      if (signal.aborted) return;
+      t.loaded = true;
+      const size = () => countLabel(data.size, " 字节");
+      t.meta = size;
+      if (data.image) {
+        if (data.size > 12 << 20) throw Error(tr("超过 12 MiB，请下载查看"));
+        t.note = "正在加载图片…";
+        show(t);
+        const response = await fetch(url("download", t.path, t.host), {
+          signal,
+        });
+        if (
+          !response.ok ||
+          Number(response.headers.get("Content-Length")) !== data.size
+        )
+          throw Error(tr("图片已变化或无法读取，请刷新"));
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        const img = new Image();
+        img.alt = t.path;
+        img.src = t.imageURL = URL.createObjectURL(
+          blob.slice(0, blob.size, data.image),
+        );
+        await img.decode();
+        if (signal.aborted) return;
+        t.note = "";
+        t.meta = () =>
+          size() +
+          " · " +
+          img.naturalWidth +
+          " × " +
+          img.naturalHeight +
+          tr(" · 点击切换原图");
+        img.onclick = () => img.classList.toggle("actual");
+        t.content.append(img);
+      } else if (data.text === null)
+        t.meta = () => size() + tr(" · 二进制或非 UTF-8，请下载查看");
+      else {
+        const lib = await import("/editor.bundle.js");
+        if (signal.aborted) return;
+        t.lib = lib;
+        t.cm = lib.create(
+          t.node,
+          t.path,
+          data.text,
+          (change) => {
+            if (change && !t.conflict) t.note = "";
+            status(t);
+          },
+          () => saveFile(t),
+        );
+        t.initial = t.cm.view.state.doc;
+        t.md = t.cm.language === "Markdown";
+        t.rendered = t.md;
+        t.truncated = data.truncated;
+        t.eol =
+          data.text.includes("\r\n") &&
+          !data.text.replaceAll("\r\n", "").includes("\n")
+            ? "\r\n"
+            : "\n";
+        t.version = data.version;
+        t.cm.dark(document.documentElement.dataset.theme === "dark");
+      }
+    } catch (e) {
+      if (signal.aborted) return;
+      t.note = e.message || tr("无法预览文件");
+    }
+    show(t);
+  }
+  function select(path, hostId = host) {
+    const existing = tabs.find((t) => t.host === hostId && t.path === path);
+    if (existing) return activate(existing);
+    if (tabs.length >= 10) {
+      const spare = tabs.find((t) => t !== tab && !t.editing && !t.saving);
+      if (!spare) {
+        notifyFile(tr("请先关闭一个文件标签"));
+        return;
+      }
+      remove(spare);
+    }
+    const t = {
+      host: hostId,
+      path,
+      node: document.createElement("div"),
+      content: document.createElement("div"),
+    };
+    tabs.push(t);
+    activate(t);
+    load(t);
+  }
+  function reloadFile() {
+    if (!canDrop(tab)) return;
+    const { host, path } = tab;
+    release(tab);
+    const t = {
+      host,
+      path,
+      node: document.createElement("div"),
+      content: document.createElement("div"),
+    };
+    tabs[tabs.indexOf(tab)] = t;
+    activate(t);
+    load(t);
+  }
+  window.revalidateDrafts = async () => {
+    for (const t of tabs.filter(dirty)) {
+      const base = t.version;
+      if (!machine(t.host)?.files) continue;
+      try {
+        const disk = await read("preview", t.path, undefined, t.host);
+        if (
+          !tabs.includes(t) ||
+          t.version !== base ||
+          !dirty(t) ||
+          disk.version === base
+        )
+          continue;
+        t.note = "保存冲突 · 文件已变化，未覆盖，草稿已保留";
+        t.conflict = {
+          text: disk.text ?? tr("无法读取文本版本"),
+          version: disk.version,
+        };
+      } catch {
+        if (t.version !== base || !dirty(t)) continue;
+        t.conflict = { text: tr("磁盘文件已移动、删除或不可读") };
+      }
+      show(t);
+    }
+  };
+  async function saveFile(t) {
+    if (!t?.editing || !machine(t.host)?.files || t.saving || !t.version)
+      return;
+    const text = t.cm.text().replaceAll("\n", t.eol);
+    if (new TextEncoder().encode(text).length > 131072) {
+      t.note = "超过 128 KiB，草稿已保留";
+      status(t);
+      return;
+    }
+    t.saving = true;
+    t.note = "保存中…";
+    show(t);
+    try {
+      const res = await fetch(url("save", t.path, t.host), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ base: t.version, text }),
+      });
+      if (res.status === 401) login();
+      if (res.status === 409) {
+        t.note = "保存冲突 · 文件已变化，未覆盖，草稿已保留";
+        t.conflict = { text: tr("正在读取磁盘版本…") };
+        show(t);
+        try {
+          const disk = await read("preview", t.path, undefined, t.host);
+          t.conflict = {
+            text: disk.text ?? tr("无法读取文本版本"),
+            version: disk.version,
+          };
+        } catch {
+          t.conflict = { text: tr("磁盘文件已移动、删除或不可读") };
+        }
+      } else {
+        if (!res.ok) throw Error();
+        const saved = await res.json();
+        t.version = saved.version;
+        if (t.host === host) {
+          for (const body of tree.querySelectorAll("[data-listing]")) {
+            const listing = listings.get(body);
+            if (listing?.path === parent(t.path)) {
+              const entry = listing.items.find(
+                (e) => join(listing.path, e.name) === t.path,
+              );
+              if (entry) entry.identity = saved.identity;
+            }
+          }
+          for (const el of tree.querySelectorAll("[data-path]"))
+            if (el.dataset.path === t.path)
+              el.dataset.identity = saved.identity;
+        }
+        t.initial = t.cm.view.state.doc;
+        t.conflict = null;
+        t.note = "已保存 · ";
+      }
+    } catch {
+      t.note = "保存未确认，草稿已保留，请核对磁盘版本";
+    } finally {
+      t.saving = false;
+      show(t);
+    }
+  }
+  $("#adopt").onclick = () => {
+    if (!tab.conflict?.version) return;
+    tab.version = tab.conflict.version;
+    tab.conflict = null;
+    tab.note = "已更新比较基准，核对后再保存";
+    show(tab);
+  };
+  $("#save").onclick = () => saveFile(tab);
+  $("#edit").onclick = () => {
+    tab.editing = true;
+    tab.rendered = false;
+    show(tab);
+    tab.cm.view.focus();
+  };
+  $("#discard").onclick = $("#reloadFile").onclick = reloadFile;
+  $("#sourceMode").onclick = () => {
+    tab.rendered = false;
+    show(tab);
+  };
+  $("#renderMode").onclick = () => {
+    tab.rendered = true;
+    show(tab);
+  };
+  $("#lineWrap").onclick = () => {
+    tab.wrap = !tab.wrap;
+    tab.cm.wrap(tab.wrap);
+    show(tab);
+  };
+  $("#findFile").onclick = () => tab.cm.search();
+  panel.addEventListener("keydown", (e) => {
+    if (
+      tab?.editing &&
+      (e.ctrlKey || e.metaKey) &&
+      e.key.toLowerCase() === "s"
+    ) {
+      e.preventDefault();
+      saveFile(tab);
+    }
+  });
+  function entryActions(button, container, entry, path, child, id) {
+    const directory = entry.kind === "dir";
+    const valid = () =>
+      button.isConnected &&
+      id === host &&
+      !active &&
+      !tree.inert &&
+      machine(id)?.available;
+    async function mutate(name) {
+      if (!valid()) return;
+      const deleting = name === undefined;
+      const belongs = (t) =>
+        t.host === id && (t.path === child || t.path.startsWith(child + "/"));
+      const affected = tabs.filter(belongs);
+      if (affected.some((t) => t.saving || dirty(t)))
+        throw Error(tr("请先保存或关闭相关草稿"));
+      const payload = {
+        identity: button.dataset.identity,
+        ...(deleting ? { confirm: child, permanent: true } : { name }),
+      };
+      active = true;
+      busy(true);
+
+      tree.inert = panel.inert = true;
+      try {
+        const response = await fetch(
+          url(deleting ? "delete" : "rename", child, id),
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+        );
+        if (response.status === 401) login();
+        if (
+          deleting &&
+          directory &&
+          !response.ok &&
+          ![401, 412, 422].includes(response.status)
+        )
+          throw Error(tr("删除未完成，部分内容可能已删除，请刷新核对"));
+        if (!response.ok)
+          throw Error(
+            tr(
+              {
+                400: "名称不能包含路径",
+                403: "路径或权限不允许",
+                404: "文件已移动或删除",
+                409: "同名文件或目录已存在，未覆盖",
+                412: "目标已变化，请刷新后重试",
+                422: "遇到挂载点，已停止删除，请刷新核对",
+              }[response.status] || "操作失败，请重试",
+            ),
+          );
+        const changed = await response.json();
+        for (const t of affected) {
+          if (deleting) remove(t);
+          else {
+            release(t);
+            const replacement = {
+              host: id,
+              path: changed.path + t.path.slice(child.length),
+              node: document.createElement("div"),
+              content: document.createElement("div"),
+            };
+            tabs[tabs.indexOf(t)] = replacement;
+            if (tab === t) activate(replacement);
+            load(replacement);
+          }
+        }
+        drawTabs();
+        if (id === host && container.isConnected) {
+          if (container.contains(box)) destination(path, container);
+          expand(container, path);
+        }
+        notifyFile(
+          tr(deleting ? "已永久删除 " : "已重命名为 ") + changed.path,
+          "check",
+          3200,
+        );
+      } finally {
+        tree.inert = panel.inert = false;
+        busy(false);
+        active = null;
+      }
+    }
+    return [
+      null,
+      directory && [
+        tr("新建目录"),
+        "newDir",
+        valid() &&
+          (() => {
+            const branch = button.nextElementSibling;
+            if (branch.hidden) button.click();
+            else destination(child, branch);
+            namePopup(button, "", (value) => transfer(value));
+          }),
+      ],
+      [
+        tr("重命名"),
+        "pencil",
+        valid() &&
+          (() =>
+            namePopup(button, entry.name, (name) => {
+              if (name !== entry.name)
+                mutate(name).catch((e) => notifyFile(e.message));
+            })),
+      ],
+      [
+        tr("删除…"),
+        "trash",
+        valid() &&
+          (() =>
+            confirmAction(button, {
+              title:
+                tr(directory ? "删除目录 · " : "删除文件 · ") + displayHost(id),
+              detail:
+                child +
+                " · " +
+                tr(
+                  directory
+                    ? "此目录及其全部内容将被永久删除，无法撤销。"
+                    : "此文件将被永久删除，无法撤销。",
+                ),
+              accept: tr("永久删除"),
+              danger: true,
+              run: () => mutate().catch((e) => notifyFile(e.message)),
+            })),
+        true,
+      ],
+    ];
+  }
+  async function expand(container, path, loaded) {
+    const id = host;
+    const body = document.createElement("div");
+    container.replaceChildren(body);
+    body.textContent = tr("加载中…");
+    try {
+      const { items } = loaded ?? (await read("tree", path));
+      if (!body.isConnected) return;
+      body.dataset.listing = "";
+      listings.set(body, { items, path });
+      if (items.length) body.textContent = "";
+      else setMessage(body, "空目录");
+      const pageSize = 80;
+      const rows = element("div", "", body);
+      let offset = 0,
+        filtered = items;
+      function render() {
+        if (!active && !tree.inert && rows.contains(box))
+          destination(path, body.parentElement);
+        delete rows.dataset.msg;
+        rows.replaceChildren();
+        for (const entry of filtered.slice(offset, offset + pageSize)) {
+          const child = join(path, entry.name);
+          const directory = entry.kind === "dir";
+          const button = element("button", entry.name, rows);
+          button.dataset.kind = entry.kind;
+          button.dataset.path = child;
+          button.dataset.identity = entry.identity || "";
+          button.classList.toggle(
+            "active",
+            reading && tab?.host === host && tab.path === child,
+          );
+          if (directory) icon(button, "folder");
+          else if (entry.kind === "file") icon(button, "document");
+          button.title = entry.name;
+          if (directory || entry.kind === "file")
+            contextActions(button, () => [
+              [
+                directory
+                  ? button.getAttribute("aria-expanded") === "true"
+                    ? tr("折叠目录")
+                    : tr("展开目录")
+                  : tr("打开文件"),
+                directory ? "folder" : "document",
+                button.onclick,
+              ],
+              ...(directory
+                ? [[tr("复制路径"), "copy", () => copyText(child)]]
+                : fileActions({ path: child, host: id })),
+              ...entryActions(button, container, entry, path, child, id),
+            ]);
+          if (directory) {
+            const branch = element("div", "", rows);
+            branch.className = "branch";
+            branch.hidden = true;
+            button.setAttribute("aria-expanded", "false");
+            button.onclick = () => {
+              if (!active)
+                destination(
+                  branch.hidden ? child : path,
+                  branch.hidden ? branch : container,
+                );
+              branch.hidden = !branch.hidden;
+              button.setAttribute("aria-expanded", String(!branch.hidden));
+              if (!branch.hidden && !branch.childElementCount)
+                expand(branch, child);
+            };
+          } else if (entry.kind === "file")
+            button.onclick = () => {
+              select(child);
+            };
+          else {
+            button.disabled = true;
+            button.dataset.msgTitle = "链接或特殊文件不可打开";
+            button.title = tr("链接或特殊文件不可打开");
+          }
+        }
+        if (filtered.length > pageSize) {
+          const pager = element("div", "", rows);
+          pager.className = "pager";
+          const back = element("button", "‹", pager);
+          back.disabled = !offset;
+          element(
+            "span",
+            offset +
+              1 +
+              "–" +
+              Math.min(offset + pageSize, filtered.length) +
+              " / " +
+              filtered.length,
+            pager,
+          );
+          const next = element("button", "›", pager);
+          next.disabled = offset + pageSize >= filtered.length;
+          for (const [btn, delta] of [
+            [back, -pageSize],
+            [next, pageSize],
+          ])
+            btn.onclick = () => {
+              offset += delta;
+              render();
+              body.scrollIntoView({ block: "start" });
+            };
+        }
+        if (!filtered.length && items.length) setMessage(rows, "没有匹配文件");
+      }
+      if (items.length) {
+        const search = document.createElement("input");
+        search.dataset.count = items.length;
+        search.placeholder =
+          tr("筛选当前目录 · ") + countLabel(items.length, " 项");
+        search.type = "search";
+        search.hidden = items.length <= pageSize;
+        body.prepend(search);
+        let timeout;
+        search.oninput = () => {
+          clearTimeout(timeout);
+          timeout = setTimeout(() => {
+            const query = search.value.toLowerCase();
+            filtered = items.filter((item) =>
+              item.name.toLowerCase().includes(query),
+            );
+            offset = 0;
+            render();
+          }, 120);
+        };
+      }
+      render();
+    } catch (e) {
+      body.textContent = e.message;
+      element("button", tr("重试"), body).onclick = () =>
+        expand(container, path);
+    }
+  }
+  const result = $("#result"),
+    pick = $("#pick");
+  let folder = "",
+    box = tree,
+    active;
+  let resultTimer;
+  function notifyFile(message, tone = "error", duration = 5000) {
+    clearTimeout(resultTimer);
+    renderNotice(result, message, tone);
+    resultTimer = setTimeout(() => {
+      if (!active) result.textContent = "";
+    }, duration);
+  }
+  contextActions(dock, () =>
+    !machine(host)?.files || nativeMode()
+      ? []
+      : [
+          [tr("刷新目录"), "refresh", !active && reload],
+          [tr("复制路径"), "copy", () => copyText(folder)],
+          folder && [
+            tr("新建目录"),
+            "newDir",
+            !active && (() => $("#mkdir").click()),
+          ],
+          folder && [
+            tr("上传文件"),
+            "upload",
+            !active && (() => $("#upload").click()),
+          ],
+        ],
+  );
+  function destination(path, branch) {
+    folder = path;
+    box = branch;
+    address.value = path;
+    $("#rootTarget").disabled = path === "/";
+  }
+  function busy(value) {
+    for (const id of [
+      "upload",
+      "mkdir",
+      "rootTarget",
+      "target",
+      "followFolder",
+      "treeReload",
+      "filesClose",
+      "fileHost",
+      "switchFiles",
+      "nativeDir",
+      "nativePath",
+      "nativeUpload",
+      "nativeDownload",
+    ])
+      $("#" + id).disabled = value;
+  }
+  const browseSSH = new Set();
+  function nativeMode(id = host) {
+    const h = machine(id);
+    return h?.transport === "https" && (!h.files || !browseSSH.has(id));
+  }
+  $("#switchFiles").onclick = () => {
+    if (active || !machine(host)?.files) return;
+    if (nativeMode()) browseSSH.add(host);
+    else browseSSH.delete(host);
+    openPath(null, host);
+  };
+  const nativeDir = $("#nativeDir"),
+    nativePath = $("#nativePath");
+  const literalPath = (path) =>
+    /^(~)?\//.test(path) && !/[?*\[\]\\]/.test(path);
+  async function downloadNative() {
+    if (active || machine(host)?.transport !== "https") return;
+    const path = nativePath.value;
+    if (!literalPath(path) || path.endsWith("/"))
+      return notifyFile(tr("请输入绝对路径或 ~/ 路径，不支持通配符"));
+    transfers.enqueue(host, path, null, true);
+  }
+  $("#nativeDownload").onclick = downloadNative;
+  nativePath.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) downloadNative();
+  };
+  function transfer(filename, file) {
+    if (active || !filename || !machine(host)?.available) return;
+    const native = nativeMode();
+    if (native) {
+      if (!file) return;
+    } else if (
+      tree.inert ||
+      !folder ||
+      !machine(host)?.files ||
+      address.value !== folder
+    )
+      return;
+    if ([".", ".."].includes(filename) || /[\/]/.test(filename)) {
+      notifyFile(tr("名称不能包含路径"));
+      return;
+    }
+    const path = join(
+      native ? nativeDir.value.replace(/\/+$/, "") || "/" : folder,
+      filename,
+    );
+    const id = host,
+      branch = box,
+      dest = folder;
+    function refresh() {
+      if (host !== id || nativeMode() || dest !== folder || tree.inert) return;
+      if (branch.isConnected) expand(branch, dest);
+      else reload();
+    }
+    if (file) {
+      const original = nativePath.value,
+        dir = nativeDir.value;
+      transfers.enqueue(id, path, file, native, (key) => {
+        if (key !== "上传完成") return;
+        if (!native) return refresh();
+        if (
+          host === id &&
+          nativeMode() &&
+          nativeDir.value === dir &&
+          nativePath.value === original
+        )
+          nativePath.value = path;
+      });
+      return;
+    }
+    const endpoint = new URL("/api/" + id + "/files/write", location.href);
+    endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = (active = new WebSocket(endpoint));
+    busy(true);
+    ws.onopen = () =>
+      ws.send(JSON.stringify({ action: "mkdir", path, size: 0 }));
+    ws.onclose = () => {
+      if (active !== ws) return;
+      active = null;
+      busy(false);
+      notifyFile(tr("连接中断，请刷新核对结果"));
+    };
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      active = null;
+      busy(false);
+      ws.close();
+      if (m.done) {
+        notifyFile(tr("已创建 ") + filename, "check");
+        refresh();
+      } else
+        notifyFile(
+          tr(
+            {
+              409: "同名文件或目录已存在，未覆盖",
+              403: "路径或权限不允许",
+              507: "磁盘空间不足",
+            }[m.error] || "操作失败，请重试",
+          ),
+        );
+    };
+  }
+  const address = $("#target");
+  const join = (dir, name) => (dir === "/" ? "/" : dir + "/") + name;
+  const parent = (path) => path.slice(0, path.lastIndexOf("/")) || "/";
+  let home, request;
+  function resolvePath(value) {
+    if (!value || value === "~") return "~";
+    if (value.startsWith("~/") && home) value = join(home, value.slice(2));
+    if (!value.startsWith("/") && !value.startsWith("~/"))
+      value = join(folder || "~", value);
+    const parts = [];
+    for (const part of value.split("/")) {
+      if (part === "..") parts.pop();
+      else if (part && part !== ".") parts.push(part);
+    }
+    return (value.startsWith("/") ? "/" : "") + parts.join("/");
+  }
+  address.onfocus = () => address.select();
+  address.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      openPath(resolvePath(address.value));
+      address.blur();
+    } else if (e.key === "Escape") {
+      address.value = folder;
+      address.blur();
+    }
+  };
+  address.oninput = () => {
+    $("#upload").disabled = $("#mkdir").disabled =
+      tree.inert || !folder || address.value !== folder;
+  };
+  address.onblur = () => {
+    if (folder && !tree.inert) {
+      address.value = folder;
+      address.oninput();
+    }
+  };
+  $("#rootTarget").onclick = () => openPath(parent(folder));
+  $("#followFolder").onclick = () => openPath(null);
+  $("#filterFiles").onclick = () => {
+    const search = box.querySelector(":scope > div > input");
+    if (!search) return;
+    search.hidden = !search.hidden && !search.value;
+    if (!search.hidden) {
+      search.scrollIntoView({ block: "nearest" });
+      search.focus();
+      search.select();
+    }
+  };
+  let pickedHost;
+  $("#nativeUpload").onclick = $("#upload").onclick = () => {
+    if (
+      nativeMode() &&
+      nativeDir.value !== "~" &&
+      !literalPath(nativeDir.value)
+    )
+      return notifyFile(tr("请输入绝对路径或 ~/ 路径，不支持通配符"));
+    pickedHost = host;
+    pick.click();
+  };
+  pick.onchange = () => {
+    const files = [...pick.files];
+    pick.value = "";
+    if (pickedHost === undefined || host === pickedHost)
+      for (const f of files) transfer(f.name, f);
+    pickedHost = undefined;
+  };
+  const dir = $("#newFolder input");
+  function namePopup(anchor, original, apply) {
+    const popup = $("#newFolder"),
+      id = host,
+      parentPath = folder;
+    const label = original ? "重命名" : "新建目录";
+    popup.setAttribute("aria-label", tr(label));
+    dir.placeholder = tr(original ? "新名称" : "新目录名称");
+    setMessage($("#folderAccept"), original ? "重命名" : "创建");
+    dir.value = original;
+    showPopup(popup, anchor);
+    dir.focus();
+    dir.select();
+    $("#folderAccept").onclick = () => {
+      if (
+        !dir.value ||
+        id !== host ||
+        !anchor.isConnected ||
+        folder !== parentPath
+      )
+        return;
+      const value = dir.value;
+      popup.hidePopover();
+      if ([".", ".."].includes(value) || /[\/]/.test(value))
+        return notifyFile(tr("名称不能包含路径"));
+      apply(value);
+    };
+  }
+  $("#mkdir").onclick = () =>
+    namePopup($("#mkdir"), "", (value) => transfer(value));
+  $("#folderCancel").onclick = () => $("#newFolder").hidePopover();
+  dir.onkeydown = (e) => {
+    if (!e.isComposing && e.key === "Enter") $("#folderAccept").click();
+  };
+  async function sessionPath(id, signal) {
+    const t = window.current;
+    if (t?.host !== id) return "~";
+    const params = new URLSearchParams({
+      session_id: t.session_id,
+      block_id: t.block_id,
+    });
+    try {
+      const response = await fetch("/api/" + id + "/cwd?" + params, { signal });
+      if (response.ok) return (await response.json()).cwd || "~";
+    } catch {
+      // Both callers check signal.aborted before applying the result.
+    }
+    return "~";
+  }
+  // Cancel stale directory results when another pane or machine wins the race.
+  async function openPath(path, id = host) {
+    if (active || !machine(id)?.available) return;
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    $("#newFolder").hidePopover();
+    if (id !== host) {
+      host = id;
+      address.value = "";
+      home = null;
+      folder = "";
+      tree.replaceChildren();
+      syncFiles();
+    }
+    picker.value = host;
+    const native = nativeMode(id);
+    $("#switchFiles").hidden =
+      machine(id).transport !== "https" || !machine(id).files;
+    setMessage($("#switchFiles"), native ? "目录树" : "原生传输");
+    for (const el of [
+      tree,
+      $("#operations"),
+      $("#treeReload"),
+      $("#mkdir"),
+      $("#upload"),
+    ])
+      el.hidden = native;
+    $("#nativeTransfer").hidden = !native;
+    if (native) {
+      folder = "";
+      tree.replaceChildren();
+      reading = full = false;
+      result.textContent = "";
+      nativeDir.value = "~";
+      nativePath.value = "";
+      syncFiles();
+      const path = await sessionPath(id, signal);
+      if (
+        !signal.aborted &&
+        nativeDir.value === "~" &&
+        !active &&
+        document.activeElement !== nativeDir
+      )
+        nativeDir.value = path;
+      return;
+    }
+    delete tree.dataset.msg;
+    const follow = path === null;
+    tree.inert = true;
+    tree.setAttribute("aria-busy", "true");
+    $("#upload").disabled = $("#mkdir").disabled = true;
+    result.textContent = "";
+    clearTimeout(resultTimer);
+    try {
+      if (follow) path = await sessionPath(id, signal);
+      if (signal.aborted) return;
+      address.value = path;
+      let data, file;
+      try {
+        data = await read("tree", path, signal, id);
+      } catch (e) {
+        if (signal.aborted || !follow || path === "~") throw e;
+        data = await read("tree", "~", signal, id);
+        if (!signal.aborted) notifyFile(tr("无法打开会话目录，已回到主目录"));
+      }
+      if (data.kind === "file") {
+        file = data.path;
+        data = await read("tree", parent(file), signal, id);
+      }
+      if (signal.aborted) return;
+      home = data.home;
+      destination(data.path, tree);
+      expand(tree, data.path, data);
+      tree.parentElement.scrollTop = 0;
+      if (file) select(file, id);
+    } catch (e) {
+      if (signal.aborted) return;
+      notifyFile(e.message);
+      address.value = folder || path || "~";
+    } finally {
+      if (!signal.aborted) {
+        tree.inert = false;
+        tree.removeAttribute("aria-busy");
+        $("#upload").disabled = $("#mkdir").disabled = !folder;
+      }
+    }
+  }
+  function reload() {
+    openPath(folder || null);
+  }
+  window.updateFileHosts = () => {
+    picker.replaceChildren(
+      ...activeHosts().map((h) => new Option(h.label, h.id)),
+    );
+    for (const id of browseSSH) if (!machine(id)?.files) browseSSH.delete(id);
+    if (machine(host)?.available) {
+      picker.value = host;
+      if (machine(host).transport === "https" && !active) {
+        $("#switchFiles").hidden = !machine(host).files;
+        if (nativeMode() && $("#nativeTransfer").hidden) openPath(null, host);
+      }
+    } else if (!active) {
+      request?.abort();
+      folder = "";
+      host = null;
+      tree.replaceChildren();
+      if (shown) openPath(null, picker.value);
+    }
+    drawTabs();
+    if (tab) $("#fileOrigin").textContent = displayHost(tab.host);
+  };
+  // Preserve the user's split ratios. A file view gets only the width left
+  // over after accounting for the narrowest terminal in each horizontal split.
+  const work = $("#work"),
+    panes = $("#panes");
+  function neededWidth(node) {
+    if (!node?.classList.contains("split")) return 285;
+    const left = node.firstElementChild,
+      right = node.lastElementChild;
+    const a = neededWidth(left),
+      b = neededWidth(right);
+    if (node.classList.contains("vertical")) return Math.max(a, b);
+    const ratio = (Number(left.style.flexGrow) || 1) / 2;
+    return Math.max(a / ratio, b / (1 - ratio)) + 8;
+  }
+  const pairGrip = document.createElement("div");
+  pairGrip.id = "pairGrip";
+  pairGrip.className = "fileGrip";
+  pairGrip.title = tr("拖动调整目录和编辑区宽度，双击均分");
+  panel.insertBefore(pairGrip, $(".reader"));
+  window.addEventListener("rex-language", () => {
+    pairGrip.title = tr("拖动调整目录和编辑区宽度，双击均分");
+    for (const t of tabs) t.cm?.localize();
+    for (const search of tree.querySelectorAll("input[data-count]"))
+      search.placeholder =
+        tr("筛选当前目录 · ") + countLabel(search.dataset.count, " 项");
+    drawTabs();
+    if (tab) status(tab);
+    syncFiles();
+  });
+  window.fitFiles = () => {
+    const side = !small.matches && !panel.hidden;
+    if (side) {
+      const minimum = panes.classList.contains("zoomed")
+        ? 360
+        : Math.max(360, neededWidth(panes.firstElementChild));
+      const available = Math.floor(work.clientWidth - minimum);
+      panel.style.setProperty("--available", Math.max(0, available) + "px");
+      const minimumFiles = panel.classList.contains("paired")
+        ? 600
+        : reading
+          ? 320
+          : 260;
+      work.classList.toggle("filesOnly", available < minimumFiles);
+    } else work.classList.remove("filesOnly");
+  };
+  new ResizeObserver(fitFiles).observe(work);
+  new MutationObserver(fitFiles).observe(panes, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  let darkMode;
+  window.syncFiles = () => {
+    const phone = small.matches;
+    const visible =
+      shown && (phone ? page === "filesDialog" : page === "panes");
+    const inSidebar = !phone && ["left", "right"].includes(prefs.placement);
+    const parent = inSidebar ? $("aside") : panel;
+    if (dock.parentNode !== parent)
+      parent.insertBefore(dock, inSidebar ? $("#sideActions") : pairGrip);
+    dock.hidden = !visible || (phone && reading);
+    panel.classList.toggle("paired", !phone && !inSidebar && reading);
+    panel.hidden = !visible || (inSidebar && !reading);
+    panel.classList.toggle("showReader", reading);
+    $("#openTabs").hidden = !tab || reading;
+    $("#openTabs").textContent =
+      tr("已打开 · ") + countLabel(tabs.length, " 个文件");
+    document.body.classList.toggle("filesOpen", visible);
+    document.body.classList.toggle(
+      "fullReader",
+      visible && full && !phone && reading,
+    );
+    $("#filesButton").classList.toggle("selected", visible);
+    const dark = document.documentElement.dataset.theme === "dark";
+    if (dark !== darkMode) {
+      darkMode = dark;
+      for (const t of tabs) t.cm?.dark(dark);
+    }
+    fitFiles();
+    highlightFile();
+  };
+  window.followFiles = (force = false) => {
+    if (!shown || active || (!force && lastPane === window.current)) return;
+    lastPane = window.current;
+    const id = machine(lastPane?.host)?.available
+      ? lastPane.host
+      : picker.value;
+    openPath(null, id);
+  };
+  window.revealTerminal = () => {
+    if (!small.matches && shown && !$("#panes").offsetWidth) closeFiles();
+  };
+  function closeFiles() {
+    shown = false;
+    full = false;
+    if (small.matches) goBack();
+    syncFiles();
+  }
+  function openFiles() {
+    if (shown && !small.matches && page === "panes") {
+      closeFiles();
+      return;
+    }
+    shown = true;
+    if (small.matches) {
+      reading = false;
+      navigate("filesDialog");
+    } else {
+      toggleSidebar(true);
+      navigate("panes");
+    }
+    followFiles(true);
+    syncFiles();
+  }
+  $("#openTabs").onclick = () => activate(tab);
+  $("#hideReader").onclick = $("#fileBack").onclick = () => {
+    reading = false;
+    full = false;
+    syncFiles();
+  };
+  $("#expandReader").onclick = () => {
+    full = !full;
+    syncFiles();
+  };
+  $("#filesClose").onclick = closeFiles;
+  $("#filesButton").onclick = openFiles;
+  $("#treeReload").onclick = reload;
+  picker.onchange = () => openPath(null, picker.value);
+  drag(
+    pairGrip,
+    "treeShare",
+    (e) => {
+      const d = dock.getBoundingClientRect(),
+        r = $(".reader").getBoundingClientRect();
+      return (100 * (e.clientX - d.left)) / (r.right - d.left);
+    },
+    20,
+    75,
+  );
+  function drag(el, key, calc, low, high) {
+    const apply = (v) => document.body.style.setProperty("--" + key, v);
+    if (localStorage[key]) apply(localStorage[key]);
+    el.onpointerdown = (e) => {
+      el.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    el.onpointermove = (e) => {
+      if (!el.hasPointerCapture(e.pointerId)) return;
+      apply(Math.max(low, Math.min(high, calc(e))) + "%");
+    };
+    el.onlostpointercapture = () =>
+      (localStorage[key] = document.body.style.getPropertyValue("--" + key));
+    el.ondblclick = () => {
+      apply("");
+      localStorage.removeItem(key);
+    };
+  }
+  drag(
+    $("#readerGrip"),
+    "readerWidth",
+    (e) => {
+      const r = $("#work").getBoundingClientRect();
+      const width =
+        prefs.placement === "right" ? e.clientX - r.left : r.right - e.clientX;
+      return (100 * width) / r.width;
+    },
+    24,
+    75,
+  );
+  drag(
+    $("#treeGrip"),
+    "treeHeight",
+    (e) => {
+      const r = $("aside").getBoundingClientRect();
+      return (
+        (100 * ($("#sideActions").getBoundingClientRect().top - e.clientY)) /
+        r.height
+      );
+    },
+    20,
+    65,
+  );
+  small.addEventListener("change", () => {
+    if (small.matches && shown && page === "panes") navigate("filesDialog");
+    if (!small.matches && page === "filesDialog") navigate("panes");
+    syncFiles();
+  });
+  syncFiles();
+})();

@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+  />
+  <title>Rex · 工作台</title>
+  <link
+    rel="preload"
+    href="/mono.woff2"
+    as="font"
+    type="font/woff2"
+    crossorigin
+  />
+  <link rel="stylesheet" href="/xterm.css" /><link
+    rel="stylesheet"
+    href="/style.css"
+  />
+  <body>
+    <form id="login" hidden>
+      <div class="mark" data-icon="terminal"></div>
+      <h1>连接到 Rex</h1>
+      <label
+        >密码或一次性登录码<input
+          type="password"
+          required
+          autocomplete="current-password"
+          placeholder="输入密码或登录码" /></label
+      ><button class="primary">进入工作台</button>
+      <p role="alert"></p>
+      <label class="loginLanguage"
+        >语言<select id="loginLanguage" data-language>
+          <option value="en" lang="en">English</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+        </select></label
+      >
+    </form>
+    <main hidden>
+      <aside>
+        <div class="brand">
+          <div class="mark" data-icon="terminal"></div>
+          <strong>Rex</strong>
+          <button id="refresh" data-icon="refresh" title="刷新会话"></button
+          ><button id="newSession" data-icon="plus" title="新建会话"></button>
+        </div>
+        <div class="search" data-icon="search">
+          <input
+            type="search"
+            id="search"
+            placeholder="搜索会话"
+            aria-label="搜索会话"
+          />
+        </div>
+        <div id="hosts"></div>
+        <div id="recent" hidden></div>
+        <div id="sideActions">
+          <button id="terminalHome" data-icon="terminal">终端</button
+          ><button id="overviewOpen" data-icon="activity">总览</button
+          ><button id="filesButton" data-icon="folder">文件</button
+          ><button id="machineOpen" data-icon="settings">设置</button>
+        </div>
+      </aside>
+      <div id="work">
+        <div id="panes" class="page">
+          <article>
+            <nav>
+              <button id="sidebar" data-icon="sidebar" title="切换侧栏"></button
+              ><span class="paneGlyph" data-icon="terminal"></span>
+              <b id="route" role="button" tabindex="0" title="点击改名">终端</b>
+              <input
+                hidden
+                id="rename"
+                aria-label="终端名称"
+                maxlength="128"
+                autocomplete="off"
+              />
+              <span id="programTitle"></span><span id="latency" hidden></span
+              ><span id="status"></span>
+              <button id="access" hidden></button>
+              <button
+                id="retry"
+                hidden
+                title="重新连接"
+                data-icon="refresh"
+              ></button>
+              <button id="fit" hidden data-icon="fit" title="适应窗口"></button>
+              <button
+                id="copy"
+                hidden
+                data-icon="copy"
+                title="复制选区"
+              ></button>
+              <button
+                id="paneUpload"
+                hidden
+                data-icon="upload"
+                title="上传到当前目录"
+              ></button>
+              <button
+                id="paneDownload"
+                hidden
+                data-icon="download"
+                title="从当前目录下载"
+              ></button>
+              <div class="transferBar" popover="auto">
+                <span class="transferLabel" role="status"></span>
+                <input
+                  autocomplete="off"
+                  placeholder="文件名"
+                  aria-label="文件名"
+                  required
+                />
+                <button
+                  type="submit"
+                  title="下载文件"
+                  data-icon="download"
+                ></button>
+                <button type="button" title="取消" data-icon="x"></button>
+              </div>
+              <button
+                id="splitX"
+                class="desktop"
+                data-icon="split"
+                title="左右分屏"
+              ></button>
+              <button
+                id="splitY"
+                class="desktop"
+                data-icon="rows"
+                title="上下分屏"
+              ></button>
+              <button
+                id="zoom"
+                class="desktop"
+                data-icon="zoom"
+                title="最大化窗格"
+              ></button>
+              <button
+                id="closePane"
+                data-icon="x"
+                title="关闭视图，保留会话"
+              ></button>
+            </nav>
+            <div id="viewport">
+              <div id="welcome">
+                <div class="emblem"><span data-icon="terminal"></span></div>
+                <h1>终端工作台</h1>
+                <p>选择已有窗格，或在远端启动新的 Shell</p>
+                <div>
+                  <button class="primary" id="start" data-icon="plus">
+                    新建会话</button
+                  ><button id="choose" data-icon="search">查找会话</button>
+                </div>
+              </div>
+              <div id="screen"></div>
+              <div id="hint" role="status" hidden></div>
+            </div>
+            <div id="inputGuard" hidden>
+              <span data-icon="lock">只读模式</span>
+              <button id="unlock" type="button">开启输入</button>
+            </div>
+            <span id="pasteStatus" role="status"></span>
+            <div id="keys" hidden>
+              <div id="keybar" aria-label="终端按键"></div>
+              <div id="compose">
+                <input
+                  type="text"
+                  id="ime"
+                  placeholder="输入中文或粘贴文字"
+                  maxlength="8192"
+                  autocomplete="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  aria-label="终端输入"
+                />
+                <button id="insert">插入</button
+                ><button id="paste">粘贴</button>
+              </div>
+            </div>
+          </article>
+        </div>
+        <div id="overview" class="page" hidden>
+          <div class="pageTitle">
+            <h1>活动总览</h1>
+            <button id="overviewRefresh" data-icon="refresh">刷新</button
+            ><button id="overviewClose" data-icon="x" title="返回"></button>
+          </div>
+          <div id="overviewGrid"></div>
+        </div>
+        <div id="filesDialog" hidden>
+          <div id="fileDock">
+            <div
+              id="treeGrip"
+              class="fileGrip"
+              title="拖动调整文件树高度"
+            ></div>
+            <div class="dockHead">
+              <b>文件</b>
+              <select id="fileHost" aria-label="文件主机"></select>
+              <input type="file" id="pick" multiple hidden />
+              <button hidden id="switchFiles"></button>
+              <button id="upload" data-icon="upload" title="上传文件"></button>
+              <button id="mkdir" data-icon="newDir" title="新建目录"></button>
+              <button
+                id="treeReload"
+                data-icon="refresh"
+                title="刷新目录"
+              ></button>
+              <button id="filesClose" data-icon="x" title="收起文件"></button>
+            </div>
+            <div id="operations">
+              <button id="rootTarget" title="上一级目录" data-icon="up"></button
+              ><input
+                id="target"
+                aria-label="文件路径"
+                title="输入目录或文件路径，按回车打开"
+                placeholder="~"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              /><button
+                id="followFolder"
+                data-icon="folder"
+                title="回到会话目录"
+              ></button
+              ><button
+                id="filterFiles"
+                data-icon="search"
+                title="筛选当前目录"
+              ></button>
+            </div>
+            <div
+              id="newFolder"
+              class="floating"
+              popover="auto"
+              role="dialog"
+              aria-label="新建目录"
+            >
+              <input placeholder="新目录名称" maxlength="255" /><button
+                id="folderAccept"
+              >
+                创建</button
+              ><button id="folderCancel">取消</button>
+            </div>
+            <div class="transfer">
+              <output id="result"></output>
+            </div>
+            <button hidden id="openTabs"></button>
+            <div id="modalBody">
+              <div id="fileTree"></div>
+              <section id="nativeTransfer" hidden>
+                <strong>Rex 文件传输</strong>
+                <p>单文件最大 64 MiB。可在设置中启用 SSH 浏览目录。</p>
+                <label for="nativeDir">上传到已有目录</label>
+                <div>
+                  <input
+                    id="nativeDir"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="~/"
+                  /><button id="nativeUpload">选择文件</button>
+                </div>
+                <label for="nativePath">下载文件路径</label>
+                <div>
+                  <input
+                    id="nativePath"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="~/report.pdf"
+                  /><button id="nativeDownload">下载</button>
+                </div>
+              </section>
+            </div>
+            <div id="transferCenter">
+              <div class="queueHead">
+                <button
+                  id="toggleTransfers"
+                  aria-expanded="false"
+                  aria-controls="transferList"
+                  disabled
+                  data-icon="rows"
+                >
+                  传输任务</button
+                ><span id="transferCount"></span>
+                <button
+                  id="clearTransfers"
+                  hidden
+                  title="清除已结束记录"
+                  data-icon="trash"
+                ></button>
+              </div>
+              <div id="transferList" hidden></div>
+            </div>
+          </div>
+          <div
+            id="readerGrip"
+            class="fileGrip"
+            title="拖动调整编辑区宽度"
+          ></div>
+          <div class="reader">
+            <div class="tabBar">
+              <button id="fileBack" data-icon="back" title="文件树"></button>
+              <div id="fileTabs"></div>
+              <button
+                id="expandReader"
+                data-icon="zoom"
+                title="展开或还原编辑区"
+              ></button>
+              <button
+                id="hideReader"
+                data-icon="x"
+                title="收起编辑区，保留标签"
+              ></button>
+            </div>
+            <div class="filesHead">
+              <span id="fileOrigin"></span><b id="fileName"></b>
+              <button
+                id="reloadFile"
+                data-icon="refresh"
+                title="重新读取文件"
+              ></button>
+              <button
+                hidden
+                id="findFile"
+                data-icon="search"
+                title="查找与替换"
+              ></button>
+              <button
+                hidden
+                id="lineWrap"
+                data-icon="wrap"
+                title="自动换行"
+              ></button>
+              <button hidden id="edit" data-icon="pencil" title="编辑"></button>
+              <button
+                hidden
+                id="save"
+                class="primary"
+                title="保存 Ctrl / Cmd + S"
+              >
+                保存
+              </button>
+              <button hidden id="discard" title="退出编辑">退出</button>
+              <div id="mdToggle" hidden>
+                <button id="sourceMode">源码</button
+                ><button id="renderMode">预览</button>
+              </div>
+              <a
+                hidden
+                id="download"
+                download
+                title="下载磁盘上的文件"
+                data-icon="download"
+              ></a>
+            </div>
+            <div id="conflict" hidden>
+              <b>磁盘版本</b>
+              <pre id="diskText"></pre>
+              <button id="adopt" hidden>以此版本为基准，保留草稿</button>
+            </div>
+            <div id="editor" hidden></div>
+            <div id="preview" tabindex="0"></div>
+            <div id="fileFoot">
+              <span id="fileInfo" aria-live="polite"></span
+              ><span id="cursorInfo"></span>
+            </div>
+          </div>
+        </div>
+        <div id="machines" class="page" hidden>
+          <div class="pageTitle">
+            <h1>设置</h1>
+            <button id="logout" data-icon="logout">退出登录</button>
+            <button id="machineClose" data-icon="x" title="返回"></button>
+          </div>
+          <div class="settingsBody">
+            <details id="passwordSettings">
+              <summary>登录密码</summary>
+              <form id="passwordForm" method="post">
+                <p>
+                  使用 15 至 128
+                  个字符。保存后，其他登录和未使用的登录码将失效。
+                </p>
+                <label id="currentField" hidden
+                  >当前密码或新的登录码<input
+                    type="password"
+                    autocomplete="current-password"
+                    id="currentPassword"
+                /></label>
+                <label
+                  >新密码<input
+                    type="password"
+                    id="newPassword"
+                    autocomplete="new-password"
+                    required
+                /></label>
+                <label
+                  >确认新密码<input
+                    type="password"
+                    id="confirmPassword"
+                    autocomplete="new-password"
+                    required
+                /></label>
+                <div>
+                  <button class="primary" disabled>保存密码</button
+                  ><output role="status"></output>
+                </div>
+              </form>
+            </details>
+            <div class="settingsTitle">
+              <h2>终端外观</h2>
+              <button id="defaults">恢复默认</button>
+            </div>
+            <div class="prefs">
+              <label
+                >语言<select id="language" data-language>
+                  <option value="en" lang="en">English</option>
+                  <option value="zh-CN" lang="zh-CN">简体中文</option>
+                </select></label
+              >
+              <label class="desktop"
+                >导航位置<select id="placement">
+                  <option value="left">左侧栏</option>
+                  <option value="right">右侧栏</option>
+                  <option value="top">顶部标签</option>
+                  <option value="bottom">底部标签</option>
+                </select></label
+              >
+              <label class="desktop"
+                >窗格间距<select id="density">
+                  <option value="normal">舒适</option>
+                  <option value="compact">紧凑</option>
+                </select></label
+              >
+              <label
+                >光标动效<select id="cursorMotion">
+                  <option value="smooth">平滑</option>
+                  <option value="spring">弹性</option>
+                  <option value="off">无动效</option>
+                </select></label
+              >
+              <label
+                >连接延迟<select id="latencyMode">
+                  <option value="show">显示延迟</option>
+                  <option value="hide">隐藏延迟</option>
+                </select></label
+              >
+              <label
+                >渲染器<select id="renderer">
+                  <option value="auto">自动 · 检测硬件</option>
+                  <option value="webgl">WebGL</option>
+                  <option value="dom">DOM</option>
+                </select></label
+              >
+              <label
+                >外观<select id="theme">
+                  <option value="system">跟随系统</option>
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                </select></label
+              >
+              <label
+                >等宽字体<select id="family">
+                  <option>JetBrains Mono</option>
+                  <option>Cascadia Mono</option>
+                  <option>Consolas</option>
+                  <option>Menlo</option>
+                </select></label
+              >
+              <label>字号<select id="fontSize"></select></label>
+              <label>行高<select id="leading"></select></label>
+              <label class="desktop auto"
+                ><input type="checkbox" id="autoFit" />桌面自动适应窗口</label
+              >
+              <code id="sample">❯ ~/src git status · 中文 0123456789</code>
+            </div>
+            <div class="settingsTitle">
+              <h2>机器管理</h2>
+              <button id="machineReload" data-icon="refresh">刷新</button>
+            </div>
+            <output id="machineNotice" role="status"></output>
+            <div id="machineBody">
+              <details id="addMachine">
+                <summary>添加机器</summary>
+                <p id="sshHint">
+                  选择服务端已信任的 SSH
+                  别名。文件读写使用该机器的登录账号权限。
+                </p>
+                <p id="httpsHint" hidden>
+                  请自行配置可访问的 Rex HTTPS 地址并加入服务端允许名单。无需
+                  SSH 即可传输单个文件，浏览目录需使用 SSH 连接。
+                </p>
+                <p id="httpsPatterns" hidden></p>
+                <div class="machineFields">
+                  <label
+                    >连接方式<select id="transport">
+                      <option value="https">Rex HTTPS</option>
+                      <option value="ssh">SSH</option>
+                    </select></label
+                  >
+                  <label id="aliasField"
+                    >SSH 别名<select id="sshTarget"></select
+                  ></label>
+                  <label id="urlField" hidden
+                    >服务地址<input
+                      id="httpsTarget"
+                      list="trustedOrigins"
+                      type="url"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="https://rex.example.com"
+                  /></label>
+                  <datalist id="trustedOrigins"></datalist>
+                  <label
+                    >显示名称<input
+                      id="machineLabel"
+                      maxlength="40"
+                      autocomplete="off"
+                  /></label>
+                  <button id="machineCheck" disabled>测试连接</button>
+                  <button id="machineAdd" disabled>添加</button>
+                </div>
+                <div id="newAppearance" hidden></div>
+                <section id="extraSSH"></section>
+                <output id="checkResult" role="status"></output>
+              </details>
+              <div id="machineGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script src="/i18n.js"></script>
+    <script src="/xterm.js"></script>
+    <script src="/addon-webgl.js"></script>
+    <script src="/addon-fit.js"></script>
+    <script src="/decode.js"></script>
+    <script src="/images.js"></script>
+    <script src="/workspace.js"></script>
+    <script src="/feedback.js"></script>
+    <script src="/transfers.js"></script>
+    <script src="/app.js"></script>
+    <script src="/sessions.js"></script>
+    <script src="/files.js"></script>
+    <script src="/machines.js"></script>
+    <script src="/overview.js"></script>
+  </body>
+</html>

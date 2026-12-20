@@ -1,0 +1,315 @@
+"""Authenticated file operations using the selected machine’s system account."""
+
+import asyncio
+import base64
+import json
+from pathlib import Path
+from urllib.parse import quote
+
+from aiohttp import WSMsgType, web
+
+import native_files
+from machines import REGISTRY, SSH
+from remote_read import validate
+from rexapi import HttpsEndpoint
+
+code = base64.b64encode(
+    Path(__file__).with_name("remote_read.py").read_bytes()
+).decode()
+LOCAL = ("/usr/bin/python3", "-IBS", "-c", base64.b64decode(code).decode())
+
+
+def command(request):
+    alias = request.app[REGISTRY].alias(request.match_info["host"])
+    if alias is None:
+        return LOCAL
+    return (
+        *SSH,
+        "-T",
+        "-oClearAllForwardings=yes",
+        alias,
+        f"""/usr/bin/python3 -IBS -c 'import base64;exec(base64.b64decode("{code}"))'""",
+    )
+
+
+AUTHORIZED = web.RequestKey("authorized")
+STREAM = web.RequestKey("stream", web.WebSocketResponse)
+slots = asyncio.Semaphore(4)
+ERRORS = {
+    400: web.HTTPBadRequest,
+    403: web.HTTPForbidden,
+    404: web.HTTPNotFound,
+    409: web.HTTPConflict,
+    412: web.HTTPPreconditionFailed,
+    422: web.HTTPUnprocessableEntity,
+    507: web.HTTPInsufficientStorage,
+    503: web.HTTPServiceUnavailable,
+}
+
+
+async def file_request(request):
+    action = request.match_info["action"]
+    path = request.query.get("path", "")
+    try:
+        validate(path)
+    except ValueError:
+        raise web.HTTPBadRequest()
+    cmd = command(request)
+    header = {"action": action, "path": path}
+    if action in ("rename", "delete"):
+        try:
+            body = await request.json()
+            expected = body["identity"]
+            if (
+                path in ("", "/")
+                or not path.startswith("/")
+                or not isinstance(expected, str)
+                or not expected
+            ):
+                raise ValueError
+            header["expected"] = expected
+            if action == "rename":
+                name = body["name"]
+                validate(name)
+                if (
+                    not name.isprintable()
+                    or not name
+                    or "/" in name
+                    or len(name.encode()) > 255
+                ):
+                    raise ValueError
+                header["name"] = name
+            # A tab from a previous release only confirmed a move to trash.
+            elif body.get("confirm") != path or body.get("permanent") is not True:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest()
+    if action == "save":
+        try:
+            body = await request.clone(client_max_size=1024 * 1024).json()
+            base, text = body["base"], body["text"]
+            if (
+                not path
+                or not isinstance(base, str)
+                or len(base) != 64
+                or not isinstance(text, str)
+                or len(text.encode()) > 131072
+                or "\0" in text
+            ):
+                raise ValueError
+            header.update(base=base, text=text)
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest()
+    if command(request) != cmd:
+        raise web.HTTPForbidden()
+    if slots.locked():
+        raise web.HTTPTooManyRequests()
+    async with slots:
+        response = None
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            limit=65536 if action == "download" else 16 << 20,
+        )
+        try:
+            async with asyncio.timeout(120 if action == "delete" else 15):
+                proc.stdin.write(json.dumps(header).encode())
+                await proc.stdin.drain()
+                proc.stdin.close()
+                meta = json.loads(await proc.stdout.readline())
+            if "error" in meta:
+                if meta["error"] == 413:
+                    raise web.HTTPRequestEntityTooLarge(
+                        max_size=20000, actual_size=20001
+                    )
+                raise ERRORS[meta["error"]]()
+            if action != "download":
+                return web.json_response(meta)
+            response = web.StreamResponse(
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Content-Disposition": "attachment; filename*=UTF-8''"
+                    + quote(path.split("/")[-1], safe=""),
+                    "Content-Length": str(meta["size"]),
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "private, no-store",
+                }
+            )
+            await response.prepare(request)
+            remaining = meta["size"]
+            while remaining:
+                async with asyncio.timeout(30):
+                    part = await proc.stdout.read(min(remaining, 65536))
+                    if not part:
+                        raise ConnectionError("truncated download")
+                    await response.write(part)
+                remaining -= len(part)
+            return response
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if response is not None and response.prepared:
+                if request.transport:
+                    request.transport.close()
+                return response
+            raise web.HTTPBadGateway() from exc
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.communicate()
+
+
+def target(request):
+    if request.path.endswith("/native/write"):
+        return native_endpoint(request)
+    return command(request)
+
+
+def native_endpoint(request):
+    registry = request.app[REGISTRY]
+    h = request.match_info["host"]
+    if not registry.available(h) or "url" not in registry.rows[h]:
+        raise web.HTTPForbidden()
+    return registry.https[registry.rows[h]["url"]]
+
+
+async def native_download(request):
+    endpoint = native_endpoint(request)
+    if slots.locked():
+        raise web.HTTPTooManyRequests()
+    async with slots:
+        return await native_files.download(
+            request, endpoint, request.query.get("path", "")
+        )
+
+
+async def upload(request):
+    cmd = target(request)
+    if slots.locked():
+        raise web.HTTPTooManyRequests()
+    ws = web.WebSocketResponse(max_msg_size=262145, compress=False)
+    registry = request.app[REGISTRY]
+    host = request.match_info["host"]
+    clients = registry.clients.setdefault(host, set())
+    bound = (
+        registry.rows[host]
+        if "url" in registry.rows[host] and not isinstance(cmd, HttpsEndpoint)
+        else None
+    )
+    clients.add(ws)
+    request[STREAM] = ws
+
+    def authorized():
+        return (
+            not ws.closed
+            and request[AUTHORIZED]()
+            and registry.clients.get(host) is clients
+            and registry.available(host)
+            and (bound is None or bound is registry.rows.get(host))
+            and target(request) == cmd
+        )
+
+    try:
+        await ws.prepare(request)
+        await receive_upload(ws, cmd, authorized)
+    finally:
+        clients.discard(ws)
+        if ws.prepared:
+            await ws.close()
+    return ws
+
+
+async def receive_upload(ws, cmd, authorized):
+    async with slots:
+        try:
+            async with asyncio.timeout(15):
+                header = await ws.receive_json()
+                path = header["path"]
+                action = header["action"]
+                size = header.get("size", 0)
+                validate(path)
+                if (
+                    not path
+                    or (
+                        action not in ("upload", "mkdir")
+                        and not (
+                            action == "download" and isinstance(cmd, HttpsEndpoint)
+                        )
+                    )
+                    or type(size) is not int
+                    or not 0 <= size < 2**53
+                ):
+                    raise ValueError
+            if not authorized():
+                return
+            if action == "download":
+                return await native_files.stream_download(ws, cmd, path, authorized)
+            data = {"path": path, "action": action, "size": size}
+            if isinstance(cmd, HttpsEndpoint) and header.get("progress") is True:
+                data["progress"] = True
+            await transfer(ws, cmd, data, authorized)
+        except (ValueError, KeyError, TypeError, OSError, asyncio.IncompleteReadError):
+            if not ws.closed:
+                await ws.send_json({"error": 502})
+
+
+async def transfer(ws, cmd, header, authorized):
+    if isinstance(cmd, HttpsEndpoint):
+        return await native_files.upload(ws, cmd, header, authorized)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        if not authorized():
+            return
+        proc.stdin.write(json.dumps(header).encode() + b"\n")
+        while True:
+            async with asyncio.timeout(30):
+                await proc.stdin.drain()
+                reply = json.loads(await proc.stdout.readline())
+                await ws.send_json(reply)
+                if "received" not in reply:
+                    return
+                remaining = header["size"] - reply["received"]
+                packet = await ws.receive()
+                if not authorized():
+                    return
+                if (
+                    packet.type == WSMsgType.TEXT
+                    and packet.data == "commit"
+                    and remaining == 0
+                ):
+                    proc.stdin.write(b"!")
+                elif (
+                    packet.type == WSMsgType.BINARY
+                    and remaining > 0
+                    and len(packet.data) == min(remaining, 262144)
+                ):
+                    proc.stdin.write(packet.data)
+                else:
+                    return
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        await proc.communicate()
+
+
+def register(app):
+    app.router.add_post("/api/{host}/native/download", native_download)
+    app.router.add_get("/api/{host}/native/write", upload, allow_head=False)
+    app.router.add_post("/api/{host}/files/{action:save|rename|delete}", file_request)
+    app.router.add_get("/api/{host}/files/write", upload, allow_head=False)
+    app.router.add_get(
+        "/api/{host}/files/{action:tree|preview|download}",
+        file_request,
+        allow_head=False,
+    )

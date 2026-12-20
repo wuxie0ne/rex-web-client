@@ -1,0 +1,14 @@
+[Unit]
+Description=Rex Web private client
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/rex-web
+ExecStart=%h/src/rex-web/.venv/bin/python server.py --service
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,85 @@
+[tools]
+python = "3.14.10"
+node = "24.22.3"
+uv = "0.13.10"
+
+[env]
+_.python.venv = { path = ".venv", create = false }
+
+[tasks.setup]
+description = "Prepare Python and browser dependencies"
+run = """
+uv venv --allow-existing --python "$(mise which python)" .venv
+uv pip sync --python .venv/bin/python requirements-dev.txt
+npm ci --ignore-scripts
+npm run build
+"""
+
+[tasks.test]
+run = "python -m unittest -v"
+
+[tasks.e2e]
+run = "python -m tests.e2e"
+
+[tasks.latency]
+run = "python -m tests.latency"
+
+[tasks.serve]
+run = "python server.py"
+
+[tasks.files-test]
+run = "python -m tests.file_e2e"
+
+[tasks.write-test]
+run = "python -m tests.write_e2e"
+
+[tasks.codex-test]
+run = "python -m tests.codex_e2e"
+
+[tasks.mobile-test]
+run = "python -m tests.mobile_e2e"
+
+[tasks.doctor]
+run = "python doctor.py"
+
+[tasks.login-code]
+run = "python local_login.py"
+
+[tasks.machines-test]
+run = "python -m tests.machine_e2e"
+
+[tasks.render-test]
+run = "python -m tests.rendering_e2e"
+
+[tasks.workspace-test]
+run = "python -m tests.workspace_e2e"
+
+[tasks.image-test]
+run = "python -m tests.image_e2e"
+
+[tasks.build]
+run = "npm run build"
+
+[tasks.motion-test]
+run = "python -m tests.motion_e2e"
+
+[tasks.https-test]
+run = "python -m tests.https_e2e"
+
+[tasks.activity-test]
+run = "python -m tests.activity_e2e"
+
+[tasks.native-files-test]
+run = "python -m tests.native_files_probe"
+
+[tasks.https-live-test]
+run = "python -m tests.https_live_test"
+
+[tasks.appearance-test]
+run = "python -m tests.appearance_e2e"
+
+[tasks.password-test]
+run = "python -m tests.password_e2e"
+
+[tasks.tui-test]
+run = "python -m tests.tui_e2e"

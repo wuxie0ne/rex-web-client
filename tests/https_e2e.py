@@ -1,0 +1,433 @@
+"""Exercise a real rev31 Rex through an isolated, mutually authenticated TLS bridge.
+
+No changes to Rex, Tailscale, DNS or system trust. Only the test client sees
+the fixture CA and the loopback mapping for the reserved name rex.lab.test.
+"""
+
+import asyncio
+import os
+import secrets
+import ssl
+import subprocess
+import tempfile
+from contextlib import asynccontextmanager, nullcontext, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import aiohttp
+from aiohttp.test_utils import TestServer
+from playwright.async_api import async_playwright, expect
+
+import server
+from doctor import check
+from machines import Machines
+from probe import cli
+from tests.e2e import until
+from tests.native_files_probe import fixture
+
+
+class TestResolver(aiohttp.abc.AbstractResolver):
+    async def resolve(self, host, port, family):
+        assert host in ("rex.lab.test", "wrong.test")
+        return [
+            {
+                "hostname": host,
+                "host": "127.0.0.1",
+                "port": port,
+                "family": family,
+                "proto": 0,
+                "flags": 0,
+            }
+        ]
+
+    async def close(self):
+        pass
+
+
+@asynccontextmanager
+async def tls_fixture(tmp, socket):
+    cert, key = tmp / "cert.pem", tmp / "key.pem"
+    await asyncio.to_thread(
+        subprocess.run,
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=rex.lab.test",
+            "-addext",
+            "subjectAltName=DNS:rex.lab.test",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+        ],
+        check=True,
+        stderr=subprocess.DEVNULL,
+    )
+    tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH, cafile=cert)
+    tls.load_cert_chain(cert, key)
+    tls.verify_mode = ssl.CERT_REQUIRED
+    client = ssl.create_default_context(cafile=cert)
+    client.load_cert_chain(cert, key)
+    peers = set()
+
+    async def proxy(reader, writer):
+        async def pump(src, dst):
+            while data := await src.read(65536):
+                dst.write(data)
+                await dst.drain()
+
+        upstream, unix = await asyncio.open_unix_connection(socket)
+        peers.add(writer)
+        tasks = [
+            asyncio.create_task(pump(src, dst))
+            for src, dst in ((reader, unix), (upstream, writer))
+        ]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            peers.discard(writer)
+            unix.close()
+            writer.close()
+
+    listener = await asyncio.start_server(proxy, "127.0.0.1", 0, ssl=tls)
+    port = listener.sockets[0].getsockname()[1]
+    factory = aiohttp.TCPConnector
+
+    def connector():
+        return factory(ssl=client, resolver=TestResolver())
+
+    async with listener:
+        with patch("rexapi.aiohttp.TCPConnector", connector):
+            yield f"https://rex.lab.test:{port}", peers
+
+
+async def pane_transfer(pg, root, native=True):
+    bar = pg.locator(".transferBar").first
+    name = "quick 中文.bin"
+    data = secrets.token_bytes(825354)
+    await pg.click("#paneDownload")
+    await expect(bar.locator(".transferLabel")).to_have_text(str(root))
+    await bar.locator("input").fill("../escape")
+    await bar.locator("input").press("Enter")
+    await expect(bar).to_contain_text("without a path")
+    await bar.locator("[data-icon=x]").click()
+
+    # Stop each first chunk at its acknowledgement, independent of link speed.
+    await pg.evaluate("""() => {
+      const slice=File.prototype.slice;
+      window.paused=[];
+      File.prototype.slice=function(start,...rest){
+        if(start===0)return slice.call(this,start,...rest);
+        const part=slice.call(this,start,...rest);
+        return {arrayBuffer:()=>new Promise(resolve=>paused.push(()=>resolve(part.arrayBuffer())))};
+      };
+      window.resumeFiles=()=>{File.prototype.slice=slice;paused.forEach(f=>f())};
+    }""")
+    async with pg.expect_file_chooser() as chooser:
+        await pg.click("#paneUpload")
+    await (await chooser.value).set_files(
+        [
+            {"name": n, "mimeType": "application/octet-stream", "buffer": data}
+            for n in (name, "second.bin", "third.bin", "fourth.bin")
+        ]
+    )
+    await until(pg, "paused.length===3")
+    await expect(pg.locator("#filesButton")).to_have_attribute("data-tasks", "4")
+    await expect(pg.locator("#route")).to_be_visible()
+    await expect(pg.locator("#paneDownload")).to_be_visible()
+    await pg.click("#filesButton")
+    rows = pg.locator("#transferList .transferItem")
+    await expect(rows).to_have_count(4)
+    first = rows.filter(has_text="second.bin")
+    await expect(first.locator(".transferRate")).to_contain_text("31%")
+    await expect(first.locator(".transferRate")).to_contain_text("iB/s")
+    await expect(rows.first).to_contain_text("Queued")
+    await first.locator("button").click()
+    await until(pg, "paused.length===4")
+    await expect(first).to_contain_text("Canceled")
+    for n in ("third.bin", "fourth.bin"):
+        await rows.filter(has_text=n).locator("button").click()
+    await pg.click("#clearTransfers")
+    await expect(rows).to_have_count(1)
+    await pg.click("#filesClose")
+    await pg.evaluate("resumeFiles()")
+    await expect(rows.first).to_contain_text("Uploaded", timeout=15000)
+    await pg.set_viewport_size({"width": 390, "height": 844})
+    await pg.evaluate(
+        "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))"
+    )
+    await pg.click("#paneDownload")
+    await expect(bar.locator("input")).to_be_visible()
+    await expect(bar.locator("input")).to_have_value(name)
+    assert await bar.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    if native:
+        # Cancel on the first Rex receive notification even on a fast loopback.
+        await pg.evaluate("""() => {
+            const rate=document.querySelector('#transferList');
+            const watcher=new MutationObserver(()=>{
+                if (!rate.textContent.includes('iB/s')) return;
+                watcher.disconnect();
+                rate.querySelector('.transferItem button').click();
+                window.canceledRead=true;
+            });
+            watcher.observe(rate,{childList:true,subtree:true});
+        }""")
+        await bar.locator("input").press("Enter")
+        await until(pg, "!!window.canceledRead")
+        await expect(bar).to_be_hidden()
+        await pg.click("#paneDownload")
+        await expect(bar.locator("input")).to_be_enabled()
+        await expect(bar.locator("input")).to_have_value(name)
+    async with pg.expect_download() as handle:
+        await bar.locator("input").press("Enter")
+    assert (await (await handle.value).path()).read_bytes() == data
+    await pg.set_viewport_size({"width": 1366, "height": 840})
+    await expect(rows.first).to_contain_text("Downloaded")
+    print(
+        "Pane cwd, 3 concurrent plus 1 queued, independent cancel, background upload and mobile download OK"
+    )
+
+
+async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=None):
+    alias = None if live_files else os.getenv("REX_TEST_SSH")
+    cfg = {
+        "ssh_targets": [alias] if alias else [],
+        "https_targets": [url]
+        if live_files
+        else [
+            url.replace("https://rex.lab.test", "*.lab.test"),
+            url.replace("rex.lab.test", "wrong.test"),
+        ],
+    }
+    state = tmp / "registry.json"
+    registry = Machines(cfg, state)
+    with redirect_stdout(None):
+        app = TestServer(server.make_app([], registry=registry), shutdown_timeout=2)
+        await app.start_server()
+    try:
+        origin = str(app.make_url("/")).rstrip("/")
+        with patch.multiple(server, origin=origin, secure=False, cookie="rwp"):
+            pg = await browser.new_page(viewport={"width": 1366, "height": 840})
+            pg.set_default_timeout(15000)
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            await pg.goto(origin)
+            await pg.fill("#login input", next(iter(server.codes)))
+            await pg.click("#login button")
+            await pg.click("#machineOpen")
+            await expect(pg.locator("#transport")).to_have_value("https")
+            await expect(pg.locator("#extraSSH input")).not_to_be_checked()
+            await pg.fill("#httpsTarget", "https://other.test")
+            await expect(pg.locator("#machineAdd")).to_be_disabled()
+            if not live_files:
+                await expect(pg.locator("#httpsPatterns")).to_contain_text("*.lab.test")
+                await expect(pg.locator("#httpsTarget")).to_be_empty()
+                for invalid in (
+                    "*.lab.test",
+                    "nested.rex.lab.test",
+                    "rex.lab.test.other",
+                ):
+                    await pg.fill("#httpsTarget", url.replace("rex.lab.test", invalid))
+                    await expect(pg.locator("#machineCheck")).to_be_disabled()
+                    await expect(pg.locator("#machineAdd")).to_be_disabled()
+                await pg.fill("#httpsTarget", cfg["https_targets"][1])
+                await pg.click("#machineCheck")
+                await expect(pg.locator("#checkResult")).to_contain_text("certificate")
+            await pg.fill("#httpsTarget", url)
+            await pg.click("#machineCheck")
+            await expect(pg.locator("#checkResult")).to_contain_text("API 31")
+            await pg.fill("#machineLabel", "TLS demo")
+            await pg.click("#machineAdd")
+            card = pg.locator(".machineCard").filter(has_text="TLS demo")
+            h = await card.get_attribute("data-host")
+            assert Machines(cfg, state).rows[h]["url"] == url
+            assert await check(registry, h)
+            await pg.click("#machineClose")
+            await pg.click(f'#{h} button[data-session="{sid}"]')
+            await expect(pg.locator("#access")).to_have_text("Disable input")
+            await pg.keyboard.type("wss-marker")
+            await until(
+                pg,
+                "term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
+            )
+            # Exercise the backend independently of the hidden image controls.
+            with patch("server.attachments.recipient") as recipient:
+                await pg.evaluate("socket.send(new Uint8Array([1,2,3]))")
+                await expect(pg.locator("#pasteStatus")).to_contain_text("Paste failed")
+                recipient.assert_not_called()
+            old = await pg.evaluate("generation")
+            if live_files:
+                await pg.evaluate("socket.close()")
+            for writer in list(peers):
+                writer.transport.abort()
+            await until(
+                pg,
+                "g=>generation>g && term && term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
+                arg=old,
+            )
+            await expect(pg.locator("#inputGuard")).to_be_visible()
+            await pg.click("#unlock")
+            await expect(pg.locator("#access")).to_have_text("Disable input")
+            server.sessions.clear()
+            await pg.evaluate("syncFleet().catch(()=>{})")
+            await expect(pg.locator("#login")).to_be_visible()
+            await pg.fill("#login input", next(iter(server.codes)))
+            await pg.click("#login button")
+            await expect(pg.locator("#inputGuard")).to_be_visible()
+            await until(
+                pg,
+                "term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
+            )
+            await pane_transfer(pg, live_files[0] if live_files else pane_root)
+            await pg.click("#filesButton")
+            await expect(pg.locator("#fileHost")).to_have_value(h)
+            await expect(pg.locator("#fileTree")).to_be_hidden()
+            await expect(pg.locator("#nativeTransfer")).to_be_visible()
+            await expect(pg.locator("#nativeDownload")).to_have_text("Download")
+            files = nullcontext(live_files) if live_files else fixture(alias)
+            async with files as (root, token):
+                await pg.fill("#nativeDir", root)
+                await pg.fill("#nativePath", root + "/nonce")
+
+                async def download():
+                    async with pg.expect_download(timeout=10000) as handle:
+                        await pg.click("#nativeDownload")
+                    return (await (await handle.value).path()).read_bytes()
+
+                assert await download() == token
+                name = "native 中文.bin"
+
+                async def upload(data):
+                    async with pg.expect_file_chooser() as picker:
+                        await pg.click("#nativeUpload")
+                    await (await picker.value).set_files(
+                        {
+                            "name": name,
+                            "mimeType": "application/octet-stream",
+                            "buffer": data,
+                        }
+                    )
+
+                data = secrets.token_bytes(825354)
+                await upload(data)
+                await expect(pg.locator(".transferItem").first).to_contain_text(
+                    "Uploaded", timeout=15000
+                )
+                await expect(pg.locator("#nativePath")).to_have_value(root + "/" + name)
+                await upload(b"changed")
+                await expect(pg.locator(".transferItem").first).to_contain_text(
+                    "Nothing overwritten", timeout=15000
+                )
+                assert await download() == data
+                await pg.click("#filesClose")
+                await pg.set_viewport_size({"width": 390, "height": 844})
+                await pg.click("#sidebar")
+                await pg.click("#filesButton")
+                await expect(pg.locator("#nativeUpload")).to_be_visible()
+                await expect(pg.locator("#fileTree")).to_be_hidden()
+                assert await pg.evaluate(
+                    "document.documentElement.scrollWidth<=innerWidth"
+                )
+                await pg.fill("#nativePath", root + "/" + name)
+                assert await download() == data
+                await pg.click("#filesClose")
+                await pg.set_viewport_size({"width": 1366, "height": 840})
+                await pg.click("#filesButton")
+                await pg.select_option("#fileHost", "local")
+                await expect(pg.locator("#nativeTransfer")).to_be_hidden()
+                await expect(pg.locator("#target")).to_be_visible()
+                await pg.select_option("#fileHost", h)
+                await expect(pg.locator("#nativeTransfer")).to_be_visible()
+                await expect(pg.locator("#fileTree")).to_be_hidden()
+                print("Native upload, conflict, byte-exact download and hidden tree OK")
+            assert (
+                await pg.evaluate(
+                    "h=>fetch('/api/'+h+'/files/tree').then(r=>r.status)", h
+                )
+                == 403
+            )
+            await pg.click("#filesClose")
+            await pg.click("#overviewOpen")
+            await expect(pg.locator("#overview" + h)).to_contain_text("TLS demo")
+            await pg.click("#machineOpen")
+            if alias:
+                original = await pg.evaluate("generation")
+                toggle = card.locator(".sshOptions input")
+                await toggle.check()
+                await card.get_by_text("Test SSH", exact=True).click()
+                await expect(card.locator(".sshOptions small")).to_contain_text(
+                    "SSH verified", timeout=22000
+                )
+                await card.get_by_text("Save SSH settings").click()
+                await expect(pg.locator("#machineNotice")).to_contain_text(
+                    "saved", timeout=22000, ignore_case=True
+                )
+                assert Machines(cfg, state).alias(h) == alias
+                await pg.click("#machineClose")
+                await pg.click("#filesButton")
+                await expect(pg.locator("#nativeTransfer")).to_be_visible()
+                await pg.click("#switchFiles")
+                await expect(pg.locator("#target")).not_to_have_value("", timeout=15000)
+                await expect(pg.locator("#fileTree")).to_be_visible()
+                await pg.click("#switchFiles")
+                await expect(pg.locator("#nativeTransfer")).to_be_visible()
+                await pg.click("#filesClose")
+                await pg.click("#machineOpen")
+                await toggle.uncheck()
+                await card.get_by_text("Save SSH settings").click()
+                await expect(card.get_by_text("Save SSH settings")).to_be_hidden()
+                assert not Machines(cfg, state).has_files(h)
+                assert original == await pg.evaluate("generation")
+                print(
+                    "Optional SSH identity, persistence, tree, return to native and disable without terminal reconnect OK"
+                )
+            await pg.set_viewport_size({"width": 390, "height": 844})
+            await card.get_by_text("Disable", exact=True).click()
+            await expect(card.get_by_text("Enable", exact=True)).to_be_visible()
+            assert await pg.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            assert not registry.available(h)
+            assert not errors, errors
+            print(
+                "TLS identity, WSS snapshot, input, disconnect, read-only return, capability isolation and mobile disable OK"
+            )
+            await pg.close()
+    finally:
+        await browser.close()
+        await app.close()
+
+
+async def main():
+    socket = os.environ.get("REX_TEST_SOCKET", Machines(server.config).socket)
+    async with fixture(os.getenv("REX_TEST_SSH")) as (root, _), async_playwright() as p:
+        sid = cli(
+            socket,
+            "new",
+            "tls-" + secrets.token_hex(5),
+            "--cwd",
+            root,
+            "--shell=none",
+            "--",
+            "cat",
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                browser = await p.chromium.launch()
+                async with tls_fixture(Path(tmp), socket) as (url, peers):
+                    await exercise(browser, Path(tmp), url, peers, sid, pane_root=root)
+                await browser.close()
+        finally:
+            cli(socket, "kill", sid)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
