@@ -1,5 +1,11 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  回滚行数: "Scrollback lines",
+  回到最新输出: "Jump to latest output",
+  搜索终端: "Find in terminal",
+  上一个匹配: "Previous match",
+  下一个匹配: "Next match",
+  关闭搜索: "Close search",
   允许的地址格式: "Allowed address patterns",
   传输任务: "Transfers",
   清除已结束记录: "Clear finished transfers",

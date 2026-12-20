@@ -358,7 +358,7 @@ function makePane(root) {
     statusLine.dataset.suffix = suffix;
     statusLine.textContent = tr(key) + suffix;
   }
-  let gpu, renderMode, graphics;
+  let gpu, renderMode, graphics, historyTools;
   function setRenderer() {
     if (renderMode === prefs.renderer) return;
     renderMode = prefs.renderer;
@@ -629,6 +629,7 @@ function makePane(root) {
               }
             }),
         ],
+      historyTools && [tr("搜索终端"), "search", historyTools.open],
       screen &&
         terminal && [
           tr("全选"),
@@ -730,6 +731,8 @@ function makePane(root) {
     document.addEventListener(type, warnLocked, true);
   function resetControls() {
     inputGuard(false);
+    historyTools?.dispose();
+    historyTools = null;
     feedback?.dispose();
     feedback = null;
     $("#fit").hidden = $("#keys").hidden = $("#copy").hidden = true;
@@ -958,6 +961,9 @@ function makePane(root) {
               : key,
           });
       }
+      const find = element("button", tr("搜索终端"), bar);
+      find.dataset.msg = "搜索终端";
+      find.onclick = historyTools.open;
       $("#insert").onclick = () => {
         if (!ready || id !== generation || !ime.value) return;
         term.paste(ime.value);
@@ -1080,7 +1086,6 @@ function makePane(root) {
             cursorBlink: true,
             macOptionClickForcesSelection: true,
             cursorStyle: "block",
-            scrollback: 5000,
           });
           fit = new FitAddon.FitAddon();
           term.loadAddon(fit);
@@ -1094,6 +1099,7 @@ function makePane(root) {
           gpu = renderMode = null;
           setRenderer();
           setupCopy(term);
+          historyTools = terminalHistory(term, root);
           term.element.addEventListener(
             "paste",
             async (e) => {

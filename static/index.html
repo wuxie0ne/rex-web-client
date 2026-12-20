@@ -76,6 +76,18 @@
               />
               <span id="programTitle"></span><span id="latency" hidden></span
               ><span id="status"></span>
+              <button
+                id="historyBottom"
+                data-icon="down"
+                title="回到最新输出"
+                hidden
+              ></button>
+              <button
+                id="historyOpen"
+                data-icon="search"
+                title="搜索终端"
+                hidden
+              ></button>
               <button id="access" hidden></button>
               <button
                 id="retry"
@@ -141,6 +153,20 @@
                 title="关闭视图，保留会话"
               ></button>
             </nav>
+            <div class="terminalFind" role="search" hidden>
+              <input
+                type="search"
+                maxlength="256"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="搜索终端"
+                aria-label="搜索终端"
+              />
+              <output></output>
+              <button data-icon="up" title="上一个匹配"></button>
+              <button data-icon="up" title="下一个匹配"></button>
+              <button data-icon="x" title="关闭搜索"></button>
+            </div>
             <div id="viewport">
               <div id="welcome">
                 <div class="emblem"><span data-icon="terminal"></span></div>
@@ -157,6 +183,11 @@
             </div>
             <div id="inputGuard" hidden>
               <span data-icon="lock">只读模式</span>
+              <button
+                class="lockedSearch"
+                data-icon="search"
+                title="搜索终端"
+              ></button>
               <button id="unlock" type="button">开启输入</button>
             </div>
             <span id="pasteStatus" role="status"></span>
@@ -434,6 +465,13 @@
                 </select></label
               >
               <label
+                >回滚行数<select id="scrollback">
+                  <option value="5000">5,000</option>
+                  <option value="10000">10,000</option>
+                  <option value="50000">50,000</option>
+                </select></label
+              >
+              <label
                 >光标动效<select id="cursorMotion">
                   <option value="smooth">平滑</option>
                   <option value="spring">弹性</option>
@@ -538,6 +576,8 @@
     <script src="/decode.js"></script>
     <script src="/images.js"></script>
     <script src="/workspace.js"></script>
+    <script src="/addon-search.js"></script>
+    <script src="/history.js"></script>
     <script src="/paint.js"></script>
     <script src="/feedback.js"></script>
     <script src="/transfers.js"></script>

@@ -11,6 +11,7 @@ const icons = {
   trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
   logout: "M10 3H4v18h6 M9 12h12m-5-5 5 5-5 5",
   lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
+  down: "M12 4v16m-7-7 7 7 7-7",
   up: "M12 20V4m-7 7 7-7 7 7",
   check: "M4 12l5 5L20 6",
   pencil: "M4 16L16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
@@ -77,6 +78,7 @@ const defaults = {
   theme: "system",
   family: "JetBrains Mono",
   fontSize: 15,
+  scrollback: 5000,
   leading: 1.2,
   autoFit: true,
 };
@@ -85,6 +87,13 @@ function appearance() {
   const night =
     prefs.theme === "dark" || (prefs.theme === "system" && dark.matches);
   return {
+    scrollback: [5000, 10000, 50000].includes(prefs.scrollback)
+      ? prefs.scrollback
+      : 5000,
+    smoothScrollDuration:
+      small.matches || matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : 75,
     fontFamily:
       '"' +
       prefs.family +

@@ -594,6 +594,7 @@ async def assets(request):
         "app.js",
         "feedback.js",
         "paint.js",
+        "history.js",
         "workspace.js",
         "i18n.js",
         "sessions.js",
@@ -611,6 +612,10 @@ async def assets(request):
     if name == "addon-webgl.js":
         return web.FileResponse(
             Path("node_modules/@xterm/addon-webgl/lib/addon-webgl.js")
+        )
+    if name == "addon-search.js":
+        return web.FileResponse(
+            Path("node_modules/@xterm/addon-search/lib/addon-search.js")
         )
     if name == "addon-fit.js":
         return web.FileResponse(Path("node_modules/@xterm/addon-fit/lib/addon-fit.js"))

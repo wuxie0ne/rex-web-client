@@ -40,6 +40,7 @@ async def run(tmp, registry, sid):
                 await pg.click(f'#local button[data-session="{sid}"]')
                 await expect(pg.locator("#access")).to_have_text("Disable input")
                 await exercise(pg)
+                await mobile(pg)
                 assert not errors, errors
                 await b.close()
     finally:
@@ -54,7 +55,8 @@ def output(s):
 input('READY')
 for n in range(5500):print(f'log-{n:05}')
 input('HISTORY')
-print('NEW OUTPUT')
+time.sleep(.5)
+for n in range(30):print('NEW OUTPUT',n)
 input('CONTINUE')
 output('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[HSTAGE')
 input()
@@ -97,14 +99,32 @@ async def exercise(pg):
         pg,
         "term.buffer.normal.baseY===5000 && term.buffer.normal.getLine(5000+term.rows-1)?.translateToString(true).includes('HISTORY')",
     )
-    await pg.evaluate("term.scrollLines(-100)")
-    await asyncio.sleep(0.2)
-    await pg.evaluate("term.scrollToBottom()")
+    await pg.mouse.move(720, 320)
+    await pg.mouse.wheel(0, -540)
+    await until(pg, "term.buffer.active.viewportY < 5000")
+    await press("Control+Shift+f")
+    query = pg.locator(".terminalFind input")
+    await query.fill("log-01000")
+    await until(
+        pg, "term.getSelection()==='log-01000' && term.buffer.active.viewportY<1000"
+    )
+    await press("Escape")
+    await expect(query).to_be_hidden()
+    await pg.click("#historyBottom")
+    await until(pg, "term.buffer.active.viewportY===5000")
     await press("Enter")
+    await pg.evaluate("term.scrollLines(-120)")
+    await asyncio.sleep(0.2)
+    first = "()=>{const a=term.buffer.active;return a.getLine(a.viewportY).translateToString(true)}"
+    before = await pg.evaluate(first)
     await until(
         pg,
         "term.buffer.normal.getLine(term.buffer.normal.baseY+term.rows-1)?.translateToString(true).includes('CONTINUE')",
     )
+    assert await pg.evaluate(first) == before and before.startswith("log-"), before
+    await pg.click("#historyBottom")
+    await until(pg, "term.buffer.active.viewportY===5000")
+    print("Wheel, search, jump to bottom and scroll position under output OK")
     await press("Enter")
     await until(pg, "term.buffer.active.type==='alternate'")
     for style in ["split", "color"]:
@@ -183,6 +203,46 @@ async def exercise(pg):
     await press("Enter")
     await expect(img).to_have_count(0)
     print("In-place Kitty PNG update, pixels and removal OK")
+
+
+async def mobile(pg):
+    await pg.click("#access")
+    await expect(pg.locator("#access")).to_have_text("Enable input")
+    await pg.click("#machineOpen")
+    for limit in ["50000", "10000"]:
+        await pg.select_option("#scrollback", limit)
+        assert await pg.evaluate("term.options.scrollback") == int(limit)
+    await pg.click("#machineClose")
+    await pg.set_viewport_size({"width": 390, "height": 844})
+    await pg.locator(".lockedSearch").click()
+    await pg.fill(".terminalFind input", "log-02500")
+    await until(pg, "term.getSelection()==='log-02500'")
+    await until(
+        pg,
+        """()=>{
+        const y=term.getSelectionPosition().start.y-term.buffer.active.viewportY;
+        return y>=0 && y<term.rows;
+    }""",
+    )
+    await pg.locator(".terminalFind button").last.click()
+    await pg.click("#historyBottom")
+    await until(pg, "term.buffer.active.viewportY===term.buffer.active.baseY")
+    cdp = await pg.context.new_cdp_session(pg)
+    await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+    for y in [230, 270, 330, 390, 450]:
+        await cdp.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": "touchStart" if y == 230 else "touchMove",
+                "touchPoints": [{"x": 120, "y": y}],
+            },
+        )
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    await until(pg, "term.buffer.active.viewportY<term.buffer.active.baseY-3")
+    assert await pg.evaluate("term.options.disableStdin")
+    await pg.reload()
+    await until(pg, "prefs.scrollback===10000")
+    print("History preference, read-only mobile search and touch scroll OK")
 
 
 def png(color):

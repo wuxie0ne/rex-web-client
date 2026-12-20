@@ -2597,3 +2597,75 @@ article.inputAttempt [data-part="pasteStatus"] {
 #passwordForm output {
   min-height: 0;
 }
+
+/* Cover only the pane toolbar so searching never resizes the PTY. */
+.terminalFind {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 38px;
+  z-index: 6;
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  box-shadow: 0 1px var(--rule);
+}
+.terminalFind input {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+}
+.terminalFind output {
+  color: var(--sub);
+  font-size: 12px;
+}
+.terminalFind button:nth-of-type(2) svg {
+  transform: rotate(180deg);
+}
+nav [data-part="historyBottom"] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.lockedSearch {
+  display: none;
+  margin-left: auto;
+}
+@container (max-width: 620px) {
+  nav [data-part="historyOpen"] {
+    display: none;
+  }
+  nav:has([data-part="historyBottom"]:not([hidden])) [data-part="latency"] {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .lockedSearch {
+    display: flex;
+  }
+  nav:has([data-part="historyBottom"]:not([hidden])) [data-part="latency"] {
+    display: none;
+  }
+  .terminalFind {
+    height: 48px;
+  }
+  .terminalFind input {
+    font-size: 16px;
+    height: 38px;
+  }
+  .terminalFind button {
+    min-width: 34px;
+    min-height: 38px;
+  }
+  nav [data-part="historyOpen"] {
+    display: none;
+  }
+}
+nav [data-part="access"] {
+  flex: none;
+}
+@media (max-width: 760px) {
+  article.inputLocked nav [data-part="access"] {
+    display: none;
+  }
+}
