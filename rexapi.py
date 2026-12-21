@@ -47,8 +47,12 @@ async def reject_redirect(session, context, params):
 
 
 class Rex:
-    def __init__(self, path):
+    def __init__(self, path, *, reconnect_token=None):
         self.path = path
+        self.reconnect_token = reconnect_token
+        self.resumed = False
+        self.ticket = None
+        self.resume = None
         self.num = 0
         self.probe = None
         self.lock = asyncio.Lock()
@@ -73,9 +77,10 @@ class Rex:
         try:
             async with asyncio.timeout(8):
                 self.ws = await self.connect("control", "rex.control.v1")
-                await self.ws.send_json(
-                    {"type": "hello", "api_revision": 31, "api_min_revision": 31}
-                )
+                hello = {"type": "hello", "api_revision": 31, "api_min_revision": 31}
+                if self.reconnect_token:
+                    hello["reconnect_token"] = self.reconnect_token
+                await self.ws.send_json(hello)
                 first = await self.control_frame()
                 if first.type == aiohttp.WSMsgType.CLOSE and first.data == 1008:
                     raise RevisionError("need API 31")
@@ -84,9 +89,13 @@ class Rex:
                 welcome = json.loads(first.data)
                 if (
                     welcome.get("type") != "welcome"
+                    or welcome.get("protocol") != "rex.control.v1"
                     or welcome.get("api_revision") != 31
                 ):
                     raise RevisionError("revision")
+                client = welcome.get("client") or {}
+                self.resumed = client.get("resumed") is True
+                self.reconnect_token = client.get("reconnect_token")
             self.reader = asyncio.create_task(self.read())
             return self
         except BaseException:
@@ -157,9 +166,13 @@ class Rex:
     async def call(self, method, **payload):
         # Only independent reads may overlap. Serialize mutations through their replies.
         independent = method in {
+            "block_creator.list",
             "session.view",
             TERM + ".process",
             TERM + ".program_status",
+            TERM + ".ports",
+            TERM + ".program_resume_records",
+            TERM + ".blob_read",
             TERM + ".title",
         }
         async with self.queries if independent else self.lock, asyncio.timeout(10):
@@ -182,19 +195,29 @@ class Rex:
                 raise RuntimeError(msg["error"]["code"])
             return msg.get("payload", {})
 
-    async def stream(self, ref):
+    async def stream(self, ref, offset=None):
         async with asyncio.timeout(10):
-            reply = await self.call(
-                "data.connect", **ref, data_ref_id="terminal", subprotocol=PROTO
-            )
+            if offset is None:
+                ticket, self.ticket = self.ticket, None
+                if not ticket:
+                    reply = await self.call(
+                        "data.connect", **ref, data_ref_id="terminal", subprotocol=PROTO
+                    )
+                    ticket = reply["ticket"]
+                request = b"\x01" + base64.urlsafe_b64decode(ticket + "==")
+            else:
+                request = b"\x02" + self.resume + struct.pack("<Q", offset)
             data = self.data = await self.connect("data", PROTO)
-            await data.send_bytes(
-                b"\x01" + base64.urlsafe_b64decode(reply["ticket"] + "==")
-            )
+            await data.send_bytes(request)
             hello = await data.receive_bytes()
             if len(hello) != 32 or hello[0] != 129:
                 raise ValueError("data handshake")
             nonce = struct.unpack_from("<Q", hello, 24)[0]
+            if not nonce:
+                raise ValueError("channel nonce")
+            self.resume = (
+                hello[1:17] if struct.unpack_from("<I", hello, 20)[0] else None
+            )
             return data, b"\x1b_rex1;%d;" % nonce
 
 
@@ -211,9 +234,51 @@ def blocks(view):
                     yield w, b
 
 
-async def attach(r, sid, bid=None):
-    joined = await r.call("session.attach", session_id=sid)
-    r.client_id = joined.get("client_id")
+async def attach(r, sid, bid=None, *, issue_ticket=False):
+    joined = None
+    if issue_ticket:
+        try:
+            bootstrap = await r.call(
+                "session.bootstrap",
+                event_scope="session",
+                attach_session_ids=[sid],
+                data_tickets=[
+                    {
+                        "creator_name": TERM,
+                        "data_ref_id": "terminal",
+                        "subprotocol": PROTO,
+                    }
+                ],
+            )
+        except RuntimeError as exc:
+            if str(exc) not in ("method_not_found", "bad_request"):
+                raise
+        else:
+            joined = next(
+                (
+                    item
+                    for item in bootstrap.get("attached_sessions") or []
+                    if item["view"]["session_id"] == sid
+                ),
+                None,
+            )
+            if not joined:
+                raise TerminalGone("unknown session")
+            r.client_id = bootstrap["client_id"]
+            r.ticket = next(
+                (
+                    item["ticket"]
+                    for item in bootstrap.get("data_tickets") or []
+                    if item["session_id"] == sid
+                    and item["block_id"] == bid
+                    and item["data_ref_id"] == "terminal"
+                    and item.get("subprotocol", PROTO) == PROTO
+                ),
+                None,
+            )
+    if joined is None:
+        joined = await r.call("session.attach", session_id=sid)
+        r.client_id = joined.get("client_id")
     view = joined["view"]
     for w, b in blocks(view):
         if bid is None or bid == b["block_id"]:
@@ -271,9 +336,43 @@ class Frames:
 async def frames(r, ref):
     data, prefix = await r.stream(ref)
     parser = Frames(prefix)
+    offset = 0
+    recovered = False
     try:
         while True:
-            for item in parser.feed(await data.receive_bytes()):
+            msg = await data.receive()
+            if msg.type != aiohttp.WSMsgType.BINARY:
+                # Only resume an interrupted upstream data leg. The parser,
+                # browser and control connection must all still be alive.
+                if msg.type not in (
+                    aiohttp.WSMsgType.CLOSE,
+                    aiohttp.WSMsgType.CLOSING,
+                    aiohttp.WSMsgType.CLOSED,
+                    aiohttp.WSMsgType.ERROR,
+                ):
+                    raise ValueError("unexpected terminal frame")
+                code = data.close_code
+                if (
+                    parser.initial
+                    or r.reader.done()
+                    or not r.resume
+                    or recovered
+                    or code not in (None, 1001, 1006)
+                ):
+                    raise ConnectionError("data closed")
+                yield "interrupted", {}
+                await data.close()
+                data, new_prefix = await r.stream(ref, offset)
+                if new_prefix != prefix:
+                    raise ValueError("stream changed")
+                recovered = True
+                yield "resumed", {}
+                continue
+            for item in parser.feed(msg.data):
                 yield item
+            # Bytes kept in the parser (even a partial APC marker) count
+            # exactly once. Never include bytes prefetched by the WebSocket.
+            offset += len(msg.data)
+            recovered = False
     finally:
         await data.close()

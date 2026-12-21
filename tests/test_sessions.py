@@ -112,6 +112,30 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("label", r.call.await_args_list[0].kwargs)
         r.call.assert_awaited_with("session.attach", session_id=SID)
 
+    async def test_create_in_directory_is_data_only(self):
+        r = AsyncMock()
+        r.call.return_value = {
+            "session_id": SID,
+            "initial_windows": [{"block_ids": ["b"]}],
+        }
+        create = {"action": "create", "key": "x" * 16, "label": "demo"}
+        for value in ("", "~", "relative", None, "/a\0b", 5, "/" * 4096):
+            with self.assertRaises(web.HTTPBadRequest):
+                await change(r, {**create, "cwd": value})
+        r.call.assert_not_called()
+        path = "/src/测试 ' $HOME && pwd"
+        result = await change(
+            r, {**create, "cwd": path, "options": {"shell": "ignored"}}
+        )
+        self.assertFalse(result["cwd_verified"])
+        block = r.call.await_args_list[0].kwargs["initial_windows"][0]["layout"][
+            "block"
+        ]
+        self.assertEqual(
+            block,
+            {"flavor": "com.superlogical.terminal.shell", "options": {"cwd": path}},
+        )
+
     async def test_destroy_guard(self):
         for expected, confirm in [
             ("old", "old"),

@@ -15,6 +15,33 @@ RESOLVE_NO_SYMLINKS = 0x04
 RESOLVE_BENEATH = 0x08
 
 
+def preview_data(buf):
+    image = None
+    if buf.startswith(b"\x89PNG\r\n\x1a\n"):
+        image = "image/png"
+    elif buf.startswith(b"\xff\xd8\xff"):
+        image = "image/jpeg"
+    elif buf.startswith((b"GIF87a", b"GIF89a")):
+        image = "image/gif"
+    elif buf.startswith(b"RIFF") and buf[8:12] == b"WEBP":
+        image = "image/webp"
+    text = None
+    if not image and b"\0" not in buf:
+        import codecs
+
+        try:
+            text = codecs.getincrementaldecoder("utf-8")().decode(
+                buf[:LIMIT], final=len(buf) <= LIMIT
+            )
+        except UnicodeDecodeError:
+            pass
+    return {
+        "text": text,
+        "image": image,
+        "truncated": len(buf) > LIMIT,
+    }
+
+
 def validate(path):
     if (
         not isinstance(path, str)
@@ -312,27 +339,9 @@ def serve(action, path, size=0, base=None, text=None, expected=None, name=None):
     with open(pinned, "rb") as f:
         if action == "preview":
             buf = f.read(LIMIT + 1)
-            image = None
-            if buf.startswith(b"\x89PNG\r\n\x1a\n"):
-                image = "image/png"
-            elif buf.startswith(b"\xff\xd8\xff"):
-                image = "image/jpeg"
-            elif buf.startswith((b"GIF87a", b"GIF89a")):
-                image = "image/gif"
-            elif buf.startswith(b"RIFF") and buf[8:12] == b"WEBP":
-                image = "image/webp"
-            text = None
-            if not image and b"\0" not in buf:
-                import codecs
-
-                try:
-                    text = codecs.getincrementaldecoder("utf-8")().decode(
-                        buf[:LIMIT], final=len(buf) <= LIMIT
-                    )
-                except UnicodeDecodeError:
-                    pass
+            preview = preview_data(buf)
             editable = (
-                text is not None
+                preview["text"] is not None
                 and len(buf) <= LIMIT
                 and st.st_uid == os.getuid()
                 and st.st_nlink == 1
@@ -341,9 +350,7 @@ def serve(action, path, size=0, base=None, text=None, expected=None, name=None):
             send(
                 {
                     "size": st.st_size,
-                    "text": text,
-                    "image": image,
-                    "truncated": len(buf) > LIMIT,
+                    **preview,
                     "version": version(st, buf) if editable else None,
                 }
             )

@@ -17,7 +17,9 @@ import local_login
 import native_files
 import passwords
 import session_ops
+import terminal_tools
 from machines import REGISTRY, Machines
+from pane_control import PaneControl
 from passwords import PASSWORD
 from probe import cli
 from rexapi import TERM, RevisionError, Rex, TerminalGone, attach, blocks, frames
@@ -43,6 +45,7 @@ origin = config["origin"]
 secure, cookie = login_cookie(origin)
 sessions = {}
 streams = {}
+reconnects = {}
 codes = {}
 temporary = set()
 SERVICE = web.AppKey("service", bool)
@@ -131,6 +134,9 @@ async def login(request):
 
 def revoke(key):
     sessions.pop(key, None)
+    for route in list(reconnects):
+        if route[0] == key:
+            reconnects.pop(route)
     for task in tuple(streams.get(key, ())):
         task.cancel()
 
@@ -445,7 +451,7 @@ async def collect_inputs(ws, inbox, is_ready):
 
 async def bridge(ws, r, h, sid, bid, *, registry=None):
     try:
-        ref = await attach(r, sid, bid)
+        ref = await attach(r, sid, bid, issue_ticket=True)
     except TerminalGone:
         await ws.send_json({"type": "exit"})
         return
@@ -459,27 +465,65 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
         return
     if ref != {"session_id": sid, "block_id": bid}:
         raise ValueError("noncanonical route")
-    writable = False
+    control = PaneControl(ws, r, ref)
     resizable = (h, sid, bid) in temporary
-    ready = False
+    pending = None
+    discover = asyncio.Event()
+    if r.resumed is True:
+        # The control client's identity may survive, its input grant may not.
+        await control.release(force=True)
+
+    async def port_discovery():
+        # Start once the terminal is visible. Do not put a process scan on
+        # the critical path for the first snapshot, access or keystrokes.
+        await discover.wait()
+        try:
+            result = await terminal_tools.list_ports(r, ref)
+            if control.ready:
+                await ws.send_json({"type": "ports", "count": len(result["ports"])})
+        except (
+            RuntimeError,
+            KeyError,
+            TypeError,
+            ValueError,
+            web.HTTPException,
+            TimeoutError,
+        ):
+            pass
+        # Subsequent changes arrive on the shared activity subscription.
 
     async def output():
-        nonlocal ready
+        nonlocal pending
         async for kind, payload in frames(r, ref):
             if kind == "resize":
+                if "owner" in payload:
+                    control.ownership(payload["owner"])
                 await ws.send_json(
                     {"type": kind, "cols": payload["cols"], "rows": payload["rows"]}
                 )
             elif kind in ("snapshot", "output"):
                 await ws.send_bytes((b"S" if kind == "snapshot" else b"D") + payload)
                 if kind == "snapshot":
-                    ready = True
+                    control.ready = True
                     await ws.send_json(
-                        {"type": "ready", "writable": False, "resizable": resizable}
+                        {
+                            "type": "ready",
+                            "writable": False,
+                            "resizable": resizable,
+                            "owner": control.owner,
+                        }
                     )
+            elif kind == "interrupted":
+                pending = None
+                await control.interrupt()
+            elif kind == "resumed":
+                control.ready = True
+                await ws.send_json(
+                    {"type": "resumed", "owner": control.owner, "epoch": control.epoch}
+                )
             elif kind == "child_exited":
-                await ws.send_json({"type": "exit"})
-                ready = False
+                await ws.send_json({"type": "exit", "code": payload.get("exit_code")})
+                control.ready = False
                 return
 
     probes = asyncio.Queue(maxsize=1)
@@ -497,22 +541,26 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
     inbox = asyncio.Queue(maxsize=1)
 
     async def inputs():
-        nonlocal writable
+        nonlocal pending
         next_probe = 0
-        pending = None
-        claimed = False
-        claim = {"session_id": sid, "block_ids": [bid]}
         while True:
             msg = await inbox.get()
-            if not ready:
-                return
+            if not control.ready:
+                continue
+            # The browser may still be sending keys, fit or theme updates
+            # when the output leg drops. This ordered queue makes the first
+            # matching access request a barrier. Never replay earlier input.
+            if control.awaiting_access and not (
+                isinstance(msg, dict) and msg.get("type") in ("access", "ping", "ports")
+            ):
+                continue
             if isinstance(msg, list):
-                if not writable:
+                if not control.writable:
                     raise PermissionError()
                 await r.call(TERM + ".write", **ref, args={"data": "".join(msg)})
                 continue
             if isinstance(msg, bytes):
-                if not writable or pending:
+                if not control.writable or pending:
                     return
                 if registry is None or not registry.has_files(h):
                     await ws.send_json({"type": "imageError"})
@@ -527,8 +575,13 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                 except (ValueError, OSError, SyntaxError):
                     await ws.send_json({"type": "imageError"})
                     continue
+                if not control.writable:
+                    continue
                 pending = (target, path, source)
                 await ws.send_json({"type": "staged", "app": target[0]})
+                continue
+            if msg["type"] == "ports":
+                discover.set()
                 continue
             if msg["type"] == "ping":
                 seq = msg.get("seq")
@@ -543,25 +596,26 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                     next_probe = now + 6
                 continue
             if msg["type"] == "access" and msg.get("target") == {"host": h, **ref}:
-                writable = msg.get("enabled") is True
                 pending = None
-                if claimed and not writable:
-                    await r.call("session.disown_block", **claim)
-                    claimed = False
-                await ws.send_json({"type": "access", "writable": writable})
+                await control.access(msg)
                 continue
-            if not writable:
+            if not control.writable:
                 raise PermissionError()
-            if msg["type"] == "cancelPaste":
+            if msg["type"] == "theme":
+                control.set_theme(msg.get("scheme"))
+            elif msg["type"] == "release":
+                await control.release()
+            elif msg["type"] == "cancelPaste":
                 pending = None
                 continue
-            if msg["type"] == "paste" and pending:
+            elif msg["type"] == "paste" and pending:
                 target, path, source = pending
                 pending = None
                 if (
                     not registry.has_files(h)
                     or registry.alias(h) != source
                     or target != await attachments.recipient(r, ref)
+                    or not control.writable
                 ):
                     await ws.send_json({"type": "imageError"})
                     continue
@@ -571,39 +625,31 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                     args={"data": "\x1b[200~" + path + "\x1b[201~"},
                 )
                 await ws.send_json({"type": "pasted", "app": target[0]})
-            elif (
-                (msg["type"] == "fit" or (resizable and msg["type"] == "resize"))
-                and type(msg.get("cols")) is int
-                and type(msg.get("rows")) is int
-                and 10 <= msg["cols"] <= 600
-                and 3 <= msg["rows"] <= 240
+            elif msg["type"] in ("fit", "take") or (
+                resizable and msg["type"] == "resize"
             ):
-                state = await r.call("session.own_block", **claim, mode="request")
-                claimed = (
-                    bool(r.client_id) and state["blocks"][0].get("owner") == r.client_id
-                )
-                if not claimed:
-                    await r.call("session.disown_block", **claim)
-                    await ws.send_json({"type": "occupied"})
-                    continue
-                await r.call(
-                    TERM + ".resize",
-                    **ref,
-                    args={"columns": msg["cols"], "rows": msg["rows"]},
-                )
+                await control.resize(msg)
             else:
                 raise ValueError("input")
 
-    tasks = {asyncio.create_task(fn()): fn.__name__ for fn in (output, inputs, measure)}
-    tasks[asyncio.create_task(collect_inputs(ws, inbox, lambda: ready))] = "receive"
+    tasks = {
+        asyncio.create_task(fn()): fn.__name__
+        for fn in (output, inputs, measure, control.ownership_events)
+    }
+    receive = collect_inputs(
+        ws, inbox, lambda: control.ready or control.awaiting_access
+    )
+    tasks[asyncio.create_task(receive)] = "receive"
+    lookup = asyncio.create_task(port_discovery())
     # Rex owns the control reader. Observe it, but leave cancellation to Rex.
     watched = {**tasks, r.reader: "control"}
     try:
         await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        lookup.cancel()
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(lookup, *tasks, return_exceptions=True)
         # Several tasks may fail in the same loop turn or during cancellation.
         for task, operation in watched.items():
             if task.done() and not task.cancelled() and (exc := task.exception()):
@@ -644,7 +690,15 @@ async def terminal(request):
     clients = registry.clients.setdefault(h, set())
     clients.add(ws)
     try:
-        async with Rex(await registry.path(h)) as r:
+        endpoint = await registry.path(h)
+        connection = request.query.get("connection", "")
+        route = (request.cookies[cookie], h, sid, bid, endpoint, connection)
+        # A failed dial has not consumed the token. Keep it until a welcome
+        # arrives or its original expiry elapses, even across several retries.
+        previous = reconnects.get(route)
+        async with Rex(endpoint, reconnect_token=previous) as r:
+            if previous and reconnects.get(route) == previous:
+                del reconnects[route]
             await bridge(
                 ws,
                 r,
@@ -653,6 +707,23 @@ async def terminal(request):
                 bid,
                 registry=registry,
             )
+            if (
+                r.reader.done()
+                and r.reconnect_token
+                and not ws.closed
+                and session_ops.KEY.fullmatch(connection)
+                and request[files.AUTHORIZED]()
+            ):
+                # Upstream failures only. The opaque token never leaves this
+                # process and a retry must match the same tab, login and route.
+                token = r.reconnect_token
+                reconnects[route] = token
+
+                def expire():
+                    if reconnects.get(route) == token:
+                        del reconnects[route]
+
+                asyncio.get_running_loop().call_later(30, expire)
     except web.HTTPGone:
         await ws.close(code=4004)
     except REX_ERRORS as exc:
@@ -675,6 +746,10 @@ async def assets(request):
         "workspace.js",
         "i18n.js",
         "sessions.js",
+        "commands.js",
+        "terminal-tools.js",
+        "paths.js",
+        "tools.css",
         "files.js",
         "transfers.js",
         "editor.bundle.js",
@@ -780,9 +855,15 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_post("/api/password", password_settings)
     app.router.add_get("/api/{host}/sessions", tree)
     app.router.add_post("/api/{host}/sessions", session_ops.manage)
+    app.router.add_get("/api/{host}/sessions/write", session_ops.close_with_undo)
     app.router.add_get("/api/{host}/overview", overview)
     app.router.add_get("/api/{host}/cwd", cwd)
     app.router.add_get("/api/{host}/terminal", terminal)
+    app.router.add_get(
+        "/api/{host}/terminal/{action:tree|preview|download|capture|info}",
+        terminal_tools.handle,
+        allow_head=False,
+    )
     app.router.add_get("/", assets)
     app.router.add_get("/{name}", assets)
     return app
