@@ -16,6 +16,7 @@
     rel="stylesheet"
     href="/style.css"
   />
+  <link rel="stylesheet" href="/tools.css" />
   <body>
     <form id="login" hidden>
       <div class="mark" data-icon="terminal"></div>
@@ -50,6 +51,14 @@
             placeholder="搜索会话"
             aria-label="搜索会话"
           />
+          <button
+            id="quickOpen"
+            title="快速切换"
+            aria-haspopup="dialog"
+            data-icon="command"
+          >
+            <kbd></kbd>
+          </button>
         </div>
         <div id="hosts"></div>
         <div id="recent" hidden></div>
@@ -65,7 +74,12 @@
           <article>
             <nav>
               <button id="sidebar" data-icon="sidebar" title="切换侧栏"></button
-              ><span class="paneGlyph" data-icon="terminal"></span>
+              ><button
+                class="paneGlyph"
+                data-icon="terminal"
+                title="命令面板"
+                aria-haspopup="dialog"
+              ></button>
               <b id="route" role="button" tabindex="0" title="点击改名">终端</b>
               <input
                 hidden
@@ -76,6 +90,12 @@
               />
               <span id="programTitle"></span><span id="latency" hidden></span
               ><span id="status"></span>
+              <button
+                id="panePorts"
+                data-icon="network"
+                title="监听端口"
+                hidden
+              ></button>
               <button
                 id="historyBottom"
                 data-icon="down"
@@ -174,8 +194,22 @@
                 autocomplete="off"
                 autofocus
               ></textarea>
+              <div class="draftItems"></div>
+              <output class="draftMessage" role="status"></output>
+              <input type="file" multiple class="draftFiles" hidden />
               <footer>
+                <button
+                  class="draftAttach"
+                  data-icon="paperclip"
+                  title="添加本机附件"
+                ></button>
+                <button
+                  class="draftPaths"
+                  data-icon="folder"
+                  title="插入远程路径"
+                ></button>
                 <small class="desktop">Ctrl / ⌘ + Enter</small>
+                <button class="draftCancel" hidden>取消</button>
                 <button class="draftInsert" disabled>仅插入</button>
                 <button class="primary" disabled>发送并回车</button>
               </footer>
@@ -246,10 +280,33 @@
         <div id="overview" class="page" hidden>
           <div class="pageTitle">
             <h1>活动总览</h1>
-            <button id="overviewRefresh" data-icon="refresh">刷新</button
+            <button
+              id="notifyToggle"
+              data-icon="bell"
+              title="后台通知"
+              aria-pressed="false"
+            ></button>
+            <button
+              id="overviewRefresh"
+              data-icon="refresh"
+              title="刷新"
+            ></button
             ><button id="overviewClose" data-icon="x" title="返回"></button>
           </div>
+          <div id="activityBar">
+            <div id="activityFilters" role="group" aria-label="筛选活动"></div>
+            <button
+              id="nextWaiting"
+              data-icon="next"
+              title="下一个待处理"
+              hidden
+            >
+              下一个待处理
+            </button>
+          </div>
+          <p id="notificationStatus" role="status" hidden></p>
           <div id="overviewGrid"></div>
+          <p id="activityEmpty" hidden>没有符合条件的活动</p>
         </div>
         <div id="filesDialog" hidden>
           <div id="fileDock">
@@ -310,11 +367,12 @@
               <output id="result"></output>
             </div>
             <button hidden id="openTabs"></button>
+            <small id="treeAccess" hidden>Rex · 只读浏览</small>
             <div id="modalBody">
               <div id="fileTree"></div>
               <section id="nativeTransfer" hidden>
                 <strong>Rex 文件传输</strong>
-                <p>单文件最大 64 MiB。可在设置中启用 SSH 浏览目录。</p>
+                <p>单文件最大 64 MiB。可切换到目录树浏览文件。</p>
                 <label for="nativeDir">上传到已有目录</label>
                 <div>
                   <input
@@ -544,6 +602,12 @@
               <label class="desktop auto"
                 ><input type="checkbox" id="autoFit" />桌面自动适应窗口</label
               >
+              <label class="auto"
+                ><input
+                  type="checkbox"
+                  id="syncTheme"
+                />控制尺寸时同步终端主题</label
+              >
               <code id="sample">❯ ~/src git status · 中文 0123456789</code>
             </div>
             <div class="settingsTitle">
@@ -559,8 +623,9 @@
                   别名。文件读写使用该机器的登录账号权限。
                 </p>
                 <p id="httpsHint" hidden>
-                  请自行配置可访问的 Rex HTTPS 地址并加入服务端允许名单。无需
-                  SSH 即可传输单个文件，浏览目录需使用 SSH 连接。
+                  请将 Rex HTTPS
+                  地址加入服务端允许名单。打开终端后即可浏览文件，编辑文件需启用
+                  SSH。
                 </p>
                 <p id="httpsPatterns" hidden></p>
                 <div class="machineFields">
@@ -601,6 +666,98 @@
           </div>
         </div>
       </div>
+      <div id="undoNotices" aria-live="polite"></div>
+      <dialog id="pathPicker" class="toolDialog" aria-label="插入远程路径">
+        <header class="toolHead">
+          <i></i>
+          <h2>插入远程路径</h2>
+          <small></small>
+          <button class="closeTool" data-icon="x" title="取消"></button>
+        </header>
+        <div id="pathLocation">
+          <button data-icon="up" title="上一级目录"></button><bdi></bdi>
+          <button data-icon="folder" title="回到会话目录"></button>
+        </div>
+        <div class="quickSearch" data-icon="search">
+          <input
+            type="search"
+            id="pathQuery"
+            autofocus
+            placeholder="筛选文件或目录"
+            aria-label="筛选文件或目录"
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+        <div id="pathResults"></div>
+        <div id="pathSelection"></div>
+        <footer>
+          <select id="pathStyle" aria-label="路径格式">
+            <option value="relative">相对路径</option>
+            <option value="absolute">绝对路径</option>
+          </select>
+          <button id="pickFolder" data-icon="folder">当前目录</button>
+          <button id="pickApply" class="primary" disabled>插入</button>
+        </footer>
+      </dialog>
+      <dialog id="terminalDetails" class="toolDialog" aria-label="终端详情">
+        <header class="toolHead">
+          <i></i>
+          <h2>终端详情</h2>
+          <small></small>
+          <button id="detailsRefresh" data-icon="refresh" title="刷新"></button>
+          <button class="closeTool" data-icon="x" title="关闭"></button>
+        </header>
+        <div class="toolBody">
+          <div id="terminalFacts"></div>
+          <h3>监听端口<small id="portHint" hidden>目标机器上的地址</small></h3>
+          <div id="terminalPorts"></div>
+          <h3>终端输出</h3>
+          <div id="captureActions">
+            <button data-capture="screen" data-icon="copy">复制当前屏幕</button>
+            <button data-capture="copy" data-icon="copy">复制历史输出</button>
+            <button data-capture="text" data-icon="download">TXT</button>
+            <button data-capture="html" data-icon="download">HTML</button>
+            <button data-capture="vt" data-icon="download">VT</button>
+          </div>
+          <output id="detailsMessage" role="status"></output>
+        </div>
+      </dialog>
+      <dialog id="quick" class="toolDialog" aria-label="快速切换">
+        <div class="quickSearch" data-icon="search">
+          <div class="quickField">
+            <input
+              id="quickQuery"
+              role="combobox"
+              aria-label="快速切换"
+              aria-controls="quickResults"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              autofocus
+            /><span id="quickPrompt" aria-hidden="true"></span>
+          </div>
+          <button class="closeTool" data-icon="x" title="关闭"></button>
+        </div>
+        <div id="quickModes" role="group" aria-label="搜索范围">
+          <button data-mode="" aria-pressed="true">会话</button>
+          <button data-mode="@"><kbd>@</kbd>程序</button>
+          <button data-mode=">"><kbd>&gt;</kbd>命令</button>
+          <small role="status"></small>
+        </div>
+        <div id="quickResults" role="listbox" aria-label="搜索结果"></div>
+        <div id="quickEmpty" hidden data-icon="search">
+          <b>没有匹配项</b>
+          <span>换个关键词或搜索范围试试</span>
+        </div>
+        <footer>
+          <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+          <span><kbd>Enter</kbd><span id="quickVerb"></span></span>
+          <button id="quickWrite"><kbd>Shift Enter</kbd>开启输入</button>
+        </footer>
+      </dialog>
     </main>
     <script src="/i18n.js"></script>
     <script src="/xterm.js"></script>
@@ -615,10 +772,13 @@
     <script src="/feedback.js"></script>
     <script src="/transfers.js"></script>
     <script src="/terminal.js"></script>
+    <script src="/paths.js"></script>
     <script src="/app.js"></script>
     <script src="/sessions.js"></script>
     <script src="/files.js"></script>
     <script src="/machines.js"></script>
     <script src="/overview.js"></script>
+    <script src="/commands.js"></script>
+    <script src="/terminal-tools.js"></script>
   </body>
 </html>

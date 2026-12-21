@@ -113,6 +113,9 @@ const transfers = (() => {
     expand(true);
     summary();
     pump();
+    return () => {
+      if (!j.done && !j.cancel.disabled) cancel.click();
+    };
   }
   function pump() {
     const running = jobs.filter((j) => !j.done && j.running);
@@ -340,21 +343,6 @@ function paneTransfers(panel) {
     bar.hidePopover();
   }
   bar.querySelector("[type=button]").onclick = close;
-  async function directory(t, signal) {
-    const { host, session_id, block_id } = t;
-    const res = await fetch(
-      "/api/" +
-        host +
-        "/cwd?" +
-        new URLSearchParams({ session_id, block_id, strict: 1 }),
-      { signal, cache: "no-store" },
-    );
-    if (res.status === 401) login();
-    if (!res.ok) throw Error();
-    const dir = (await res.json()).cwd;
-    if (!dir) throw Error();
-    return dir;
-  }
   function queue(t, dir, name, file) {
     const path = dir.replace(/\/$/, "") + "/" + name;
     transfers.enqueue(
@@ -377,7 +365,7 @@ function paneTransfers(panel) {
       if (target !== original || !picker.files.length) return;
       const signal = transfers.signal;
       try {
-        const dir = await directory(original, signal);
+        const dir = await terminalDirectory(original, signal);
         if (signal.aborted) return;
         for (const f of picker.files) queue(original, dir, f.name, f);
         if (target === original)
@@ -413,7 +401,7 @@ function paneTransfers(panel) {
         Math.min(innerHeight - bar.offsetHeight - 4, rect.bottom + 4),
       ) + "px";
     try {
-      const dir = await directory(t, signal);
+      const dir = await terminalDirectory(t, signal);
       if (signal.aborted || !bar.matches(":popover-open")) return;
       label.title = label.textContent = dir;
       input.disabled = submit.disabled = false;

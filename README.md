@@ -2,7 +2,7 @@
 
 Open existing [Rex](https://www.superlogical.com/rex/docs/reference/api) terminals across multiple hosts in one browser. Close the tab, leave a build running, and pick up the same pane from your phone.
 
-[Setup](docs/setup.md) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[Setup](docs/setup.md) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Test results](docs/results.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workspace-dark.png">
@@ -11,9 +11,11 @@ Open existing [Rex](https://www.superlogical.com/rex/docs/reference/api) termina
 
 *The desktop workspace with sample hosts and terminal output.*
 
-- **Split terminals** across hosts on desktop. On mobile, tap a task in Overview to return to its pane.
-- **Reconnect read-only** with a fresh screen snapshot. Rex Web never replays keystrokes. Recovery after a server restart depends on Rex.
-- **Transfer files** over Rex HTTPS. Browse folders, edit files, and paste screenshots locally or on hosts with SSH enabled.
+- **Switch sessions** by name, host, conversation title, directory or program. Use **Ctrl+Shift+K** to search and **Ctrl+Shift+P** for commands. On macOS, use Command in place of Ctrl.
+- **Split a terminal** in its current directory or work across hosts. Overview brings sessions waiting for your attention to the top.
+- **Reconnect read-only** with a resumed output stream or a new snapshot. Rex Web never replays keystrokes. Recovery after a server restart depends on Rex.
+- **Compose in a native text box**, add local files or remote paths and review the draft before sending. Browse and download files through Rex HTTPS. Editing requires local or SSH file access.
+- **Inspect a terminal** to see listening ports, manage its size across devices, copy output or export history.
 
 ## Quick start
 

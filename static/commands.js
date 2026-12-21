@@ -1,0 +1,424 @@
+// The switcher and palette share one keyboard surface and never send keys to a PTY.
+(() => {
+  const dialog = $("#quick"),
+    input = $("#quickQuery"),
+    results = $("#quickResults"),
+    modes = $("#quickModes"),
+    trigger = $("#quickOpen"),
+    write = $("#quickWrite");
+  const shortcut = /Mac|iPad|iPhone/.test(navigator.platform)
+    ? "⌘⇧"
+    : "Ctrl Shift ";
+  const keyHint = shortcut + "K";
+  let rows = [],
+    selection = 0;
+  const searchable = (value) =>
+    String(value || "")
+      .normalize("NFKC")
+      .toLowerCase();
+
+  function sessions() {
+    const all = [];
+    for (const host of activeHosts()) {
+      const section = document.getElementById(host.id);
+      for (const el of section?.querySelectorAll(".paneRow") || []) {
+        const btn = el.querySelector("[data-session]");
+        const t = {
+          host: host.id,
+          session_id: btn.dataset.session,
+          block_id: el.dataset.block,
+          label: btn.dataset.label,
+        };
+        const info = workInfo(t);
+        const programs = [
+          ...new Set(
+            [
+              info?.program,
+              ...(info?.records || []).map((r) => r.effective_app || r.app),
+            ].filter(Boolean),
+          ),
+        ];
+        const title = info?.conversation || info?.work || t.label;
+        const context = [
+          host.label,
+          btn.dataset.window,
+          title !== t.label && t.label,
+          info?.cwd,
+        ].filter(Boolean);
+        const detail = [info?.conversation && info.program, ...context]
+          .filter(Boolean)
+          .join("  /  ");
+        const programDetail = [
+          programs
+            .filter((name) => !title.split(" · ").includes(name))
+            .join(" · "),
+          ...context,
+        ]
+          .filter(Boolean)
+          .join("  /  ");
+        const index = recent.findIndex((other) => samePane(other, t));
+        all.push({
+          target: t,
+          title,
+          detail,
+          programDetail,
+          programs,
+          state: info?.state,
+          hint: info?.status,
+          text: [title, detail, host.id, ...programs, btn.dataset.detail],
+          rank: samePane(t, current) ? 10 : index === -1 ? 9 : index,
+          run: (enable) => visitPane(t, enable),
+        });
+      }
+    }
+    return all.sort((a, b) => a.rank - b.rank);
+  }
+  function previous() {
+    return sessions().find((r) => r.rank < 9);
+  }
+  function commands() {
+    const pane = active,
+      target = pane.target;
+    const part = (name) =>
+      pane.root.querySelector('[data-part="' + name + '"]');
+    const connected = target && pane.socket?.readyState === 1 && pane.term;
+    const writable = connected && !pane.term.options.disableStdin;
+    const inside = page === "panes" && !!$("#panes").offsetWidth;
+    const canSplit = !small.matches && panels.size < 4;
+    const cwd = target && workInfo(target)?.cwd;
+    const last = previous();
+    const items = [];
+    function add(key, glyph, run, detail = "", hint = "", aliases = "") {
+      if (!run) return;
+      items.push({
+        title: tr(key),
+        glyph,
+        run,
+        detail,
+        hint,
+        text: [key, messages[key], detail, aliases],
+      });
+    }
+    add(
+      "上一个会话",
+      "previous",
+      last && (() => last.run(false)),
+      last?.title,
+      "Alt \u0060",
+    );
+    const reopen = lastClosedView();
+    add(
+      "重新打开关闭的视图",
+      "previous",
+      reopen && (() => reopen.restore()),
+      reopen?.target.label,
+    );
+    add("下一个待处理", "next", waitingPanes().length && nextWaitingPane);
+    if (target) {
+      const here = [displayHost(target.host), cwd]
+        .filter(Boolean)
+        .join("  /  ");
+      add("在当前目录新建终端", "folderTerm", () => createHere(target), here);
+      if (canSplit) {
+        add(
+          "在当前目录左右分屏",
+          "split",
+          () => createHere(target, "horizontal"),
+          here,
+        );
+        add(
+          "在当前目录上下分屏",
+          "rows",
+          () => createHere(target, "vertical"),
+          here,
+        );
+      }
+      if (inside) {
+        add(
+          "打开输入框",
+          "pencil",
+          writable && (() => part("draftOpen").click()),
+        );
+        add(
+          "插入远程路径",
+          "folder",
+          writable &&
+            supportsTerminal(target.host, "list_dir") &&
+            (() => pickPaths(pane)),
+          cwd,
+          shortcut + ".",
+        );
+        add(
+          "终端详情",
+          "info",
+          connected && (() => showTerminalDetails(pane)),
+          tr("监听端口") + " · " + tr("终端输出"),
+          "",
+          "端口 历史 导出 尺寸 ports size history export",
+        );
+        add(
+          "复制当前屏幕",
+          "copy",
+          connected && (() => captureTerminal(pane, "screen")),
+        );
+        if (supportsTerminal(target.host, "format")) {
+          add(
+            "复制历史输出",
+            "copy",
+            connected && (() => captureTerminal(pane, "copy")),
+          );
+          add(
+            "导出终端历史",
+            "download",
+            connected && (() => showTerminalDetails(pane, true)),
+            "TXT · HTML · VT",
+          );
+        }
+        add(
+          "搜索终端",
+          "search",
+          connected && (() => part("historyOpen").click()),
+          "",
+          shortcut + "F",
+        );
+        add("适应窗口", "fit", writable && (() => part("fit").click()));
+        add(
+          writable ? "关闭输入" : "开启输入",
+          writable ? "eye" : "terminal",
+          connected &&
+            !part("access").disabled &&
+            (() => part("access").click()),
+        );
+        add(
+          "最大化窗格",
+          "zoom",
+          !small.matches && (() => part("zoom").click()),
+        );
+        add("重新连接", "refresh", () => part("retry").click(), target.label);
+      }
+    }
+    for (const h of activeHosts())
+      add("新建会话", "plus", () => createSession(h.id), h.label);
+    add("项目文件", "folder", () => $("#filesButton").click());
+    add("活动总览", "activity", () => $("#overviewOpen").click());
+    add("刷新会话", "refresh", () => refresh());
+    add("切换明暗主题", "theme", () => {
+      const select = $("#theme");
+      select.value =
+        document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      select.dispatchEvent(new Event("change"));
+    });
+    add("设置", "settings", () => $("#machineOpen").click());
+    return items;
+  }
+  function mode() {
+    return /^[>@]/.test(input.value) ? input.value[0] : "";
+  }
+  function choose(value) {
+    input.value = value + input.value.slice(mode().length).trimStart();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    render();
+  }
+  function select(index, scroll = true) {
+    results.children[selection]?.setAttribute("aria-selected", "false");
+    if (!rows.length) {
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    selection = (index + rows.length) % rows.length;
+    const option = results.children[selection];
+    option.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", option.id);
+    if (scroll) option.scrollIntoView({ block: "nearest" });
+  }
+  function accept(enable = false) {
+    const row = rows[selection];
+    if (!row) return;
+    dialog.close();
+    row.run(enable);
+  }
+  function render(retain = false) {
+    const prefix = mode();
+    const actions = prefix === ">";
+    const apps = prefix === "@";
+    const selected = retain && rows[selection];
+    const terms = searchable(input.value.slice(prefix.length))
+      .trim()
+      .split(/\s+/);
+    input.placeholder = tr(
+      actions
+        ? "搜索命令…"
+        : apps
+          ? "搜索前台程序或应用…"
+          : "搜索会话、机器、标题或路径…",
+    );
+    $("#quickPrompt").textContent =
+      prefix && input.value === prefix ? input.placeholder : "";
+    for (const el of modes.querySelectorAll("button"))
+      el.setAttribute("aria-pressed", String(el.dataset.mode === prefix));
+    rows = (actions ? commands() : sessions()).filter((row) => {
+      if (apps && !row.programs.length) return false;
+      const value = searchable((apps ? row.programs : row.text).join(" "));
+      return terms.every((term) => value.includes(term));
+    });
+    const fragment = document.createDocumentFragment();
+    rows.forEach((row, i) => {
+      const option = element("div", "", fragment);
+      option.id = "quickResult" + i;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      const glyph = element("i", "", option);
+      if (row.target) hostBadge(glyph, machine(row.target.host));
+      else icon(glyph, row.glyph);
+      const label = element("div", "", option);
+      const title = row.title;
+      element("b", title, label);
+      const detail = apps ? row.programDetail : row.detail;
+      if (detail) element("small", detail, label);
+      option.title = [title, detail].filter(Boolean).join("\n");
+      if (row.hint)
+        element(actions ? "kbd" : "span", row.hint, option).className =
+          row.state || "";
+      if (samePane(row.target, current)) {
+        const check = element("i", "", option);
+        icon(check, "check");
+        check.title = tr("当前窗格");
+      }
+      option.onpointermove = (e) => {
+        if (e.pointerType === "mouse" && (e.movementX || e.movementY))
+          select(i, false);
+      };
+      option.onmousedown = (e) => e.preventDefault();
+      option.onclick = (e) => {
+        select(i, false);
+        accept(e.shiftKey);
+      };
+    });
+    results.replaceChildren(fragment);
+    $("#quickEmpty").hidden = !!rows.length;
+    modes.querySelector("small").textContent = countLabel(
+      rows.length,
+      " 条结果",
+    );
+    $("#quickVerb").textContent = tr(actions ? "执行" : "查看");
+    write.hidden = actions || !rows.length;
+    const index = selected
+      ? rows.findIndex(
+          (r) =>
+            samePane(r.target, selected.target) ||
+            (actions &&
+              r.title === selected.title &&
+              r.detail === selected.detail),
+        )
+      : -1;
+    if (index < 0) results.scrollTop = 0;
+    select(Math.max(0, index), !retain || index < 0);
+  }
+  window.updateQuick = () => {
+    if (dialog.open) render(true);
+  };
+  window.showQuick = (prefix = "") => {
+    if (!form.hidden || $("main").hidden) return;
+    input.value = prefix;
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+    render();
+  };
+  function localize() {
+    trigger.title = tr("快速切换") + " · " + keyHint;
+    trigger.setAttribute("aria-label", trigger.title);
+    trigger.querySelector("kbd").textContent = keyHint;
+    updateQuick();
+  }
+  localize();
+  window.addEventListener("rex-language", localize);
+  trigger.onclick = () => showQuick($("#search").value);
+  $("#search").onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      trigger.click();
+    }
+  };
+  write.onclick = () => accept(true);
+  dialog.querySelector(".closeTool").onclick = () => dialog.close();
+  dialog.onclick = (e) => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    )
+      dialog.close();
+  };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    rows = [];
+    results.replaceChildren();
+    input.value = "";
+  };
+  for (const el of modes.querySelectorAll("button"))
+    el.onclick = () => choose(el.dataset.mode);
+  input.oninput = () => render();
+  input.onkeydown = (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "ArrowDown") select(selection + 1);
+    else if (e.key === "ArrowUp") select(selection - 1);
+    else if (e.key === "Enter") {
+      if (!e.repeat) accept(e.shiftKey);
+    } else return;
+    e.preventDefault();
+  };
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      // Keep ordinary terminal input off the global DOM lookup path.
+      const mod = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey;
+      const back =
+        e.code === "Backquote" &&
+        e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        !e.ctrlKey;
+      if (!back && !mod) return;
+      const key = e.key.toLowerCase();
+      const paths = mod && e.code === "Period";
+      if (!back && !paths && !["p", "k"].includes(key)) return;
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        !form.hidden ||
+        $("main").hidden ||
+        document.querySelector("dialog[open]:not(#quick),:popover-open") ||
+        !$("#contextActions").hidden
+      )
+        return;
+      if (
+        paths &&
+        (dialog.open ||
+          page !== "panes" ||
+          !acceptsPaths(active) ||
+          !supportsTerminal(active.target.host, "list_dir"))
+      )
+        return;
+      if (
+        !dialog.open &&
+        e.target.closest?.(
+          "input, select, textarea:not(.xterm-helper-textarea), [contenteditable=true]",
+        )
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (back) {
+        if (!dialog.open) previous()?.run(false);
+      } else if (paths) pickPaths(active);
+      else showQuick(key === "p" ? ">" : "");
+    },
+    true,
+  );
+})();

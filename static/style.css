@@ -23,6 +23,7 @@
   --hover: #20253c0b;
   --danger: #c43d39;
   --green: #11855b;
+  --amber: #99600e;
   --shade: 0 1px 3px #1724570b, 0 0 0 1px #24243d0b;
   --radius: 12px;
   --gap: 7px;
@@ -50,6 +51,7 @@
   --accent: #96adff;
   --tint: #8b9aff19;
   --green: #5bcea3;
+  --amber: #f1bd6b;
   --danger: #ff8c85;
   --shade: 0 0 0 1px #ffffff10;
 }
@@ -452,14 +454,6 @@ nav .paneGlyph.hostBadge {
   color: white;
   border-radius: 6px;
 }
-#overviewGrid h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-#overviewGrid h3 .hostBadge {
-  order: -1;
-}
 .activity {
   font-size: 10px;
   color: var(--green);
@@ -471,7 +465,7 @@ nav .paneGlyph.hostBadge {
   grid-column: 2 / -1;
 }
 .blocked {
-  color: #c5861d;
+  color: var(--amber);
 }
 .working {
   color: var(--accent);
@@ -754,8 +748,7 @@ nav button {
   font-size: 12px;
   color: var(--sub);
 }
-.settingsBody,
-#overviewGrid {
+.settingsBody {
   overflow: auto;
   padding: 24px clamp(16px, 4vw, 64px);
   flex: 1;
@@ -772,15 +765,13 @@ nav button {
 }
 .prefs,
 .machineCard,
-details,
-#overviewGrid > div {
+details {
   border: 1px solid var(--rule);
   border-radius: 12px;
   padding: 18px;
 }
 .prefs,
-#machineGrid,
-#overviewGrid {
+#machineGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
@@ -817,9 +808,7 @@ summary {
   margin-bottom: 14px;
 }
 #addMachine p,
-.machineCard code,
-#overviewGrid p,
-#overviewGrid time {
+.machineCard code {
   display: block;
   font-size: 12px;
   color: var(--sub);
@@ -867,32 +856,6 @@ summary {
 #machineAdd {
   background: #385cdb;
   color: white;
-}
-#overviewGrid h3 {
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-#overviewGrid > div {
-  min-width: 0;
-  align-self: start;
-}
-#overviewGrid button {
-  display: block;
-  text-align: left;
-  border-top: 1px solid var(--rule);
-  width: 100%;
-  padding: 12px 6px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-#overviewGrid button div {
-  margin-top: 5px;
-  font-size: 12px;
-  color: var(--sub);
-}
-#overviewGrid progress {
-  max-width: 100%;
-  display: block;
 }
 #conflict {
   background: var(--hover);
@@ -1198,12 +1161,10 @@ summary {
     font-size: 18px;
   }
   .prefs,
-  #machineGrid,
-  #overviewGrid {
+  #machineGrid {
     grid-template-columns: 1fr;
   }
-  .settingsBody,
-  #overviewGrid {
+  .settingsBody {
     padding: 14px;
   }
   .machineFields label {
@@ -2334,10 +2295,12 @@ article.inputAttempt [data-part="pasteStatus"] {
 .transferBar button[type="submit"] {
   color: var(--accent);
 }
-#filesButton {
+#filesButton,
+#overviewOpen {
   position: relative;
 }
-#filesButton[data-tasks]::after {
+#filesButton[data-tasks]::after,
+#overviewOpen[data-tasks]::after {
   content: attr(data-tasks);
   position: absolute;
   top: 1px;
@@ -2702,11 +2665,16 @@ nav [data-part="access"] {
   color: var(--fg);
   box-shadow: 0 18px 60px #0003;
 }
+.terminalDraft[open] {
+  display: flex;
+  flex-direction: column;
+}
 .terminalDraft::backdrop {
   background: #10152066;
 }
 .terminalDraft header,
 .terminalDraft footer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2727,7 +2695,6 @@ nav [data-part="access"] {
   margin: 12px 0;
   resize: vertical;
   min-height: 72px;
-  max-height: calc(var(--draft-height) - 160px);
   line-height: 1.6;
   font-size: 16px;
   background: var(--bg);

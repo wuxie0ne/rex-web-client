@@ -48,6 +48,23 @@ async def until(pg, js, arg=None):
             await asyncio.sleep(0.005)
 
 
+async def pause_uploads(pg, *, after_first=True):
+    """Pause browser reads until resumeFiles(), independent of link speed."""
+    await pg.evaluate(
+        """afterFirst => {
+      const slice=File.prototype.slice;
+      window.paused=[];
+      File.prototype.slice=function(start,...rest){
+        const part=slice.call(this,start,...rest);
+        if (afterFirst && start===0) return part;
+        return {arrayBuffer:()=>new Promise(resolve=>paused.push(()=>resolve(part.arrayBuffer())))};
+      };
+      window.resumeFiles=()=>{File.prototype.slice=slice;paused.forEach(f=>f())};
+    }""",
+        after_first,
+    )
+
+
 ids = {}
 
 

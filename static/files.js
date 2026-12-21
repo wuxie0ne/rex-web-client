@@ -19,6 +19,16 @@
     t.cm &&
     t.cm.view.state.doc !== t.initial &&
     !t.cm.view.state.doc.eq(t.initial);
+  function canEdit(t) {
+    return !!(t?.version && !t.source && machine(t.host)?.files);
+  }
+  function canBrowse(id) {
+    return (
+      machine(id)?.files ||
+      (supportsTerminal(id, "list_dir") &&
+        supportsTerminal(id, "download_begin"))
+    );
+  }
   function canDrop(t) {
     return (
       !t.saving &&
@@ -40,7 +50,19 @@
       e.returnValue = true;
     }
   });
-  function url(action, path, machine = host) {
+  function terminalSource(id) {
+    if (machine(id)?.transport !== "https" || machine(id).files) return null;
+    if (window.current?.host === id) return window.current;
+    const row = document.getElementById(id)?.querySelector(".paneRow");
+    if (!row) throw Error(tr("请先在这台机器上打开一个终端"));
+    return {
+      host: id,
+      session_id: row.querySelector("[data-session]").dataset.session,
+      block_id: row.dataset.block,
+    };
+  }
+  function url(action, path, machine = host, source = null) {
+    if (source) return terminalURL(source, "terminal/" + action, { path });
     return (
       "/api/" +
       machine +
@@ -50,8 +72,8 @@
       new URLSearchParams({ path })
     );
   }
-  async function read(action, path, signal, machine = host) {
-    const res = await fetch(url(action, path, machine), { signal });
+  async function read(action, path, signal, machine = host, source = null) {
+    const res = await fetch(url(action, path, machine, source), { signal });
     if (res.status === 401) login();
     if (!res.ok)
       throw Error(
@@ -60,6 +82,7 @@
           404: tr("文件已移动或删除"),
           413: tr("此目录条目过多"),
           429: tr("请求较多，请稍后重试"),
+          501: tr("需要支持此功能的 Rex 版本"),
         }[res.status] || tr("读取失败，请重试"),
       );
     return res.json();
@@ -82,12 +105,16 @@
   function fileActions(t) {
     return [
       [tr("复制路径"), "copy", () => copyText(t.path)],
-      [
-        tr("下载文件"),
-        "download",
-        () => transfers.download(t.host, t.path, t.size),
-      ],
+      ...pathActions(t.host, t.path),
+      [tr("下载文件"), "download", () => downloadFile(t)],
     ];
+  }
+  function downloadFile(t) {
+    if (!t.source) return transfers.download(t.host, t.path, t.size);
+    const link = document.createElement("a");
+    link.href = url("download", t.path, t.host, t.source);
+    link.download = t.path.split("/").pop();
+    link.click();
   }
   contextActions($(".reader"), () => {
     const t = tab;
@@ -97,7 +124,7 @@
     const selected = view
       ? state.sliceDoc(state.selection.main.from, state.selection.main.to)
       : getSelection().toString();
-    const editable = t.editing && !t.saving && view;
+    const editable = t.editing && canEdit(t) && !t.saving && view;
     return [
       [tr("复制"), "copy", selected && (() => copyText(selected))],
       editable && [
@@ -113,6 +140,7 @@
               view.state.doc !== state.doc ||
               !view.state.selection.eq(state.selection) ||
               !t.editing ||
+              !canEdit(t) ||
               t.saving
             )
               return;
@@ -135,7 +163,7 @@
       ],
       view && [tr("查找"), "search", () => t.cm.search()],
       null,
-      t.version &&
+      canEdit(t) &&
         !t.editing && [
           tr("编辑文件"),
           "pencil",
@@ -216,7 +244,7 @@
             ? tr("未保存")
             : t.editing
               ? tr("编辑中")
-              : t.version
+              : canEdit(t)
                 ? tr("可编辑")
                 : tr("只读"));
     }
@@ -231,38 +259,42 @@
     $("#reloadFile").disabled = !!t.saving;
     $("#findFile").hidden = $("#lineWrap").hidden = !source;
     $("#lineWrap").classList.toggle("selected", !!t.wrap);
-    $("#edit").hidden = !t.version || !!t.editing;
+    const writable = canEdit(t);
+    $("#edit").hidden = !writable || !!t.editing;
     $("#save").hidden = $("#discard").hidden = !t.editing;
-    $("#save").disabled = $("#discard").disabled = !!t.saving;
+    $("#save").disabled = !writable || !!t.saving;
+    $("#discard").disabled = !!t.saving;
     $("#mdToggle").hidden = !md;
     $("#sourceMode").classList.toggle("selected", !t.rendered);
     $("#renderMode").classList.toggle("selected", !!t.rendered);
     $("#conflict").hidden = !t.conflict;
     $("#diskText").textContent = t.conflict?.text ?? "";
     $("#adopt").hidden = !t.conflict?.version;
-    link.href = url("download", t.path, t.host);
-    link.hidden = !t.loaded;
+    link.href = url("download", t.path, t.host, t.source);
+    link.hidden = !t.loaded || !machine(t.host)?.available;
     link.onclick = (e) => {
       e.preventDefault();
-      transfers.download(t.host, t.path, t.size);
+      downloadFile(t);
     };
     editor.hidden = !source;
     preview.hidden = !!source;
     if (editor.firstChild !== t.node) editor.replaceChildren(t.node);
     if (t.cm) {
-      t.cm.access(!t.editing || !!t.saving);
+      t.cm.access(!t.editing || !writable || !!t.saving);
       t.cm.view.requestMeasure();
     }
     preview.classList.toggle("markdown", !!t.rendered);
     if (preview.firstChild !== t.content) preview.replaceChildren(t.content);
     if (md && t.rendered && t.renderDoc !== t.cm.view.state.doc) {
       t.lib.render(t.content, t.cm.text(), t.path, (path) =>
-        select(path, t.host),
+        select(path, t.host, t.source),
       );
       t.renderDoc = t.cm.view.state.doc;
     }
     preview.scrollTop = t.scroll || 0;
     status(t);
+    if (t.editing && !writable)
+      info.textContent = tr("已失去写入权限，草稿仍可复制");
   }
   function activate(t) {
     if (tab) tab.scroll = preview.scrollTop;
@@ -282,7 +314,7 @@
     const controller = (t.controller = new AbortController()),
       signal = controller.signal;
     try {
-      const data = await read("preview", t.path, signal, t.host);
+      const data = await read("preview", t.path, signal, t.host, t.source);
       if (signal.aborted) return;
       t.loaded = true;
       t.size = data.size;
@@ -292,15 +324,21 @@
         if (data.size > 12 << 20) throw Error(tr("超过 12 MiB，请下载查看"));
         t.note = "正在加载图片…";
         show(t);
-        const response = await fetch(url("download", t.path, t.host), {
-          signal,
-        });
+        const response = await fetch(
+          url("download", t.path, t.host, t.source) +
+            (t.source ? "&image=1" : ""),
+          {
+            signal,
+          },
+        );
         if (
           !response.ok ||
           Number(response.headers.get("Content-Length")) !== data.size
         )
           throw Error(tr("图片已变化或无法读取，请刷新"));
         const blob = await response.blob();
+        if (blob.size !== data.size)
+          throw Error(tr("图片已变化或无法读取，请刷新"));
         if (signal.aborted) return;
         const img = new Image();
         img.alt = t.path;
@@ -353,9 +391,21 @@
     }
     show(t);
   }
-  function select(path, hostId = host) {
+  function select(path, hostId = host, source = treeSource) {
     const existing = tabs.find((t) => t.host === hostId && t.path === path);
-    if (existing) return activate(existing);
+    if (existing) {
+      activate(existing);
+      // A new session may offer a different read path. Never discard edits
+      // when switching between SSH and native Rex previews.
+      if (
+        !existing.saving &&
+        !existing.editing &&
+        (!!existing.source !== !!source ||
+          (source && !samePane(source, existing.source)))
+      )
+        reloadFile();
+      return;
+    }
     if (tabs.length >= 10) {
       const spare = tabs.find((t) => t !== tab && !t.editing && !t.saving);
       if (!spare) {
@@ -366,6 +416,7 @@
     }
     const t = {
       host: hostId,
+      source,
       path,
       node: document.createElement("div"),
       content: document.createElement("div"),
@@ -377,9 +428,16 @@
   function reloadFile() {
     if (!canDrop(tab)) return;
     const { host, path } = tab;
+    let source;
+    try {
+      source = terminalSource(host);
+    } catch (e) {
+      return notifyFile(e.message);
+    }
     release(tab);
     const t = {
       host,
+      source,
       path,
       node: document.createElement("div"),
       content: document.createElement("div"),
@@ -414,8 +472,7 @@
     }
   };
   async function saveFile(t) {
-    if (!t?.editing || !machine(t.host)?.files || t.saving || !t.version)
-      return;
+    if (!t?.editing || !canEdit(t) || t.saving) return;
     const text = t.cm.text().replaceAll("\n", t.eol);
     if (new TextEncoder().encode(text).length > 131072) {
       t.note = "超过 128 KiB，草稿已保留";
@@ -483,6 +540,7 @@
   };
   $("#save").onclick = () => saveFile(tab);
   $("#edit").onclick = () => {
+    if (!canEdit(tab)) return;
     tab.editing = true;
     tab.rendered = false;
     show(tab);
@@ -520,7 +578,7 @@
       id === host &&
       !active &&
       !tree.inert &&
-      machine(id)?.available;
+      machine(id)?.files;
     async function mutate(name) {
       if (!valid()) return;
       const deleting = name === undefined;
@@ -656,7 +714,9 @@
     container.replaceChildren(body);
     body.textContent = tr("加载中…");
     try {
-      const { items } = loaded ?? (await read("tree", path));
+      const source = treeSource;
+      const { items, truncated } =
+        loaded ?? (await read("tree", path, request?.signal, id, source));
       if (!body.isConnected) return;
       body.dataset.listing = "";
       listings.set(body, { items, path });
@@ -686,6 +746,8 @@
           else if (entry.kind === "file") icon(button, "document");
           button.title = entry.name;
           if (directory || entry.kind === "file")
+            draggablePath(button, id, child);
+          if (directory || entry.kind === "file")
             contextActions(button, () => [
               [
                 directory
@@ -697,9 +759,24 @@
                 button.onclick,
               ],
               ...(directory
-                ? [[tr("复制路径"), "copy", () => copyText(child)]]
-                : fileActions({ path: child, host: id, size: entry.size })),
-              ...entryActions(button, container, entry, path, child, id),
+                ? [
+                    [
+                      tr("在此目录打开终端"),
+                      "folderTerm",
+                      () => createSession(id, { cwd: child }),
+                    ],
+                    [tr("复制路径"), "copy", () => copyText(child)],
+                    ...pathActions(id, child),
+                  ]
+                : fileActions({
+                    path: child,
+                    host: id,
+                    size: entry.size,
+                    source,
+                  })),
+              ...(source
+                ? []
+                : entryActions(button, container, entry, path, child, id)),
             ]);
           if (directory) {
             const branch = element("div", "", rows);
@@ -719,7 +796,7 @@
             };
           } else if (entry.kind === "file")
             button.onclick = () => {
-              select(child);
+              select(child, id, source);
             };
           else {
             button.disabled = true;
@@ -762,13 +839,34 @@
         search.placeholder =
           tr("筛选当前目录 · ") + countLabel(items.length, " 项");
         search.type = "search";
-        search.hidden = items.length <= pageSize;
+        search.hidden = !truncated && items.length <= pageSize;
+        if (truncated)
+          search.placeholder = tr("目录条目过多，请输入文件名前缀");
         body.prepend(search);
         let timeout;
         search.oninput = () => {
           clearTimeout(timeout);
-          timeout = setTimeout(() => {
+          timeout = setTimeout(async () => {
             const query = search.value.toLowerCase();
+            if (truncated && source) {
+              try {
+                const res = await fetch(
+                  terminalURL(source, "terminal/tree", { path, prefix: query }),
+                  { signal: request.signal },
+                );
+                if (!res.ok) throw Error();
+                const data = await res.json();
+                if (!search.isConnected || query !== search.value.toLowerCase())
+                  return;
+                filtered = data.items;
+                offset = 0;
+                render();
+              } catch (e) {
+                if (e.name !== "AbortError" && search.isConnected)
+                  notifyFile(tr("读取失败，请重试"));
+              }
+              return;
+            }
             filtered = items.filter((item) =>
               item.name.toLowerCase().includes(query),
             );
@@ -798,27 +896,37 @@
     }, duration);
   }
   contextActions(dock, () =>
-    !machine(host)?.files || nativeMode()
+    !machine(host)?.available || nativeMode()
       ? []
       : [
           [tr("刷新目录"), "refresh", !active && reload],
+          folder && [
+            tr("在此目录打开终端"),
+            "folderTerm",
+            !active && (() => createSession(host, { cwd: folder })),
+          ],
           [tr("复制路径"), "copy", () => copyText(folder)],
-          folder && [
-            tr("新建目录"),
-            "newDir",
-            !active && (() => $("#mkdir").click()),
-          ],
-          folder && [
-            tr("上传文件"),
-            "upload",
-            !active && (() => $("#upload").click()),
-          ],
+          ...(folder ? pathActions(host, folder) : []),
+          folder &&
+            machine(host)?.files &&
+            !treeSource && [
+              tr("新建目录"),
+              "newDir",
+              !active && (() => $("#mkdir").click()),
+            ],
+          folder &&
+            machine(host)?.files &&
+            !treeSource && [
+              tr("上传文件"),
+              "upload",
+              !active && (() => $("#upload").click()),
+            ],
         ],
   );
   function destination(path, branch) {
     folder = path;
     box = branch;
-    address.value = path;
+    if (document.activeElement !== address) address.value = path;
     $("#rootTarget").disabled = path === "/";
   }
   function busy(value) {
@@ -839,15 +947,16 @@
     ])
       $("#" + id).disabled = value;
   }
-  const browseSSH = new Set();
+  const browsing = new Set();
+  let treeSource;
   function nativeMode(id = host) {
     const h = machine(id);
-    return h?.transport === "https" && (!h.files || !browseSSH.has(id));
+    return h?.transport === "https" && !browsing.has(id);
   }
   $("#switchFiles").onclick = () => {
-    if (active || !machine(host)?.files) return;
-    if (nativeMode()) browseSSH.add(host);
-    else browseSSH.delete(host);
+    if (active || !machine(host)?.available) return;
+    if (nativeMode()) browsing.add(host);
+    else browsing.delete(host);
     openPath(null, host);
   };
   const nativeDir = $("#nativeDir"),
@@ -1076,7 +1185,7 @@
     picker.value = host;
     const native = nativeMode(id);
     $("#switchFiles").hidden =
-      machine(id).transport !== "https" || !machine(id).files;
+      machine(id).transport !== "https" || (native && !canBrowse(id));
     setMessage($("#switchFiles"), native ? "目录树" : "原生传输");
     for (const el of [
       tree,
@@ -1086,7 +1195,11 @@
       $("#upload"),
     ])
       el.hidden = native;
+    const readOnly = !native && !machine(id).files;
+    $("#upload").hidden = $("#mkdir").hidden = native || readOnly;
+    $("#treeAccess").hidden = !readOnly;
     $("#nativeTransfer").hidden = !native;
+    treeSource = null;
     if (native) {
       folder = "";
       tree.replaceChildren();
@@ -1113,20 +1226,21 @@
     result.textContent = "";
     clearTimeout(resultTimer);
     try {
+      treeSource = terminalSource(id);
       if (follow) path = await sessionPath(id, signal);
       if (signal.aborted) return;
-      address.value = path;
+      if (document.activeElement !== address) address.value = path;
       let data, file;
       try {
-        data = await read("tree", path, signal, id);
+        data = await read("tree", path, signal, id, treeSource);
       } catch (e) {
         if (signal.aborted || !follow || path === "~") throw e;
-        data = await read("tree", "~", signal, id);
+        data = await read("tree", "~", signal, id, treeSource);
         if (!signal.aborted) notifyFile(tr("无法打开会话目录，已回到主目录"));
       }
       if (data.kind === "file") {
         file = data.path;
-        data = await read("tree", parent(file), signal, id);
+        data = await read("tree", parent(file), signal, id, treeSource);
       }
       if (signal.aborted) return;
       home = data.home;
@@ -1137,7 +1251,8 @@
     } catch (e) {
       if (signal.aborted) return;
       notifyFile(e.message);
-      address.value = folder || path || "~";
+      if (document.activeElement !== address)
+        address.value = folder || path || "~";
     } finally {
       if (!signal.aborted) {
         tree.inert = false;
@@ -1153,12 +1268,13 @@
     picker.replaceChildren(
       ...activeHosts().map((h) => new Option(h.label, h.id)),
     );
-    for (const id of browseSSH) if (!machine(id)?.files) browseSSH.delete(id);
+    for (const id of browsing) if (!machine(id)?.available) browsing.delete(id);
     if (machine(host)?.available) {
       picker.value = host;
       if (machine(host).transport === "https" && !active) {
-        $("#switchFiles").hidden = !machine(host).files;
-        if (nativeMode() && $("#nativeTransfer").hidden) openPath(null, host);
+        $("#switchFiles").hidden = nativeMode() && !canBrowse(host);
+        if (shown && !nativeMode() && !!treeSource === !!machine(host).files)
+          openPath(null, host);
       }
     } else if (!active) {
       request?.abort();
@@ -1168,7 +1284,7 @@
       if (shown) openPath(null, picker.value);
     }
     drawTabs();
-    if (tab) $("#fileOrigin").textContent = displayHost(tab.host);
+    if (tab) show(tab);
   };
   // Preserve the user's split ratios. A file view gets only the width left
   // over after accounting for the narrowest terminal in each horizontal split.

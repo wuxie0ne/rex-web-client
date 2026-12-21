@@ -55,6 +55,7 @@ function setFleet(data) {
       p.reset("机器已停用或移除");
     else p.title();
   }
+  forgetTerminalDrafts((target) => !machine(target.host)?.available);
   window.updateFileHosts?.();
   window.updateNewSession?.();
   drawRecent();
@@ -133,7 +134,7 @@ function sshOptions(root, host) {
   const toggle = element("input", "", label);
   toggle.type = "checkbox";
   toggle.checked = !!host?.fileSSH;
-  label.append(tr("启用 SSH 浏览目录和粘贴图片"));
+  label.append(tr("启用 SSH 编辑文件和粘贴图片"));
   const row = element("div", "", root);
   const select = element("select", "", row);
   select.setAttribute("aria-label", tr("SSH 别名"));

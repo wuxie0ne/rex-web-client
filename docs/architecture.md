@@ -7,7 +7,7 @@ The browser connects only to Rex Web. Each pane maps to a host, session and bloc
 | Connection | Terminal and status | Files |
 | --- | --- | --- |
 | Local Unix socket | Rex | Local filesystem |
-| HTTPS / WSS | Rex | Native single-file transfers, optional SSH for directory access |
+| HTTPS / WSS | Rex | Native transfers, read-only terminal directories, optional SSH editing |
 | Unix socket forwarded over SSH | Rex | SSH and remote Python 3 |
 
 ## Control and rendering
@@ -16,9 +16,24 @@ Python and aiohttp handle HTTP and WebSockets over Unix sockets and HTTPS. `rexa
 
 The browser receives the dimensions and a `GHOSTSNP` snapshot, decodes the snapshot to VT with Ghostty WebAssembly, then writes incremental bytes to xterm.js in order. Both come from the same stream, avoiding a race between a separate screen request and live output.
 
-Each reconnect attaches again, gets a fresh ticket and rebuilds the terminal. Rex Web does not implement byte-level `RESUME`. Full scrollback, theme fidelity and complex graphics may be incomplete. Limits are 32 MiB for the snapshot buffer, 16 MiB per Rex WebSocket message and 8 MiB per formatted screen. For an alternate-screen snapshot, the isolated decoder formats the active grid first, then switches its own copy to the primary screen. The browser writes primary output before the saved alternate grid. A primary formatting failure falls back to the active screen.
+For a new pane, `session.bootstrap` can attach and issue a data ticket in one control call. Older implementations fall back to separate calls. Only a data interruption between the adapter and Rex can use byte-level `RESUME`. This keeps the parser, snapshot and browser state together. Losing either browser or control connection requires a fresh stream. Revisit cross-browser resumption only with acknowledgements for bytes actually applied to the same terminal state. See [protocol recovery](protocol.md#recovery-in-rex-web) for token lifetime and fallback behavior.
+
+Full scrollback, theme fidelity and complex graphics may be incomplete. Limits are 32 MiB for the snapshot buffer, 16 MiB per Rex WebSocket message and 8 MiB per formatted screen. For an alternate-screen snapshot, the isolated decoder formats the active grid first, then switches its own copy to the primary screen. The browser writes primary output before the saved alternate grid. A primary formatting failure falls back to the active screen.
 
 xterm handles synchronized output (DEC 2026). For unsynchronized full clears, the renderer holds an empty paint for up to 40 ms to give the next write a chance to fill it. Parsing and input continue. On the DOM path, eligible rows of true-color block glyphs use two pixel rows in a reusable canvas. Text, cursor rows, selections and mixed styles use the ordinary renderer. This optimization depends on xterm 6 internals. Run `mise run display-test` after renderer or decoder changes.
+
+## Interaction boundaries
+
+- A pane is identified by host, session and block. The switcher indexes the displayed sessions and the existing activity cache. A command binds its target before starting work. A late shell creation can update the list without replacing a different pane. New shells use a structured `cwd` option. If Rex falls back to another directory, the new pane starts read-only.
+- `PaneControl` separates the browser's input grant from Rex size ownership. Only a writable size owner can sync a theme. Both a change of owner and a change of preferences can require a new palette. An ordinary fit leaves the queue if another client owns the size.
+- A shared host watcher turns program and terminal events into pane metadata. A progress, bell or port event can reuse the current tree. Only the overview sorts by attention level. Session order comes from Rex. Background notifications require opt-in and contain generic state labels.
+- Closing a view records its target and nearby split in tab memory. The draft moves to a separate in-memory list when the pane is disposed and moves back on the next connection to that exact host, session and block. This preserves unsent work across terminal eviction and prevents an old undo action from reviving a submitted draft. The list holds at most 16 detached drafts, limiting retained file references. An undoable session close holds a dedicated Rex control connection for up to 50 seconds because `client.undo_close` applies to that client. A permanent delete has no undo lease. An uncertain response requires checking the session list before another action.
+
+## Files and output
+
+A remote path stays associated with its machine. Relative paths are computed against a verified working directory. Native drafts stage local files until confirmation, then use the existing transfer queue. The terminal upload API can paste a path on completion, so it cannot provide the all-files-ready behavior needed here. If uploads succeed and the target changes, completed files can remain on disk. No text is automatically sent to another pane.
+
+An HTTPS machine with a terminal can use Rex directory and download calls. The editor requires the local or SSH backend's file identity and version checks. Reconsider this separation when native writes can express equivalent conflict detection and atomic updates. Exported terminal history is bounded separately from browser scrollback, and ports are shown as host metadata. A port on a remote loopback interface has no implicit route from the browser.
 
 ## Sources and dependencies
 

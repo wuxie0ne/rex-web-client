@@ -1,5 +1,18 @@
 const $ = (s) => document.querySelector(s);
 const icons = {
+  command:
+    "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z",
+  bell: "M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7m5 10a2.5 2.5 0 0 0 4 0",
+  next: "M4 12h13m-5-5 5 5-5 5M20 5v14",
+  previous: "M4 8h14l-4-4m4 12H4l4 4",
+  theme: "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 3v18",
+  folderTerm: "M3 5h7l2 3h9v12H3zM7 11l3 3-3 3m6-1h4",
+  paperclip:
+    "M20 11L11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 1 1-3-3l8-8",
+  external: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
+  right: "m9 5 7 7-7 7",
+  network:
+    "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M3 12h18M12 3q-8 9 0 18 8-9 0-18",
   cloud:
     "M7 19h11a4.5 4.5 0 1 0-.75-8.94 6.5 6.5 0 0 0-12.63-1.3A5.25 5.25 0 0 0 7 19Z",
   cube: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10",
@@ -81,6 +94,7 @@ const defaults = {
   scrollback: 5000,
   leading: 1.2,
   autoFit: true,
+  syncTheme: true,
 };
 function storedJSON(raw) {
   try {
@@ -108,7 +122,7 @@ function loadPreferences() {
     const value = saved?.[key];
     if (typeof value !== typeof defaults[key]) continue;
     if (
-      key === "autoFit" ||
+      typeof defaults[key] === "boolean" ||
       [...$("#" + key).options].some((o) => o.value === String(value))
     )
       result[key] = value;
@@ -173,7 +187,7 @@ function applyPrefs() {
   document.documentElement.dataset.theme =
     opt.theme.background === "#ffffff" ? "light" : "dark";
   for (const k in prefs) {
-    if (k === "autoFit") $("#autoFit").checked = prefs[k];
+    if (typeof prefs[k] === "boolean") $("#" + k).checked = prefs[k];
     else $("#" + k).value = prefs[k];
   }
   Object.assign($("#sample").style, {
@@ -190,7 +204,7 @@ for (const k in defaults)
     prefs[k] =
       typeof defaults[k] === "number"
         ? Number(el.value)
-        : k === "autoFit"
+        : typeof defaults[k] === "boolean"
           ? el.checked
           : el.value;
     localStorage.rexAppearance = JSON.stringify(prefs);
@@ -235,7 +249,8 @@ function navigate(id) {
   window.syncFiles?.();
   if (id === "panes")
     requestAnimationFrame(() => {
-      if (page === "panes" && $("#panes").offsetWidth) active?.focus();
+      if (page === "panes" && $("#panes").offsetWidth && !$("dialog[open]"))
+        active?.focus();
     });
 }
 function goBack() {
@@ -336,14 +351,16 @@ function restoreLayout() {
   return true;
 }
 function focusPane(p) {
+  const changed = active !== p;
   active = p;
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
   if (p.target) sessionStorage.pane = JSON.stringify(p.target);
+  if (changed && p.target && p.reusable()) rememberPane(p.target);
   highlight();
   saveLayout();
 }
-function splitPane(p, direction) {
+function splitPane(p, direction, showSessions = true, before = false) {
   if (small.matches || panels.size >= 4) return;
   unzoom();
   const group = document.createElement("div");
@@ -373,11 +390,14 @@ function splitPane(p, direction) {
     saveLayout();
   };
   const root = clonePane();
-  group.append(root);
+  if (before) {
+    group.prepend(root);
+    group.insertBefore(bar, p.root);
+  } else group.append(root);
   const other = makePane(root);
   focusPane(other);
   window.revealTerminal?.();
-  toggleSidebar(true);
+  if (showSessions) toggleSidebar(true);
   return other;
 }
 function clonePane() {
@@ -391,6 +411,7 @@ function unzoom() {
 }
 function closePane(p) {
   unzoom();
+  if (p.target) rememberClosedView(p);
   if (panels.size === 1) {
     p.reset();
     toggleSidebar(true);
@@ -431,11 +452,25 @@ function park(p) {
   if (parked.size > (small.matches ? 1 : 3))
     dropParked(parked.keys().next().value);
 }
+function samePane(a, b) {
+  return (
+    !!a &&
+    !!b &&
+    a.host === b.host &&
+    a.session_id === b.session_id &&
+    a.block_id === b.block_id
+  );
+}
+function visitPane(target, writable = false) {
+  const shown = [...panels].find((p) => samePane(p.target, target));
+  if (!writable && shown?.reusable()) {
+    focusPane(shown);
+    navigate("panes");
+    window.revealTerminal?.();
+  } else openPane(target, writable);
+}
 function openPane(target, writable = false) {
-  const matches = (p) =>
-    p.target?.host === target.host &&
-    p.target.session_id === target.session_id &&
-    p.target.block_id === target.block_id;
+  const matches = (p) => samePane(p.target, target);
   const match = [...panels].find(matches);
   if (match) focusPane(match);
   navigate("panes");
@@ -476,6 +511,7 @@ function openPane(target, writable = false) {
   if (!next) p.open(target, writable);
   else {
     p.target.label = target.label;
+    rememberPane(p.target);
     p.title();
     p.permission(writable);
     p.term.refresh(0, p.term.rows - 1);
@@ -494,7 +530,10 @@ function viewportHeight() {
   const viewport = window.visualViewport;
   document.body.style.height =
     small.matches && viewport?.scale === 1 ? viewport.height + "px" : "";
-  document.body.style.setProperty("--visible-height", document.body.style.height);
+  document.body.style.setProperty(
+    "--visible-height",
+    document.body.style.height,
+  );
 }
 window.visualViewport?.addEventListener("resize", viewportHeight);
 small.addEventListener("change", viewportHeight);

@@ -21,8 +21,33 @@
     const suffix = " | " + folder;
     const conversation =
       folder && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+    const bar = item.signal?.progress;
+    const extra = bar
+      ? [
+          {
+            state: bar.state === "error" ? "error" : "working",
+            progress: bar.progress,
+            title: bar.state === "pause" ? tr("已暂停") : "",
+            id: "",
+            source: "terminal",
+          },
+        ]
+      : [];
+    const records = [...(item.records || []), ...extra]
+      .map((r) => ({
+        ...r,
+        state: Object.hasOwn(labels, r.state) ? r.state : "unknown",
+      }))
+      .sort(
+        (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
+      );
     return {
       ...item,
+      records,
+      state: records[0]?.state || "unknown",
+      get status() {
+        return records.length ? recordLabel(records[0]) : "";
+      },
       cwd,
       conversation,
       work: [folder, app].filter(Boolean).join(" · "),
@@ -32,6 +57,8 @@
     const item = cache.get(target.host)?.get(target.block_id);
     return item?.session_id === target.session_id ? item : null;
   };
+  window.supportsTerminal = (host, method) =>
+    meta.get(host)?.capabilities?.includes(method) ?? true;
   window.paintActivity = (host) => {
     const rows = cache.get(host);
     for (const el of document.querySelectorAll("#" + host + " .paneRow")) {
@@ -42,7 +69,11 @@
       btn.querySelector("b").textContent =
         item?.conversation || item?.work || label;
       btn.querySelector("small").textContent = item?.work
-        ? [item.conversation && item.work, label, btn.dataset.window]
+        ? [
+            item.conversation && item.work,
+            label === item.work ? item.cwd : label,
+            btn.dataset.window,
+          ]
             .filter(Boolean)
             .join(" / ")
         : detail;
@@ -58,159 +89,376 @@
         .filter(Boolean)
         .join(" · ");
       const activity = el.querySelector(".activity");
-      const state =
-        ["blocked", "error", "working", "done", "idle"].find((s) =>
-          records.some((r) => r.state === s),
-        ) || "unknown";
+      const state = item?.state || "unknown";
+      const progress = records[0]?.progress;
       activity.className = "activity " + state;
       activity.hidden = state === "unknown";
-      activity.textContent = activity.hidden ? "" : tr(labels[state]);
+      activity.textContent = activity.hidden
+        ? ""
+        : state === "working" && Number.isInteger(progress)
+          ? progress + "%"
+          : tr(labels[state]);
       activity.title = [
-        tr(labels[state]),
+        item?.status,
         ...records.map((r) => r.title || r.msg || r.app),
       ]
         .filter(Boolean)
         .join(" · ");
+      const value =
+        state === "working" && Number.isInteger(progress) ? progress : null;
+      el.classList.toggle("progress", value != null);
+      if (value == null) el.style.removeProperty("--progress");
+      else el.style.setProperty("--progress", value + "%");
     }
-    for (const p of panels) if (p.target?.host === host) p.title();
+    for (const p of panels)
+      if (p.target?.host === host) {
+        p.title();
+        p.showPorts?.(workInfo(p.target)?.signal?.ports);
+      }
     filterSessions();
     drawRecent();
   };
   let cycle = 0,
     refreshTimer;
-  function heading(parent, host, text) {
-    const title = element("h3", text, parent);
-    hostBadge(element("i", "", title), machine(host));
+  const meta = new Map();
+  let filter = "all";
+  const filters = new Map();
+  const priorities = ["blocked", "error", "working", "done", "idle", "unknown"];
+  const kinds = {
+    permission: "等待授权",
+    question: "等待回答",
+    auth: "等待认证",
+  };
+  function recordLabel(record) {
+    const kind = record?.kind;
+    if (record?.state === "blocked" && Object.hasOwn(kinds, kind))
+      return tr(kinds[kind]);
+    return tr(labels[record?.state] || "未知");
   }
-  async function update(host, serial, pushed) {
-    const box = $("#overview" + host);
-    const request = Symbol();
-    latest.set(host, request);
-    try {
-      let data = pushed;
-      if (!data) {
-        const response = await fetch("/api/" + host + "/overview");
-        if (response.status === 401) {
-          goBack();
-          login();
-          return;
-        }
-        data = await response.json();
-      }
-      if (
-        serial !== cycle ||
-        latest.get(host) !== request ||
-        !machine(host)?.available
-      )
-        return;
-      cache.set(
-        host,
-        new Map((data.blocks || []).map((b) => [b.block_id, describe(b)])),
-      );
-      paintActivity(host);
-      if (page !== "overview" || !box) return;
-      const content = document.createDocumentFragment();
-      heading(content, host, data.label);
-      if (data.error) {
-        element(
-          "p",
-          data.error === "revision"
-            ? tr("版本不兼容，需要 API 31")
-            : tr("暂时不可用"),
-          content,
-        ).className = "off";
-      } else {
-        element(
-          "p",
-          "Rex " +
-            data.version +
-            " · API " +
-            data.revision +
-            " · " +
-            countLabel(data.blocks.length, " 个窗格"),
-          content,
-        );
-        for (const item of data.blocks) {
-          const button = element("button", "", content);
-          button.dataset.session = item.session_id;
-          button.dataset.block = item.block_id;
-          const target = {
-            host,
-            session_id: item.session_id,
-            block_id: item.block_id,
-            label: item.session,
-          };
-          const info = workInfo(target);
-          element(
-            "b",
-            [info?.work, item.session + " / " + item.window]
-              .filter(Boolean)
-              .join(" · "),
-            button,
-          );
-          if (info?.cwd) element("div", info.cwd, button);
-          element(
-            "div",
-            item.block + " · " + item.block_id.slice(-6) + " ↗",
-            button,
-          );
-          for (const record of item.records.length ? item.records : [{}]) {
-            const line = element("div", "", button);
-            const state = Object.hasOwn(labels, record.state)
-              ? record.state
-              : "unknown";
-            element("span", tr(labels[state]) || tr("未知"), line).className =
-              state;
-            line.append(
-              " " +
-                [
-                  record.effective_app || record.app,
-                  record.title || record.id,
-                  record.kind,
-                  record.msg,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-            );
-            if (Number.isInteger(record.progress)) {
-              const progress = element("progress", "", line);
-              progress.max = 100;
-              progress.value = record.progress;
-              line.append(" " + record.progress + "%");
-            }
-            if (record.updated_at)
-              element(
-                "time",
-                new Date(record.updated_at).toLocaleTimeString(
-                  document.documentElement.lang,
-                ),
-                line,
-              );
-          }
-          button.onclick = () => {
-            navigate("panes");
-            window.revealTerminal?.();
-            if (
-              current?.host !== host ||
-              current?.block_id !== target.block_id ||
-              current?.session_id !== target.session_id ||
-              socket?.readyState !== 1
-            )
-              openPane(target);
-            if (matchMedia("(max-width:760px)").matches) toggleSidebar(false);
-          };
-        }
-      }
-      box.replaceChildren(content);
-    } catch {
-      if (serial !== cycle || latest.get(host) !== request) return;
-      cache.delete(host);
-      paintActivity(host);
-      if (page === "overview" && box) {
-        box.replaceChildren();
-        heading(box, host, displayHost(host) + tr(" · 连接失败"));
+  function targetOf(item) {
+    return {
+      host: item.host,
+      session_id: item.session_id,
+      block_id: item.block_id,
+      label: item.session,
+    };
+  }
+  function allActivity() {
+    return activeHosts().flatMap(({ id }) => [
+      ...(cache.get(id)?.values() || []),
+    ]);
+  }
+  window.waitingPanes = () =>
+    allActivity()
+      .filter((item) => item.state === "blocked")
+      .map(targetOf);
+  window.nextWaitingPane = () => {
+    const pending = waitingPanes();
+    const index = pending.findIndex((t) => samePane(t, current));
+    if (pending.length) visitPane(pending[(index + 1) % pending.length]);
+  };
+  const notify = $("#notifyToggle"),
+    note = $("#notificationStatus");
+  function enabled() {
+    return (
+      localStorage.rexNotifications === "true" &&
+      window.Notification?.permission === "granted"
+    );
+  }
+  function setToggle() {
+    notify.setAttribute("aria-pressed", String(enabled()));
+  }
+  let noticeTimer;
+  function feedback(key) {
+    clearTimeout(noticeTimer);
+    setMessage(note, key);
+    note.hidden = false;
+    noticeTimer = setTimeout(() => (note.hidden = true), 5000);
+  }
+  notify.onclick = async () => {
+    if (enabled()) {
+      localStorage.removeItem("rexNotifications");
+      feedback("已关闭后台通知");
+    } else {
+      if (!window.Notification?.requestPermission || !isSecureContext)
+        return feedback("当前浏览器不支持桌面通知。");
+      try {
+        if ((await Notification.requestPermission()) !== "granted")
+          return feedback("请在浏览器的网站设置中允许通知。");
+        localStorage.rexNotifications = "true";
+        feedback("已开启后台通知。仅在此页面处于后台时提醒。");
+      } catch {
+        feedback("当前浏览器不支持桌面通知。");
       }
     }
+    setToggle();
+  };
+  function alertPane(item, text) {
+    if (!document.hidden || !enabled() || !form.hidden) return;
+    try {
+      // Keep program messages, conversation titles and paths off the lock screen.
+      const notification = new Notification("Rex · " + text, {
+        tag: "rex-" + item.host + "-" + item.block_id,
+      });
+      const target = targetOf(item);
+      notification.onclick = () => {
+        notification.close();
+        window.focus();
+        if (form.hidden && workInfo(target)) visitPane(target);
+      };
+    } catch {
+      localStorage.removeItem("rexNotifications");
+      setToggle();
+      feedback("当前浏览器不支持桌面通知。");
+    }
+  }
+  function transitions(previous, items) {
+    if (!previous) return;
+    for (const [id, item] of items) {
+      const before = previous.get(id);
+      if (!before || item.session_id !== before.session_id) continue;
+      const changedSignal = (key) =>
+        item.signal?.[key] && item.signal[key] !== before.signal?.[key];
+      if (changedSignal("details"))
+        window.refreshTerminalDetails?.(targetOf(item));
+      if (changedSignal("bell") || changedSignal("desktop_notification")) {
+        const row = Array.from(
+          document.getElementById(item.host)?.querySelectorAll(".paneRow") ||
+            [],
+        ).find((el) => el.dataset.block === id);
+        if (row) {
+          row.classList.add("ring");
+          clearTimeout(row.ringTimer);
+          row.ringTimer = setTimeout(() => row.classList.remove("ring"), 1400);
+        }
+        if (changedSignal("desktop_notification"))
+          alertPane(item, tr("终端通知"));
+      }
+      if (!document.hidden || !enabled()) continue;
+      const states = new Map(before.records.map((r) => [r.id, r.state]));
+      const changed = item.records.find(
+        (r) =>
+          ["blocked", "error", "done"].includes(r.state) &&
+          r.state !== states.get(r.id),
+      );
+      if (changed) alertPane(item, recordLabel(changed));
+    }
+  }
+  function renderRecord(record, parent) {
+    const line = element("div", "", parent);
+    line.className = "record";
+    const state = record.state || "unknown";
+    const info = [
+      record.effective_app || record.app,
+      record.title || record.id,
+      record.msg,
+    ].filter(Boolean);
+    const key = recordLabel(record);
+    const text =
+      state === "blocked" && key !== tr("待处理")
+        ? tr("待处理") + " · " + key
+        : key;
+    element("span", text, line).className = "state " + state;
+    if (info.length) {
+      const detail = element("span", info.join(" · "), line);
+      detail.title = detail.textContent;
+      detail.className = "recordDetail";
+    }
+    if (Number.isInteger(record.progress)) {
+      const meter = element("span", "", line);
+      meter.className = "meter";
+      const progress = element("progress", "", meter);
+      progress.max = 100;
+      progress.value = record.progress;
+      progress.setAttribute("aria-label", text);
+      meter.append(record.progress + "%");
+    }
+    if (record.updated_at) {
+      const time = new Date(record.updated_at);
+      if (Number.isFinite(time.getTime())) {
+        const el = element(
+          "time",
+          time.toLocaleTimeString(document.documentElement.lang, {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          line,
+        );
+        el.dateTime = time.toISOString();
+        el.title = time.toLocaleString(document.documentElement.lang);
+      }
+    }
+  }
+  function renderHost(box, host, items) {
+    const data = meta.get(host);
+    const content = document.createDocumentFragment();
+    const heading = element("h3", "", content);
+    hostBadge(element("i", "", heading), machine(host));
+    element("b", displayHost(host), heading);
+    if (!data) element("span", tr(" · 正在读取…"), heading);
+    else if (data.error)
+      element(
+        "p",
+        data.error === "revision"
+          ? tr("版本不兼容，需要 API 31")
+          : tr("暂时不可用"),
+        content,
+      ).className = "off";
+    else {
+      element(
+        "small",
+        "Rex " + data.version + " · API " + data.revision,
+        heading,
+      );
+      if (!items.length) element("p", tr("暂无会话"), content);
+    }
+    for (const item of items) {
+      const button = element("button", "", content);
+      button.dataset.session = item.session_id;
+      button.dataset.block = item.block_id;
+      const title = item.conversation || item.work || item.session;
+      const caption = element("div", "", button);
+      caption.className = "overviewName";
+      element("b", title, caption);
+      const details = [
+        title !== item.session && item.session,
+        item.window,
+        item.cwd,
+      ].filter(Boolean);
+      if (details.length) element("small", details.join("  /  "), button);
+      button.title = [title, ...details, item.block, item.block_id.slice(-6)]
+        .filter(Boolean)
+        .join(" · ");
+      for (const record of item.records.length ? item.records : [{}])
+        renderRecord(record, button);
+      button.onclick = () => visitPane(targetOf(item));
+    }
+    const focused =
+      box.contains(document.activeElement) &&
+      document.activeElement.dataset.block;
+    box.replaceChildren(content);
+    if (focused)
+      Array.from(box.querySelectorAll("button"))
+        .find((b) => b.dataset.block === focused)
+        ?.focus({ preventScroll: true });
+  }
+  function renderView(changed) {
+    const items = allActivity();
+    const totals = { all: items.length };
+    for (const { state } of items) totals[state] = (totals[state] || 0) + 1;
+    const count = totals.blocked || 0;
+    const open = $("#overviewOpen");
+    if (count) open.dataset.tasks = count;
+    else delete open.dataset.tasks;
+    open.setAttribute(
+      "aria-label",
+      tr("总览") + (count ? " · " + tr("待处理") + " " + count : ""),
+    );
+    const title = (count ? "(" + count + ") " : "") + tr("Rex · 工作台");
+    if (document.title !== title) document.title = title;
+    window.updateQuick?.();
+    if (page !== "overview") return;
+    setToggle();
+    $("#nextWaiting").hidden = !count;
+    for (const [key, button] of filters) {
+      button.setAttribute("aria-pressed", String(key === filter));
+      button.querySelector("b").textContent = totals[key] || 0;
+      button.querySelector("span").textContent = tr(
+        key === "all" ? "全部" : labels[key],
+      );
+    }
+    const grid = $("#overviewGrid");
+    const cards = activeHosts()
+      .map(({ id }) => {
+        const rows = [...(cache.get(id)?.values() || [])].filter(
+          (t) => filter === "all" || t.state === filter,
+        );
+        rows.sort(
+          (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
+        );
+        let box = document.getElementById("overview" + id);
+        if (!box) {
+          box = element("div", "", grid);
+          box.id = "overview" + id;
+        }
+        if (!changed || changed === id || !box.childElementCount)
+          renderHost(box, id, rows);
+        box.hidden = !rows.length && filter !== "all";
+        return {
+          box,
+          rank: rows.length
+            ? priorities.indexOf(rows[0].state)
+            : priorities.length,
+        };
+      })
+      .sort((a, b) => a.rank - b.rank);
+    cards.forEach(({ box }, i) => {
+      if (grid.children[i] !== box)
+        grid.insertBefore(box, grid.children[i] || null);
+    });
+    while (grid.children.length > cards.length) grid.lastChild.remove();
+    const empty = !cards.some(({ box }) => !box.hidden);
+    grid.hidden = empty;
+    $("#activityEmpty").hidden = !empty;
+  }
+  for (const key of ["all", "blocked", "working", "error", "done"]) {
+    const btn = element("button", "", $("#activityFilters"));
+    filters.set(key, btn);
+    btn.dataset.state = key;
+    element("span", "", btn);
+    element("b", "", btn);
+    btn.onclick = () => {
+      filter = key;
+      renderView();
+    };
+  }
+  $("#nextWaiting").onclick = nextWaitingPane;
+  window.addEventListener("rex-language", () => renderView());
+  window.addEventListener("storage", (e) => {
+    if (e.key !== "rexNotifications") return;
+    setToggle();
+    if (!document.hidden || !form.hidden) return;
+    if (enabled()) refreshOverview();
+    else pause();
+  });
+  async function update(host, serial, pushed) {
+    const request = Symbol();
+    latest.set(host, request);
+    let data = pushed;
+    if (!data) {
+      try {
+        const response = await fetch("/api/" + host + "/overview");
+        if (response.status === 401) return login();
+        data = await response.json();
+      } catch {
+        data = { error: "unavailable" };
+      }
+    }
+    if (
+      serial !== cycle ||
+      latest.get(host) !== request ||
+      !machine(host)?.available
+    )
+      return;
+    // A manual HTTP refresh has no event stream. Retain live progress,
+    // notification stamps and optional methods from this host's feed.
+    const events = pushed || feeds.get(host)?.data;
+    const items = new Map(
+      (data.blocks || []).map((b) => [
+        b.block_id,
+        describe({ ...b, host, signal: events?.signals?.[b.block_id] }),
+      ]),
+    );
+    transitions(cache.get(host), items);
+    meta.set(host, {
+      version: data.version,
+      revision: data.revision,
+      error: data.error,
+      capabilities: events?.capabilities,
+    });
+    cache.set(host, items);
+    paintActivity(host);
+    renderView(host);
   }
   const pending = new Map(),
     latest = new Map();
@@ -295,6 +543,9 @@
     cycle++;
     clearTimeout(refreshTimer);
     cache.clear();
+    meta.clear();
+    filter = "all";
+    renderView();
   };
   async function poll() {
     if (document.hidden || !form.hidden) return;
@@ -308,9 +559,13 @@
   async function refreshOverview(force = false, polling = false) {
     const serial = ++cycle;
     clearTimeout(refreshTimer);
-    for (const h of cache.keys()) if (!machine(h)?.available) cache.delete(h);
-    if (document.hidden) return;
+    for (const h of cache.keys())
+      if (!machine(h)?.available) {
+        cache.delete(h);
+        meta.delete(h);
+      }
     for (const host of feeds.keys()) if (!machine(host)?.available) stop(host);
+    if (document.hidden && !enabled()) return;
     await Promise.all(
       activeHosts().map(({ id }) => {
         const feed = feeds.get(id);
@@ -328,28 +583,24 @@
     if (serial === cycle) refreshTimer = setTimeout(poll, 20000);
   }
   window.updateActivity = () => {
-    if (page === "overview") {
-      const grid = $("#overviewGrid");
-      grid.replaceChildren();
-      for (const h of activeHosts()) {
-        const card = element("div", "", grid);
-        card.id = "overview" + h.id;
-        heading(card, h.id, h.label + tr(" · 正在读取…"));
-      }
-    }
+    renderView();
     refreshOverview();
   };
   $("#overviewOpen").onclick = () => {
+    filter = "all";
     navigate("overview");
     updateActivity();
   };
   $("#overviewClose").onclick = () => goBack();
   $("#overviewRefresh").onclick = () => refreshOverview(true);
+  function pause() {
+    for (const host of feeds.keys()) stop(host);
+    cycle++;
+    clearTimeout(refreshTimer);
+  }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-      for (const host of feeds.keys()) stop(host);
-      cycle++;
-      clearTimeout(refreshTimer);
+      if (!enabled()) pause();
     } else poll();
   });
 })();

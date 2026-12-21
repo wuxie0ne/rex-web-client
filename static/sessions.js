@@ -43,25 +43,84 @@ function updateNewSession() {
   }
 }
 $("#newSession").onclick = () => createSession();
-async function createSession(host = lastHost, key = crypto.randomUUID()) {
-  if (creating) return;
+function terminalURL(target, action, args = {}) {
+  const { host, session_id, block_id } = target;
+  return (
+    "/api/" +
+    host +
+    "/" +
+    action +
+    "?" +
+    new URLSearchParams({ session_id, block_id, ...args })
+  );
+}
+async function terminalDirectory(target, signal) {
+  const res = await fetch(terminalURL(target, "cwd", { strict: 1 }), {
+    signal,
+    cache: "no-store",
+  });
+  if (res.status === 401) login();
+  const cwd = res.ok && (await res.json()).cwd;
+  if (!cwd) throw Error(tr("无法获取当前目录"));
+  return cwd;
+}
+function createHere(target, split) {
+  return createSession(target.host, { target, split });
+}
+async function createSession(
+  host = lastHost,
+  { target, cwd, split, key = crypto.randomUUID() } = {},
+) {
+  if (creating || !machine(host)?.available) return;
   creating = true;
   const pane = active,
     previous = pane.target,
+    generation = pane.generation,
     oldPage = page;
+  const unchanged = () =>
+    active === pane &&
+    pane.target === previous &&
+    pane.generation === generation &&
+    page === oldPage &&
+    form.hidden &&
+    machine(host)?.available &&
+    !document.querySelector("dialog[open]") &&
+    (!split || (!small.matches && panels.size < 4));
   const controls = document.querySelectorAll(
     '#newSession,#hosts h3 button,[data-part="start"]',
   );
   for (const b of controls) b.disabled = true;
 
   try {
-    const item = await sessionRequest(host, { action: "create", key });
-    $("#search").value = "";
-    if (active === pane && pane.target === previous && page === oldPage)
-      openPane({ host, ...item }, true);
+    if (target && !cwd) cwd = await terminalDirectory(target);
+    if (!unchanged()) return;
+    const { cwd_verified, ...item } = await sessionRequest(host, {
+      action: "create",
+      key,
+      cwd,
+    });
+    if (!form.hidden || !machine(host)?.available) return;
+    if (unchanged()) {
+      $("#search").value = "";
+      if (split) splitPane(pane, split, false);
+      openPane({ host, ...item }, cwd_verified !== false);
+      if (cwd_verified === false)
+        undoNotice(
+          tr("新终端的工作目录未确认，请核对后再开启输入"),
+          null,
+          8000,
+        );
+    } else {
+      undoNotice(
+        tr("已新建会话 · ") + displayHost(host) + " / " + item.label,
+        null,
+        5000,
+      );
+    }
     list(host);
     updateActivity();
   } catch (e) {
+    if (!unchanged()) return;
     const anchor =
       [...controls].find((b) => b.getClientRects().length) ||
       document.querySelector("main");
@@ -69,7 +128,7 @@ async function createSession(host = lastHost, key = crypto.randomUUID()) {
       title: tr("新建失败 · ") + displayHost(host),
       detail: e.message,
       accept: tr("重试"),
-      run: () => createSession(host, key),
+      run: () => createSession(host, { target, cwd, split, key }),
     });
   } finally {
     creating = false;
@@ -99,8 +158,10 @@ async function changeSession(host, session, label, destroy = false) {
     }
   saveLayout();
   drawRecent();
-  if (destroy) list(host);
-  else {
+  if (destroy) {
+    forgetTerminalDrafts(matches);
+    list(host);
+  } else {
     for (const row of document
       .getElementById(host)
       ?.querySelectorAll(".paneRow,.ended") || []) {
@@ -258,6 +319,25 @@ function sessionMenu(row, trigger, host, session, actions = () => [], target) {
       ],
       [tr("新建会话"), "plus", () => createSession(host)],
       null,
+      target && [
+        tr("关闭会话…"),
+        "x",
+        () => {
+          const request = {
+            session_id: session.session_id,
+            expected: session.label,
+          };
+          confirmAction(trigger, {
+            title: tr("关闭会话 · ") + displayHost(host),
+            detail:
+              request.expected +
+              " · " +
+              tr("关闭后程序会继续运行约一分钟，期间可撤销。"),
+            accept: tr("关闭会话"),
+            run: () => closeSession(host, request),
+          });
+        },
+      ],
       [
         tr("删除会话…"),
         "x",
@@ -288,4 +368,130 @@ function renameSession(row, trigger, host, session) {
   inlineRename(row, trigger, original.label, tr("会话名称"), 128, (label) =>
     changeSession(host, original, label),
   );
+}
+
+// View history is tab-local. A restored pane must negotiate input again.
+const closedViews = [];
+const leases = new Set();
+function lastClosedView() {
+  return closedViews.find(
+    (record) =>
+      machine(record.target.host)?.available && workInfo(record.target),
+  );
+}
+function clearUndo() {
+  for (const ws of leases) ws.close();
+  leases.clear();
+  closedViews.length = 0;
+  $("#undoNotices").replaceChildren();
+}
+function undoNotice(message, undo, ms, onDismiss) {
+  const root = $("#undoNotices");
+  const row = element("div", "", root);
+  const label = element("span", message, row);
+  label.title = message;
+  const button = element("button", tr("撤销"), row);
+  button.hidden = !undo;
+  const dismiss = element("button", "", row);
+  dismiss.title = tr("关闭");
+  icon(dismiss, "x");
+  function remove() {
+    row.remove();
+    clearTimeout(timer);
+  }
+  function finish() {
+    remove();
+    onDismiss?.();
+  }
+  button.onclick = () => {
+    button.disabled = true;
+    undo();
+  };
+  dismiss.onclick = finish;
+  const timer = setTimeout(finish, ms);
+  return remove;
+}
+function rememberClosedView(pane) {
+  const target = { ...pane.target },
+    group = pane.root.parentElement;
+  const split = group.classList.contains("split");
+  const before = group.firstElementChild === pane.root;
+  const direction = group.classList.contains("horizontal")
+    ? "horizontal"
+    : "vertical";
+  const ratio = Number(group.firstElementChild.style.flexGrow) || 1;
+  const neighbor = before ? group.lastElementChild : group.firstElementChild;
+  const sibling = [...panels].find(
+    (p) => p !== pane && neighbor.contains(p.root),
+  )?.target;
+  const restore = () => {
+    remove();
+    const index = closedViews.findIndex((item) => item.restore === restore);
+    if (index >= 0) closedViews.splice(index, 1);
+    if (!machine(target.host)?.available || !workInfo(target)) {
+      undoNotice(tr("无法恢复，请刷新会话列表"), null, 3500);
+      return;
+    }
+    if (
+      split &&
+      !small.matches &&
+      panels.size < 4 &&
+      active.target &&
+      ![...panels].some((p) => samePane(p.target, target))
+    ) {
+      const pane =
+        [...panels].find((p) => samePane(p.target, sibling)) || active;
+      const restored = splitPane(pane, direction, false, before);
+      const parent = restored.root.parentElement;
+      parent.firstElementChild.style.flexGrow = ratio;
+      parent.lastElementChild.style.flexGrow = 2 - ratio;
+    }
+    visitPane({ ...target, label: workInfo(target).session });
+  };
+  const remove = undoNotice(tr("已关闭视图 · ") + target.label, restore, 5200);
+  closedViews.unshift({ target, restore });
+  if (closedViews.length > 8) closedViews.pop();
+}
+function closeSession(host, request) {
+  const url = new URL("/api/" + host + "/sessions/write", location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(url);
+  leases.add(ws);
+  let remove,
+    phase = "opening";
+  const matches = (t) =>
+    t?.host === host && t.session_id === request.session_id;
+  ws.onopen = () => ws.send(JSON.stringify(request));
+  ws.onmessage = ({ data }) => {
+    if (!leases.has(ws)) return;
+    const msg = JSON.parse(data);
+    remove?.();
+    if (msg.type === "closed") {
+      phase = "closed";
+      for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
+      for (const p of panels) if (matches(p.target)) p.reset();
+      recent = recent.filter((t) => !matches(t));
+      drawRecent();
+      remove = undoNotice(
+        tr("已关闭会话 · ") + request.expected,
+        () => {
+          if (ws.readyState !== 1) return;
+          phase = "undo";
+          ws.send("undo");
+        },
+        49000,
+        () => ws.close(),
+      );
+    } else {
+      phase = "done";
+      undoNotice(tr(msg.error || "已恢复会话"), null, 3500);
+    }
+    refreshSessionOrder(host);
+  };
+  ws.onclose = () => {
+    if (!leases.delete(ws)) return;
+    remove?.();
+    if (phase === "opening" || phase === "undo")
+      undoNotice(tr("结果未确认，请先刷新会话列表"), null, 5000);
+  };
 }

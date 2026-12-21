@@ -83,7 +83,7 @@ Local Unix, SSH and HTTPS connections can coexist. Test latency measures one `se
 ```
 
 3. In **Settings → Hosts**, choose **Rex HTTPS** and enter a specific URL such as `https://build.private.example.com`. Test it, then select **Verify and add**. This checks TLS, revision 31, the server version and the session list. Open a pane to verify the live stream. Run `mise run doctor` to check saved hosts.
-4. Leave SSH disabled for terminals, status updates, session management and native file transfers. No remote agent is required. To hide all SSH candidates, set `"ssh_targets": []`.
+4. Leave SSH disabled for terminals, status updates, session management, read-only folder browsing and native file transfers. No remote agent is required. To hide all SSH candidates, set `"ssh_targets": []`.
 
 Use lowercase DNS names with an optional port. Paths, trailing slashes, queries, credentials, redirects and plain HTTP are rejected. The OS trust store and hostname checks apply. Removing a rule and restarting revokes access to saved hosts that no longer match.
 
@@ -94,9 +94,9 @@ A pattern like `*.private.example.com` implies HTTPS. The asterisk matches a non
 Configure an explicit `Host` alias in the service user's `~/.ssh/config`. Check the host key and confirm that login works without prompts. The remote Linux account needs Rex Server and Python 3. Restrict aliases with `"ssh_targets": ["devbox"]` if needed.
 
 - **SSH connection** — Select the alias in **Settings → Hosts**, verify and add it. Rex Web manages the tunnel. To stop using SSH for the terminal, first add and test a separate HTTPS connection.
-- **Optional SSH for an HTTPS host** — Choose **Enable SSH for folders and image paste**, select an allowed alias and click **Test SSH**. Choose **Verify and add** or **Save SSH settings**. The check covers login, executable `/usr/bin/python3`, socket forwarding and matching Rex `server.status` host IDs and accounts. Save repeats the check. Retest after changing SSH configuration because host identity is not checked on every file read.
+- **Optional SSH for an HTTPS host** — Choose **Enable SSH for editing and image paste**, select an allowed alias and click **Test SSH**. Choose **Verify and add** or **Save SSH settings**. The check covers login, executable `/usr/bin/python3`, socket forwarding and matching Rex `server.status` host IDs and accounts. Save repeats the check. Retest after changing SSH configuration because host identity is not checked on every file read.
 
-HTTPS hosts default to native transfers. With SSH enabled you can switch to the directory tree and back to **Transfer**. If SSH fails, native transfers remain available. Clearing the option and saving keeps the terminal on HTTPS.
+HTTPS hosts default to native transfers. With a terminal on that host, choose **Folders** to browse read-only through Rex. SSH enables the full editor and filesystem actions. Choose **Transfer** to return to native transfers. If SSH fails, native transfers remain available. Clearing the option and saving keeps the terminal on HTTPS.
 
 ### Host appearance
 

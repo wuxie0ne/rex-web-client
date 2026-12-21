@@ -257,9 +257,15 @@ function bindTerminalKeys(t, copyText, paneActive) {
   });
 }
 
-// Keep native editing local to one pane. Only explicit confirmation writes
-// to the PTY, and a new connection never inherits another session's draft.
-function terminalDraft(root, writableTerminal) {
+// The terminal cache can evict a pane while its draft is still useful.
+// Move drafts between a pane and tab memory, never copy them into history.
+// Otherwise an old Undo action could resurrect an already submitted draft.
+let detachedDrafts = [];
+function forgetTerminalDrafts(matches) {
+  detachedDrafts = detachedDrafts.filter(({ target }) => !matches(target));
+}
+function terminalDraft(pane, writableTerminal) {
+  const root = pane.root;
   const open = root.querySelector('[data-part="draftOpen"]');
   const mobile = root.querySelector('[data-part="draftMobile"]');
   const dialog = root.querySelector(".terminalDraft");
@@ -267,13 +273,121 @@ function terminalDraft(root, writableTerminal) {
   const insert = dialog.querySelector(".draftInsert");
   const send = dialog.querySelector(".primary");
   const title = dialog.querySelector("header span");
+  const attach = dialog.querySelector(".draftAttach");
+  const picker = dialog.querySelector(".draftPaths");
+  const files = dialog.querySelector(".draftFiles");
+  const items = dialog.querySelector(".draftItems");
+  const note = dialog.querySelector(".draftMessage");
+  const cancel = dialog.querySelector(".draftCancel");
+  let attachments = [],
+    sending;
+  bindPathDrop(pane);
   function update() {
-    insert.disabled = !text.value;
-    send.disabled = !text.value.trim();
+    const busy = !!sending;
+    const hasDraft = !!(text.value || attachments.length);
+    const hint = hasDraft ? "继续编辑草稿" : "打开输入框";
+    for (const button of [open, mobile]) {
+      if (button.dataset.msgTitle === hint) continue;
+      button.classList.toggle("hasDraft", hasDraft);
+      button.dataset.msgTitle = hint;
+      button.title = tr(hint);
+      button.setAttribute("aria-label", button.title);
+    }
+    insert.disabled = busy || !hasDraft;
+    send.disabled = busy || (!text.value.trim() && !attachments.length);
+    attach.disabled = picker.disabled = text.readOnly = busy;
+    cancel.hidden = !busy;
+    items.inert = busy;
   }
-  function submit(enter) {
+  function attachmentDir() {
+    // Rex native transfers reserve more free space than most /tmp mounts have.
+    return machine(pane.target.host)?.transport === "https"
+      ? "/var/tmp"
+      : "/tmp";
+  }
+  function draw() {
+    items.replaceChildren();
+    for (const item of attachments) {
+      const button = element("button", "", items);
+      element("span", item.file.name, button);
+      icon(button, "x");
+      button.setAttribute("aria-label", tr("移除附件") + " " + item.file.name);
+      button.title = item.path || item.file.name;
+      button.classList.toggle("uploaded", !!item.path);
+      button.onclick = () => {
+        attachments.splice(attachments.indexOf(item), 1);
+        draw();
+        text.focus();
+      };
+    }
+    note.textContent = attachments.length
+      ? tr("确认时上传到目标机器的 {dir}，文件会保留在该机器上").replace(
+          "{dir}",
+          attachmentDir(),
+        )
+      : "";
+    update();
+  }
+  function show() {
+    if (!writableTerminal()) return false;
+    title.textContent = [
+      displayHost(pane.target.host),
+      pane.target.label,
+      workInfo(pane.target)?.conversation,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    picker.hidden = !supportsTerminal(pane.target.host, "list_dir");
+    title.title = title.textContent;
+    update();
+    if (!dialog.open) dialog.showModal();
+    text.focus();
+    return true;
+  }
+  function addFiles(selected) {
+    if (sending || !show()) return;
+    for (const file of selected) attachments.push({ file });
+    draw();
+  }
+  function cancelSend() {
+    if (!sending) return;
+    const work = sending;
+    sending = null;
+    work.stop?.();
+    note.textContent = tr("已取消发送，已上传的文件保留在目标机器");
+    update();
+  }
+  function upload(work, item) {
+    const host = pane.target.host;
+    // A random, single-component name keeps attachments out of the project
+    // and avoids treating the local filename as a path or executable text.
+    const name = Array.from(item.file.name.replace(/[^\p{L}\p{N}._-]/gu, "_"))
+      .slice(-48)
+      .join("");
+    const path = attachmentDir() + "/rex-" + crypto.randomUUID() + "-" + name;
+    return new Promise((resolve, reject) => {
+      const abort = transfers.enqueue(
+        host,
+        path,
+        item.file,
+        machine(host).transport === "https",
+        (status) => {
+          if (status === "上传完成") {
+            if (work !== sending) return;
+            item.path = path;
+            resolve();
+          } else reject(Error(tr(status)));
+        },
+      );
+      work.stop = () => {
+        abort();
+        reject(Error(tr("已取消")));
+      };
+    });
+  }
+  async function submit(enter) {
     const term = writableTerminal();
-    if (!dialog.open || !term || !text.value || (enter && !text.value.trim()))
+    if (sending || !dialog.open || !term || (enter ? send : insert).disabled)
       return;
     if (
       !term.modes.bracketedPasteMode &&
@@ -281,21 +395,68 @@ function terminalDraft(root, writableTerminal) {
       !confirm(tr("多行文本可能执行命令，确认粘贴？"))
     )
       return;
-    term.paste(text.value);
-    if (enter) term.input("\r");
-    text.value = "";
-    dialog.close();
-  }
-  mobile.onclick = open.onclick = () => {
-    if (!writableTerminal()) return;
-    title.textContent = root.querySelector('[data-part="route"]').textContent;
+    const work = (sending = {});
     update();
-    dialog.showModal();
-    text.focus();
+    try {
+      for (const [index, item] of attachments.entries()) {
+        if (item.path) continue;
+        note.textContent =
+          tr("上传中") +
+          " " +
+          (index + 1) +
+          " / " +
+          attachments.length +
+          " · " +
+          item.file.name;
+        await upload(work, item);
+        if (work !== sending) return;
+        if (!dialog.open || term !== writableTerminal())
+          throw Error(tr("终端已变化，未发送"));
+        draw();
+      }
+      if (!dialog.open || term !== writableTerminal())
+        throw Error(tr("终端已变化，未发送"));
+      if (attachments.length && (document.hidden || !document.hasFocus())) {
+        note.textContent = tr("上传完成，请确认后发送");
+        return;
+      }
+      const paths = attachments.map((item) => quotePath(item.path)).join(" ");
+      const space = paths && text.value && !/\s$/.test(text.value) ? " " : "";
+      term.paste(text.value + space + paths);
+      if (enter) term.input("\r");
+      text.value = "";
+      attachments = [];
+      draw();
+      dialog.close();
+    } catch (err) {
+      if (work === sending)
+        note.textContent = tr("上传未完成，未插入路径") + " · " + err.message;
+    } finally {
+      if (work === sending) {
+        sending = null;
+        update();
+      }
+    }
+  }
+  attach.onclick = () => files.click();
+  files.onchange = () => {
+    addFiles(files.files);
+    files.value = "";
   };
+  text.onpaste = (e) => {
+    const images = Array.from(e.clipboardData.files);
+    if (!images.length) return;
+    e.preventDefault();
+    addFiles(images);
+  };
+  picker.onclick = () => pickPaths(pane, text);
+  mobile.onclick = open.onclick = show;
   dialog.querySelector("header button").onclick = () => dialog.close();
+  cancel.onclick = cancelSend;
   dialog.onclose = () => {
-    if (!dialog.open && !open.hidden) writableTerminal()?.focus();
+    if (dialog.open) return;
+    cancelSend();
+    if (!open.hidden) writableTerminal()?.focus();
   };
   text.oninput = update;
   text.onkeydown = (e) => {
@@ -309,13 +470,49 @@ function terminalDraft(root, writableTerminal) {
   send.onclick = () => submit(true);
   function enable(writable) {
     open.hidden = mobile.hidden = !writable;
-    if (!writable) dialog.close();
+    if (!writable) {
+      cancelPathPick(pane);
+      cancelSend();
+      dialog.close();
+    }
   }
   return {
     enable,
+    attach: addFiles,
+    restore() {
+      const index = detachedDrafts.findIndex(({ target }) =>
+        samePane(target, pane.target),
+      );
+      if (index < 0) return;
+      const [saved] = detachedDrafts.splice(index, 1);
+      text.value = saved.value;
+      text.setSelectionRange(...saved.cursor);
+      attachments = saved.items;
+      draw();
+    },
+    insert(value) {
+      if (sending || !show()) return;
+      text.setRangeText(value, text.selectionStart, text.selectionEnd, "end");
+      update();
+    },
     reset() {
       enable(false);
+      if (pane.target && (text.value || attachments.length)) {
+        detachedDrafts.unshift({
+          target: pane.target,
+          value: text.value,
+          cursor: [
+            text.selectionStart,
+            text.selectionEnd,
+            text.selectionDirection,
+          ],
+          items: attachments,
+        });
+        if (detachedDrafts.length > 16) detachedDrafts.pop();
+      }
       text.value = "";
+      attachments = [];
+      draw();
     },
   };
 }

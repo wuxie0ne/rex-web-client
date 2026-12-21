@@ -13,7 +13,7 @@ from probe import cli
 from tests.e2e import probe_sockets, until
 
 
-async def test(browser, url):
+async def test(browser, url, sockets=probe_sockets):
     context = await browser.new_context(viewport={"width": 1410, "height": 880})
     pg = await context.new_page()
     pg.set_default_timeout(10000)
@@ -39,7 +39,7 @@ async def test(browser, url):
         await expect(pg.locator("#machineOpen")).to_have_text("设置")
         await pg.click("#machineClose")
         assert not any("/files/" in u for u in seen)
-        assert not await pg.locator("dialog").count()
+        assert not await pg.locator("dialog[open]").count()
         assert not any(u.endswith("/editor.bundle.js") for u in seen)
         await pg.evaluate("""()=>{
           window.glides=[];
@@ -123,7 +123,9 @@ async def test(browser, url):
         await expect(
             pg.locator("article.focused [data-part=programTitle]")
         ).to_have_text("rw-title")
-        await expect(row.locator("b")).to_have_text("src · cat", timeout=12000)
+        await expect(row.locator("b")).to_have_text(
+            Path.cwd().parent.name + " · cat", timeout=12000
+        )
         # Sample the visible cursor on every paint, not just the animation API.
         await pg.evaluate("term.focus()")
         await pg.keyboard.type("x" * 32)
@@ -164,7 +166,7 @@ async def test(browser, url):
             "Enter glide (column, row offset)",
             [(round(x, 1), round(y, 2)) for x, y, _ in frames],
         )
-        await pg.fill("#search", "~/src")
+        await pg.fill("#search", "/" + Path.cwd().parent.name)
         await expect(row).to_be_visible()
         await pg.fill("#search", "")
         await pg.click("article.focused [data-part=route]")
@@ -187,7 +189,7 @@ async def test(browser, url):
         await pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
         await screen.click(button="right")
         grid = await screen.bounding_box()
-        await actions.get_by_text("复制").click()
+        await actions.get_by_text("复制", exact=True).click()
         feedback = pg.locator('article.focused [data-part="pasteStatus"]')
         await expect(feedback).to_have_text("已复制")
         await expect(feedback).to_have_attribute("data-tone", "check")
@@ -257,7 +259,19 @@ async def test(browser, url):
         tree = pg.locator("#fileTree")
         await expect(pg.locator("#target")).to_have_value(str(Path.cwd().parent))
         await tree.get_by_text(Path.cwd().name, exact=True).click()
-        await tree.get_by_text("README.md", exact=True).click(button="right")
+        readme = tree.get_by_text("README.md", exact=True)
+        other_draft = pg.locator("article:not(.focused) [data-part=draftOpen]")
+        await expect(other_draft).to_be_visible()
+        assert await pg.evaluate(
+            "current.host==='B' && [...panels].some(p=>p!==active && p.target.host==='C')"
+        )
+        await readme.drag_to(other_draft)
+        await expect(pg.locator(".terminalDraft[open]")).to_have_count(0)
+        await expect(
+            pg.locator("article:not(.focused) .terminalDraft textarea")
+        ).to_have_value("")
+        print("Cross-host path drop rejected OK")
+        await readme.click(button="right")
         await expect(actions.get_by_text("下载文件")).to_be_visible()
         await actions.get_by_text("打开文件").click()
         await pg.wait_for_selector("#preview.markdown h1")
@@ -513,7 +527,7 @@ async def test(browser, url):
             await expect(
                 pg.locator(f'#{h} button[data-session="{sid}"]')
             ).to_have_count(0)
-            async with server.Rex(probe_sockets[h]) as r:
+            async with server.Rex(sockets[h]) as r:
                 assert sid not in [
                     s["session_id"]
                     for s in (await r.call("session.list")).get("sessions", [])
@@ -525,12 +539,12 @@ async def test(browser, url):
         )
     finally:
         for h, (sid, label) in created.items():
-            async with server.Rex(probe_sockets[h]) as r:
+            async with server.Rex(sockets[h]) as r:
                 if any(
                     s["session_id"] == sid and s["label"] in (label, label + "-renamed")
                     for s in (await r.call("session.list")).get("sessions", [])
                 ):
-                    cli(probe_sockets[h], "kill", sid)
+                    cli(sockets[h], "kill", sid)
         await context.close()
 
 
