@@ -264,73 +264,58 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await attach(rex, "s", "foreign")
 
+    async def bridge_messages(self, rex, host, *messages):
+        ready = asyncio.Event()
+        pending = iter(messages)
+        rex.reader = asyncio.get_running_loop().create_future()
+
+        async def stream(*args):
+            yield "snapshot", b"fake"
+            ready.set()
+            await asyncio.Event().wait()
+
+        async def receive():
+            await ready.wait()
+            message = next(pending, None)
+            if message is None:
+                return SimpleNamespace(type=web.WSMsgType.CLOSE)
+            return SimpleNamespace(type=web.WSMsgType.TEXT, data=json.dumps(message))
+
+        ws = AsyncMock()
+        ws.receive.side_effect = receive
+        ref = {"session_id": "s", "block_id": "b"}
+        with (
+            patch.object(server, "attach", AsyncMock(return_value=ref)),
+            patch.object(server, "frames", stream),
+        ):
+            await asyncio.wait_for(server.bridge(ws, rex, host, "s", "b"), 1)
+
     async def test_readonly(self):
         for msg in [
             {"type": "input", "data": "x"},
             {"type": "resize", "cols": 80, "rows": 24},
         ]:
-            ready = asyncio.Event()
-
-            async def stream(*args, ready=ready):
-                yield "snapshot", b"fake"
-                ready.set()
-                await asyncio.Event().wait()
-
-            async def receive(ready=ready, msg=msg):
-                await ready.wait()
-                return SimpleNamespace(type=web.WSMsgType.TEXT, data=json.dumps(msg))
-
-            ws = AsyncMock()
-            ws.receive.side_effect = receive
             rex = AsyncMock()
-            rex.reader = asyncio.get_running_loop().create_future()
             with (
-                patch.object(
-                    server,
-                    "attach",
-                    AsyncMock(return_value={"session_id": "s", "block_id": "b"}),
-                ),
-                patch.object(server, "frames", stream),
+                self.subTest(msg=msg),
                 patch.object(server, "temporary", {("C", "s", "b")}),
             ):
-                await asyncio.wait_for(server.bridge(ws, rex, "B", "s", "b"), 1)
+                await self.bridge_messages(rex, "B", msg)
                 rex.call.assert_not_called()
 
     async def test_input_grant_is_connection_and_route_scoped(self):
         ref = {"session_id": "s", "block_id": "b"}
         rex = AsyncMock()
-        rex.reader = asyncio.get_running_loop().create_future()
-
-        async def connect(messages):
-            event = asyncio.Event()
-
-            async def stream(*args):
-                yield "snapshot", b"fake"
-                event.set()
-                await asyncio.Event().wait()
-
-            async def receive():
-                await event.wait()
-                if not messages:
-                    return SimpleNamespace(type=web.WSMsgType.CLOSE)
-                return SimpleNamespace(
-                    type=web.WSMsgType.TEXT, data=json.dumps(messages.pop(0))
-                )
-
-            ws = AsyncMock()
-            ws.receive.side_effect = receive
-            with (
-                patch.object(server, "attach", AsyncMock(return_value=ref)),
-                patch.object(server, "frames", stream),
-            ):
-                await asyncio.wait_for(server.bridge(ws, rex, "C", "s", "b"), 1)
-
         write = {"type": "input", "data": "x"}
         access = {"type": "access", "target": {"host": "C", **ref}, "enabled": True}
-        await connect([{**access, "target": {**ref, "host": "B"}}, write])
+        await self.bridge_messages(
+            rex, "C", {**access, "target": {**ref, "host": "B"}}, write
+        )
         rex.call.assert_not_called()
-        await connect([access, write, {**access, "enabled": False}, write])
-        await connect([write])
+        await self.bridge_messages(
+            rex, "C", access, write, {**access, "enabled": False}, write
+        )
+        await self.bridge_messages(rex, "C", write)
         rex.call.assert_awaited_once_with(
             server.TERM + ".write", **ref, args={"data": "x"}
         )

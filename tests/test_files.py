@@ -7,22 +7,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aiohttp.test_utils import TestClient, TestServer
-
 import files
 import server
 from machines import HttpsTargets, Machines
 from remote_read import LIMIT
+from tests.web_client import signed_in_client
 
 
 class Files(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        home = tempfile.TemporaryDirectory()
-        self.addCleanup(home.cleanup)
-        base = Path(home.name)
-        root = base / "src"
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = root = base / "src"
         root.mkdir()
-        self.root = root
         (base / "outside").write_text("outside")
         (root / "dir").mkdir()
         (root / "link").symlink_to(base / "outside")
@@ -37,19 +33,8 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.enterContext(
             patch.object(files, "LOCAL", (sys.executable, "-IBS", "-c", source))
         )
-        registry = Machines({"ssh_targets": []}, base / "state.json")
-        self.enterContext(
-            patch.object(server, "sessions", {"ok": time.monotonic() + 120})
-        )
-        self.enterContext(patch.object(server, "codes", {}))
-        self.enterContext(patch("builtins.print"))
-        self.client = await self.enterAsyncContext(
-            TestClient(TestServer(server.make_app([], registry=registry)))
-        )
-        self.headers = {
-            "Host": server.urlsplit(server.origin).netloc,
-            "Cookie": server.cookie + "=ok",
-        }
+        self.registry = Machines({"ssh_targets": []}, base / "state.json")
+        self.client, self.headers = await signed_in_client(self, self.registry)
 
     async def get(self, action="tree", path=""):
         return await self.client.get(
@@ -79,23 +64,36 @@ class Files(unittest.IsolatedAsyncioTestCase):
         (self.root / "dir").symlink_to(self.root.parent)
         self.assertEqual((await self.get("preview", "dir/outside")).status, 403)
 
+    async def identities(self):
+        rows = (await (await self.get()).json())["items"]
+        return {row["name"]: row["identity"] for row in rows}
+
+    async def change(self, action, path, *, status=200, **body):
+        response = await self.client.post(
+            "/api/local/files/" + action,
+            params={"path": str(path)},
+            json=body,
+            headers=self.headers,
+        )
+        self.assertEqual(response.status, status, action)
+        return response
+
+    async def delete(self, path, identity, status=200):
+        return await self.change(
+            "delete",
+            path,
+            identity=identity,
+            confirm=str(path),
+            permanent=True,
+            status=status,
+        )
+
     async def test_partial_directory_delete(self):
         folder = self.root / "dir"
         child = folder / "file"
         child.touch()
-        items = (await (await self.get()).json())["items"]
-        token = next(i["identity"] for i in items if i["name"] == "dir")
-
-        async def delete(identity):
-            return await self.client.post(
-                "/api/local/files/delete",
-                params={"path": str(folder)},
-                json={"identity": identity, "confirm": str(folder), "permanent": True},
-                headers={**self.headers, "Origin": server.origin},
-            )
-
-        stale = await delete("stale")
-        self.assertEqual(stale.status, 412)
+        token = (await self.identities())["dir"]
+        stale = await self.delete(folder, "stale", status=412)
         self.assertEqual(stale.headers["X-Delete-State"], "unstarted")
         self.assertTrue(child.exists())
         # Fail the final rmdir after the child has already been unlinked.
@@ -104,136 +102,58 @@ class Files(unittest.IsolatedAsyncioTestCase):
             "os.rmdir(name, dir_fd=parent)", "raise OSError(errno.EXDEV, 'mount')"
         )
         with patch.object(files, "LOCAL", (*args, source)):
-            res = await delete(token)
-        self.assertEqual(res.status, 422)
+            res = await self.delete(folder, token, status=422)
         self.assertEqual(res.headers["X-Delete-State"], "partial")
         self.assertFalse(child.exists())
         self.assertTrue(folder.exists())
 
     async def test_entry_changes(self):
-        async def change(action, path, **body):
-            return await self.client.post(
-                "/api/local/files/" + action,
-                params={"path": str(path)},
-                json=body,
-                headers={**self.headers, "Origin": server.origin},
-            )
-
         folder = self.root / "dir"
         (folder / "keep").write_text("safe")
         target = self.root / "draft"
         target.write_text("old")
-        items = {
-            r["name"]: r["identity"] for r in (await (await self.get()).json())["items"]
-        }
+        items = await self.identities()
+        token = items["draft"]
         for name in ("..", "dir/a", "/outside", "", r"a\b", "a\b"):
-            self.assertEqual(
-                (
-                    await change("rename", target, identity=items["draft"], name=name)
-                ).status,
-                400,
-            )
-        self.assertEqual(
-            (
-                await change("rename", target, identity=items["draft"], name="dir")
-            ).status,
-            409,
-        )
-        self.assertEqual(
-            (
-                await change(
-                    "rename", self.root / "link", identity=items["link"], name="dest"
+            with self.subTest(name=name):
+                await self.change(
+                    "rename", target, identity=token, name=name, status=400
                 )
-            ).status,
-            403,
+        await self.change("rename", target, identity=token, name="dir", status=409)
+        await self.change(
+            "rename",
+            self.root / "link",
+            identity=items["link"],
+            name="dest",
+            status=403,
         )
-        self.assertEqual(
-            (await change("delete", target, identity=items["draft"])).status, 400
-        )
-        self.assertEqual(
-            (
-                await change(
-                    "delete", target, identity=items["draft"], confirm=str(target)
-                )
-            ).status,
-            400,
+        await self.change("delete", target, identity=token, status=400)
+        await self.change(
+            "delete", target, identity=token, confirm=str(target), status=400
         )
         self.assertTrue(target.exists())
         target.write_text("external edit")
-        self.assertEqual(
-            (
-                await change(
-                    "delete",
-                    target,
-                    identity=items["draft"],
-                    confirm=str(target),
-                    permanent=True,
-                )
-            ).status,
-            412,
-        )
+        await self.delete(target, token, status=412)
         self.assertEqual(target.read_text(), "external edit")
         renamed = self.root / "新目录"
-        self.assertEqual(
-            (
-                await change("rename", folder, identity=items["dir"], name=renamed.name)
-            ).status,
-            200,
-        )
+        await self.change("rename", folder, identity=items["dir"], name=renamed.name)
         (renamed / "nested").mkdir()
         (renamed / "nested" / "link").symlink_to(self.root.parent)
-        deleted = await change(
-            "delete",
-            renamed,
-            identity=items["dir"],
-            confirm=str(renamed),
-            permanent=True,
-        )
-        self.assertEqual(deleted.status, 200)
+        deleted = await self.delete(renamed, items["dir"])
         self.assertFalse(renamed.exists())
         self.assertEqual((await deleted.json())["path"], str(renamed))
         self.assertEqual(target.read_text(), "external edit")
         self.assertFalse((self.root / ".rex-web-trash").exists())
-        current = next(
-            r
-            for r in (await (await self.get()).json())["items"]
-            if r["name"] == "draft"
-        )
-        self.assertEqual(
-            (
-                await change(
-                    "delete",
-                    target,
-                    identity=current["identity"],
-                    confirm=str(target),
-                    permanent=True,
-                )
-            ).status,
-            200,
-        )
+        await self.delete(target, (await self.identities())["draft"])
         self.assertFalse(target.exists())
         self.assertFalse((self.root / ".rex-web-trash").exists())
 
     async def test_methods(self):
         url = "/api/local/files/tree"
-        self.assertEqual(
-            (await self.client.get(url, headers={"Host": self.headers["Host"]})).status,
-            401,
-        )
-        self.assertEqual(
-            (
-                await self.client.get("/api/local/files/tree", headers=self.headers)
-            ).status,
-            200,
-        )
-        self.assertEqual(
-            (
-                await self.client.post(
-                    url, headers={**self.headers, "Origin": server.origin}
-                )
-            ).status,
-            405,
-        )
+        anonymous = await self.client.get(url, headers={"Host": self.headers["Host"]})
+        self.assertEqual(anonymous.status, 401)
+        self.assertEqual((await self.get()).status, 200)
+        await self.change("tree", "", status=405)
 
     async def test_absolute_and_home(self):
         home = await (await self.get("tree", "~")).json()
@@ -246,13 +166,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
             {"kind": "file", "path": absolute},
         )
         self.assertTrue(info["version"])
-        res = await self.client.post(
-            "/api/local/files/save",
-            params={"path": absolute},
-            json={"base": info["version"], "text": "edited"},
-            headers={**self.headers, "Origin": server.origin},
-        )
-        self.assertEqual(res.status, 200)
+        await self.change("save", absolute, base=info["version"], text="edited")
         self.assertEqual(Path(absolute).read_text(), "edited")
         self.assertEqual((await self.get("tree", "~/dir")).status, 200)
         self.assertEqual((await self.get("tree", "/")).status, 200)
@@ -289,19 +203,29 @@ class Files(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(info["text"], None if payload else "")
             self.assertEqual(await (await self.get("download", name)).read(), payload)
 
-    async def write(self, action, path, size=0):
+    async def write(self, action, path, size=0, host="local"):
         ws = await self.client.ws_connect(
-            "/api/local/files/write", headers={**self.headers, "Origin": server.origin}
+            f"/api/{host}/files/write",
+            headers=self.headers,
         )
         await ws.send_json({"action": action, "path": path, "size": size})
         return ws
 
+    async def stage(self, name, host="local", data=b"x"):
+        ws = await self.write("upload", name, len(data), host)
+        self.assertEqual((await ws.receive_json())["received"], 0)
+        await ws.send_bytes(data)
+        self.assertEqual((await ws.receive_json())["received"], len(data))
+        return ws
+
+    async def update_host(self, action, **fields):
+        await self.registry.update(
+            dict(action=action, id="other", revision=self.registry.revision, **fields)
+        )
+
     async def test_expired_upload(self):
         server.sessions["ok"] = time.monotonic() + 0.8
-        ws = await self.write("upload", "expired", 1)
-        await ws.receive_json()
-        await ws.send_bytes(b"x")
-        self.assertEqual((await ws.receive_json())["received"], 1)
+        ws = await self.stage("expired")
         await asyncio.sleep(0.9)
         self.assertEqual((await self.get()).status, 401)
         try:
@@ -314,7 +238,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(files.slots._value, 4)
 
     async def test_https_ssh_upload_binding(self):
-        registry = self.client.server.app[server.REGISTRY]
+        registry = self.registry
         registry.allowed = ["dev"]
         url = "https://rex.example.test"
         registry.https = HttpsTargets([url])
@@ -328,37 +252,25 @@ class Files(unittest.IsolatedAsyncioTestCase):
             "color": "rose",
         }
 
-        async def update(action, **kwargs):
-            await registry.update(
-                dict(action=action, id="other", revision=registry.revision, **kwargs)
-            )
-
         with (
             patch.object(files, "command", return_value=files.LOCAL),
             patch.object(registry, "check_file_ssh"),
         ):
             for name in ("rename", "rebind"):
-                ws = await self.client.ws_connect(
-                    "/api/other/files/write",
-                    headers={**self.headers, "Origin": server.origin},
-                )
-                await ws.send_json({"action": "upload", "path": name, "size": 1})
-                await ws.receive_json()
-                await ws.send_bytes(b"x")
-                await ws.receive_json()
+                ws = await self.stage(name, "other")
                 if name == "rename":
-                    await update("rename", label="New name")
-                    await update("appearance", color="blue")
+                    await self.update_host("rename", label="New name")
+                    await self.update_host("appearance", color="blue")
                 else:
-                    await update("fileSSH", fileSSH=None)
-                    await update("fileSSH", fileSSH="dev")
+                    await self.update_host("fileSSH", fileSSH=None)
+                    await self.update_host("fileSSH", fileSSH="dev")
                 await ws.send_str("commit")
                 await ws.receive()
                 await ws.close()
                 self.assertEqual((self.root / name).exists(), name == "rename")
 
     async def test_upload_revocation(self):
-        registry = self.client.server.app[server.REGISTRY]
+        registry = self.registry
         registry.allowed = ["dev"]
         with patch.object(files, "command", return_value=files.LOCAL):
             for op in ("disable", "remove"):
@@ -367,27 +279,12 @@ class Files(unittest.IsolatedAsyncioTestCase):
                     "enabled": True,
                     "label": "test",
                 }
-                ws = await self.client.ws_connect(
-                    "/api/other/files/write",
-                    headers={**self.headers, "Origin": server.origin},
-                )
-                await ws.send_json({"action": "upload", "path": op, "size": 1})
-                await ws.receive_json()
-                await ws.send_bytes(b"x")
-                await ws.receive_json()
+                ws = await self.stage(op, "other")
 
                 async def revoke(op=op):
-                    await registry.update(
-                        {"action": op, "id": "other", "revision": registry.revision}
-                    )
+                    await self.update_host(op)
                     if op == "disable":
-                        await registry.update(
-                            {
-                                "action": "enable",
-                                "id": "other",
-                                "revision": registry.revision,
-                            }
-                        )
+                        await self.update_host("enable")
 
                 await asyncio.wait_for(asyncio.gather(revoke(), ws.receive()), 3)
                 self.assertTrue(ws.closed)
@@ -404,10 +301,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await ws.receive_json())["error"], 403)
         for action in ("cancel", "race", "commit"):
             path = "新目录/" + action
-            ws = await self.write("upload", path, 3)
-            self.assertEqual((await ws.receive_json())["received"], 0)
-            await ws.send_bytes(b"abc")
-            self.assertEqual((await ws.receive_json())["received"], 3)
+            ws = await self.stage(path, data=b"abc")
             self.assertFalse((self.root / path).exists())
             if action == "cancel":
                 await ws.close()
@@ -429,33 +323,25 @@ class Files(unittest.IsolatedAsyncioTestCase):
         path.write_text("original")
         path.chmod(0o750)
 
-        async def save(base, value):
-            return await self.client.post(
-                "/api/local/files/save?path=dir/text",
-                json={"base": base, "text": value},
-                headers={**self.headers, "Origin": server.origin},
-            )
-
         async def version():
             return (await (await self.get("preview", "dir/text")).json())["version"]
 
         base = await version()
         path.write_text("external")
-        self.assertEqual((await save(base, "draft")).status, 409)
+        await self.change("save", "dir/text", base=base, text="draft", status=409)
         self.assertEqual(path.read_text(), "external")
         base = await version()
         with path.open() as old:
-            res = await save(base, "中文" * 10000)
-            self.assertEqual(res.status, 200)
+            res = await self.change("save", "dir/text", base=base, text="中文" * 10000)
             self.assertEqual(old.read(), "external")
         self.assertEqual(path.stat().st_mode & 0o777, 0o750)
         self.assertEqual(path.read_text(), "中文" * 10000)
-        self.assertEqual((await save(base, "stale")).status, 409)
+        await self.change("save", "dir/text", base=base, text="stale", status=409)
         base = (await res.json())["version"]
         self.assertEqual(base, await version())
         path.unlink()
-        self.assertEqual((await save(base, "gone")).status, 409)
+        await self.change("save", "dir/text", base=base, text="gone", status=409)
         path.symlink_to(self.root.parent / "outside")
-        self.assertEqual((await save(base, "no")).status, 403)
+        await self.change("save", "dir/text", base=base, text="no", status=403)
         self.assertEqual((self.root.parent / "outside").read_text(), "outside")
         self.assertEqual(list(path.parent.iterdir()), [path])
