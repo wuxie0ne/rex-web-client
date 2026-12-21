@@ -143,7 +143,7 @@ async def main():
         raise SystemExit("Requires tmux on PATH")
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
-        registry = Machines({"ssh_targets": []}, tmp / "machines.json")
+        registry = Machines({}, tmp / "machines.json")
         registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
         sid = cli(
             registry.socket,

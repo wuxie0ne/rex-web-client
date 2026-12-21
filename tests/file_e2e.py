@@ -1,29 +1,24 @@
-"""Standalone file access with no Rex session. Optional load test on a configured remote."""
+"""Standalone file access with no Rex session."""
 
 import asyncio
-import os
 import tempfile
-import time
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from aiohttp import ClientSession
 from aiohttp.test_utils import TestServer
 from PIL import Image
 from playwright.async_api import async_playwright, expect
 
 import server
 from machines import Machines
-from tests.e2e import stop, tunnel, url
-from tests.latency import measure, rex_page
 
 
 async def browse(browser):
     with tempfile.TemporaryDirectory(prefix="rex-test-") as tmp:
         base = Path(tmp)
         registry = Machines(
-            {"ssh_targets": [], "local_socket": str(base / "offline.sock")},
+            {"local_socket": str(base / "offline.sock")},
             base / "state",
         )
         with redirect_stdout(None):
@@ -56,7 +51,7 @@ async def browse(browser):
                 await editor.click()
                 await pg.keyboard.press("Control+a")
                 await pg.keyboard.insert_text("new content")
-                # Revoking SSH file access must lock any already open draft.
+                # Revoking file access must lock any already open draft.
                 await pg.evaluate("machine('local').files=false; updateFileHosts()")
                 await expect(pg.locator("#save")).to_be_disabled()
                 await expect(editor).to_have_attribute("contenteditable", "false")
@@ -268,46 +263,10 @@ async def browse(browser):
             await runner.close()
 
 
-async def load_test(browser, path):
-    ssh = await tunnel()
-    try:
-        async with rex_page(browser) as pg:
-            cookies = {c["name"]: c["value"] for c in await pg.context.cookies()}
-            async with ClientSession(cookies=cookies) as client:
-                start = time.monotonic()
-                async with client.get(
-                    url + "/api/C/files/download", params={"path": path}
-                ) as res:
-                    res.raise_for_status()
-
-                    async def drain():
-                        n = 0
-                        async for part in res.content.iter_chunked(65536):
-                            n += len(part)
-                            await asyncio.sleep(0.015)
-                        assert n == res.content_length
-                        print(
-                            "streamed",
-                            n,
-                            "bytes in",
-                            round(time.monotonic() - start, 2),
-                            "s",
-                        )
-
-                    async with asyncio.TaskGroup() as tg:
-                        download = tg.create_task(drain())
-                        await measure(pg, "Rex + download", 40)
-                        assert not download.done(), "choose a larger file"
-    finally:
-        stop(ssh)
-
-
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         await browse(browser)
-        if path := os.environ.get("REX_TEST_DOWNLOAD"):
-            await load_test(browser, path)
         await browser.close()
 
 

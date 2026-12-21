@@ -1,34 +1,29 @@
 """Authenticated file operations using the selected machine’s system account."""
 
 import asyncio
-import base64
 import json
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
 from aiohttp import WSMsgType, web
 
 import native_files
-from machines import REGISTRY, SSH
-from remote_read import validate
+from file_worker import validate
+from machines import REGISTRY
 from rexapi import HttpsEndpoint
 
-script = Path(__file__).with_name("remote_read.py").read_text(encoding="utf-8")
-code = base64.b64encode(script.encode()).decode()
-LOCAL = ("/usr/bin/python3", "-IBS", "-c", script)
+LOCAL = (sys.executable, "-IBS", str(Path(__file__).with_name("file_worker.py")))
 
 
 def command(request):
-    alias = request.app[REGISTRY].alias(request.match_info["host"])
-    if alias is None:
-        return LOCAL
-    return (
-        *SSH,
-        "-T",
-        "-oClearAllForwardings=yes",
-        alias,
-        f"""/usr/bin/python3 -IBS -c 'import base64;exec(base64.b64decode("{code}"))'""",
-    )
+    registry = request.app[REGISTRY]
+    h = request.match_info["host"]
+    if not registry.available(h):
+        raise web.HTTPNotFound()
+    if h != registry.local:
+        raise web.HTTPForbidden()
+    return LOCAL
 
 
 AUTHORIZED = web.RequestKey("authorized")
@@ -99,8 +94,6 @@ async def file_request(request):
             header.update(base=base, text=text)
         except (KeyError, TypeError, ValueError):
             raise web.HTTPBadRequest()
-    if command(request) != cmd:
-        raise web.HTTPForbidden()
     if slots.locked():
         raise web.HTTPTooManyRequests()
     async with slots:
@@ -198,7 +191,6 @@ async def upload(request):
     registry = request.app[REGISTRY]
     host = request.match_info["host"]
     clients = registry.clients.setdefault(host, set())
-    version = registry.file_versions.get(host, 0)
     clients.add(ws)
     request[STREAM] = ws
 
@@ -208,10 +200,6 @@ async def upload(request):
             and request[AUTHORIZED]()
             and registry.clients.get(host) is clients
             and registry.available(host)
-            and (
-                isinstance(cmd, HttpsEndpoint)
-                or version == registry.file_versions.get(host, 0)
-            )
             and target(request) == cmd
         )
 

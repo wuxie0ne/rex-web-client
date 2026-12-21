@@ -5,24 +5,24 @@ import os
 import re
 import secrets
 
-from aiohttp import web
 from playwright.async_api import async_playwright, expect
 
 import server
 from attachments import recipient
+from machines import Machines
 from rexapi import Rex, attach
-from tests.e2e import probe_sockets, url
-from tests.ui import until
+from tests.isolated import workspace
+from tests.ui import browser_env, select_session, sign_in
 
 SCREEN = """()=>Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i+term.buffer.active.baseY)?.translateToString(true)).join('\\n')"""
 
 
-async def run(pg, sid, agent="codex"):
+async def run(pg, sid, host, endpoint, agent):
     if agent != "codex":
         pg.on("dialog", lambda d: d.accept())
 
     async def pid():
-        async with Rex(probe_sockets["C"]) as r:
+        async with Rex(endpoint) as r:
             sessions = (await r.call("session.list"))["sessions"]
             assert any(
                 s["session_id"] == sid and s["label"].startswith("rw" + agent + "-")
@@ -34,12 +34,8 @@ async def run(pg, sid, agent="codex"):
 
     before = await pid()
     assert before
-    await pg.goto(url)
-    await pg.fill("input", next(iter(server.codes)))
-    await pg.click("form button")
-    await pg.locator(f'#C button[data-session="{sid}"]').click()
-    await expect(pg.locator("#access")).to_be_visible()
-    await until(pg, "!term.options.disableStdin")
+    await sign_in(pg, "en")
+    await select_session(pg, sid, host=host)
 
     async def screen():
         return await pg.evaluate(SCREEN)
@@ -109,19 +105,17 @@ async def run(pg, sid, agent="codex"):
 
 async def main():
     sid = os.environ["CODEX_TEST_SESSION"]
-    assert re.fullmatch("session:[0-9a-f-]{36}", sid) and server.origin == url
-    runner = web.AppRunner(server.make_app([]), access_log=None, shutdown_timeout=1)
-    await runner.setup()
-    try:
-        await web.TCPSite(runner, "127.0.0.1", 17832).start()
-        async with async_playwright() as p:
-            b = await p.chromium.launch()
-            pg = await b.new_page(permissions=["clipboard-read", "clipboard-write"])
-            pg.on("pageerror", lambda e: print("page error", e))
-            await run(pg, sid, os.environ.get("REX_TEST_AGENT", "codex"))
-            await b.close()
-    finally:
-        await runner.cleanup()
+    assert re.fullmatch("session:[0-9a-f-]{36}", sid)
+    registry = Machines(server.config)
+    host = os.environ.get("REX_TEST_HOST", registry.local)
+    endpoint = await registry.path(host)
+    async with (
+        workspace(registry),
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        pg = await browser.new_page(permissions=["clipboard-read", "clipboard-write"])
+        await run(pg, sid, host, endpoint, os.environ.get("REX_TEST_AGENT", "codex"))
 
 
 if __name__ == "__main__":

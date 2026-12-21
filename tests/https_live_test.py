@@ -1,4 +1,4 @@
-"""Run the Chromium suite against an explicitly selected HTTPS machine, without SSH."""
+"""Run the Chromium suite against an explicitly selected HTTPS machine."""
 
 import argparse
 import asyncio

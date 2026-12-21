@@ -10,7 +10,7 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `machines.py`, `rexapi.py`, `session_ops.py` | Host registry, Rex control and data connections, session management |
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
-| `files.py`, `remote_read.py`, `native_files.py`, `attachments.py` | Filesystem operations, native transfers and screenshots |
+| `files.py`, `file_worker.py`, `native_files.py`, `attachments.py` | Local file worker, native Rex transfers and screenshots |
 | `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
 | `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
 | `static/commands.js`, `paths.js`, `terminal-tools.js`, `overview.js` | Quick switch, remote paths, terminal details and activity |

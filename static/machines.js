@@ -1,5 +1,5 @@
-// IDs come from the server. The browser never constructs an SSH address or socket path.
-let fleet = { hosts: [], targets: [] };
+// IDs come from the server. The server validates every HTTPS origin before connecting.
+let fleet = { hosts: [], httpsTargets: [] };
 const machine = (id) => fleet.hosts.find((h) => h.id === id);
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
@@ -128,75 +128,6 @@ async function check(button, out, params) {
     if (out.dataset.seq === seq) button.disabled = false;
   }
 }
-function sshOptions(root, host) {
-  root.className = "sshOptions";
-  root.replaceChildren();
-  const label = element("label", "", root);
-  const toggle = element("input", "", label);
-  toggle.type = "checkbox";
-  toggle.checked = !!host?.fileSSH;
-  label.append(tr("启用 SSH 编辑文件和粘贴图片"));
-  const row = element("div", "", root);
-  const select = element("select", "", row);
-  select.setAttribute("aria-label", tr("SSH 别名"));
-  for (const t of fleet.targets) select.add(new Option(t, t));
-  if (host?.fileSSH) select.value = host.fileSSH;
-  const test = element("button", tr("测试 SSH"), row);
-  const save = host && element("button", tr("保存 SSH 设置"), row);
-  const status = element("small", "", root);
-  status.setAttribute("role", "status");
-  const alias = () => (toggle.checked ? select.value : null);
-  let seq = 0;
-  function update() {
-    seq++;
-    const missing = toggle.checked && !select.value;
-    row.hidden = !toggle.checked && !host?.fileSSH;
-    select.hidden = test.hidden = !toggle.checked || missing;
-    test.disabled =
-      missing || (!host && !allowedOrigin(selectedDestination().url));
-    if (save) save.disabled = missing || alias() === (host.fileSSH || null);
-    status.textContent = missing
-      ? tr("请先在 Web 服务端配置受信任的 SSH 别名")
-      : "";
-    status.classList.toggle("off", !!missing);
-  }
-  test.onclick = async () => {
-    const n = ++seq;
-    test.disabled = true;
-    status.classList.remove("off");
-    status.textContent = tr("正在核对主机和账号…");
-    try {
-      await machineRequest({
-        action: "checkFileSSH",
-        fileSSH: alias(),
-        ...(host ? { id: host.id } : { url: selectedDestination().url }),
-      });
-      if (n === seq) status.textContent = tr("SSH 已验证，主机和账号一致");
-    } catch (e) {
-      if (n === seq) {
-        status.classList.add("off");
-        status.textContent = e.message;
-      }
-    } finally {
-      if (n === seq) test.disabled = false;
-    }
-  };
-  if (save)
-    save.onclick = async () => {
-      save.disabled = toggle.disabled = select.disabled = true;
-      if (
-        !(await change({ action: "fileSSH", id: host.id, fileSSH: alias() }))
-      ) {
-        toggle.disabled = select.disabled = false;
-        update();
-      }
-    };
-  toggle.onchange = select.onchange = host ? update : updateSelection;
-  root.refreshSSH = update;
-  root.getAlias = alias;
-  update();
-}
-
 // Mirror the server's one-label rule for immediate form feedback.
 // The registry independently checks the concrete origin before connecting.
 function allowedOrigin(url) {
@@ -365,14 +296,6 @@ function appearancePicker(head, container, host) {
 let newStyle;
 function renderManager() {
   editRevision = fleet.revision;
-  const target = $("#sshTarget");
-  const old = target.value;
-  target.replaceChildren();
-  for (const t of fleet.targets)
-    if (!fleet.hosts.some((h) => h.alias === t)) target.add(new Option(t, t));
-  if ([...target.options].some((o) => o.value === old)) target.value = old;
-  if (!target.value) target.add(new Option(tr("暂无可添加的别名"), ""));
-  target.disabled = !target.value;
   const trusted = fleet.httpsTargets.filter(
     (url) => !url.includes("*") && !fleet.hosts.some((h) => h.url === url),
   );
@@ -399,7 +322,6 @@ function renderManager() {
   newStyle = fleet.nextColor
     ? appearancePicker(appearance, appearance, null)
     : null;
-  sshOptions($("#extraSSH"));
   updateSelection();
   const grid = $("#machineGrid");
   grid.replaceChildren();
@@ -420,7 +342,6 @@ function renderManager() {
             : tr("已停用"),
       head,
     );
-    if (h.alias) element("code", "SSH · " + h.alias, card);
     if (h.url) element("code", h.url + " · " + tr("终端与文件传输"), card);
     const controls = element("div", "", card);
     const output = element("output", "", card);
@@ -435,16 +356,13 @@ function renderManager() {
         if (!(await change({ action: "rename", id: h.id, label })))
           throw Error(notice.textContent);
       });
-    if (h.url && h.available) sshOptions(element("section", "", card), h);
     if (h.fixed) continue;
     const enable = element(
       "button",
       h.enabled ? tr("停用") : tr("启用"),
       controls,
     );
-    enable.disabled =
-      !h.enabled &&
-      !(h.url ? allowedOrigin(h.url) : fleet.targets.includes(h.alias));
+    enable.disabled = !h.enabled && !allowedOrigin(h.url);
     enable.onclick = () =>
       change({ action: h.enabled ? "disable" : "enable", id: h.id });
     const remove = element("button", tr("移除"), controls);
@@ -459,62 +377,41 @@ function renderManager() {
       });
   }
 }
-function selectedDestination() {
-  if ($("#transport").value === "https")
-    return { url: $("#httpsTarget").value.trim().replace(/\/$/, "") };
-  return { alias: $("#sshTarget").value };
+function selectedOrigin() {
+  return $("#httpsTarget").value.trim().replace(/\/$/, "");
 }
 function updateSelection() {
-  const { url, alias } = selectedDestination(),
-    https = url !== undefined;
-  $("#extraSSH").hidden =
-    $("#urlField").hidden =
-    $("#httpsHint").hidden =
-      !https;
-  $("#httpsPatterns").hidden = !https || !$("#httpsPatterns").textContent;
-  $("#extraSSH").refreshSSH?.();
-  $("#aliasField").hidden = $("#sshHint").hidden = https;
-  const valid = https
-    ? allowedOrigin(url) && !fleet.hosts.some((h) => h.url === url)
-    : !!alias;
-  $("#machineLabel").placeholder =
-    alias || (valid ? new URL(url).hostname : tr("机器名称"));
+  const url = selectedOrigin();
+  $("#httpsPatterns").hidden = !$("#httpsPatterns").textContent;
+  const valid = allowedOrigin(url) && !fleet.hosts.some((h) => h.url === url);
+  $("#machineLabel").placeholder = valid
+    ? new URL(url).hostname
+    : tr("机器名称");
   $("#machineCheck").disabled = $("#machineAdd").disabled = !valid;
-  if (https && $("#extraSSH").getAlias?.() === "")
-    $("#machineAdd").disabled = true;
-  setMessage($("#machineAdd"), https ? "验证并添加" : "添加");
   const result = $("#checkResult");
   result.dataset.seq = "0";
-  result.classList.toggle("off", https && !valid);
-  result.textContent =
-    !https || valid
-      ? ""
-      : !fleet.httpsTargets.length
-        ? tr("请在服务端 config.json 中设置 https_targets")
-        : url
-          ? tr(allowedOrigin(url) ? "此目标已添加" : "地址不在服务端允许名单中")
-          : "";
+  result.classList.toggle("off", !valid);
+  result.textContent = valid
+    ? ""
+    : !fleet.httpsTargets.length
+      ? tr("请在服务端 config.json 中设置 https_targets")
+      : url
+        ? tr(allowedOrigin(url) ? "此目标已添加" : "地址不在服务端允许名单中")
+        : "";
 }
-$("#transport").onchange =
-  $("#sshTarget").onchange =
-  $("#httpsTarget").oninput =
-    updateSelection;
+$("#httpsTarget").oninput = updateSelection;
 $("#machineCheck").onclick = (e) =>
-  check(e.currentTarget, $("#checkResult"), selectedDestination());
+  check(e.currentTarget, $("#checkResult"), { url: selectedOrigin() });
 $("#machineAdd").onclick = async () => {
-  const dest = selectedDestination();
-  if (dest.url && $("#extraSSH").getAlias())
-    dest.fileSSH = $("#extraSSH").getAlias();
+  const url = selectedOrigin();
   $("#machineAdd").disabled = true;
   if (
     await change({
       action: "add",
-      ...dest,
+      url,
       ...newStyle,
       label:
-        $("#machineLabel").value.trim() ||
-        dest.alias ||
-        new URL(dest.url).hostname.slice(0, 40),
+        $("#machineLabel").value.trim() || new URL(url).hostname.slice(0, 40),
     })
   )
     $("#machineLabel").value = "";

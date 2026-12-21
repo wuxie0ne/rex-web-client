@@ -269,6 +269,7 @@ async function list(host, rows) {
     highlight();
     filterSessions();
     window.paintActivity?.(host);
+    window.syncFileSource?.(host);
   } catch {
     if (h.isConnected) box.replaceChildren(h);
     delete tag.dataset.msgTitle;
@@ -974,9 +975,16 @@ function makePane(root) {
         note(tr("浏览器不允许写剪贴板"), "error");
       }
     }
+    const paneActive = () =>
+      ready &&
+      id === generation &&
+      active === panel &&
+      page === "panes" &&
+      ws.readyState === 1 &&
+      document.hasFocus() &&
+      !document.hidden;
     async function pasteImage(image) {
-      if (!ready || id !== generation || pasting) return;
-      if (!machine(host)?.files) return note(tr("此机器暂未开放截图粘贴"));
+      if (!paneActive() || pasting) return;
       if (image.size > 12 * 1024 * 1024) {
         note(tr("图片超过 12 MiB"), "error");
         return;
@@ -986,13 +994,11 @@ function makePane(root) {
       note(tr("正在粘贴…"));
       try {
         const bytes = await image.arrayBuffer();
-        if (
-          ready &&
-          grant === epoch &&
-          id === generation &&
-          ws.readyState === 1
-        )
-          ws.send(bytes);
+        if (grant !== epoch || !paneActive()) {
+          pasting = false;
+          return;
+        }
+        ws.send(bytes);
       } catch {
         pasting = false;
         note(tr("无法读取剪贴板图片"), "error");
@@ -1177,14 +1183,6 @@ function makePane(root) {
               : null;
           gpu = renderMode = null;
           setRenderer();
-          const paneActive = () =>
-            ready &&
-            id === generation &&
-            active === panel &&
-            page === "panes" &&
-            ws.readyState === 1 &&
-            document.hasFocus() &&
-            document.visibilityState === "visible";
           bindTerminalKeys(term, copyText, paneActive);
           historyTools = terminalHistory(term, root);
           term.element.addEventListener(
@@ -1315,18 +1313,19 @@ function makePane(root) {
       } else if (m.type === "staged") {
         if (ready && pasting) {
           if (
-            m.app !== "codex" &&
-            !confirm(
-              tr("将临时图片路径粘贴到 ") +
-                displayHost(host) +
-                " / " +
-                label +
-                " / " +
-                block_id.slice(-6) +
-                tr(" 的 ") +
-                m.app +
-                tr("？不会自动发送。"),
-            )
+            !paneActive() ||
+            (m.app !== "codex" &&
+              !confirm(
+                tr("将临时图片路径粘贴到 ") +
+                  displayHost(host) +
+                  " / " +
+                  label +
+                  " / " +
+                  block_id.slice(-6) +
+                  tr(" 的 ") +
+                  m.app +
+                  tr("？不会自动发送。"),
+              ))
           ) {
             send({ type: "cancelPaste" });
             pasting = false;
@@ -1342,7 +1341,9 @@ function makePane(root) {
             ? m.app === "pi"
               ? tr("请让 Pi 读取图片路径，手动发送")
               : tr("请核对 ") + m.app + tr(" 附件后手动发送")
-            : tr("粘贴失败，请确认前台为 Codex、Pi 或 agy"),
+            : m.reason === "upload"
+              ? tr("截图上传失败，请检查图片格式、目录权限和可用空间")
+              : tr("粘贴失败，请确认前台为 Codex、Pi 或 agy"),
           m.type === "pasted" ? "check" : "error",
         );
       } else if (m.type === "exit") finishPane(m.code);

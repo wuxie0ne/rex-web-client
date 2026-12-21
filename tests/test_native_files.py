@@ -1,12 +1,17 @@
 import asyncio
 import io
+import os
 import tarfile
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import WSMsgType
+from PIL import Image
 
+import attachments
 import native_files as nf
 
 
@@ -102,7 +107,7 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
                 )
                 save.assert_not_called()
 
-    async def test_size_and_mkdir_rejected(self):
+    async def test_oversize_file_and_nonempty_mkdir_rejected(self):
         for action, code in (("upload", 413), ("mkdir", 403)):
             ws = AsyncMock()
             await nf.upload(
@@ -111,7 +116,7 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
                 {
                     "path": "~/f",
                     "action": action,
-                    "size": nf.LIMIT + 1 if action == "upload" else 0,
+                    "size": nf.LIMIT + 1 if action == "upload" else 1,
                 },
                 lambda: True,
             )
@@ -142,3 +147,33 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
             ws.receive.return_value = SimpleNamespace(type=kind, data=data)
             with self.assertRaises(ConnectionError):
                 await nf.finish(ws)
+
+
+class ClipboardImages(unittest.IsolatedAsyncioTestCase):
+    async def test_private_local_image_expiry_and_rejected_paste(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (3, 2)).save(buf, "PNG")
+        data = buf.getvalue()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "screens"
+            with patch.object(attachments, "LOCAL_ROOT", root):
+
+                async def store(payload=data, allowed=True):
+                    return Path(
+                        await attachments.store("local", payload, lambda: allowed)
+                    )
+
+                with self.assertRaises(ValueError):
+                    await store(b"not an image")
+                with self.assertRaises(PermissionError):
+                    await store(allowed=False)
+                self.assertFalse(root.exists())
+                old = await store()
+                os.utime(old, (1, 1))
+                new = await store()
+                self.assertFalse(old.exists())
+                self.assertEqual(new.read_bytes(), data)
+                self.assertEqual(new.stat().st_mode & 0o777, 0o600)
+                root.chmod(0o755)
+                with self.assertRaises(PermissionError):
+                    await store()

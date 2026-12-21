@@ -1,15 +1,10 @@
 """Independent touch, progress, draft and sizing checks on disposable terminals."""
 
-import asyncio
 import secrets
 
-from aiohttp import web
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
 
-import server
 from probe import cli
-from tests.e2e import probe_sockets, url
-from tests.local_checks import MOBILE
 from tests.ui import (
     draft,
     pane_action,
@@ -276,21 +271,3 @@ async def test(browser, sockets, cases):
             cli(sockets["C"], "kill", sid)
             if reported:
                 cli(sockets["B"], "kill", reported)
-
-
-async def main():
-    assert server.origin == url
-    runner = web.AppRunner(server.make_app([]), access_log=None, shutdown_timeout=1)
-    try:
-        await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", 17832).start()
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            await test(browser, probe_sockets, MOBILE)
-            await browser.close()
-    finally:
-        await runner.cleanup()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

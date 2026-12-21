@@ -1,4 +1,4 @@
-"""Single-file transfers using a disposable Rex FS block, independent of the PTY."""
+"""File transfers and empty directory creation through a disposable Rex FS block."""
 
 import asyncio
 import base64
@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 
 from aiohttp import ClientError, WSMsgType, web
 
-from remote_read import validate
+from file_worker import validate
 from rexapi import Rex
 
 LIMIT = 64 << 20
@@ -54,30 +54,47 @@ def literal(path):
     return name
 
 
+async def settle(operation):
+    """Finish a bounded session lifecycle step even if its caller cancels."""
+    task = asyncio.create_task(operation)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
+
+
 @asynccontextmanager
 async def filesystem(endpoint):
     async with Rex(endpoint) as r:
-        created = await r.call(
-            "session.create",
-            label="rex-web-transfer-" + secrets.token_hex(8),
-            initial_windows=[{"layout": {"block": {"flavor": FS + ".fs"}}}],
-        )
-        sid = created["session_id"]
-        active.add(sid)
-        try:
-            await r.call("session.attach", session_id=sid)
-            yield (
-                r,
-                {
-                    "session_id": sid,
-                    "block_id": created["initial_windows"][0]["block_ids"][0],
-                },
+        sid = None
+
+        async def prepare():
+            nonlocal sid
+            created = await r.call(
+                "session.create",
+                label="rex-web-transfer-" + secrets.token_hex(8),
+                initial_windows=[{"layout": {"block": {"flavor": FS + ".fs"}}}],
             )
+            sid = created["session_id"]
+            active.add(sid)
+            # Rex returns conflict on destroy until this client has attached.
+            # Finish both steps even if the pane loses input during creation.
+            await r.call("session.attach", session_id=sid)
+            return {
+                "session_id": sid,
+                "block_id": created["initial_windows"][0]["block_ids"][0],
+            }
+
+        try:
+            ref = await settle(prepare())
+            yield r, ref
         finally:
-            try:
-                await r.call("session.destroy", session_id=sid)
-            finally:
-                active.discard(sid)
+            if sid is not None:
+                try:
+                    await settle(r.call("session.destroy", session_id=sid))
+                finally:
+                    active.discard(sid)
 
 
 async def begin(r, ref, op, **args):
@@ -261,11 +278,20 @@ async def _commit_locked(endpoint, path, name, buf, size, authorized, report):
         )
         async with channel(r, meta) as ws:
             entry = tarfile.TarInfo(name)
-            entry.mode = 0o600
+            # A missing stream represents an empty directory. Empty files
+            # still have a stream. Clients never supply tar headers or modes.
+            if buf is None:
+                entry.type = tarfile.DIRTYPE
+                entry.mode = 0o700
+            else:
+                entry.mode = 0o600
             entry.size = size
             await ws.send_bytes(entry.tobuf(format=tarfile.PAX_FORMAT))
-            buf.seek(0)
-            while part := await asyncio.to_thread(buf.read, 16384):
+            if buf is not None:
+                buf.seek(0)
+            while buf is not None and (
+                part := await asyncio.to_thread(buf.read, 16384)
+            ):
                 if not authorized():
                     raise PermissionError
                 await ws.send_bytes(part)
@@ -285,6 +311,14 @@ async def upload(ws, endpoint, header, authorized):
         name = literal(path)
     except ValueError:
         return await ws.send_json({"error": 400})
+    if header["action"] == "mkdir" and size == 0:
+        try:
+            result = await commit(endpoint, path, name, None, 0, authorized)
+        except ERRORS as exc:
+            result = {"error": MESSAGES.get(str(exc), 502)}
+        if not ws.closed:
+            await ws.send_json(result)
+        return
     if header["action"] != "upload" or size > LIMIT:
         return await ws.send_json({"error": 413 if size > LIMIT else 403})
     try:

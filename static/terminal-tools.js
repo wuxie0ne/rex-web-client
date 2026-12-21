@@ -130,7 +130,7 @@
       element("b", value, title);
       element("span", [name, cwd].filter(Boolean).join(" · "), title);
       // A listener belongs to the Rex host. Loopback and wildcard bindings
-      // say nothing about reachability from the browser (including SSH tunnels).
+      // say nothing about reachability from the browser.
       if (
         machine(pane.target.host)?.fixed &&
         ip === location.hostname &&

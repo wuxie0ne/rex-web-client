@@ -154,7 +154,7 @@ Read-only panes retain the program's size and allow scrolling. Desktop input ena
 
 Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it. The size owner can share the light or dark scheme with programs. Disable **Sync theme when controlling size** under Preferences to keep changes local.
 
-**Listening ports** lists TCP addresses reported by Rex for processes in this terminal. A count appears on wider pane toolbars. Copy an address or refresh the list from the dialog. A loopback address belongs to the machine running the terminal. The web client does not start a tunnel or probe the listener. An HTTP shortcut is offered only for a matching non-loopback IP on the local Web host. A service may still require TLS or another protocol.
+**Listening ports** lists TCP addresses reported by Rex for processes in this terminal. A count appears on wider pane toolbars. Copy an address or refresh the list from the dialog. A loopback address belongs to the machine running the terminal. The web client never forwards traffic to the listener or probes it. An HTTP shortcut is offered only for a matching non-loopback IP on the local Web host. A service may still require TLS or another protocol.
 
 **Copy screen** uses the visible browser viewport. **Copy history**, TXT, HTML and VT use the screen and scrollback retained by the Rex server, up to 32 MiB. VT contains terminal escape sequences. Inspect a file before replaying it. Clipboard access requires browser permission.
 
@@ -168,13 +168,13 @@ When the current program has a recovery record, **Resume available** indicates w
 
 ## Paste screenshots
 
-Use a local pane or a host with SSH file access. With input enabled, paste a PNG using Ctrl+V or Command+V. The attachment goes to the pane's host. Keep the same foreground program active until the paste completes.
+With input enabled on a local or HTTPS host, paste a PNG directly into the terminal with Ctrl+V, ⌘V or **Paste**. Keep the destination pane focused and the same foreground process active. For an ordinary shell or another program, paste the file into **Write a message** to review it and insert a file path instead.
 
 - **Codex** — Wait for its input field. Rex Web checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
 - **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
 - **agy** — Confirm insertion and check for the media attachment indicator.
 
-Rex Web never starts or restarts these tools or stores model credentials. Attachments are limited to 12 MiB and 32 million pixels. Each host stores them outside the project in `/run/user/<uid>/rex-web-attachments`. Later pastes remove `clip-*.png` files older than 24 hours. Copies managed by other programs have their own lifecycle.
+Rex Web never starts or restarts these tools or stores model credentials. Attachments are limited to 12 MiB and 32 million pixels. Local pastes use `/run/user/<uid>/rex-web-attachments`. A later local paste removes files older than 24 hours. On HTTPS hosts the native transfer creates `/var/tmp/rex-clip-<random>.png` with owner-only permissions. Rex Web cannot remove remote files, including files uploaded before a paste was canceled. Remove them on that host when finished. Copies managed by other programs have their own lifecycle.
 
 ### Inline images
 
@@ -188,13 +188,15 @@ In a desktop pane’s **…** menu, choose **Upload to working directory** to se
 
 **Files → Transfers** collects tasks across hosts and panes in this browser tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
 
-Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local and SSH downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
+Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
 
-### HTTPS without SSH
+### HTTPS transfers
 
-In **Files**, enter an existing upload directory. It defaults to the current working directory or `~`. After upload, the download field contains the target path. You can also enter an absolute or home-relative file path such as `~/src/README.md`.
+With an available terminal, **Files** opens the Rex directory tree. Expand the target folder, verify the path in the address bar and choose **Upload file** or **New folder**. Right-click a folder to target it directly. Choose a file to preview or download it. New files use mode `0600` and new directories use `0700`.
 
-Native transfers support single regular files up to 64 MiB. Wildcards, directory archives and screenshot paste are unavailable. Rex Web stages data in `/var/tmp` and downloads also use browser memory. Rex may require at least 2 GiB of free space at the destination.
+**Transfer by path** also works with no terminal session. Enter an existing upload directory or an absolute or home-relative download path such as `~/src/README.md`. After a manual upload the download field points to the uploaded file.
+
+Native transfers support regular files up to 64 MiB each. Wildcards and directory archives are unavailable. Rex Web stages data in `/var/tmp` and downloads also use browser memory. Rex may require at least 2 GiB of free space at the destination.
 
 Transfers use a temporary `rex-web-transfer-*` session with a Rex FS block and `rex.data.bytes.v1`. They send no terminal input. If a control connection fails, check for a leftover session before removing it. Progress separates browser and Rex stages. The download estimate uses archive bytes and verification finishes before browser delivery.
 
@@ -202,17 +204,17 @@ Rex Web serializes the preflight check and upload for the same HTTPS origin and 
 
 ## Browse and edit files
 
-For an HTTPS-only host, open a terminal and select **Files → Folders**. The **Rex · Read-only** tree supports browsing, path insertion, preview and download. Use an absolute path or a path under `~/`. If a listing is truncated, type a name prefix to narrow it. Choose **Transfer** to return to native transfers. Remote Rex resolves symbolic links and enforces file permissions.
+**Files** starts in the pane's working directory or falls back to the account's home. Enter an absolute or relative path, filename or `~` and press Enter. You can switch hosts independently of the terminal.
 
-The local host and SSH-enabled hosts provide editable directory access under the connected OS account. **Files** starts in the pane's working directory or falls back to the account's home. Enter an absolute or relative path, filename or `~` and press Enter. You can switch hosts independently of the terminal.
+On HTTPS hosts, a terminal provides directory listings, path insertion and read-only previews. If a listing is truncated, type a name prefix to narrow it. You can create folders and upload new files. To edit, rename or delete remote files, use an application on that host. Rex enforces permissions and resolves symbolic links.
 
 - **Layout** — With side navigation, the tree sits below the session list. With top or bottom session bars, the tree and editor share the right panel equally by default. Drag dividers to resize and double-click to reset. Return to **Terminal** to restore hidden splits. Mobile shows the tree and file contents separately.
 - **Navigation** — Folders load on demand in pages of 80. Search filters the current directory. Open up to ten tabs. Older non-editing tabs are reused first. Each tab keeps its host and path when you switch the tree to another host.
-- **Editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
+- **Local editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
 - **Preview** — Markdown opens rendered. Switch to source or preview the draft. Relative links stay on the file's host. External HTTP(S) links open on click. Raw HTML and automatic image requests are disabled. Downloads use the saved version.
 - **Images** — PNG, JPEG, GIF and WebP files up to 12 MiB are identified by signature. Click to toggle original size and fit. Download larger images. SVG is never executed as a web image.
 
-### File operations and limits
+### Local file operations and limits
 
 Right-click a folder to create a subfolder. Right-click a file to open it, copy its absolute path or download it. The blank tree area targets the current directory. Rename uses `renameat2` with `RENAME_NOREPLACE`. Clean tabs follow the new path. Pending edits or saves block conflicting operations.
 

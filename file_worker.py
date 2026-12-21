@@ -1,4 +1,4 @@
-"""Run once locally or via SSH stdin. No project imports or shell path expansion."""
+"""Single-use local filesystem worker. No project imports or shell path expansion."""
 
 import ctypes
 import errno
@@ -6,7 +6,6 @@ import json
 import os
 import stat
 import sys
-import time
 
 HOME = os.path.expanduser("~")
 LIMIT = 128 * 1024
@@ -292,7 +291,6 @@ def mutate(root, action, path, expected, name):
 
 def serve(action, path, size=0, base=None, text=None, expected=None, name=None):
     validate(path)
-    # Resolve the home on the target, never on the web server for an SSH host.
     if path == "~" or path.startswith("~/"):
         path = path[1:].lstrip("/")
     absolute = os.path.join(HOME, path)
@@ -360,17 +358,11 @@ def serve(action, path, size=0, base=None, text=None, expected=None, name=None):
             send({"size": st.st_size})
             left = st.st_size
             while left:
-                start = time.monotonic()
                 part = f.read(min(left, 65536))
                 if not part:
                     sys.exit(1)
                 sys.stdout.buffer.write(part)
                 left -= len(part)
-                # Pace bulk SSH traffic at the sender to leave room for terminal frames.
-                if left and st.st_size >= (1 << 20):
-                    time.sleep(
-                        max(0, len(part) / (4 << 20) - (time.monotonic() - start))
-                    )
         except OSError:
             sys.exit(1)
 

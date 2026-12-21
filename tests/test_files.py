@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import files
 import server
+from file_worker import LIMIT
 from machines import HttpsTargets, Machines
-from remote_read import LIMIT
 from tests.web_client import signed_in_client
 
 
@@ -26,14 +26,14 @@ class Files(unittest.IsolatedAsyncioTestCase):
         (root / "escape").symlink_to(base)
         os.mkfifo(root / "pipe")
         source = (
-            Path("remote_read.py")
+            Path("file_worker.py")
             .read_text()
             .replace('HOME = os.path.expanduser("~")', "HOME = " + repr(str(root)))
         )
         self.enterContext(
             patch.object(files, "LOCAL", (sys.executable, "-IBS", "-c", source))
         )
-        self.registry = Machines({"ssh_targets": []}, base / "state.json")
+        self.registry = Machines({}, base / "state.json")
         self.client, self.headers = await signed_in_client(self, self.registry)
 
     async def get(self, action="tree", path=""):
@@ -237,59 +237,30 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / "expired").exists())
         self.assertEqual(files.slots._value, 4)
 
-    async def test_https_ssh_upload_binding(self):
-        registry = self.registry
-        registry.allowed = ["dev"]
-        url = "https://rex.example.test"
-        registry.https = HttpsTargets([url])
-        registry.rows["other"] = {
-            "alias": None,
-            "url": url,
-            "fileSSH": "dev",
-            "enabled": True,
-            "label": "Test",
-            "icon": "chip",
-            "color": "rose",
-        }
-
-        with (
-            patch.object(files, "command", return_value=files.LOCAL),
-            patch.object(registry, "check_file_ssh"),
-        ):
-            for name in ("rename", "rebind"):
-                ws = await self.stage(name, "other")
-                if name == "rename":
-                    await self.update_host("rename", label="New name")
-                    await self.update_host("appearance", color="blue")
-                else:
-                    await self.update_host("fileSSH", fileSSH=None)
-                    await self.update_host("fileSSH", fileSSH="dev")
-                await ws.send_str("commit")
-                await ws.receive()
-                await ws.close()
-                self.assertEqual((self.root / name).exists(), name == "rename")
-
     async def test_upload_revocation(self):
-        registry = self.registry
-        registry.allowed = ["dev"]
-        with patch.object(files, "command", return_value=files.LOCAL):
-            for op in ("disable", "remove"):
-                registry.rows["other"] = {
-                    "alias": "dev",
-                    "enabled": True,
-                    "label": "test",
-                }
-                ws = await self.stage(op, "other")
-
-                async def revoke(op=op):
-                    await self.update_host(op)
-                    if op == "disable":
-                        await self.update_host("enable")
-
-                await asyncio.wait_for(asyncio.gather(revoke(), ws.receive()), 3)
-                self.assertTrue(ws.closed)
-                self.assertFalse((self.root / op).exists())
-                self.assertEqual((await self.get()).status, 200)
+        url = "https://lab.test"
+        self.registry.https = HttpsTargets([url])
+        for op in ("disable", "remove"):
+            self.registry.rows["other"] = {
+                "url": url,
+                "label": "Other",
+                "enabled": True,
+            }
+            ws = await self.client.ws_connect(
+                "/api/other/native/write", headers=self.headers
+            )
+            await ws.send_json({"action": "upload", "path": "~/draft", "size": 1})
+            self.assertEqual(await ws.receive_json(), {"received": 0})
+            await ws.send_bytes(b"x")
+            self.assertEqual(await ws.receive_json(), {"received": 1})
+            await self.update_host("rename", label="Remote")
+            self.assertFalse(ws.closed)
+            async with asyncio.timeout(3):
+                await asyncio.gather(self.update_host(op), ws.receive())
+            if op == "disable":
+                await self.update_host("enable")
+            self.assertTrue(ws.closed)
+            self.assertEqual((await self.get()).status, 200)
 
     async def test_upload(self):
         ws = await self.write("mkdir", "新目录")

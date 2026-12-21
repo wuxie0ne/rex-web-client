@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 
-from machines import COLORS, Forward, HttpsTargets, Machines, candidates
+from machines import COLORS, HttpsTargets, Machines
 from rexapi import HttpsEndpoint, Rex
 from tests.web_client import signed_in_client
 
@@ -16,7 +16,7 @@ class Management(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.state = self.dir / "data" / "machines.json"
-        self.config = {"ssh_targets": ["dev-ts", "-oBad", "*", "a/b"]}
+        self.config = {"https_targets": ["https://lab.test"]}
         self.m = Machines(self.config, self.state)
         self.client, self.headers = await signed_in_client(self, self.m)
 
@@ -37,27 +37,6 @@ class Management(unittest.IsolatedAsyncioTestCase):
                 url, headers={**self.headers, field: "invalid"}
             )
             self.assertEqual(response.status, status)
-
-    def test_literal_targets(self):
-        (self.dir / ".ssh").mkdir()
-        (self.dir / ".ssh/config").write_text("""Host * github.com
-Host legit-ts other-ts # comment-ts
-Host *.test-ts !forbidden-ts
-Host lab build
-""")
-        with patch.object(Path, "home", return_value=self.dir):
-            self.assertEqual(
-                candidates({}), ["build", "github.com", "lab", "legit-ts", "other-ts"]
-            )
-            self.assertEqual(candidates({"ssh_targets": []}), [])
-
-    def test_ssh_allowlist_is_an_array(self):
-        for invalid in ("dev-ts", None, [1]):
-            with (
-                self.subTest(invalid=invalid),
-                self.assertRaisesRegex(ValueError, "ssh_targets"),
-            ):
-                candidates({"ssh_targets": invalid})
 
     async def test_redirect_denied_before_follow(self):
         hits = []
@@ -148,9 +127,6 @@ Host lab build
                 with self.subTest(bad=bad):
                     await self.post("check", url=bad, status=403)
                     await self.post("add", url=bad, label="Test", status=400)
-                    await self.post(
-                        "checkFileSSH", url=bad, fileSSH="dev-ts", status=403
-                    )
                     with self.assertRaises(KeyError):
                         self.m.https[bad]
             rex.assert_not_called()
@@ -209,8 +185,7 @@ Host lab build
             await self.post("remove", id=h)
             self.assertNotIn(h, Machines(self.config, self.state).rows)
 
-    async def test_auth_and_alias(self):
-        self.assertEqual(candidates(self.config), ["dev-ts"])
+    async def test_auth_and_local_protection(self):
         anonymous = await self.client.get(
             "/api/machines", headers={**self.headers, "Cookie": ""}
         )
@@ -219,70 +194,52 @@ Host lab build
             "/api/machines", headers={**self.headers, "Origin": "https://evil.invalid"}
         )
         self.assertEqual(foreign.status, 403)
-        with patch("machines.asyncio.create_subprocess_exec") as spawn:
-            for alias in [
-                "other-ts",
-                "-oBad",
-                "a/b",
-                "dev-ts;x",
-                "dev-ts\n",
-                ["dev-ts"],
-            ]:
-                await self.post("check", alias=alias, status=403)
-                await self.post("add", alias=alias, label="n", status=400)
-            spawn.assert_not_called()
-        for h in ("local",):
-            await self.post("remove", id=h, status=403)
-            await self.post("disable", id=h, status=403)
+        await self.post("check", alias="legacy", status=403)
+        await self.post("add", alias="legacy", label="old", status=400)
+        await self.post("remove", id="local", status=403)
+        await self.post("disable", id="local", status=403)
         self.assertFalse(self.state.exists())
 
-    async def test_https_optional_ssh_identity(self):
-        origin = "https://rex.example.test"
-        cfg = {**self.config, "https_targets": [origin]}
-        self.m.https = HttpsTargets([origin])
-        with (
-            patch("machines.Forward") as forward,
-            patch("machines.Rex") as rex,
-            patch.object(self.m, "check", AsyncMock()),
-        ):
-            tunnel = forward.return_value
-            tunnel.path = AsyncMock(return_value="/test/socket")
-            tunnel.close = AsyncMock()
-            rpc = rex.return_value.__aenter__.return_value.call
-            for invalid in ("dev-ts/other", "attacker", ["dev-ts"]):
-                await self.post("checkFileSSH", url=origin, fileSSH=invalid, status=403)
-            forward.assert_not_called()
-            for other in ("mismatch", None):
-                rpc.side_effect = [{"host_id": "one"}, {"host_id": other}]
-                await self.post(
-                    "add", label="Demo", url=origin, fileSSH="dev-ts", status=409
-                )
-                self.assertFalse(self.state.exists())
-            self.assertEqual(tunnel.close.await_count, 2)
-            rpc.side_effect = [{"host_id": "one"}] * 2
-            row = (
-                await (
-                    await self.post("add", label="Demo", url=origin, fileSSH="dev-ts")
-                ).json()
-            )["hosts"][-1]
-            h = row["id"]
-            self.assertTrue(row["files"])
-            self.assertEqual(Machines(cfg, self.state).alias(h), "dev-ts")
-            self.assertEqual(await self.m.path(h), HttpsEndpoint(origin))
-            revoked = Machines({**cfg, "ssh_targets": []}, self.state)
-            self.assertFalse(revoked.has_files(h))
-            self.assertTrue(revoked.available(h))
-            await self.post("fileSSH", id=h, fileSSH=None)
-            self.assertFalse(self.m.has_files(h))
-            self.assertTrue(self.m.available(h))
-            with self.assertRaises(web.HTTPForbidden):
-                self.m.alias(h)
-            self.assertNotIn("fileSSH", Machines(cfg, self.state).rows[h])
+    async def test_upgrade_preserves_https_identity_and_original_registry(self):
+        old = {
+            "A": {"alias": "former", "label": "Removed", "enabled": True},
+            "B": {
+                "url": "https://lab.test",
+                "label": "Keep",
+                "enabled": True,
+                "fileSSH": "former",
+                "color": "rose",
+                "icon": "cube",
+            },
+        }
+        self.state.parent.mkdir(exist_ok=True)
+        self.state.write_text(json.dumps(old))
+        registry = Machines(self.config, self.state)
+        self.assertFalse(registry.available("A"))
+        self.assertEqual(await registry.path("B"), HttpsEndpoint("https://lab.test"))
+        row = registry.view()["hosts"][-1]
+        self.assertEqual((row["id"], row["icon"], row["color"]), ("B", "cube", "rose"))
+        self.assertFalse(row["files"])
+        self.assertNotIn("former", json.dumps(registry.view()))
+        self.assertEqual(json.loads(self.state.read_text()), old)
+        await registry.update(
+            {
+                "action": "rename",
+                "id": "B",
+                "label": "New",
+                "revision": registry.revision,
+            }
+        )
+        self.assertEqual(
+            json.loads(self.state.with_suffix(".json.before-https").read_text()), old
+        )
+        self.assertNotIn("former", self.state.read_text())
 
     async def test_host_appearance(self):
+        self.m.check = AsyncMock()
         local = self.m.local
         default_color = self.m.view()["nextColor"]
-        added = await self.post("add", label="demo", alias="dev-ts")
+        added = await self.post("add", label="demo", url="https://lab.test")
         remote = (await added.json())["hosts"][-1]
         h = remote["id"]
         self.assertEqual(remote["color"], default_color)
@@ -292,9 +249,13 @@ Host lab build
         self.m.clients[h] = {socket}
         for host in (local, h):
             await self.post(
-                "appearance", id=host, icon="chip", color="rose", alias="ignored"
+                "appearance",
+                id=host,
+                icon="chip",
+                color="rose",
+                url="https://ignored.test",
             )
-        self.assertEqual(self.m.rows[h]["alias"], "dev-ts")
+        self.assertEqual(self.m.rows[h]["url"], "https://lab.test")
         socket.close.assert_not_called()
         saved = Machines(self.config, self.state)
         self.assertEqual(saved.rows, self.m.rows)
@@ -312,7 +273,7 @@ Host lab build
         self.assertEqual(self.m.rows, saved.rows)
         await self.post("remove", id=h)
         created = await self.post(
-            "add", alias="dev-ts", label="custom", color="teal", icon="code"
+            "add", url="https://lab.test", label="custom", color="teal", icon="code"
         )
         custom = (await created.json())["hosts"][-1]
         self.assertEqual((custom["color"], custom["icon"]), ("teal", "code"))
@@ -320,7 +281,11 @@ Host lab build
     def test_legacy_appearance(self):
         self.state.parent.mkdir(parents=True, exist_ok=True)
         records = {
-            f"device{i}": {"label": str(i), "alias": f"dev{i}", "enabled": True}
+            f"device{i}": {
+                "label": str(i),
+                "url": f"https://dev{i}.test",
+                "enabled": True,
+            }
             for i in range(16)
         }
         records["device15"]["color"] = COLORS[0]
@@ -334,9 +299,16 @@ Host lab build
 
     async def test_lifecycle(self):
         rev = self.m.revision
-        res = await self.post(
-            "add", alias="dev-ts", label="开发", id="C", socket="/tmp/not-allowed"
+        self.m.check = AsyncMock()
+        await self.post(
+            "add",
+            url="https://lab.test",
+            label="开发",
+            id="C",
+            socket="/tmp/not-allowed",
+            status=400,
         )
+        res = await self.post("add", url="https://lab.test", label="开发")
         row = (await res.json())["hosts"][-1]
         h = row["id"]
         self.assertNotIn(h, ["B", "C"])
@@ -344,16 +316,11 @@ Host lab build
         await self.post("remove", id=h, revision=rev, status=409)
         await self.post("rename", id=h, label="测试")
         self.assertEqual(Machines(self.config, self.state).rows[h]["label"], "测试")
-        self.assertFalse(
-            Machines(dict(self.config, ssh_targets=[]), self.state).available(h)
-        )
-        self.assertEqual(self.m.alias(h), "dev-ts")
+        self.assertFalse(Machines({}, self.state).available(h))
         sock = AsyncMock()
         self.m.clients[h] = {sock}
-        f = self.m.forward(h)
         await self.post("disable", id=h)
         sock.close.assert_awaited_once()
-        self.assertTrue(f.retired)
         self.assertEqual(
             (
                 await self.client.get(f"/api/{h}/files/tree", headers=self.headers)
@@ -381,14 +348,3 @@ Host lab build
         with patch("machines.os.replace", side_effect=OSError):
             await self.post("rename", id="local", label="lost", status=500)
         self.assertEqual(self.m.rows, Machines(self.config, self.state).rows)
-
-    async def test_uid(self):
-        proc = AsyncMock()
-        proc.returncode = 0
-        proc.stdout.readline.return_value = b"1002:bad\n"
-        with patch(
-            "machines.asyncio.create_subprocess_exec", return_value=proc
-        ) as spawn:
-            with self.assertRaises(OSError):
-                await Forward("dev-ts").path()
-            self.assertEqual(spawn.await_count, 1)

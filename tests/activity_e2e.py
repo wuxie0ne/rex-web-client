@@ -197,9 +197,7 @@ async def run(browser, app, path):
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.environ.get("REX_TEST_SOCKET", Machines(server.config).socket)
-        registry = Machines(
-            {"local_socket": path, "ssh_targets": []}, Path(tmp) / "machines.json"
-        )
+        registry = Machines({"local_socket": path}, Path(tmp) / "machines.json")
         with redirect_stdout(None):
             app = TestServer(server.make_app([], registry=registry))
             await app.start_server()

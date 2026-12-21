@@ -3,7 +3,7 @@
 import asyncio
 import os
 import tempfile
-from contextlib import asynccontextmanager, redirect_stdout
+from contextlib import asynccontextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -81,7 +81,7 @@ async def workspace(registry):
 async def sandbox(root):
     async with daemon(root) as sock:
         registry = Machines(
-            {"local_socket": sock, "ssh_targets": [], "labels": {"local": "Studio"}},
+            {"local_socket": sock, "labels": {"local": "Studio"}},
             root / "machines.json",
         )
         async with workspace(registry):
@@ -106,28 +106,24 @@ async def run_scenarios(cases, run, engine="chromium"):
 
 @asynccontextmanager
 async def display_workspace():
-    """Use a single private C host if requested, or the legacy dual-host setup."""
-    from tests.e2e import probe_sockets
-
+    """Use the runner's private socket or start a disposable daemon."""
     with tempfile.TemporaryDirectory(prefix="rex-display-") as tmp:
+        root = Path(tmp)
         socket = os.environ.get("REX_TEST_SOCKET")
-        registry = None
-        if socket:
+        async with nullcontext(socket) if socket else daemon(root) as sock:
             registry = Machines(
-                {"local_id": "C", "local_socket": socket, "ssh_targets": []},
-                Path(tmp) / "machines.json",
+                {"local_id": "C", "local_socket": sock}, root / "machines.json"
             )
-        else:
-            socket = probe_sockets["C"]
-        async with workspace(registry) as url, async_playwright() as p:
-            browser = await p.chromium.launch(env=browser_env())
-            try:
-                yield browser, url, socket
-            finally:
-                await browser.close()
+            async with (
+                workspace(registry) as url,
+                async_playwright() as p,
+                await p.chromium.launch(env=browser_env()) as browser,
+            ):
+                yield browser, url, sock
 
 
 async def main():
+    from tests.https_e2e import tls_fixture
     from tests.local_checks import DESKTOP, MOBILE, PAIR, scenarios
 
     cases = scenarios(PAIR).cases
@@ -137,28 +133,27 @@ async def main():
         async with (
             daemon(root / "B") as local,
             daemon(root / "C") as remote,
+            tls_fixture(root, remote) as (endpoint, _),
             async_playwright() as p,
         ):
             sockets = {"B": local, "C": remote}
 
-            class LocalPair(Machines):
-                async def path(self, h):
-                    return sockets[h]
-
-                def alias(self, h):
-                    # Both fixtures share the local file backend.
-                    assert h in sockets
-
-            registry = LocalPair(
+            registry = Machines(
                 {
                     "local_id": "B",
                     "local_socket": local,
-                    "labels": {"B": "Studio", "C": "Build"},
-                    "initial_ssh": {"C": "fixture"},
-                    "ssh_targets": ["fixture"],
+                    "labels": {"B": "Studio"},
+                    "https_targets": [endpoint],
                 },
                 root / "machines.json",
             )
+            registry.rows["C"] = {
+                "url": endpoint,
+                "label": "Build",
+                "enabled": True,
+                "color": "teal",
+                "icon": "remote",
+            }
             browser = await p.chromium.launch(env=browser_env())
             try:
                 desktop = [case for case in cases if case in DESKTOP]

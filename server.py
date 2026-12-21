@@ -22,7 +22,16 @@ from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
 from probe import cli
-from rexapi import TERM, RevisionError, Rex, TerminalGone, attach, blocks, frames
+from rexapi import (
+    TERM,
+    HttpsEndpoint,
+    RevisionError,
+    Rex,
+    TerminalGone,
+    attach,
+    blocks,
+    frames,
+)
 
 
 def login_cookie(browser_origin):
@@ -369,7 +378,7 @@ async def snapshot(r, version, previous=None, dirty=None, scope="all"):
         session, b = pane
         ref = {"session_id": session["session_id"], "block_id": b["block_id"]}
         # Parallelize across panes. Pipelining both reads on a lone
-        # pane increased latency on the measured SSH tunnel.
+        # pane increased latency on the measured remote connection.
         records = await program_status(r, ref)
         return {
             **ref,
@@ -449,7 +458,7 @@ async def collect_inputs(ws, inbox, is_ready):
             await inbox.put(msg)
 
 
-async def bridge(ws, r, h, sid, bid, *, registry=None):
+async def bridge(ws, r, h, sid, bid, *, image_allowed=None):
     try:
         ref = await attach(r, sid, bid, issue_ticket=True)
     except TerminalGone:
@@ -467,7 +476,34 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
         raise ValueError("noncanonical route")
     control = PaneControl(ws, r, ref)
     resizable = (h, sid, bid) in temporary
-    pending = None
+    pending = staging = None
+
+    def cancel_image():
+        nonlocal pending
+        pending = None
+        if staging and not staging.done() and not staging.cancelling():
+            staging.cancel()
+
+    async def stage_image(data):
+        nonlocal pending
+
+        def allowed():
+            return control.writable and image_allowed() and not ws.closed
+
+        try:
+            target = await attachments.recipient(r, ref)
+            if not target:
+                await ws.send_json({"type": "imageError"})
+                return
+            async with asyncio.timeout(60):
+                path = await attachments.store(r.path, data, allowed)
+            if allowed():
+                pending = (target, path)
+                await ws.send_json({"type": "staged", "app": target[0]})
+        except native_files.ERRORS:
+            if allowed():
+                await ws.send_json({"type": "imageError", "reason": "upload"})
+
     discover = asyncio.Event()
     if r.resumed is True:
         # The control client's identity may survive, its input grant may not.
@@ -493,7 +529,6 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
         # Subsequent changes arrive on the shared activity subscription.
 
     async def output():
-        nonlocal pending
         async for kind, payload in frames(r, ref):
             if kind == "resize":
                 if "owner" in payload:
@@ -514,7 +549,7 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                         }
                     )
             elif kind == "interrupted":
-                pending = None
+                cancel_image()
                 await control.interrupt()
             elif kind == "resumed":
                 control.ready = True
@@ -541,7 +576,7 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
     inbox = asyncio.Queue(maxsize=1)
 
     async def inputs():
-        nonlocal pending
+        nonlocal pending, staging
         next_probe = 0
         while True:
             msg = await inbox.get()
@@ -560,25 +595,17 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                 await r.call(TERM + ".write", **ref, args={"data": "".join(msg)})
                 continue
             if isinstance(msg, bytes):
-                if not control.writable or pending:
-                    return
-                if registry is None or not registry.has_files(h):
+                if (
+                    not control.writable
+                    or pending
+                    or (staging and not staging.done())
+                    or image_allowed is None
+                    or not image_allowed()
+                ):
                     await ws.send_json({"type": "imageError"})
                     continue
-                target = await attachments.recipient(r, ref)
-                if not target:
-                    await ws.send_json({"type": "imageError"})
-                    continue
-                try:
-                    source = registry.alias(h)
-                    path = await attachments.store(source, msg)
-                except (ValueError, OSError, SyntaxError):
-                    await ws.send_json({"type": "imageError"})
-                    continue
-                if not control.writable:
-                    continue
-                pending = (target, path, source)
-                await ws.send_json({"type": "staged", "app": target[0]})
+                # Keep processing input and access changes during remote uploads.
+                staging = asyncio.create_task(stage_image(msg))
                 continue
             if msg["type"] == "ports":
                 discover.set()
@@ -596,7 +623,7 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
                     next_probe = now + 6
                 continue
             if msg["type"] == "access" and msg.get("target") == {"host": h, **ref}:
-                pending = None
+                cancel_image()
                 await control.access(msg)
                 continue
             if not control.writable:
@@ -606,16 +633,18 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
             elif msg["type"] == "release":
                 await control.release()
             elif msg["type"] == "cancelPaste":
-                pending = None
+                cancel_image()
                 continue
-            elif msg["type"] == "paste" and pending:
-                target, path, source = pending
+            elif msg["type"] == "paste":
+                if not pending:
+                    await ws.send_json({"type": "imageError"})
+                    continue
+                target, path = pending
                 pending = None
                 if (
-                    not registry.has_files(h)
-                    or registry.alias(h) != source
-                    or target != await attachments.recipient(r, ref)
+                    target != await attachments.recipient(r, ref)
                     or not control.writable
+                    or not image_allowed()
                 ):
                     await ws.send_json({"type": "imageError"})
                     continue
@@ -647,8 +676,12 @@ async def bridge(ws, r, h, sid, bid, *, registry=None):
         await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
     finally:
         lookup.cancel()
+        cancel_image()
         for task in tasks:
             task.cancel()
+        if staging:
+            tasks[staging] = "image"
+            watched[staging] = "image"
         await asyncio.gather(lookup, *tasks, return_exceptions=True)
         # Several tasks may fail in the same loop turn or during cancellation.
         for task, operation in watched.items():
@@ -705,7 +738,12 @@ async def terminal(request):
                 h,
                 sid,
                 bid,
-                registry=registry,
+                image_allowed=lambda: (
+                    (h == registry.local or isinstance(endpoint, HttpsEndpoint))
+                    and request[files.AUTHORIZED]()
+                    and registry.clients.get(h) is clients
+                    and registry.available(h)
+                ),
             )
             if (
                 r.reader.done()
@@ -800,7 +838,7 @@ async def setup(app):
     owned = []
     try:
         for h in app[TEMPORARY_HOSTS]:
-            if "url" in app[REGISTRY].rows.get(h, {}) or not app[REGISTRY].has_files(h):
+            if h != app[REGISTRY].local:
                 continue
             try:
                 path = await app[REGISTRY].path(h)

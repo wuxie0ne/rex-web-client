@@ -18,7 +18,7 @@ SECOND = "第二个密码 containing more than fifteen characters"
 class Passwords(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.registry = Machines({"ssh_targets": []}, self.root / "machines.json")
+        self.registry = Machines({}, self.root / "machines.json")
         self.origin = "https://workspace.test"
         self.enterContext(
             patch.multiple(

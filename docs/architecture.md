@@ -7,8 +7,9 @@ The browser connects only to Rex Web. Each pane maps to a host, session and bloc
 | Connection | Terminal and status | Files |
 | --- | --- | --- |
 | Local Unix socket | Rex | Local filesystem |
-| HTTPS / WSS | Rex | Native transfers, read-only terminal directories, optional SSH editing |
-| Unix socket forwarded over SSH | Rex | SSH and remote Python 3 |
+| HTTPS / WSS | Rex | Terminal directory listings and previews, FS transfers and new directories |
+
+Remote operations use the same authorized Rex endpoint as the terminal. A second transport required a second host identity and file permission model. A retired alias has no verified mapping to an HTTPS origin, so only existing URL records retain their identity during [migration](setup.md#upgrade-from-ssh).
 
 ## Control and rendering
 
@@ -37,11 +38,15 @@ xterm handles synchronized output (DEC 2026). For unsynchronized full clears, th
 
 A remote path stays associated with its machine. Relative paths are computed against a verified working directory. Native drafts stage local files until confirmation, then use the existing transfer queue. The terminal upload API can paste a path on completion, so it cannot provide the all-files-ready behavior needed here. If uploads succeed and the target changes, completed files can remain on disk. No text is automatically sent to another pane.
 
-An HTTPS machine with a terminal can use Rex directory and download calls. The editor requires the local or SSH backend's file identity and version checks. Reconsider this separation when native writes can express equivalent conflict detection and atomic updates. Exported terminal history is bounded separately from browser scrollback, and ports are shown as host metadata. A port on a remote loopback interface has no implicit route from the browser.
+The local worker checks file identity and versions and prepares atomic saves. On HTTPS, a live terminal block provides directory listings and preview bytes. A disposable FS block provides path-based transfers even without a terminal. Rex Web creates new directories with a single directory entry in the same archive protocol. It serializes competing uploads to one literal destination within the process. The preflight check cannot exclude other writers. Keep remote edits, rename and deletion unavailable until Rex can supply equivalent conflict detection and safe mutations.
+
+For PNG paste, the FS upload keeps the app, process ID and input grant check separate from inserting the path. Terminal uploads can type a path automatically before these checks. A remote file may remain after cancellation because the native FS API has no deletion operation. Local clipboard images expire on a later paste. See the [clipboard guide](guide.md#paste-screenshots) for locations.
+
+Exported terminal history is bounded separately from browser scrollback. Ports are host metadata. A port on a remote loopback interface has no implicit route from the browser.
 
 ## Sources and dependencies
 
-The adapter follows the [official API](https://www.superlogical.com/rex/docs/reference/api) and the server's own `GET /llms.txt` and API descriptions. [Rex Rune](https://github.com/shuv1337/rex-rune) informed the SSH lifecycle and [Chompy](https://github.com/jeffarese/chompy) informed snapshot handling. The project uses its own adapter without copying either client or depending on a third-party Rex SDK.
+The adapter follows the [official API](https://www.superlogical.com/rex/docs/reference/api) and the server's own `GET /llms.txt` and API descriptions. [Chompy](https://github.com/jeffarese/chompy) informed snapshot handling. The project uses its own adapter without copying either client or depending on a third-party Rex SDK.
 
 [Ghostty's tip release](https://github.com/ghostty-org/ghostty/releases/tag/tip) supplied `ghostty-vt-small.wasm`. The repository pins it as [static/ghostty.wasm](../static/ghostty.wasm) with the [upstream license](../static/ghostty.LICENSE).
 

@@ -13,8 +13,8 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
 | Paths, attachments and drafts, export, port discovery, notifications | `paths`, `drafts`, `history`, `ports`, `notifications` |
-| Terminal input, data and control recovery, theme sync, session events | `input`, `reconnect`, `theme`, `activity` |
-| Appearance, password, file browser, native transfers, HTTPS bridge | `appearance`, `password`, `files`, `native-files`, `https` |
+| Terminal input, connection recovery, output across reloads, theme sync, session events | `input`, `reconnect`, `sequence`, `theme`, `activity` |
+| Appearance, password, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `files`, `write`, `native-files`, `https` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
 
 For Python changes, select a module or method directly. Use `mise run test` without arguments for all unit tests.
@@ -28,7 +28,7 @@ For shared code, choose representative scenarios for affected consumers or use a
 
 Browser checks require Playwright Chromium and its runtime libraries. Install the browser once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Build the editor with `mise run build` after changing `editor.js` or its dependencies. Checks using Rex need `rex` on PATH. The HTTPS fixture also needs OpenSSL.
 
-Both `mise run check` and `mise run check-local` ignore remote test overrides and use disposable hosts where needed. Each Rex daemon has a private socket, home and state. Hosts still share the local filesystem. The desktop and phone fixtures map B and C to two private sockets. The single-host `phone-layout` scenario belongs to both `arrange` and `mobile`. It verifies that a phone reply reaches just one pane and preserves the desktop split. Simulated touch and IME events cover specific sequences. Validate native keyboard behavior on a physical device when relevant.
+Both `mise run check` and `mise run check-local` ignore remote test overrides and use disposable hosts where needed. Each Rex daemon has a private socket, home and state. Hosts still share the local filesystem. The desktop and phone fixtures connect directly to private socket B and reach C through a loopback TLS bridge. The single-host `phone-layout` scenario belongs to both `arrange` and `mobile`. It verifies that a phone reply reaches just one pane and preserves the desktop split. Simulated touch and IME events cover specific sequences. Validate native keyboard behavior on a physical device when relevant.
 
 ### Broader checks
 
@@ -41,32 +41,12 @@ To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in t
 
 ## Integration tests with Rex
 
-Use dedicated test hosts. These commands can create temporary sessions, write files and connect to remote machines. Replace `devbox` with a trusted test SSH alias. Set `REX_TEST_SOCKET` to a disposable local Rex socket for the browser and transfer tests listed below. The remote side of an SSH test still uses its configured target.
+- `mise run check https` uses a private Rex daemon, a test CA and a loopback mutual TLS bridge. It covers host management, reconnects, login expiry, directory operations, screenshot paste and transfers. The image test simulates the foreground process and checks the actual PNG file and the terminal receiving its path. Use `native-files` to exercise the byte protocol alone.
+- `mise run check files write` uses disposable local directories. It needs no running terminal. `mise run check tui` exercises actual Vim and tmux.
+- `mise run latency` measures key-to-pixel time with a private local Rex instance. The old remote comparison is historical.
+- The short tasks `machines-test`, `workspace-test`, `mobile-test` and `e2e` select isolated scenarios. Prefer `mise run check` followed by a scenario name. Direct module invocations that accept `REX_TEST_SOCKET` should only use a dedicated daemon.
 
-```sh
-mise run doctor
-mise run display-test
-mise run tui-test
-mise run https-test
-mise run activity-test
-mise run native-files-test
-REX_TEST_SSH=devbox mise run machines-test
-REX_TEST_SSH=devbox mise run write-test
-```
-
-| Task | Prerequisites and scope |
-| --- | --- |
-| `doctor` | Checks configured endpoints and API compatibility. |
-| `display-test` | Uses local Rex and Chromium. Checks fragmented screen clears, dense color frames, paired buffers, PNG replacement, search, history retention and simulated touch scrolling. |
-| `tui-test` | Requires local Rex, vi backed by Vim, and tmux. Exercises editing and shortcuts in a disposable session. |
-| `https-test` | Requires OpenSSL and Rex. Checks mutual TLS over loopback, reconnects, expired browser logins, read-only folders, text and image previews, exact downloads, attachments and native transfers. With `REX_TEST_SSH` set, use an alias for the same test server and account to check switching SSH access. Network identity policy needs a separate check. |
-| `activity-test` | Checks session creation, drag and menu ordering, title changes, search, rename, OSC 7501 events and deletion in two Chromium pages. Accepts `REX_TEST_SOCKET`. |
-| `native-files-test` | Creates a temporary Rex FS session and private directory in `/var/tmp`, transfers random data both ways and cleans up. |
-| `machines-test`, `write-test` | Create temporary sessions or files on the specified SSH host. |
-
-`display-test`, `tui-test`, `activity-test`, `image-test`, `motion-test` and `render-test` accept `REX_TEST_SOCKET` for a local, dedicated daemon. The last three map the fixture named `C` to this socket. For remote `https-test` and `native-files-test`, set both `REX_TEST_SOCKET` and `REX_TEST_SSH` for the same account and host. SSH prepares and cleans up the fixture. Native transfers use the Rex data channel. The native file probe downloads a random marker to verify the destination before uploading.
-
-## Live HTTPS without SSH
+## Live HTTPS
 
 Run the following as the Web service user on the Web host. Replace `HOST_ID` with the ID at the start of a line from the first command.
 
@@ -79,6 +59,6 @@ The target must be an enabled HTTPS host on the allowlist. The official Rex CLI 
 
 The test removes the directory and checks that the session exited. If the network fails during cleanup, check the full session ID printed by the test. It does not change production host settings or verify authorization for other devices. On Linux, the browser helper can use preinstalled user libraries in `~/.local/share/rex-web/playwright/lib` and a sibling `fonts.conf`.
 
-## Legacy probes
+## Optional live model test
 
-The older dual-host, model attachment and performance scripts assume a dedicated environment unless you use the local overrides above. Their `B` and `C` labels are fixture IDs. A normal installation needs neither field. The probes default to the local socket and `/run/user/<uid>/rex-web/c.sock` from [tunnel.sh](../tunnel.sh). Set `REX_TEST_SSH` to a test alias instead of adding a legacy tunnel to the application configuration.
+`mise run codex-test` sends an actual model message. Use a dedicated, already running test session labeled `rwcodex-*`, `rwpi-*` or `rwagy-*`. Set `CODEX_TEST_SESSION` to its full ID, `REX_TEST_AGENT` to the matching program and `REX_TEST_HOST` to a configured host ID (default local). Check the target first and clean up the test session and uploaded images afterwards. This test is excluded from the local checks.

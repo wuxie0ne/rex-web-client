@@ -2,43 +2,32 @@
 
 import asyncio
 import io
-import re
-import shlex
-import sys
+import os
+import secrets
+import stat
+import tempfile
+import time
+from pathlib import Path
 
 from PIL import Image
 
-from machines import SSH
-from rexapi import TERM
+import native_files
+from rexapi import TERM, HttpsEndpoint
 
 LIMIT = 12 << 20
-STORE = """
-import os, stat, sys, tempfile, time
-root=f"/run/user/{os.getuid()}/rex-web-attachments"
-os.umask(0o077)
-os.makedirs(root, mode=0o700, exist_ok=True)
-st=os.lstat(root)
-assert stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and st.st_mode&0o077==0
-for item in os.scandir(root):
-    if item.name.startswith('clip-') and item.name.endswith('.png') and item.is_file(follow_symlinks=False):
-        try:
-            if time.time()-item.stat().st_mtime>86400:os.unlink(item.path)
-        except FileNotFoundError:pass
-data=sys.stdin.buffer.read()
-assert len(data)==int(sys.argv[1])
-with tempfile.NamedTemporaryFile(dir=root,prefix='clip-',suffix='.png',delete=False) as f:
-    f.write(data)
-print(f.name)
-"""
+LOCAL_ROOT = Path(f"/run/user/{os.getuid()}/rex-web-attachments")
 
 
 def verify(data):
     if len(data) > LIMIT:
         raise ValueError
-    with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
-        if im.width * im.height > 32_000_000:
-            raise ValueError
-        im.verify()
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
+            if im.width * im.height > 32_000_000:
+                raise ValueError
+            im.verify()
+    except (Image.DecompressionBombError, SyntaxError, OSError) as exc:
+        raise ValueError("invalid PNG") from exc
 
 
 async def recipient(r, ref):
@@ -55,35 +44,50 @@ async def recipient(r, ref):
     return None
 
 
-async def store(alias, data):
+def store_local(data):
+    root = LOCAL_ROOT
+    root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise PermissionError
+    cutoff = time.time() - 86400
+    for item in root.glob("clip-*.png"):
+        try:
+            info = item.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
+                item.unlink()
+        except FileNotFoundError:
+            pass
+    with tempfile.NamedTemporaryFile(
+        dir=root, prefix="clip-", suffix=".png", delete=False
+    ) as f:
+        try:
+            f.write(data)
+            f.flush()
+        except OSError:
+            Path(f.name).unlink(missing_ok=True)
+            raise
+        return f.name
+
+
+async def store(endpoint, data, authorized):
     await asyncio.to_thread(verify, data)
-    if alias:
-        cmd = (
-            *SSH,
-            "-T",
-            "-oClearAllForwardings=yes",
-            alias,
-            "/usr/bin/python3 -IBS -c " + shlex.quote(STORE) + " " + str(len(data)),
+    if not authorized():
+        raise PermissionError
+    if not isinstance(endpoint, HttpsEndpoint):
+        return await asyncio.to_thread(store_local, data)
+    # terminal.upload_begin types paths automatically. Use the FS block instead
+    # so a change of foreground process or input grant can still cancel paste.
+    name = "rex-clip-" + secrets.token_hex(16) + ".png"
+    path = "/var/tmp/" + name
+    with io.BytesIO(data) as buf:
+        result = await native_files.commit(
+            endpoint, path, name, buf, len(data), authorized
         )
-    else:
-        cmd = (sys.executable, "-IBS", "-c", STORE, str(len(data)))
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        async with asyncio.timeout(25):
-            out, _ = await proc.communicate(data)
-        path = out.decode().strip()
-        if proc.returncode or not re.fullmatch(
-            r"/run/user/[0-9]+/rex-web-attachments/clip-[\w-]+\.png",
-            path,
-        ):
-            raise ValueError
-        return path
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
+    if not result.get("done"):
+        raise OSError("image transfer failed")
+    return path

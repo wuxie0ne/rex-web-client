@@ -26,7 +26,9 @@
     return (
       machine(id)?.files ||
       (supportsTerminal(id, "list_dir") &&
-        supportsTerminal(id, "download_begin"))
+        supportsTerminal(id, "download_begin") &&
+        (window.current?.host === id ||
+          !!document.getElementById(id)?.querySelector(".paneRow")))
     );
   }
   function canDrop(t) {
@@ -396,7 +398,7 @@
     if (existing) {
       activate(existing);
       // A new session may offer a different read path. Never discard edits
-      // when switching between SSH and native Rex previews.
+      // when switching between local and native Rex previews.
       if (
         !existing.saving &&
         !existing.editing &&
@@ -573,14 +575,22 @@
   });
   function entryActions(button, container, entry, path, child, id) {
     const directory = entry.kind === "dir";
+    const editable = machine(id)?.files;
     const valid = () =>
       button.isConnected &&
       id === host &&
       !active &&
       !tree.inert &&
-      machine(id)?.files;
+      machine(id)?.available;
+    function targetDirectory() {
+      if (!valid()) return false;
+      const branch = button.nextElementSibling;
+      if (branch.hidden) button.click();
+      else destination(child, branch);
+      return true;
+    }
     async function mutate(name) {
-      if (!valid()) return;
+      if (!valid() || !editable) return;
       const deleting = name === undefined;
       const belongs = (t) =>
         t.host === id && (t.path === child || t.path.startsWith(child + "/"));
@@ -668,13 +678,16 @@
         "newDir",
         valid() &&
           (() => {
-            const branch = button.nextElementSibling;
-            if (branch.hidden) button.click();
-            else destination(child, branch);
-            namePopup(button, "", (value) => transfer(value));
+            if (targetDirectory())
+              namePopup(button, "", (value) => transfer(value));
           }),
       ],
-      [
+      directory && [
+        tr("上传文件"),
+        "upload",
+        valid() && (() => targetDirectory() && $("#upload").click()),
+      ],
+      editable && [
         tr("重命名"),
         "pencil",
         valid() &&
@@ -684,7 +697,7 @@
                 mutate(name).catch((e) => notifyFile(e.message));
             })),
       ],
-      [
+      editable && [
         tr("删除…"),
         "trash",
         valid() &&
@@ -774,9 +787,7 @@
                     size: entry.size,
                     source,
                   })),
-              ...(source
-                ? []
-                : entryActions(button, container, entry, path, child, id)),
+              ...entryActions(button, container, entry, path, child, id),
             ]);
           if (directory) {
             const branch = element("div", "", rows);
@@ -896,7 +907,7 @@
     }, duration);
   }
   contextActions(dock, () =>
-    !machine(host)?.available || nativeMode()
+    !machine(host)?.available || tree.hidden
       ? []
       : [
           [tr("刷新目录"), "refresh", !active && reload],
@@ -907,26 +918,23 @@
           ],
           [tr("复制路径"), "copy", () => copyText(folder)],
           ...(folder ? pathActions(host, folder) : []),
-          folder &&
-            machine(host)?.files &&
-            !treeSource && [
-              tr("新建目录"),
-              "newDir",
-              !active && (() => $("#mkdir").click()),
-            ],
-          folder &&
-            machine(host)?.files &&
-            !treeSource && [
-              tr("上传文件"),
-              "upload",
-              !active && (() => $("#upload").click()),
-            ],
+          folder && [
+            tr("新建目录"),
+            "newDir",
+            !active && (() => $("#mkdir").click()),
+          ],
+          folder && [
+            tr("上传文件"),
+            "upload",
+            !active && (() => $("#upload").click()),
+          ],
         ],
   );
   function destination(path, branch) {
     folder = path;
     box = branch;
     if (document.activeElement !== address) address.value = path;
+    if (treeSource && !$("#nativeTransfer").open) nativeDir.value = path;
     $("#rootTarget").disabled = path === "/";
   }
   function busy(value) {
@@ -939,7 +947,6 @@
       "treeReload",
       "filesClose",
       "fileHost",
-      "switchFiles",
       "nativeDir",
       "nativePath",
       "nativeUpload",
@@ -947,18 +954,7 @@
     ])
       $("#" + id).disabled = value;
   }
-  const browsing = new Set();
   let treeSource;
-  function nativeMode(id = host) {
-    const h = machine(id);
-    return h?.transport === "https" && !browsing.has(id);
-  }
-  $("#switchFiles").onclick = () => {
-    if (active || !machine(host)?.available) return;
-    if (nativeMode()) browsing.add(host);
-    else browsing.delete(host);
-    openPath(null, host);
-  };
   const nativeDir = $("#nativeDir"),
     nativePath = $("#nativePath");
   const literalPath = (path) =>
@@ -974,31 +970,26 @@
   nativePath.onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing) downloadNative();
   };
-  function transfer(filename, file) {
+  function transfer(filename, file, manual = false) {
     if (active || !filename || !machine(host)?.available) return;
-    const native = nativeMode();
-    if (native) {
-      if (!file) return;
-    } else if (
-      tree.inert ||
-      !folder ||
-      !machine(host)?.files ||
-      address.value !== folder
-    )
+    const native = machine(host).transport === "https";
+    if (manual) {
+      if (!file || !native) return;
+    } else if (tree.hidden || tree.inert || !folder || address.value !== folder)
       return;
     if ([".", ".."].includes(filename) || /[\/]/.test(filename)) {
       notifyFile(tr("名称不能包含路径"));
       return;
     }
     const path = join(
-      native ? nativeDir.value.replace(/\/+$/, "") || "/" : folder,
+      manual ? nativeDir.value.replace(/\/+$/, "") || "/" : folder,
       filename,
     );
     const id = host,
       branch = box,
       dest = folder;
     function refresh() {
-      if (host !== id || nativeMode() || dest !== folder || tree.inert) return;
+      if (host !== id || tree.hidden || dest !== folder || tree.inert) return;
       if (branch.isConnected) expand(branch, dest);
       else reload();
     }
@@ -1007,10 +998,10 @@
         dir = nativeDir.value;
       transfers.enqueue(id, path, file, native, (key) => {
         if (key !== "上传完成") return;
-        if (!native) return refresh();
+        if (!manual || path === join(dest, filename)) refresh();
         if (
+          manual &&
           host === id &&
-          nativeMode() &&
           nativeDir.value === dir &&
           nativePath.value === original
         )
@@ -1018,7 +1009,10 @@
       });
       return;
     }
-    const endpoint = new URL("/api/" + id + "/files/write", location.href);
+    const endpoint = new URL(
+      "/api/" + id + (native ? "/native/write" : "/files/write"),
+      location.href,
+    );
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = (active = new WebSocket(endpoint));
     busy(true);
@@ -1100,23 +1094,27 @@
       search.select();
     }
   };
-  let pickedHost;
-  $("#nativeUpload").onclick = $("#upload").onclick = () => {
-    if (
-      nativeMode() &&
-      nativeDir.value !== "~" &&
-      !literalPath(nativeDir.value)
-    )
+  let picked;
+  $("#nativeUpload").onclick = $("#upload").onclick = (event) => {
+    const manual = event.currentTarget.id === "nativeUpload";
+    if (manual && nativeDir.value !== "~" && !literalPath(nativeDir.value))
       return notifyFile(tr("请输入绝对路径或 ~/ 路径，不支持通配符"));
-    pickedHost = host;
+    picked = { host, manual, dir: manual ? nativeDir.value : folder };
     pick.click();
   };
+  pick.oncancel = () => (picked = null);
   pick.onchange = () => {
     const files = [...pick.files];
     pick.value = "";
-    if (pickedHost === undefined || host === pickedHost)
-      for (const f of files) transfer(f.name, f);
-    pickedHost = undefined;
+    const target = picked;
+    picked = null;
+    if (
+      target &&
+      (host !== target.host ||
+        target.dir !== (target.manual ? nativeDir.value : folder))
+    )
+      return notifyFile(tr("目录已变化，请重新选择或使用绝对路径"));
+    for (const f of files) transfer(f.name, f, target?.manual);
   };
   const dir = $("#newFolder input");
   function namePopup(anchor, original, apply) {
@@ -1174,7 +1172,8 @@
     request = new AbortController();
     const { signal } = request;
     $("#newFolder").hidePopover();
-    if (id !== host) {
+    const changedHost = id !== host;
+    if (changedHost) {
       host = id;
       address.value = "";
       home = null;
@@ -1183,10 +1182,8 @@
       syncFiles();
     }
     picker.value = host;
-    const native = nativeMode(id);
-    $("#switchFiles").hidden =
-      machine(id).transport !== "https" || (native && !canBrowse(id));
-    setMessage($("#switchFiles"), native ? "目录树" : "原生传输");
+    const remote = machine(id).transport === "https";
+    const browse = canBrowse(id);
     for (const el of [
       tree,
       $("#operations"),
@@ -1194,28 +1191,32 @@
       $("#mkdir"),
       $("#upload"),
     ])
-      el.hidden = native;
-    const readOnly = !native && !machine(id).files;
-    $("#upload").hidden = $("#mkdir").hidden = native || readOnly;
-    $("#treeAccess").hidden = !readOnly;
-    $("#nativeTransfer").hidden = !native;
-    treeSource = null;
-    if (native) {
-      folder = "";
-      tree.replaceChildren();
-      reading = full = false;
-      result.textContent = "";
+      el.hidden = !browse;
+    $("#treeAccess").hidden = !remote;
+    if (remote)
+      setMessage(
+        $("#treeAccess"),
+        browse
+          ? "Rex · 可上传新文件和新建目录"
+          : "目录树需要可用的终端会话，仍可按路径传输文件",
+      );
+    const manual = $("#nativeTransfer");
+    manual.hidden = !remote;
+    if (changedHost) {
+      manual.open = !browse;
       nativeDir.value = "~";
       nativePath.value = "";
+    }
+    treeSource = null;
+    if (!browse) {
+      manual.open = true;
+      folder = "";
+      tree.replaceChildren();
+      tree.inert = false;
+      tree.removeAttribute("aria-busy");
+      reading = full = false;
+      result.textContent = "";
       syncFiles();
-      const path = await sessionPath(id, signal);
-      if (
-        !signal.aborted &&
-        nativeDir.value === "~" &&
-        !active &&
-        document.activeElement !== nativeDir
-      )
-        nativeDir.value = path;
       return;
     }
     delete tree.dataset.msg;
@@ -1264,18 +1265,23 @@
   function reload() {
     openPath(folder || null);
   }
+  window.syncFileSource = (id) => {
+    if (
+      shown &&
+      !active &&
+      id === host &&
+      machine(id)?.transport === "https" &&
+      tree.hidden === canBrowse(id)
+    )
+      openPath(null, id);
+  };
   window.updateFileHosts = () => {
     picker.replaceChildren(
       ...activeHosts().map((h) => new Option(h.label, h.id)),
     );
-    for (const id of browsing) if (!machine(id)?.available) browsing.delete(id);
     if (machine(host)?.available) {
       picker.value = host;
-      if (machine(host).transport === "https" && !active) {
-        $("#switchFiles").hidden = nativeMode() && !canBrowse(host);
-        if (shown && !nativeMode() && !!treeSource === !!machine(host).files)
-          openPath(null, host);
-      }
+      window.syncFileSource(host);
     } else if (!active) {
       request?.abort();
       folder = "";

@@ -3,6 +3,7 @@
 import asyncio
 
 from machines import Machines
+from native_files import FS
 from rexapi import TERM, Rex
 from server import REX_ERRORS, config
 
@@ -29,18 +30,33 @@ CONTRACT = {
 }
 
 
-def mismatches(schema):
+REMOTE_FILES = {
+    TERM + ".list_dir": ("path prefix", "path home entries truncated"),
+    TERM + ".download_begin": ("ref path", "ticket size"),
+    FS + ".download_begin": ("ref paths", "ticket roots entries size"),
+    FS + ".upload_begin": ("ref path roots entries size", "ticket"),
+}
+
+
+def mismatches(schema, remote=False):
     methods = {m["name"]: m for m in schema["methods"]}
     for group in schema["block_types"]:
-        if group["creator"] == TERM:
-            methods.update({TERM + "." + m["name"]: m for m in group["methods"]})
-    for name, (inputs, outputs) in CONTRACT.items():
+        creator = group["creator"]
+        if creator in (TERM, FS):
+            methods.update({creator + "." + m["name"]: m for m in group["methods"]})
+    required = CONTRACT | REMOTE_FILES if remote else CONTRACT
+    for name, (inputs, outputs) in required.items():
         if name not in methods:
             yield name
             continue
         method = methods[name]
         for key, fields in (
-            ("args_schema" if name.startswith(TERM + ".") else "input_schema", inputs),
+            (
+                "args_schema"
+                if name.startswith((TERM + ".", FS + "."))
+                else "input_schema",
+                inputs,
+            ),
             ("output_schema", outputs),
         ):
             props = method.get(key, {}).get("properties", {})
@@ -55,7 +71,7 @@ async def check(machines, h):
             version = await r.call("server.version")
             async with r.http.get(r.origin + "/api/help", allow_redirects=False) as res:
                 res.raise_for_status()
-                errors = list(mismatches(await res.json()))
+                errors = list(mismatches(await res.json(), h != machines.local))
             print(
                 h,
                 machines.rows[h]["label"],

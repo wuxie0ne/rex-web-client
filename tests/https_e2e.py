@@ -24,6 +24,7 @@ import server
 from doctor import check
 from machines import Machines
 from probe import cli
+from rexapi import HttpsEndpoint
 from tests.native_files_probe import fixture
 from tests.ui import draft, pane_action, part, pause_uploads, phone_back, until
 
@@ -238,6 +239,98 @@ async def native_attachment(pg, host):
     print("HTTPS-only draft uploaded and pasted one native attachment OK")
 
 
+async def native_image(pg):
+    """Use actual browser clipboard, TLS, Rex FS and PTY, simulate foreground identity."""
+    paths = []
+    original = server.attachments.store
+
+    async def record(endpoint, data, allowed):
+        assert isinstance(endpoint, HttpsEndpoint)
+        path = Path(await original(endpoint, data, allowed))
+        assert path.parent == Path("/var/tmp") and path.match("rex-clip-*.png")
+        paths.append(path)
+        return str(path)
+
+    await pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    await pg.evaluate("""async () => {
+        const c = document.createElement("canvas");
+        c.width=3; c.height=2;
+        const png = await new Promise(resolve => c.toBlob(resolve));
+        await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);
+        term.focus();
+    }""")
+    screen = """s=>Array.from({length:term.rows},(_,i)=>
+        term.buffer.active.getLine(i)?.translateToString(true)).join("").includes(s)"""
+    try:
+        with (
+            patch("server.attachments.store", record),
+            patch(
+                "server.attachments.recipient",
+                side_effect=[
+                    ("codex", 41),
+                    ("codex", 41),
+                    ("codex", 41),
+                    ("codex", 42),
+                ],
+            ),
+        ):
+            await pg.keyboard.press("Control+v")
+            await expect(pg.locator("#pasteStatus")).to_contain_text("codex")
+            assert paths[0].stat().st_mode & 0o777 == 0o600
+            with Image.open(paths[0]) as image:
+                assert image.size == (3, 2)
+            await until(pg, screen, arg=paths[0].name)
+            await pg.keyboard.press("Control+v")
+            await expect(pg.locator("#pasteStatus")).to_contain_text("Paste failed")
+            assert len(paths) == 2 and not await pg.evaluate(screen, paths[1].name)
+    finally:
+        for path in paths:
+            path.unlink(missing_ok=True)
+    print("HTTPS PNG paste, file mode and foreground change OK")
+
+
+async def revoke_image(pg):
+    # Delay the real FS creation reply. Input and locking must still work, and
+    # losing the grant must not orphan a transfer session.
+    started, resume, destroyed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    original = server.Rex.call
+    session = None
+
+    async def delayed(rex, method, **args):
+        nonlocal session
+        result = await original(rex, method, **args)
+        if method == "session.create" and args.get("label", "").startswith(
+            "rex-web-transfer-"
+        ):
+            session = result["session_id"]
+            started.set()
+            await resume.wait()
+        elif method == "session.destroy" and args.get("session_id") == session:
+            destroyed.set()
+        return result
+
+    async with asyncio.timeout(10):
+        with (
+            patch("server.attachments.recipient", return_value=("codex", 41)),
+            patch.object(server.Rex, "call", delayed),
+        ):
+            try:
+                await pg.keyboard.press("Control+v")
+                await started.wait()
+                await pg.keyboard.type("test-during-paste")
+                await until(
+                    pg,
+                    """()=>Array.from({length:term.rows},(_,i)=>
+                    term.buffer.active.getLine(i)?.translateToString(true)).join("").includes("test-during-paste")""",
+                )
+                await pg.click("#access")
+                await expect(pg.locator("#inputGuard")).to_be_visible()
+            finally:
+                resume.set()
+            await destroyed.wait()
+    print("Input during PNG upload, lock and transfer session cleanup OK")
+
+
 async def concurrent_upload(pg, origin, host, path):
     # Independent connections bypass the per-tab transfer queue. Commit only
     # after both payloads have arrived so that the preflight checks compete.
@@ -261,9 +354,7 @@ async def concurrent_upload(pg, origin, host, path):
 
 
 async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=None):
-    alias = None if live_files else os.getenv("REX_TEST_SSH")
     cfg = {
-        "ssh_targets": [alias] if alias else [],
         "https_targets": [url]
         if live_files
         else [
@@ -271,6 +362,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             url.replace("rex.lab.test", "wrong.test"),
         ],
     }
+    created_sid = None
     state = tmp / "registry.json"
     registry = Machines(cfg, state)
     registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
@@ -288,8 +380,6 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             await pg.fill("#login input", next(iter(server.codes)))
             await pg.click("#login button")
             await pg.click("#machineOpen")
-            await expect(pg.locator("#transport")).to_have_value("https")
-            await expect(pg.locator("#extraSSH input")).not_to_be_checked()
             if not live_files:
                 await expect(pg.locator("#httpsTarget")).to_be_empty()
             await pg.fill("#httpsTarget", "https://other.test")
@@ -317,6 +407,34 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             assert Machines(cfg, state).rows[h]["url"] == url
             assert await check(registry, h)
             await pg.click("#machineClose")
+            if sid is None:
+                await pg.click("#filesButton")
+                await pg.select_option("#fileHost", h)
+                await expect(pg.locator("#fileTree")).to_be_hidden()
+                await expect(pg.locator("#nativeUpload")).to_be_visible()
+                await pg.fill("#nativePath", pane_root + "/nonce")
+                async with pg.expect_download() as download:
+                    await pg.click("#nativeDownload")
+                assert (await (await download.value).path()).read_bytes() == (
+                    Path(pane_root) / "nonce"
+                ).read_bytes()
+                await pg.click("#clearTransfers")
+                await pg.click("#nativeTransfer summary")
+                created_sid = sid = cli(
+                    registry.socket,
+                    "new",
+                    "tls-" + secrets.token_hex(5),
+                    "--cwd",
+                    pane_root,
+                    "--shell=none",
+                    "--",
+                    "cat",
+                )
+                await expect(pg.locator("#fileTree")).to_be_visible(timeout=12000)
+                await pg.click("#filesClose")
+                print(
+                    "Path-only download without a terminal and automatic tree on session creation OK"
+                )
             await pg.click(f'#{h} button[data-session="{sid}"]')
             await expect(pg.locator("#access")).to_have_text("Disable input")
             await pg.keyboard.type("wss-marker")
@@ -324,11 +442,9 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 pg,
                 "term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
             )
-            # Exercise the backend independently of the hidden image controls.
-            with patch("server.attachments.recipient") as recipient:
-                await pg.evaluate("socket.send(new Uint8Array([1,2,3]))")
-                await expect(pg.locator("#pasteStatus")).to_contain_text("Paste failed")
-                recipient.assert_not_called()
+            # The shell running cat must never receive a staged image path.
+            await pg.evaluate("socket.send(new Uint8Array([1,2,3]))")
+            await expect(pg.locator("#pasteStatus")).to_contain_text("Paste failed")
             old = await pg.evaluate("generation")
             if live_files:
                 await pg.evaluate("socket.close()")
@@ -359,25 +475,53 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 "expires-unsent"
             )
             await pane_transfer(pg, live_files[0] if live_files else pane_root)
-            local_bridge = not alias and not live_files
+            local_bridge = not live_files
             if local_bridge:
                 await native_attachment(pg, h)
+                await native_image(pg)
+                await revoke_image(pg)
             await pg.click("#filesButton")
             await expect(pg.locator("#fileHost")).to_have_value(h)
-            await expect(pg.locator("#fileTree")).to_be_hidden()
+            await expect(pg.locator("#fileTree")).to_be_visible()
             await expect(pg.locator("#nativeTransfer")).to_be_visible()
-            await expect(pg.locator("#nativeDownload")).to_have_text("Download")
-            files = nullcontext(live_files) if live_files else fixture(alias)
+            files = nullcontext(live_files) if live_files else fixture()
             async with files as (root, token):
                 if local_bridge:
                     Image.new("RGB", (3, 2), "#125684").save(Path(root) / "sample.png")
-                await pg.click("#switchFiles")
                 await expect(pg.locator("#treeAccess")).to_be_visible()
-                await expect(pg.locator("#mkdir")).to_be_hidden()
-                await expect(pg.locator("#upload")).to_be_hidden()
+                await expect(pg.locator("#mkdir")).to_be_visible()
+                await expect(pg.locator("#upload")).to_be_visible()
                 await pg.fill("#target", root)
                 await pg.press("#target", "Enter")
                 entry = pg.locator(f'#fileTree button[data-path="{root}/nonce"]')
+                await expect(entry).to_be_visible()
+                await pg.click("#mkdir")
+                await pg.fill("#newFolder input", "native folder")
+                await pg.press("#newFolder input", "Enter")
+                created = pg.locator(
+                    f'#fileTree button[data-path="{root}/native folder"]'
+                )
+                await expect(created).to_be_visible()
+                await created.click(button="right")
+                async with pg.expect_file_chooser() as picker:
+                    await (
+                        pg.locator("#contextActions")
+                        .get_by_text("Upload file", exact=True)
+                        .click()
+                    )
+                await (await picker.value).set_files(
+                    {"name": "inside.txt", "mimeType": "text/plain", "buffer": token}
+                )
+                await expect(
+                    pg.locator(
+                        f'#fileTree button[data-path="{root}/native folder/inside.txt"]'
+                    )
+                ).to_be_visible()
+                if local_bridge:
+                    dest = Path(root) / "native folder"
+                    assert dest.stat().st_mode & 0o777 == 0o700
+                    assert (dest / "inside.txt").read_bytes() == token
+                await created.click()
                 await entry.click(button="right")
                 actions = pg.locator("#contextActions")
                 await expect(actions.get_by_text("Rename", exact=True)).to_have_count(0)
@@ -402,7 +546,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                         pg, "document.querySelector('#preview img')?.naturalWidth===3"
                     )
                     print("HTTPS-only native image preview OK")
-                await pg.click("#switchFiles")
+                await pg.click("#nativeTransfer summary")
                 await expect(pg.locator("#nativeTransfer")).to_be_visible()
                 print("HTTPS-only Rex tree, read-only preview and exact download OK")
                 await pg.fill("#nativeDir", root)
@@ -455,7 +599,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 await phone_back(pg).click()
                 await pg.click("#filesButton")
                 await expect(pg.locator("#nativeUpload")).to_be_visible()
-                await expect(pg.locator("#fileTree")).to_be_hidden()
+                await expect(pg.locator("#fileTree")).to_be_visible()
                 assert await pg.evaluate(
                     "document.documentElement.scrollWidth<=innerWidth"
                 )
@@ -470,8 +614,8 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 await expect(pg.locator("#target")).to_be_visible()
                 await pg.select_option("#fileHost", h)
                 await expect(pg.locator("#nativeTransfer")).to_be_visible()
-                await expect(pg.locator("#fileTree")).to_be_hidden()
-                print("Native upload, conflict, byte-exact download and hidden tree OK")
+                await expect(pg.locator("#fileTree")).to_be_visible()
+                print("Native upload, conflict, byte-exact download and host switch OK")
             assert (
                 await pg.evaluate(
                     "h=>fetch('/api/'+h+'/files/tree').then(r=>r.status)", h
@@ -482,37 +626,6 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             await pg.click("#overviewOpen")
             await expect(pg.locator("#overview" + h)).to_contain_text("TLS demo")
             await pg.click("#machineOpen")
-            if alias:
-                original = await pg.evaluate("generation")
-                toggle = card.locator(".sshOptions input")
-                await toggle.check()
-                await card.get_by_text("Test SSH", exact=True).click()
-                await expect(card.locator(".sshOptions small")).to_contain_text(
-                    "SSH verified", timeout=22000
-                )
-                await card.get_by_text("Save SSH settings").click()
-                await expect(pg.locator("#machineNotice")).to_contain_text(
-                    "saved", timeout=22000, ignore_case=True
-                )
-                assert Machines(cfg, state).alias(h) == alias
-                await pg.click("#machineClose")
-                await pg.click("#filesButton")
-                await expect(pg.locator("#nativeTransfer")).to_be_visible()
-                await pg.click("#switchFiles")
-                await expect(pg.locator("#target")).not_to_have_value("", timeout=15000)
-                await expect(pg.locator("#fileTree")).to_be_visible()
-                await pg.click("#switchFiles")
-                await expect(pg.locator("#nativeTransfer")).to_be_visible()
-                await pg.click("#filesClose")
-                await pg.click("#machineOpen")
-                await toggle.uncheck()
-                await card.get_by_text("Save SSH settings").click()
-                await expect(card.get_by_text("Save SSH settings")).to_be_hidden()
-                assert not Machines(cfg, state).has_files(h)
-                assert original == await pg.evaluate("generation")
-                print(
-                    "Optional SSH identity, persistence, tree, return to native and disable without terminal reconnect OK"
-                )
             await pg.set_viewport_size({"width": 390, "height": 844})
             await card.get_by_text("Disable", exact=True).click()
             await expect(card.get_by_text("Enable", exact=True)).to_be_visible()
@@ -524,31 +637,24 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             )
             await pg.close()
     finally:
-        await browser.close()
-        await app.close()
+        try:
+            await browser.close()
+            await app.close()
+        finally:
+            if created_sid:
+                cli(registry.socket, "kill", created_sid)
 
 
 async def main():
-    socket = os.environ.get("REX_TEST_SOCKET", Machines(server.config).socket)
-    async with fixture(os.getenv("REX_TEST_SSH")) as (root, _), async_playwright() as p:
-        sid = cli(
-            socket,
-            "new",
-            "tls-" + secrets.token_hex(5),
-            "--cwd",
-            root,
-            "--shell=none",
-            "--",
-            "cat",
-        )
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                browser = await p.chromium.launch()
-                async with tls_fixture(Path(tmp), socket) as (url, peers):
-                    await exercise(browser, Path(tmp), url, peers, sid, pane_root=root)
-                await browser.close()
-        finally:
-            cli(socket, "kill", sid)
+    socket = os.environ["REX_TEST_SOCKET"]
+    with tempfile.TemporaryDirectory() as tmp:
+        async with (
+            fixture() as (root, _),
+            async_playwright() as p,
+            tls_fixture(Path(tmp), socket) as (url, peers),
+        ):
+            browser = await p.chromium.launch()
+            await exercise(browser, Path(tmp), url, peers, None, pane_root=root)
 
 
 if __name__ == "__main__":

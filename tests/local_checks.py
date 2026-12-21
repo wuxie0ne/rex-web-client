@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 # These modules own their fixtures. Only the listed cases may be forwarded
-# to them. In particular, "mobile" must never start the live mobile runner.
+# to them. Desktop and mobile run on the same two disposable daemons.
 TOOLS = (
     "workspaces",
     "tabs",
@@ -32,10 +32,12 @@ STANDALONE = {
     "input": "terminal_input_e2e",
     "appearance": "appearance_e2e",
     "files": "file_e2e",
+    "write": "write_e2e",
     "password": "password_e2e",
 }
 # These modules require a private socket supplied by this runner.
 INTEGRATION = {
+    "sequence": "e2e",
     "activity": "activity_e2e",
     "native-files": "native_files_probe",
     "https": "https_e2e",
@@ -82,8 +84,6 @@ async def check(name, root, cases=()):
 
     env = browser_env()
     for key in (
-        "REX_TEST_SSH",
-        "REX_TEST_DOWNLOAD",
         "REX_UI_CAPTURE",
         "PI_MOTION",
         "GHOSTTY_WEB",

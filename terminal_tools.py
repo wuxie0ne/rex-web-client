@@ -9,8 +9,8 @@ from urllib.parse import quote
 
 from aiohttp import ClientError, WSMsgType, web
 
+import file_worker
 import native_files
-import remote_read
 from machines import REGISTRY
 from rexapi import TERM, Rex, TerminalGone, attach
 
@@ -125,7 +125,7 @@ async def inspect_terminal(r, ref):
 
 def validated_path(value):
     try:
-        remote_read.validate(value)
+        file_worker.validate(value)
     except ValueError:
         raise web.HTTPBadRequest()
     if value and value != "~" and not value.startswith(("/", "~/")):
@@ -185,11 +185,11 @@ async def read_file(request, r, ref, path, preview):
                     break
                 if msg.type != WSMsgType.BINARY:
                     raise ConnectionError("incomplete preview")
-                head.extend(msg.data[: remote_read.LIMIT + 1 - len(head)])
-                if len(head) > remote_read.LIMIT:
+                head.extend(msg.data[: file_worker.LIMIT + 1 - len(head)])
+                if len(head) > file_worker.LIMIT:
                     break
             return web.json_response(
-                {"size": meta["size"], **remote_read.preview_data(bytes(head))}
+                {"size": meta["size"], **file_worker.preview_data(bytes(head))}
             )
         if request.query.get("image") == "1":
             # A file can grow after the preview and even after download_begin.

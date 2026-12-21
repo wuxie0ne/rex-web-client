@@ -340,7 +340,6 @@
               <b>文件</b>
               <select id="fileHost" aria-label="文件主机"></select>
               <input type="file" id="pick" multiple hidden />
-              <button hidden id="switchFiles"></button>
               <button id="upload" data-icon="upload" title="上传文件"></button>
               <button id="mkdir" data-icon="newDir" title="新建目录"></button>
               <button
@@ -388,12 +387,11 @@
               <output id="result"></output>
             </div>
             <button hidden id="openTabs"></button>
-            <small id="treeAccess" hidden>Rex · 只读浏览</small>
+            <small id="treeAccess" hidden>Rex · 可上传新文件和新建目录</small>
             <div id="modalBody">
-              <div id="fileTree"></div>
-              <section id="nativeTransfer" hidden>
-                <strong>Rex 文件传输</strong>
-                <p>单文件最大 64 MiB。可切换到目录树浏览文件。</p>
+              <details id="nativeTransfer" hidden>
+                <summary>按路径传输文件</summary>
+                <p>单文件最大 64 MiB。请输入绝对路径或 ~/ 路径。</p>
                 <label for="nativeDir">上传到已有目录</label>
                 <div>
                   <input
@@ -414,7 +412,8 @@
                     placeholder="~/report.pdf"
                   /><button id="nativeDownload">下载</button>
                 </div>
-              </section>
+              </details>
+              <div id="fileTree"></div>
             </div>
             <div id="transferCenter">
               <div class="queueHead">
@@ -639,28 +638,14 @@
             <div id="machineBody">
               <details id="addMachine">
                 <summary>添加机器</summary>
-                <p id="sshHint">
-                  选择服务端已信任的 SSH
-                  别名。文件读写使用该机器的登录账号权限。
-                </p>
-                <p id="httpsHint" hidden>
-                  请将 Rex HTTPS
-                  地址加入服务端允许名单。打开终端后即可浏览文件，编辑文件需启用
-                  SSH。
+                <p>
+                  请在服务端允许名单中添加 Rex HTTPS
+                  地址。远程文件支持浏览、上传和下载。
                 </p>
                 <p id="httpsPatterns" hidden></p>
                 <div class="machineFields">
-                  <label
-                    >连接方式<select id="transport">
-                      <option value="https">Rex HTTPS</option>
-                      <option value="ssh">SSH</option>
-                    </select></label
-                  >
-                  <label id="aliasField"
-                    >SSH 别名<select id="sshTarget"></select
-                  ></label>
-                  <label id="urlField" hidden
-                    >服务地址<input
+                  <label id="urlField"
+                    >Rex HTTPS<input
                       id="httpsTarget"
                       list="trustedOrigins"
                       type="url"
@@ -676,10 +661,9 @@
                       autocomplete="off"
                   /></label>
                   <button id="machineCheck" disabled>测试连接</button>
-                  <button id="machineAdd" disabled>添加</button>
+                  <button id="machineAdd" disabled>验证并添加</button>
                 </div>
                 <div id="newAppearance" hidden></div>
-                <section id="extraSSH"></section>
                 <output id="checkResult" role="status"></output>
               </details>
               <div id="machineGrid"></div>

@@ -1,16 +1,11 @@
 """Desktop layout, native session actions and read-only restoration on B and C."""
 
-import asyncio
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp.test_utils import TestServer
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
 
 import server
 from probe import cli
-from tests.e2e import probe_sockets
 from tests.local_checks import DESKTOP
 from tests.ui import draft, part, session_button, sign_in, until
 
@@ -559,7 +554,7 @@ async def run(case, pg, url, sockets, created, errors):
         raise ValueError(case)
 
 
-async def test(browser, url, sockets=probe_sockets, cases=DESKTOP):
+async def test(browser, url, sockets, cases=DESKTOP):
     for case in cases:
         print(f"Checking {case}", flush=True)
         created, errors = {}, []
@@ -581,22 +576,3 @@ async def test(browser, url, sockets=probe_sockets, cases=DESKTOP):
                         for s in (await r.call("session.list")).get("sessions", [])
                     ):
                         cli(sockets[h], "kill", sid)
-
-
-async def main():
-    with redirect_stdout(None):
-        app = TestServer(server.make_app([]))
-        await app.start_server()
-    try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            url = str(app.make_url("/")).rstrip("/")
-            with patch.multiple(server, origin=url, secure=False, cookie="rwp"):
-                await test(browser, url)
-            await browser.close()
-    finally:
-        await app.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

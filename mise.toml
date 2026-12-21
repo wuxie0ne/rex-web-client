@@ -19,7 +19,7 @@ npm run build
 run = "python -m unittest -v"
 
 [tasks.e2e]
-run = "python -m tests.e2e"
+run = "python -m tests.local_checks --only sequence reconnect"
 
 [tasks.latency]
 run = "python -m tests.latency"
@@ -40,7 +40,7 @@ run = "python -m tests.codex_e2e"
 run = "python -m tests.terminal_input_e2e"
 
 [tasks.mobile-test]
-run = "python -m tests.mobile_e2e"
+run = "python -m tests.local_checks --only mobile"
 
 [tasks.doctor]
 run = "python doctor.py"
@@ -49,7 +49,7 @@ run = "python doctor.py"
 run = "python local_login.py"
 
 [tasks.machines-test]
-run = "python -m tests.machine_e2e"
+run = "python -m tests.local_checks --only appearance https"
 
 [tasks.render-test]
 run = "python -m tests.rendering_e2e"
@@ -84,7 +84,7 @@ python -m tests.local_checks
 """
 
 [tasks.workspace-test]
-run = "python -m tests.workspace_e2e"
+run = "python -m tests.local_checks --only desktop"
 
 [tasks.image-test]
 run = "python -m tests.image_e2e"
@@ -96,13 +96,13 @@ run = "npm run build"
 run = "python -m tests.motion_e2e"
 
 [tasks.https-test]
-run = "python -m tests.https_e2e"
+run = "python -m tests.local_checks --only https"
 
 [tasks.activity-test]
 run = "python -m tests.activity_e2e"
 
 [tasks.native-files-test]
-run = "python -m tests.native_files_probe"
+run = "python -m tests.local_checks --only native-files"
 
 [tasks.https-live-test]
 run = "python -m tests.https_live_test"

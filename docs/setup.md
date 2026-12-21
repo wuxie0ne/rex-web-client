@@ -27,11 +27,10 @@ Rex Web reads `config.json` from the working directory. If it is missing, Rex We
 | `port` | Required | Port on `127.0.0.1`, normally `17832` |
 | `origin` | Required | Exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
 | `https_targets` | For remote HTTPS | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote HTTPS. The Web UI's own address does not belong here. |
-| `ssh_targets` | To restrict SSH | Allowed aliases. Omit to discover explicit aliases in the service user's SSH config. Use `[]` to disable all SSH candidates. Listing an alias does not connect to it. |
 | `local_socket` | For a custom socket | Overrides the local socket derived from the service user's UID. |
 | `local_id` | For migration | Defaults to `local`. Keep existing IDs stable so saved hosts and layouts still match. |
 
-Manage hosts in **Settings → Hosts**. The registry lives in `~/.local/state/rex-web/machines.json`. Set `REX_WEB_STATE_DIR` to relocate the state directory. Older installations can keep `labels` and `initial_ssh`, a mapping of host IDs to SSH aliases used only when no registry exists. Review file access on all hosts after migration.
+Manage hosts in **Settings → Hosts**. The registry lives in `~/.local/state/rex-web/machines.json`. Set `REX_WEB_STATE_DIR` to relocate the state directory. The optional `labels` mapping supplies an initial name for the local host.
 
 ## Run as a user service
 
@@ -67,7 +66,7 @@ The state directory's `password.json` contains a salt and a scrypt verifier. Sav
 
 ## Add a host
 
-Local Unix, SSH and HTTPS connections can coexist. Test latency measures one `server.version` RPC after connecting. It excludes TLS setup, terminal rendering and program echo.
+The local host uses a Unix socket. Remote hosts connect through Rex HTTPS/WSS. Test latency measures one `server.version` RPC after connecting. It excludes TLS setup, terminal rendering and program echo.
 
 ### Rex HTTPS
 
@@ -82,21 +81,19 @@ Local Unix, SSH and HTTPS connections can coexist. Test latency measures one `se
 }
 ```
 
-3. In **Settings → Hosts**, choose **Rex HTTPS** and enter a specific URL such as `https://build.private.example.com`. Test it, then select **Verify and add**. This checks TLS, revision 31, the server version and the session list. Open a pane to verify the live stream. Run `mise run doctor` to check saved hosts.
-4. Leave SSH disabled for terminals, status updates, session management, read-only folder browsing and native file transfers. No remote agent is required. To hide all SSH candidates, set `"ssh_targets": []`.
+3. In **Settings → Hosts**, enter a specific URL such as `https://build.private.example.com`. Test it, then select **Verify and add**. This checks TLS, revision 31, the server version and the session list. Open a pane to verify the live stream. Run `mise run doctor` to check saved hosts.
 
 Use lowercase DNS names with an optional port. Paths, trailing slashes, queries, credentials, redirects and plain HTTP are rejected. The OS trust store and hostname checks apply. Removing a rule and restarting revokes access to saved hosts that no longer match.
 
 A pattern like `*.private.example.com` implies HTTPS. The asterisk matches a nonempty part of the leftmost label and never crosses a dot. Explicit ports need a separate rule such as `https://*.private.example.com:8443`. A wildcard includes future hosts. Prefer exact names or narrow patterns like `https://rex-*.private.example.com`. Never use a wildcard for `origin`.
 
-### SSH
+### Upgrade from SSH
 
-Configure an explicit `Host` alias in the service user's `~/.ssh/config`. Check the host key and confirm that login works without prompts. The remote Linux account needs Rex Server and Python 3. Restrict aliases with `"ssh_targets": ["devbox"]` if needed.
+Save open drafts before restarting. Remove the retired `ssh_targets`, `initial_ssh` and `legacy_tunnel` settings. Rex Web ignores these settings and no longer reads alias configuration, opens forwards or installs a remote helper. If you installed the separate `rex-web-tunnel.service` user unit, retire it after moving any other clients that use it.
 
-- **SSH connection** — Select the alias in **Settings → Hosts**, verify and add it. Rex Web manages the tunnel. To stop using SSH for the terminal, first add and test a separate HTTPS connection.
-- **Optional SSH for an HTTPS host** — Choose **Enable SSH for editing and image paste**, select an allowed alias and click **Test SSH**. Choose **Verify and add** or **Save SSH settings**. The check covers login, executable `/usr/bin/python3`, socket forwarding and matching Rex `server.status` host IDs and accounts. Save repeats the check. Retest after changing SSH configuration because host identity is not checked on every file read.
+Existing HTTPS entries keep their IDs, labels, appearance and enabled state. Extra file bindings are ignored. An alias by itself cannot identify a trusted HTTPS origin, so alias-only hosts are omitted. Add each replacement under **Settings → Hosts**, verify the intended server and account, then reopen its sessions. This does not terminate sessions in Rex. Saved layouts tied to the old host ID cannot follow a new ID automatically.
 
-HTTPS hosts default to native transfers. With a terminal on that host, choose **Folders** to browse read-only through Rex. SSH enables the full editor and filesystem actions. Choose **Transfer** to return to native transfers. If SSH fails, native transfers remain available. Clearing the option and saving keeps the terminal on HTTPS.
+The original registry stays untouched until the first host edit. When old entries need conversion, Rex Web keeps a recovery copy beside it as `machines.json.before-https` on that edit. To roll back, stop the service, save the current registry separately and restore the recovery copy with the earlier version and configuration.
 
 ### Host appearance
 

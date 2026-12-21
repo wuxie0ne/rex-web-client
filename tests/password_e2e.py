@@ -18,7 +18,7 @@ from tests.ui import browser_env
 @asynccontextmanager
 async def instance(root):
     registry = Machines(
-        {"ssh_targets": [], "local_socket": str(root / "absent.sock")},
+        {"local_socket": str(root / "absent.sock")},
         root / "machines.json",
     )
     with patch.multiple(

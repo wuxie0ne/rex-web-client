@@ -95,6 +95,8 @@ English desktop and Simplified Chinese mobile settings were exercised. Icon alig
 
 ## Multiple hosts and transfers · 2026-12-19 to 2026-12-20
 
+These results describe an earlier version. SSH support has since been retired. See the [current connection model](architecture.md).
+
 - Official Rex 1.0.1 with API revision 31 worked over a local Unix socket, SSH forwarding and HTTPS/WSS. Existing panes were opened read-only. Temporary processes exercised echo, resizing and session management. Interrupting the test tunnel left the local terminal usable. Restoring it allowed the remote pane to reconnect.
 - Direct HTTPS checks covered the first screen, echo, read-only reconnection, name conflicts, cancellation and download contents. A 390-pixel viewport downloaded 825,354 random bytes without SSH and matched the original. An isolated TLS test covered linking optional SSH, switching to the directory tree and unlinking SSH.
 - File tests included folder operations, canceled uploads, image preview, edit conflicts and deletion. Atomic replacement still allows a race with an external writer after the last version check.

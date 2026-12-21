@@ -93,9 +93,9 @@ const messages = {
   导出终端历史: "Export history",
   "已失去写入权限，草稿仍可复制":
     "Write access removed. You can still copy your draft.",
-  "Rex · 只读浏览": "Rex · Read-only",
-  "单文件最大 64 MiB。可切换到目录树浏览文件。":
-    "64 MiB per file. Switch to the tree to browse files.",
+  "Rex · 可上传新文件和新建目录": "Rex · Upload new files and create folders",
+  "单文件最大 64 MiB。请输入绝对路径或 ~/ 路径。":
+    "64 MiB per file. Use an absolute path or a path under ~/.",
   请先在这台机器上打开一个终端: "Open a terminal on this host first",
   "目录条目过多，请输入文件名前缀":
     "Too many entries. Filter by a name prefix.",
@@ -350,24 +350,11 @@ const messages = {
   "❯ ~/src git status · 中文 0123456789": "❯ ~/src git status · Aa 0123456789",
   机器管理: "Hosts",
   添加机器: "Add host",
-  连接方式: "Connection",
-  服务地址: "Service URL",
-  "请将 Rex HTTPS 地址加入服务端允许名单。打开终端后即可浏览文件，编辑文件需启用 SSH。":
-    "Allow the Rex HTTPS origin on the web server. Open a terminal to browse files. Enable SSH to edit them.",
-  "启用 SSH 编辑文件和粘贴图片": "Enable SSH for editing and image paste",
-  "测试 SSH": "Test SSH",
-  "保存 SSH 设置": "Save SSH settings",
-  "正在核对主机和账号…": "Checking host and account…",
-  "SSH 已验证，主机和账号一致": "SSH verified. Host and account match.",
-  "SSH 与 HTTPS 的 Rex 主机或账号不匹配":
-    "SSH and HTTPS point to different Rex hosts or accounts.",
-  "请检查 HTTPS、SSH 别名、主机密钥和远端 Python":
-    "Check HTTPS, SSH alias, host key and remote Python.",
-  "请先在 Web 服务端配置受信任的 SSH 别名":
-    "Configure a trusted SSH alias on the Web server first.",
-  目录树: "Folders",
-  原生传输: "Transfer",
-  "Rex 文件传输": "Rex file transfer",
+  "请在服务端允许名单中添加 Rex HTTPS 地址。远程文件支持浏览、上传和下载。":
+    "Allow the Rex HTTPS origin on the web server to browse, upload and download remote files.",
+  "目录树需要可用的终端会话，仍可按路径传输文件":
+    "Browsing needs an available terminal session. You can still transfer files by path.",
+  按路径传输文件: "Transfer by path",
   上传到已有目录: "Upload to an existing directory",
   下载: "Download",
   下载文件路径: "File to download",
@@ -386,7 +373,6 @@ const messages = {
     "Check the HTTPS origin, certificate and Rex access permissions.",
   终端与文件传输: "Terminal and file transfer",
   验证并添加: "Verify and add",
-  "SSH 别名": "SSH alias",
   显示名称: "Display name",
   测试连接: "Test connection",
   添加: "Add",
@@ -412,7 +398,8 @@ const messages = {
   关闭输入: "Disable input",
   关闭视图: "Close view",
   同步中: "Syncing",
-  此机器暂未开放截图粘贴: "Image paste is unavailable on this host",
+  "截图上传失败，请检查图片格式、目录权限和可用空间":
+    "Image upload failed. Check the format, permissions and free space.",
   "图片超过 12 MiB": "Image exceeds 12 MiB",
   "正在粘贴…": "Pasting…",
   无法读取剪贴板图片: "Could not read the clipboard image",
@@ -474,13 +461,10 @@ const messages = {
   配置已保存: "Settings saved",
   "正在验证 Rex API…": "Checking Rex API…",
   " 个会话": "session",
-  暂无可添加的别名: "No aliases available",
   机器名称: "Host name",
   "固定 · ": "Built-in · ",
   已启用: "Enabled",
-  别名不可用: "Alias unavailable",
   "本机 Rex": "Local Rex",
-  "专用 SSH 转发": "Private SSH tunnel",
   检测: "Test",
   改名: "Rename",
   停用: "Disable",
@@ -617,19 +601,16 @@ const messages = {
   橄榄绿: "Olive",
   棕色: "Brown",
   石墨: "Graphite",
-  "SSH 别名未获授权": "SSH alias not authorized",
   请使用不同的机器名称: "Choose a different host name",
   "检测繁忙，请稍后重试": "Checks busy. Try again later.",
   请选择已授权的目标: "Choose an authorized host",
   "Rex API 不兼容，需要 rev 31": "Incompatible Rex API. Revision 31 required.",
-  "连接失败，请在服务端检查 SSH、主机密钥和远端 Rex":
-    "Connection failed. Check SSH, the host key and remote Rex on the server.",
+  "连接失败，请检查本机 Rex 服务":
+    "Connection failed. Check the local Rex server.",
   "配置保存失败，原配置未更改": "Save failed. Original settings unchanged.",
   语言: "Language",
   最近关闭的视图: "Recently closed views",
   退格: "Backspace",
-  "选择服务端已信任的 SSH 别名。文件读写使用该机器的登录账号权限。":
-    "Choose a trusted SSH alias on the server. File access uses the permissions of the signed-in account on that host.",
 };
 
 const languageKey = "rexLanguage";

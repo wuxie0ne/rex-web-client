@@ -1,59 +1,29 @@
-"""Disposable rev 31 FS block. SSH, if specified, only manages the test directory."""
+"""Exercise an isolated rev 31 FS block with a disposable local directory."""
 
 import asyncio
 import base64
 import io
 import os
 import secrets
-import shlex
-import sys
 import tarfile
+import tempfile
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from aiohttp import WSMsgType
 
-import server
-from machines import Machines
 from rexapi import Rex
 
 FS = "com.superlogical.fs"
-FIXTURE = """
-import tempfile,sys,pathlib
-with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="rex-files-") as root:
-    token=sys.stdin.readline().strip()
-    path=pathlib.Path(root)
-    (path/"nonce").write_text(token)
-    print(root,flush=True)
-    sys.stdin.readline()
-"""
 
 
 @asynccontextmanager
-async def fixture(alias):
-    command = [sys.executable, "-c", FIXTURE]
-    if alias:
-        command = [
-            "ssh",
-            "-oBatchMode=yes",
-            "--",
-            alias,
-            "python3 -c " + shlex.quote(FIXTURE),
-        ]
-    proc = await asyncio.create_subprocess_exec(
-        *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
-    )
-    try:
+async def fixture():
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="rex-files-") as root:
         token = secrets.token_hex(32).encode()
-        proc.stdin.write(token + b"\n")
-        root = (await proc.stdout.readline()).decode().strip()
-        if not root.startswith("/var/tmp/rex-files-"):
-            raise RuntimeError("fixture did not start")
+        (Path(root) / "nonce").write_bytes(token)
         yield root, token
-    finally:
-        proc.stdin.close()
-        if await proc.wait():
-            raise RuntimeError("check fixture cleanup")
 
 
 async def transfer(r, ref, args, upload=None):
@@ -100,10 +70,10 @@ async def verify(r, ref, path, expected):
 
 
 async def main():
-    path = os.environ.get("REX_TEST_SOCKET", Machines(server.config).socket)
+    path = os.environ["REX_TEST_SOCKET"]
     async with (
         asyncio.timeout(30),
-        fixture(os.getenv("REX_TEST_SSH")) as (root, token),
+        fixture() as (root, token),
         Rex(path) as r,
     ):
         created = await r.call(

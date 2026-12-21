@@ -1,26 +1,18 @@
-"""B headless Chromium keyboard -> C random reply -> screenshot, with Herdr control."""
+"""Measure key-to-render latency on a private Rex terminal in Chromium."""
 
 import asyncio
 import base64
 import io
 import math
-import os
 import re
 import secrets
-import subprocess
-import termios
 import time
-from contextlib import asynccontextmanager
 
-from aiohttp import web
 from PIL import Image
-from playwright.async_api import async_playwright
 
-import server
 from probe import cli
-from rexapi import Rex, attach
-from tests.e2e import probe_sockets, stop, tunnel, url
-from tests.ui import until
+from tests.isolated import display_workspace
+from tests.ui import select_session, sign_in, until
 
 # No local prediction. The two halves of each 64-cell strip must be complements.
 CHILD = r"""
@@ -41,114 +33,6 @@ try:
 finally:
     termios.tcsetattr(0,termios.TCSANOW,old)
 """
-
-
-def test_alias():
-    alias = os.environ.get("REX_TEST_SSH") or server.config.get("legacy_tunnel")
-    if not alias or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", alias):
-        raise SystemExit("Set REX_TEST_SSH to a trusted SSH alias")
-    return alias
-
-
-def remote(*cmd):
-    return subprocess.check_output(
-        ["ssh", "-o", "BatchMode=yes", test_alias(), *cmd], text=True, timeout=12
-    )
-
-
-@asynccontextmanager
-async def rex_page(browser):
-    path = probe_sockets["C"]
-    sid = cli(
-        path,
-        "new",
-        "measure-" + secrets.token_hex(5),
-        "--shell=none",
-        "--",
-        "/usr/bin/python3",
-        "-c",
-        CHILD,
-    )
-    runner = web.AppRunner(server.make_app([]), access_log=None, shutdown_timeout=1)
-    try:
-        async with Rex(path) as r:
-            ref = await attach(r, sid)
-            server.temporary.add(("C", sid, ref["block_id"]))
-        await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", 17832).start()
-        pg = await browser.new_page(viewport={"width": 1500, "height": 900})
-        await pg.goto(url)
-        await pg.fill("input", next(iter(server.codes)))
-        await pg.click("form button")
-        await pg.click(f'#C button[data-session="{sid}"]')
-        await until(pg, "term && !term.options.disableStdin && term.cols>90")
-        yield pg
-        await pg.close()
-    finally:
-        await runner.cleanup()
-        cli(path, "kill", sid)
-
-
-@asynccontextmanager
-async def herdr_page(browser):
-    name = "rwp-" + secrets.token_hex(7)
-    assert name not in remote("herdr", "session", "list")
-    pg = await browser.new_page(viewport={"width": 1500, "height": 900})
-    await pg.add_style_tag(path="node_modules/@xterm/xterm/css/xterm.css")
-    await pg.add_script_tag(path="node_modules/@xterm/xterm/lib/xterm.js")
-    fd, slave = os.openpty()
-    termios.tcsetwinsize(slave, (32, 120))
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR")}
-    env.update(TERM="xterm-256color", COLORTERM="truecolor")
-    proc = await asyncio.to_thread(
-        subprocess.Popen,
-        ["herdr", "--remote", test_alias(), "--session", name],
-        stdin=slave,
-        stdout=slave,
-        stderr=slave,
-        env=env,
-        start_new_session=True,
-    )
-    os.close(slave)
-    await pg.expose_function("sendKeys", lambda text: os.write(fd, text.encode()))
-    await pg.evaluate("""()=>{
-        window.term=new Terminal({cols:120,rows:32,fontSize:14});
-        term.open(document.body);term.onData(data=>window.sendKeys(data));term.focus()
-    }""")
-
-    async def pump():
-        while True:
-            data = await asyncio.to_thread(os.read, fd, 65536)
-            if not data:
-                break
-            await pg.evaluate(
-                "str=>term.write(Uint8Array.from(atob(str),c=>c.charCodeAt(0)))",
-                base64.b64encode(data).decode(),
-            )
-
-    task = asyncio.create_task(pump())
-    try:
-        await until(
-            pg,
-            "name=>Array.from({length:32},(_,i)=>term.buffer.active.getLine(i).translateToString()).join('').includes(name)",
-            remote("hostname").strip(),
-        )
-        encoded = base64.b64encode(CHILD.encode()).decode()
-        await pg.evaluate(
-            """data=>window.sendKeys("exec /usr/bin/python3 -c 'import base64;exec(base64.b64decode(\\""+data+"\\"))'\\r")""",
-            encoded,
-        )
-        yield pg
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        if proc.poll() is None:
-            stop(proc)
-        os.close(fd)
-        await pg.close()
-        if name in remote("herdr", "session", "list"):
-            remote("herdr", "session", "stop", name)
-            remote("herdr", "session", "delete", name)
 
 
 def decode(image, cols, rows):
@@ -220,17 +104,25 @@ async def measure(pg, label, rounds, screen=".xterm-screen"):
 
 
 async def main():
-    assert server.origin == url
-    ssh = await tunnel()
-    try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            for label, context in [("Rex", rex_page), ("Herdr", herdr_page)]:
-                async with context(browser) as pg:
-                    await measure(pg, label, 40)
-            await browser.close()
-    finally:
-        stop(ssh)
+    async with display_workspace() as (browser, _, path):
+        sid = cli(
+            path,
+            "new",
+            "measure-" + secrets.token_hex(5),
+            "--shell=none",
+            "--",
+            "/usr/bin/python3",
+            "-c",
+            CHILD,
+        )
+        try:
+            pg = await browser.new_page(viewport={"width": 1500, "height": 900})
+            await sign_in(pg, "en")
+            await select_session(pg, sid, host="C")
+            await until(pg, "term.cols > 90")
+            await measure(pg, "Local Rex", 40)
+        finally:
+            cli(path, "kill", sid)
 
 
 if __name__ == "__main__":

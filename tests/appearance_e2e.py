@@ -1,10 +1,11 @@
-"""Offline browser checks with a temporary registry. No live Web, SSH or Rex connection."""
+"""Offline browser checks with a temporary registry. No live Web or Rex connection."""
 
 import asyncio
 import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright, expect
@@ -15,8 +16,9 @@ from tests.ui import browser_env
 
 
 async def exercise(browser, state):
-    config = {"ssh_targets": ["lab"], "labels": {"local": "Desktop"}}
+    config = {"https_targets": ["https://lab.test"], "labels": {"local": "Desktop"}}
     registry = Machines(config, state)
+    registry.check = AsyncMock()
     errors = []
     lists = []
 
@@ -128,7 +130,7 @@ async def exercise(browser, state):
         "data-badge", "rose-bolt"
     )
     await expect(pg.locator(".paneGlyph")).to_have_attribute("data-badge", "rose-bolt")
-    await pg.select_option("#transport", "ssh")
+    await expect(pg.locator("#httpsTarget")).to_have_value("https://lab.test")
     await pg.click("#newAppearance .badgeButton")
     await pg.click('#newAppearance [value="teal"]')
     await pg.click('#newAppearance [value="cube"]')
