@@ -5,15 +5,11 @@ import hashlib
 import itertools
 import os
 import secrets
-from contextlib import redirect_stdout
-from unittest.mock import patch
-
-from aiohttp.test_utils import TestServer
-from playwright.async_api import async_playwright
 
 import server
 from probe import cli
-from tests.e2e import probe_sockets, until
+from tests.e2e import until
+from tests.isolated import display_workspace
 
 PAYLOAD = "项目-1234567890 " * 4096
 PROGRAM = r"""
@@ -248,47 +244,37 @@ async def exercise_pi(browser, url, sid):
 
 
 async def main():
-    with redirect_stdout(None):
-        app = TestServer(server.make_app([]))
-        await app.start_server()
-    try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            url = str(app.make_url("/")).rstrip("/")
-            with patch.multiple(server, origin=url, secure=False, cookie="rwp"):
-                if os.getenv("PI_MOTION"):
-                    sid = cli(
-                        probe_sockets["C"],
-                        "new",
-                        "rw-pi-" + secrets.token_hex(4),
-                        "--shell=none",
-                        "--",
-                        "/bin/bash",
-                        "-lc",
-                        "cd /tmp && exec $HOME/.local/share/pnpm/bin/pi --offline --no-session",
-                    )
-                    try:
-                        await exercise_pi(browser, url, sid)
-                    finally:
-                        cli(probe_sockets["C"], "kill", sid)
-                    return
-                sid = cli(
-                    probe_sockets["C"],
-                    "new",
-                    "rw-motion-" + secrets.token_hex(4),
-                    "--shell=none",
-                    "--",
-                    "/usr/bin/python3",
-                    "-c",
-                    PROGRAM.replace("SIZE", str(64 + len(PAYLOAD.encode()))),
-                )
-                try:
-                    await exercise(browser, url, sid)
-                finally:
-                    cli(probe_sockets["C"], "kill", sid)
-            await browser.close()
-    finally:
-        await app.close()
+    async with display_workspace() as (browser, url, socket):
+        if os.getenv("PI_MOTION"):
+            sid = cli(
+                socket,
+                "new",
+                "rw-pi-" + secrets.token_hex(4),
+                "--shell=none",
+                "--",
+                "/bin/bash",
+                "-lc",
+                "cd /tmp && exec $HOME/.local/share/pnpm/bin/pi --offline --no-session",
+            )
+            try:
+                await exercise_pi(browser, url, sid)
+            finally:
+                cli(socket, "kill", sid)
+            return
+        sid = cli(
+            socket,
+            "new",
+            "rw-motion-" + secrets.token_hex(4),
+            "--shell=none",
+            "--",
+            "/usr/bin/python3",
+            "-c",
+            PROGRAM.replace("SIZE", str(64 + len(PAYLOAD.encode()))),
+        )
+        try:
+            await exercise(browser, url, sid)
+        finally:
+            cli(socket, "kill", sid)
 
 
 if __name__ == "__main__":

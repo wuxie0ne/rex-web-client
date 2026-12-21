@@ -4,16 +4,13 @@ import asyncio
 import base64
 import io
 import secrets
-from contextlib import redirect_stdout
-from unittest.mock import patch
 
-from aiohttp.test_utils import TestServer
 from PIL import Image
-from playwright.async_api import async_playwright
 
 import server
 from probe import cli
-from tests.e2e import probe_sockets, until
+from tests.e2e import until
+from tests.isolated import display_workspace
 
 # Draw a known pixel fixture. Split both the APC introducer and the payload.
 PROGRAM = r"""
@@ -97,31 +94,21 @@ async def main():
     png = io.BytesIO()
     Image.new("RGB", (160, 80), (20, 211, 79)).save(png, "PNG")
     script = PROGRAM.replace("PAYLOAD", base64.b64encode(png.getvalue()).decode())
-    with redirect_stdout(None):
-        app = TestServer(server.make_app([]))
-        await app.start_server()
-    try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            url = str(app.make_url("/")).rstrip("/")
-            with patch.multiple(server, origin=url, secure=False, cookie="rwp"):
-                sid = cli(
-                    probe_sockets["C"],
-                    "new",
-                    "rw-png-" + secrets.token_hex(5),
-                    "--shell=none",
-                    "--",
-                    "/usr/bin/python3",
-                    "-c",
-                    script,
-                )
-                try:
-                    await run(browser, url, sid)
-                finally:
-                    cli(probe_sockets["C"], "kill", sid)
-            await browser.close()
-    finally:
-        await app.close()
+    async with display_workspace() as (browser, url, socket):
+        sid = cli(
+            socket,
+            "new",
+            "rw-png-" + secrets.token_hex(5),
+            "--shell=none",
+            "--",
+            "/usr/bin/python3",
+            "-c",
+            script,
+        )
+        try:
+            await run(browser, url, sid)
+        finally:
+            cli(socket, "kill", sid)
 
 
 if __name__ == "__main__":

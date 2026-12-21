@@ -29,14 +29,14 @@ Act as the project's sole long-term maintainer. Own the outcome from understandi
 
 Check `git status --short --branch` and `git worktree list` before editing. Preserve the user's uncommitted work. Run commands from the intended worktree and use its own dependencies.
 
-- `main` is the user's daily development environment. Keep it usable while experiments proceed elsewhere.
-- ADE means **Agentic Development Environment**. Its initial exploration lives on `feature/ade` in the sibling worktree `../rex-web-client-ade`, based on signed tag `0.1.0`. Explore architecture freely there. Keep experimental code and dependencies out of `main` until the user decides to integrate them.
+- `main` is the user's daily development environment. Develop mainline changes in the `main-dev` worktree. Keep its web state, dependencies and listening port separate. Resolve paths with `git worktree list` because the development shortcut can point outside the source directory.
+- ADE means **Agentic Development Environment**. Its initial exploration lives on `feature/ade` in the `rex-web-client-ade` worktree, based on signed tag `0.1.0`. Explore architecture freely there. Keep experimental code and dependencies out of `main` until the user decides to integrate them.
 - Worktrees share Git history and may share runtime state, ports and live Rex sessions. Check those boundaries before running a second instance or integration tests.
 - Sign every commit and release tag with the configured signing key. Use `git commit -S` and `git tag -s`, then verify with `git verify-commit` and `git verify-tag`. If signing fails, diagnose it and leave changes intact. Never bypass signing or move an existing release tag to include later work.
 
 ## Verify the result
 
-Use [CONTRIBUTING.md](CONTRIBUTING.md) for the project map and pre-commit checks, [docs/setup.md](docs/setup.md) for the pinned mise environment and [docs/testing.md](docs/testing.md) for targeted tests. Keep these references current as the project evolves.
+Use [CONTRIBUTING.md](CONTRIBUTING.md) for the project map and pre-commit checks, [docs/setup.md](docs/setup.md) for the pinned mise environment and [docs/testing.md](docs/testing.md) for targeted tests. Use `mise run check-local` for a full local run against disposable Rex daemons. Keep these references current as the project evolves.
 
 - For UI changes, check desktop and narrow layouts, keyboard operation and focus. For terminal changes, verify input ownership, read-only reconnection and isolation between panes. Send test input only to disposable sessions and clean them up afterwards.
 - For input bugs, distinguish browser events, xterm output and what reaches the PTY. Reproduce the reported sequence before drawing conclusions. A simulated IME test verifies that sequence only. Be clear about what still needs real-device validation.

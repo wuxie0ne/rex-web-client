@@ -56,6 +56,16 @@ async def browse(browser):
                 await editor.click()
                 await pg.keyboard.press("Control+a")
                 await pg.keyboard.insert_text("new content")
+                # Revoking SSH file access must lock any already open draft.
+                await pg.evaluate("machine('local').files=false; updateFileHosts()")
+                await expect(pg.locator("#save")).to_be_disabled()
+                await expect(editor).to_have_attribute("contenteditable", "false")
+                await expect(editor).to_have_text("new content")
+                assert (base / "draft.txt").read_text() == "hello"
+                await pg.evaluate("machine('local').files=true; updateFileHosts()")
+                await expect(pg.locator("#save")).to_be_enabled()
+                await expect(editor).to_have_attribute("contenteditable", "true")
+                print("File access changes lock and restore a dirty draft OK")
 
                 async def action(name, label):
                     await tree.get_by_text(name, exact=True).click(button="right")

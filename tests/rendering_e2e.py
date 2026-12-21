@@ -5,16 +5,12 @@ import base64
 import os
 import secrets
 import time
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
-
-from aiohttp.test_utils import TestServer
-from playwright.async_api import async_playwright
 
 import server
 from probe import cli
-from tests.e2e import probe_sockets, until
+from tests.e2e import until
+from tests.isolated import display_workspace
 from tests.latency import CHILD, measure
 
 LOAD = r"""
@@ -183,36 +179,24 @@ async def exercise(browser, url, sid, mode):
 
 
 async def main():
-    with redirect_stdout(None):
-        app = TestServer(server.make_app([]))
-        await app.start_server()
-    try:
-        async with async_playwright() as p:
-            browser = await p.chromium.launch()
-            url = str(app.make_url("/")).rstrip("/")
-            with patch.multiple(server, origin=url, secure=False, cookie="rwp"):
-                for mode in (
-                    ("ghostty",)
-                    if os.getenv("GHOSTTY_WEB")
-                    else ("auto", "webgl", "dom")
-                ):
-                    sid = cli(
-                        probe_sockets["C"],
-                        "new",
-                        "rw-render-" + secrets.token_hex(4),
-                        "--shell=none",
-                        "--",
-                        "/usr/bin/python3",
-                        "-c",
-                        PROGRAM,
-                    )
-                    try:
-                        await exercise(browser, url, sid, mode)
-                    finally:
-                        cli(probe_sockets["C"], "kill", sid)
-            await browser.close()
-    finally:
-        await app.close()
+    async with display_workspace() as (browser, url, socket):
+        for mode in (
+            ("ghostty",) if os.getenv("GHOSTTY_WEB") else ("auto", "webgl", "dom")
+        ):
+            sid = cli(
+                socket,
+                "new",
+                "rw-render-" + secrets.token_hex(4),
+                "--shell=none",
+                "--",
+                "/usr/bin/python3",
+                "-c",
+                PROGRAM,
+            )
+            try:
+                await exercise(browser, url, sid, mode)
+            finally:
+                cli(socket, "kill", sid)
 
 
 if __name__ == "__main__":

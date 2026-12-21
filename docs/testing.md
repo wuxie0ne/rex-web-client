@@ -4,22 +4,39 @@
 
 ## Local checks
 
-Complete [setup](setup.md) first. The browser tests require Playwright Chromium and its runtime libraries. Leave `REX_TEST_DOWNLOAD` unset for local file checks.
+Complete [setup](setup.md) first. The browser tests require Playwright Chromium and its runtime libraries. With Rex and OpenSSL on PATH, run the local suite from the project root.
+
+```sh
+mise exec -- .venv/bin/playwright install chromium --only-shell
+mise run check-local
+```
+
+This builds the editor, runs Ruff and unit tests, then checks the browser, file transfers, graphics, motion and rendering serially. It launches private Rex servers on ephemeral Unix sockets and ignores remote test overrides. Each private server has its own home directory and state. The tests still share the host's filesystem. The Vim and tmux check runs when both `vi` and `tmux` are available. Use Vim for `vi`.
+
+For individual local checks, leave `REX_TEST_DOWNLOAD` unset.
 
 ```sh
 mise run test
-mise exec -- .venv/bin/playwright install chromium --only-shell
 mise run files-test
 mise run appearance-test
 mise run password-test
 mise run input-test
+mise run tools-test
+mise run workspace-local
+mise exec -- python -m tests.bootstrap_probe
 ```
+
+The last three commands require `rex` on PATH. They launch disposable daemons with private sockets, state and home directories. The browser checks also use ephemeral HTTP ports. They can run alongside a daily workspace. The private hosts share the local filesystem.
+
+- `tools-test` covers quick switch and keyboard focus, delayed path checks, drag and drop, file staging and cancellation, detached drafts, small visual viewports, theme changes, size takeover, export and clipboard across multiple Unicode chunks, split and session undo, data and control interruptions, notifications, a loopback listener and exit codes. It simulates notification permission and tab visibility. Its data fault injector cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades.
+- `workspace-local` runs the desktop and touch workflows with two private Rex servers. The fixture maps IDs B and C to Unix sockets. Use the live checks below to exercise a real tunnel.
+- `tests.bootstrap_probe` compares attach plus data connect against bootstrap for the same terminal. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 
 To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows xterm output before the client filters device replies.
 
 ## Integration tests with Rex
 
-Use dedicated test hosts. These commands can create temporary sessions, write files and connect to remote machines. Replace `devbox` with a trusted test SSH alias.
+Use dedicated test hosts. These commands can create temporary sessions, write files and connect to remote machines. Replace `devbox` with a trusted test SSH alias. Set `REX_TEST_SOCKET` to a disposable local Rex socket for the browser and transfer tests listed below. The remote side of an SSH test still uses its configured target.
 
 ```sh
 mise run doctor
@@ -37,12 +54,12 @@ REX_TEST_SSH=devbox mise run write-test
 | `doctor` | Checks configured endpoints and API compatibility. |
 | `display-test` | Uses local Rex and Chromium. Checks fragmented screen clears, dense color frames, paired buffers, PNG replacement, search, history retention and simulated touch scrolling. |
 | `tui-test` | Requires local Rex, vi backed by Vim, and tmux. Exercises editing and shortcuts in a disposable session. |
-| `https-test` | Requires OpenSSL and Rex. Uses temporary certificates, a loopback mutual TLS proxy, a temporary cat pane and a private directory in `/var/tmp`. Does not test network identity policy. |
+| `https-test` | Requires OpenSSL and Rex. Checks mutual TLS over loopback, reconnects, expired browser logins, read-only folders, text and image previews, exact downloads, attachments and native transfers. With `REX_TEST_SSH` set, use an alias for the same test server and account to check switching SSH access. Network identity policy needs a separate check. |
 | `activity-test` | Checks session creation, drag and menu ordering, title changes, search, rename, OSC 7501 events and deletion in two Chromium pages. Accepts `REX_TEST_SOCKET`. |
 | `native-files-test` | Creates a temporary Rex FS session and private directory in `/var/tmp`, transfers random data both ways and cleans up. |
 | `machines-test`, `write-test` | Create temporary sessions or files on the specified SSH host. |
 
-For remote `https-test` and `native-files-test`, set both `REX_TEST_SOCKET` and `REX_TEST_SSH` for the same account and host. SSH prepares and cleans up the fixture. Native transfers use the Rex data channel. The native file probe downloads a random marker to verify the destination before uploading.
+`display-test`, `tui-test`, `activity-test`, `image-test`, `motion-test` and `render-test` accept `REX_TEST_SOCKET` for a local, dedicated daemon. The last three map the fixture named `C` to this socket. For remote `https-test` and `native-files-test`, set both `REX_TEST_SOCKET` and `REX_TEST_SSH` for the same account and host. SSH prepares and cleans up the fixture. Native transfers use the Rex data channel. The native file probe downloads a random marker to verify the destination before uploading.
 
 ## Live HTTPS without SSH
 
@@ -59,4 +76,4 @@ The test removes the directory and checks that the session exited. If the networ
 
 ## Legacy probes
 
-The older dual-host, model attachment and performance scripts assume a dedicated environment. Their `B` and `C` labels are fixture IDs. A normal installation needs neither field. The probes default to the local socket and `/run/user/<uid>/rex-web/c.sock` from [tunnel.sh](../tunnel.sh). Set `REX_TEST_SSH` to a test alias instead of adding a legacy tunnel to the application configuration.
+The older dual-host, model attachment and performance scripts assume a dedicated environment unless you use the local overrides above. Their `B` and `C` labels are fixture IDs. A normal installation needs neither field. The probes default to the local socket and `/run/user/<uid>/rex-web/c.sock` from [tunnel.sh](../tunnel.sh). Set `REX_TEST_SSH` to a test alias instead of adding a legacy tunnel to the application configuration.

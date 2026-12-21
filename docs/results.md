@@ -4,6 +4,34 @@
 
 These spot checks cover several builds using Chromium on Linux. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
+## Terminal connection setup · 2026-12-21
+
+`mise exec -- python -m tests.bootstrap_probe` compared both attachment paths in the same adapter on a private Linux Rex 1.0.1 server (API 31). The probe alternated the order over four warm-up pairs and 40 measured pairs. Both paths opened fresh control and data connections to the same single-block terminal. A raw-mode child replied to a key without PTY echo. Times are medians and 95th percentiles, in milliseconds.
+
+| Per-RPC delay | Attach path | Control calls before snapshot | Snapshot p50 / p95 | First key to reply p50 / p95 |
+| --- | --- | ---: | ---: | ---: |
+| Local socket | Attach and connect | 2 | 3.31 / 5.47 | 0.67 / 0.81 |
+| Local socket | Bootstrap | 1 | 2.83 / 5.10 | 0.73 / 1.08 |
+| 30 ms injected | Attach and connect | 2 | 64.48 / 67.38 | 31.07 / 31.75 |
+| 30 ms injected | Bootstrap | 1 | 33.83 / 36.57 | 31.09 / 31.98 |
+
+The extra 30 ms came from a timer before each RPC, including the write. The combined call saved about one round trip in that setup. A separate 12 samples per path showed a median peak of 305.0 KiB and 312.9 KiB of traced Python allocations respectively. The probe measures from opening the control connection until the snapshot reaches the adapter. It excludes browser rendering, network throughput, TLS, the activity feed, port discovery, native memory and the server's own memory. A session with many visible blocks can return a larger bootstrap response.
+
+## Workspace interaction · 2026-12-21
+
+The comparison used the workspace at `4538128` with session ordering and Harness titles already applied, then the same workspace with the new terminal tools. Both used the same dependencies and a private Rex 1.0.1 daemon. Each run opened a fresh headless Chromium with the DOM renderer, a single local PTY and a 123 × 34 grid. Four runs per build alternated in ABBA order twice.
+
+| Workload | Before | With terminal tools |
+| --- | ---: | ---: |
+| 10,000 colored log lines, median time to end marker | 412 ms | 386 ms |
+| 180 updates paced at 60 Hz, median time to end marker | 3.049 s | 3.048 s |
+| Key to pixels, idle, p50 / p95 | 33.35 / 45.1 ms | 34.00 / 48.0 ms |
+| Key to pixels during redraw, p50 / p95 | 49.25 / 56.4 ms | 49.35 / 54.1 ms |
+| JavaScript heap after collection, median | 6.06 MiB | 6.22 MiB |
+| Peak resident memory of the Python test process, median | 56.69 MiB | 56.74 MiB |
+
+The workload uses `tests.rendering_e2e.exercise` and `tests.latency.measure`. The key test waits for new random pixels from the PTY, including screenshot overhead. Results pool 64 idle samples and 48 busy samples per build after three warm-ups per phase. Small differences are within the variation of this setup. Chromium heap measurements use `Runtime.getHeapUsage` after garbage collection during the busy phase. Python memory includes the test driver and web server in one process. These figures exclude remote network latency, the Rex daemon's memory and GPU usage.
+
 ## Scrollback and redraws · 2026-12-20
 
 The local display test runs a disposable Rex process at a target of 30 frames per second for 54 frames per scene. Chromium counts distinct frame labels and blank first rows at xterm render events. These are renderer observations, not physical display FPS.
@@ -46,7 +74,15 @@ English desktop and Simplified Chinese mobile settings were exercised. Icon alig
 - File tests included folder operations, canceled uploads, image preview, edit conflicts and deletion. Atomic replacement still allows a race with an external writer after the last version check.
 - Chromium attached to an already running Codex instance. A pasted PNG appeared as a removable attachment. After manual submission the model read a random marker. Pi read a file path and agy showed a media attachment. These findings apply to the application versions tested.
 
-## What reconnection proved
+## Connection recovery · 2026-12-21
+
+On a private Rex daemon, `tests.tools_e2e` interrupted the upstream data connection twice. Both attempts resumed on the same control connection. The browser kept the same pane, received each marker once and returned read-only. A separate control interruption included a failed first dial. The next dial recovered the Rex client ID and fetched a fresh snapshot. The draft remained unsent. The browser asked the user to check earlier input only after actual input.
+
+Two additional Chromium runs each dropped the adapter's upstream data socket 40 times, leaving the control connection open. One run used a steady terminal size. The other requested a fit before every third interruption. Rex resumed the existing stream in 78 cases. It declined two attempts during the fit run, and the browser automatically requested fresh snapshots. Every recovery returned read-only. An independent Rex client wrote a distinct marker after each recovery. Each marker appeared exactly once in the final terminal buffer.
+
+Unit tests split an APC record across a resume and rejected a changed nonce, incomplete snapshot, unexpected frame and stale input grant. These were local transport faults. They do not establish uninterrupted output across retention expiry, a browser reload or a daemon restart. A key sent just before an interruption may or may not have reached the terminal.
+
+## Earlier snapshot-only reconnection checks
 
 The tested client **attached again, obtained a fresh ticket and loaded a new snapshot**. It opened new WebSocket and control connections, called `session.attach` and `data.connect` and sent `0x01 HELLO`. It used the new nonce to separate control records from terminal bytes after the snapshot.
 

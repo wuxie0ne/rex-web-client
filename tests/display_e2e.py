@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import io
+import os
 import secrets
 import sys
 import tempfile
@@ -384,6 +385,7 @@ async def main():
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         registry = Machines({"ssh_targets": []}, tmp / "machines.json")
+        registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
         sid = cli(
             registry.socket,
             "new",

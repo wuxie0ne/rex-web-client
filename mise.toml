@@ -54,6 +54,23 @@ run = "python -m tests.machine_e2e"
 [tasks.render-test]
 run = "python -m tests.rendering_e2e"
 
+[tasks.tools-test]
+description = "Exercise terminal tools on a private Rex daemon"
+run = "python -m tests.tools_e2e"
+
+[tasks.workspace-local]
+description = "Exercise desktop and mobile with two private Rex daemons"
+run = "python -m tests.isolated"
+
+[tasks.check-local]
+description = "Build and run unit, browser and terminal checks with disposable local Rex servers"
+depends = ["build"]
+run = """
+ruff check .
+python -m unittest
+python -m tests.local_checks
+"""
+
 [tasks.workspace-test]
 run = "python -m tests.workspace_e2e"
 

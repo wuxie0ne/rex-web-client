@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import os
 import secrets
 import tempfile
 from contextlib import redirect_stdout
@@ -15,6 +16,7 @@ from playwright.async_api import async_playwright, expect
 
 import server
 from machines import Machines
+from tests.e2e import pause_uploads, until
 from tests.latency import remote, test_alias
 
 
@@ -67,15 +69,14 @@ async def run(pg, url):
             remote("sha256sum", base + "/check.bin").split()[0]
             == hashlib.sha256(data).hexdigest()
         )
-        await upload("cancel.bin", bytes(4 << 20))
-        await expect(pg.locator(".transferItem").first).to_contain_text(
-            "%", timeout=10000
-        )
-        await pg.wait_for_selector(
-            ".transferItem progress[value]:not([value='0'])", state="attached"
-        )
-        await pg.locator(".transferItem").first.locator("button").click()
-        await expect(pg.locator(".transferItem").first).to_contain_text("已取消")
+        await pause_uploads(pg)
+        await upload("cancel.bin", bytes(1 << 20))
+        await until(pg, "paused.length===1")
+        cancel = pg.locator(".transferItem").filter(has_text="cancel.bin")
+        await expect(cancel).to_contain_text("25%")
+        await cancel.locator("button").click()
+        await expect(cancel).to_contain_text("已取消")
+        await pg.evaluate("resumeFiles()")
         await asyncio.sleep(0.6)
         assert remote("ls", "-1A", base).strip() == "check.bin"
         print("C mkdir, upload SHA-256, conflict and cancellation OK")
@@ -194,6 +195,7 @@ async def main():
             {"ssh_targets": [test_alias()], "initial_ssh": {"remote": test_alias()}},
             Path(tmp) / "machines.json",
         )
+        registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
         with redirect_stdout(None):
             app = TestServer(server.make_app([], registry=registry))
             await app.start_server()

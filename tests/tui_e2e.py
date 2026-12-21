@@ -1,6 +1,7 @@
 """Exercise real Vim and tmux in a disposable local Rex session."""
 
 import asyncio
+import os
 import secrets
 import shutil
 import subprocess
@@ -81,7 +82,8 @@ async def run(tmp, registry, sid):
                 ), repr(keys)
                 print("vi input, Esc, yyp, paste, Ctrl+[, :wq passed")
                 await press("Enter")
-                await until(pg, "visible().includes('[probe]')")
+                # tmux can paint its status bar before the shell starts reading.
+                await until(pg, "visible().includes('Rex test>')")
                 await pg.keyboard.type("sleep 15")
                 await press("Enter")
                 await until(pg, "visible().includes('sleep 15')")
@@ -143,6 +145,7 @@ async def main():
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         registry = Machines({"ssh_targets": []}, tmp / "machines.json")
+        registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
         sid = cli(
             registry.socket,
             "new",
@@ -161,7 +164,7 @@ read line
 vi -i NONE -n -u NONE -N --cmd 'set encoding=utf-8' example.txt || exit
 echo SAVED
 read line
-"$1" -f /dev/null -S "$PWD/mux" new-session -s probe
+"$1" -f /dev/null -S "$PWD/mux" new-session -s probe env PS1='Rex test> ' /bin/sh -i
 echo DETACHED
 exec cat
 """,

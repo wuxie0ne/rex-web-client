@@ -21,6 +21,7 @@ ALIAS = os.environ.get("REX_TEST_SSH") or server.config.get("legacy_tunnel")
 
 async def run(browser, state, sid):
     registry = Machines({"ssh_targets": [ALIAS]}, state)
+    registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
     with redirect_stdout(None):
         app = TestServer(server.make_app([], registry=registry))
         await app.start_server()
