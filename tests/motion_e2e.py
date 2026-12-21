@@ -8,8 +8,8 @@ import secrets
 
 import server
 from probe import cli
-from tests.e2e import until
 from tests.isolated import display_workspace
+from tests.ui import part, until
 
 PAYLOAD = "项目-1234567890 " * 4096
 PROGRAM = r"""
@@ -110,7 +110,7 @@ async def exercise(browser, url, sid):
       const b=term.buffer.active;
       return b.getLine(b.baseY).translateToString(true)==='READY' && b.cursorY===8;
     }""")
-    await pg.click("article.focused [data-part=access]")
+    await part(pg, "access").click()
     await until(pg, "!term.options.disableStdin")
     await pg.evaluate("term.focus()")
     await pg.wait_for_timeout(400)

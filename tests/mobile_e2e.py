@@ -1,4 +1,4 @@
-"""Touch viewport and input checks on a disposable C pane with a live tunnel."""
+"""Independent touch, progress, draft and sizing checks on disposable terminals."""
 
 import asyncio
 import secrets
@@ -8,10 +8,21 @@ from playwright.async_api import async_playwright, expect
 
 import server
 from probe import cli
-from tests.e2e import pane_action, probe_sockets, until, url
+from tests.e2e import probe_sockets, url
+from tests.local_checks import MOBILE
+from tests.ui import (
+    draft,
+    pane_action,
+    part,
+    phone_back,
+    ready,
+    session_button,
+    sign_in,
+    until,
+)
 
 
-async def open_test(browser, sid):
+async def open_test(browser, sid, errors):
     pg = await browser.new_page(
         viewport={"width": 390, "height": 844},
         is_mobile=True,
@@ -19,23 +30,20 @@ async def open_test(browser, sid):
         permissions=["clipboard-read", "clipboard-write"],
     )
     pg.set_default_timeout(8000)
-    pg.on("pageerror", lambda e: print("page error", e, flush=True))
-    await pg.goto(url)
-    await pg.select_option("#loginLanguage", "zh-CN")
-    await pg.fill("input", next(iter(server.codes)))
-    await pg.click("form button")
-    await pg.locator(f'#C button[data-session="{sid}"]').tap()
-    await until(pg, "term && !term.options.disableStdin")
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    await sign_in(pg, "zh-CN")
+    await session_button(pg, sid, "C").tap()
+    await ready(pg, sid, False)
     return pg
 
 
-async def check(pg):
+async def keys(pg):
     await expect(pg.locator("[data-part=latency]")).to_contain_text(" ms")
     cdp = await pg.context.new_cdp_session(pg)
     await expect(pg.locator("#tabBar")).to_be_hidden()
     await expect(pg.locator("#keybar")).to_be_hidden()
     await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
-    await expect(pg.locator("#draftMobile")).to_have_text("写消息")
+    await expect(part(pg, "draftMobile")).to_have_text("写消息")
     await pg.tap("#toggleKeys")
     await expect(pg.locator("#toggleKeys")).to_have_attribute("aria-expanded", "true")
     await pg.tap("#ime")
@@ -63,19 +71,10 @@ async def check(pg):
     await until(pg, line.replace("getLine(0)", "getLine(1)") + "==='中文测试past'")
     await pg.tap("#toggleKeys")
     await expect(pg.locator("#keybar")).to_be_hidden()
-    await pg.tap("#draftMobile")
-    editor = pg.locator(".terminalDraft textarea")
-    await expect(editor).to_be_focused()
-    await editor.fill("收到")
-    await pg.tap(".terminalDraft header button")
-    await expect(pg.locator("#draftMobile")).to_have_text("继续编辑草稿")
-    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
-    print(
-        "Touch keyboard, IME composition, insert, paste, copy, backspace, Enter and draft OK"
-    )
+    print("Touch keyboard, IME composition, paste, copy, backspace and Enter OK")
 
 
-async def tall_grid(browser, desktop, sid):
+async def tall_grid(browser, desktop, sid, errors):
     # A phone should find the prompt on a tall desktop grid without taking
     # size control. The PTY echoes each line and cat writes it back.
     await desktop.set_viewport_size({"width": 1440, "height": 1200})
@@ -85,7 +84,7 @@ async def tall_grid(browser, desktop, sid):
     lines = "".join(f"log-{n:03d}\r" for n in range(120))
     await desktop.evaluate("s=>term.input(s)", lines)
     await until(desktop, "term.buffer.active.baseY+term.rows>240")
-    phone = await open_test(browser, sid)
+    phone = await open_test(browser, sid, errors)
     await phone.emulate_media(reduced_motion="reduce")
     latest = """()=>{
         const v=document.querySelector('#viewport'), b=term.buffer.active;
@@ -124,12 +123,12 @@ async def tall_grid(browser, desktop, sid):
     )
 
 
-async def dashboard(browser, pg, sid, reported):
+async def overview(pg, sid, reported):
     await pg.tap(".phoneOverview")
     await expect(pg.locator("#overview")).to_be_visible()
     await pg.tap("#overviewClose")
-    await expect(pg.locator("#draftMobile")).to_be_visible()
-    await pg.tap("article.focused .phoneBack")
+    await expect(part(pg, "draftMobile")).to_be_visible()
+    await phone_back(pg).tap()
     await expect(pg.locator("#sessionView")).to_be_hidden()
     await expect(
         pg.locator(f'#B button[data-session="{reported}"] .activity')
@@ -152,9 +151,9 @@ async def dashboard(browser, pg, sid, reported):
     await until(
         pg, "s=>current.session_id===s && term && term.options.disableStdin", reported
     )
-    await expect(pg.locator(".phoneBack")).to_contain_text("37%")
+    await expect(phone_back(pg)).to_contain_text("37%")
     await expect(pg.locator("#keys")).to_be_hidden()
-    await pg.tap("article.focused .phoneBack")
+    await phone_back(pg).tap()
     await pg.tap("#machineOpen")
     await pg.select_option("#language", "en")
     await pg.tap("#machineClose")
@@ -164,29 +163,50 @@ async def dashboard(browser, pg, sid, reported):
     await pg.tap("#machineOpen")
     await pg.select_option("#language", "zh-CN")
     await pg.tap("#machineClose")
-    await pg.tap("#overviewOpen")
-    await unknown.tap()
-    await until(
-        pg, "s=>current.session_id===s && term && term.options.disableStdin", sid
-    )
-    await expect(pg.locator("#inputGuard")).to_be_visible()
-    await pg.tap("#unlock")
-    await until(pg, "!term.options.disableStdin")
-    await expect(pg.locator("#inputGuard")).to_be_hidden()
-    await pg.tap("#draftMobile")
-    await expect(pg.locator(".terminalDraft textarea")).to_have_value("收到")
-    await pg.tap(".terminalDraft .primary")
-    await until(pg, "term.buffer.active.getLine(3).translateToString(true)==='收到'")
-    await expect(pg.locator("#draftMobile")).to_have_text("写消息")
-    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await pg.tap("#terminalHome")
     await pg.set_viewport_size({"width": 844, "height": 390})
     await expect(pg.locator("#tabBar")).to_be_hidden()
-    await expect(pg.locator(".phoneBack")).to_be_visible()
+    await expect(phone_back(pg)).to_be_visible()
     await pg.set_viewport_size({"width": 390, "height": 844})
+    print("Overview, host status, language and landscape navigation OK")
+
+
+async def reply(pg, sid, reported):
+    await part(pg, "draftMobile").tap()
+    editor = draft(pg).locator("textarea")
+    await expect(editor).to_be_focused()
+    await editor.fill("收到")
+    await draft(pg).locator("header button").tap()
+    await expect(part(pg, "draftMobile")).to_have_text("继续编辑草稿")
+    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await pg.tap(".phoneOverview")
+    await pg.locator(f'#overviewB button[data-session="{reported}"]').tap()
+    await ready(pg, reported, True)
+    await expect(phone_back(pg)).to_contain_text("37%")
+    await pg.tap(".phoneOverview")
+    await pg.locator(f'#overviewC button[data-session="{sid}"]').tap()
+    await ready(pg, sid, True)
+    await expect(pg.locator("#inputGuard")).to_be_visible()
+    await pg.tap("#unlock")
+    await ready(pg, sid, False)
+    await expect(pg.locator("#inputGuard")).to_be_hidden()
+    await part(pg, "draftMobile").tap()
+    await expect(draft(pg).locator("textarea")).to_have_value("收到")
+    await draft(pg).locator(".primary").tap()
+    # This cat has PTY echo disabled. Only a submitted line can come back.
+    await until(pg, "term.buffer.active.getLine(0).translateToString(true)==='收到'")
+    await expect(part(pg, "draftMobile")).to_have_text("写消息")
+    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    print(
+        "Draft, cross-host switch and explicit submission to the original terminal OK"
+    )
+
+
+async def resize(browser, pg, sid, errors):
     await pane_action(pg, "适应窗口")
     await until(pg, "term.cols<70")
     old = await pg.evaluate("term.cols")
-    other = await open_test(browser, sid)
+    other = await open_test(browser, sid, errors)
     await other.set_viewport_size({"width": 1250, "height": 900})
     await pane_action(other, "适应窗口")
     await expect(other.locator("#pasteStatus")).to_contain_text("其他客户端")
@@ -199,7 +219,7 @@ async def dashboard(browser, pg, sid, reported):
     new = await other.evaluate("term.cols")
     await until(pg, "expected=>term.cols===expected", new)
     print("C negotiated sizes", old, new)
-    await tall_grid(browser, other, sid)
+    await tall_grid(browser, other, sid, errors)
     await other.close()
     await pg.reload()
     await until(
@@ -208,43 +228,68 @@ async def dashboard(browser, pg, sid, reported):
         sid,
     )
     assert await pg.locator("aside").is_hidden()
-    print(
-        "OSC 7501, unknown, dashboard return, layout, multi-client resize ownership OK"
-    )
+    print("Multi-client size ownership and read-only recovery OK")
+
+
+async def test(browser, sockets, cases):
+    errors = []
+    for case in cases:
+        print(f"Checking {case}", flush=True)
+        command = ("sh", "-c", "stty -echo; exec cat") if case == "reply" else ("cat",)
+        sid = cli(
+            sockets["C"],
+            "new",
+            "mobile-" + secrets.token_hex(6),
+            "--shell=none",
+            "--",
+            *command,
+        )
+        reported = None
+        try:
+            if case in ("overview", "reply"):
+                reported = cli(
+                    sockets["B"],
+                    "new",
+                    "status-" + secrets.token_hex(5),
+                    "--shell=none",
+                    "--",
+                    "sh",
+                    "-c",
+                    r"printf '\033]7501;state=blocked:kind=permission:app=fixture:progress=37\033\\'; exec cat",
+                )
+            pg = await open_test(browser, sid, errors)
+            try:
+                if case == "keys":
+                    await keys(pg)
+                elif case == "overview":
+                    await overview(pg, sid, reported)
+                elif case == "reply":
+                    await reply(pg, sid, reported)
+                elif case == "resize":
+                    await resize(browser, pg, sid, errors)
+                else:
+                    raise ValueError(case)
+            finally:
+                await pg.close()
+            assert not errors, errors
+        finally:
+            cli(sockets["C"], "kill", sid)
+            if reported:
+                cli(sockets["B"], "kill", reported)
 
 
 async def main():
     assert server.origin == url
-    path = probe_sockets["C"]
-    sid = cli(
-        path, "new", "mobile-" + secrets.token_hex(6), "--shell=none", "--", "cat"
-    )
     runner = web.AppRunner(server.make_app([]), access_log=None, shutdown_timeout=1)
-    reported = None
     try:
-        reported = cli(
-            probe_sockets["B"],
-            "new",
-            "status-" + secrets.token_hex(5),
-            "--shell=none",
-            "--",
-            "sh",
-            "-c",
-            r"printf '\033]7501;state=blocked:kind=permission:app=fixture:progress=37\033\\'; exec cat",
-        )
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 17832).start()
         async with async_playwright() as p:
             browser = await p.chromium.launch()
-            pg = await open_test(browser, sid)
-            await check(pg)
-            await dashboard(browser, pg, sid, reported)
+            await test(browser, probe_sockets, MOBILE)
             await browser.close()
     finally:
         await runner.cleanup()
-        cli(path, "kill", sid)
-        if reported:
-            cli(probe_sockets["B"], "kill", reported)
 
 
 if __name__ == "__main__":

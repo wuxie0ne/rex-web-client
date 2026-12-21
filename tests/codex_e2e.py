@@ -11,7 +11,8 @@ from playwright.async_api import async_playwright, expect
 import server
 from attachments import recipient
 from rexapi import Rex, attach
-from tests.e2e import probe_sockets, until, url
+from tests.e2e import probe_sockets, url
+from tests.ui import until
 
 SCREEN = """()=>Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i+term.buffer.active.baseY)?.translateToString(true)).join('\\n')"""
 

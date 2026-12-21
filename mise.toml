@@ -66,6 +66,14 @@ run = "python -m tests.arrange_e2e"
 description = "Exercise desktop and mobile with two private Rex daemons"
 run = "python -m tests.isolated"
 
+[tasks.check]
+description = "List isolated checks or run a selection with mise run check tabs reply"
+usage = 'arg "[checks]..." help="One or more case or group names. Omit to list them."'
+run = """
+set -f
+python -m tests.local_checks --only $usage_checks
+"""
+
 [tasks.check-local]
 description = "Build and run unit, browser and terminal checks with disposable local Rex servers"
 depends = ["build"]

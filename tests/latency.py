@@ -19,7 +19,8 @@ from playwright.async_api import async_playwright
 import server
 from probe import cli
 from rexapi import Rex, attach
-from tests.e2e import probe_sockets, stop, tunnel, until, url
+from tests.e2e import probe_sockets, stop, tunnel, url
+from tests.ui import until
 
 # No local prediction. The two halves of each 64-cell strip must be complements.
 CHILD = r"""

@@ -4,42 +4,38 @@
 
 ## Local checks
 
-Complete [setup](setup.md) first. The browser tests require Playwright Chromium and its runtime libraries. With Rex and OpenSSL on PATH, run the local suite from the project root.
+Start with the smallest scenario that exercises the change. After [setup](setup.md), use `mise run check` to list local browser and protocol checks without running any. Pass one or more names to run them once each. For example, `mise run check tabs drag` checks tab switching and drag operations. A phone reply change usually needs only `mise run check reply`.
+
+| Change | Choose the relevant names after `mise run check` |
+| --- | --- |
+| Workspace membership, tab order and migration, quick switch, session undo | `workspaces`, `tabs`, `navigation`, `sessions` |
+| Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
+| Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
+| Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
+| Paths, attachments and drafts, export, port discovery, notifications | `paths`, `drafts`, `history`, `ports`, `notifications` |
+| Terminal input, data and control recovery, theme sync, session events | `input`, `reconnect`, `theme`, `activity` |
+| Appearance, password, file browser, native transfers, HTTPS bridge | `appearance`, `password`, `files`, `native-files`, `https` |
+| Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
+
+For Python changes, select a module or method directly. Use `mise run test` without arguments for all unit tests.
 
 ```sh
-mise exec -- .venv/bin/playwright install chromium --only-shell
-mise run check-local
+mise run test tests.test_sessions
+mise run test tests.test_sessions.Sessions.test_move_session
 ```
 
-This builds the editor, runs Ruff and unit tests, then checks the browser, file transfers, graphics, motion and rendering serially. It launches private Rex servers on ephemeral Unix sockets and ignores remote test overrides. Each private server has its own home directory and state. The tests still share the host's filesystem. The Vim and tmux check runs when both `vi` and `tmux` are available. Use Vim for `vi`.
+For shared code, choose representative scenarios for affected consumers or use a group from `mise run check`. The existing `tools-test` and `arrange-test` tasks run the `tools` and `arrange` groups. The `workspace-local` task runs all two-host desktop and phone scenarios. Keep new scenarios independent of earlier selections. Put common interactions in `tests/ui.py` and behavior-specific assertions in the scenario.
 
-For individual local checks, leave `REX_TEST_DOWNLOAD` unset.
+Browser checks require Playwright Chromium and its runtime libraries. Install the browser once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Build the editor with `mise run build` after changing `editor.js` or its dependencies. Checks using Rex need `rex` on PATH. The HTTPS fixture also needs OpenSSL.
 
-```sh
-mise run test
-mise run files-test
-mise run appearance-test
-mise run password-test
-mise run input-test
-mise run tools-test
-mise run arrange-test
-mise run workspace-local
-mise exec -- python -m tests.bootstrap_probe
-```
+Both `mise run check` and `mise run check-local` ignore remote test overrides and use disposable hosts where needed. Each Rex daemon has a private socket, home and state. Hosts still share the local filesystem. The desktop and phone fixtures map B and C to two private sockets. The single-host `phone-layout` scenario belongs to both `arrange` and `mobile`. It verifies that a phone reply reaches just one pane and preserves the desktop split. Simulated touch and IME events cover specific sequences. Validate native keyboard behavior on a physical device when relevant.
 
-The last four commands require `rex` on PATH. They launch disposable daemons with private sockets, state and home directories. The browser checks also use ephemeral HTTP ports. They can run alongside a daily workspace. The private hosts share the local filesystem.
+### Broader checks
 
-- `tools-test` covers workspace membership and deletion on desktop, session navigation on phones, input restoration, layout migration, tab ordering, split focus and undo across tabs, quick switch and keyboard focus, delayed path checks, drag and drop, file staging and cancellation, detached drafts, small visual viewports, theme changes, size takeover, export and clipboard across multiple Unicode chunks, split and session undo, data and control interruptions, notifications, a loopback listener and exit codes. It simulates notification permission and tab visibility. Its data fault injector cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades.
-- `arrange-test` checks drag previews, pane moves, tab merges, keyboard placement, cancellation, cross-workspace moves, undo, limits and restoration. It covers overflowing tabs on resize, wheel scrolling and keyboard navigation. Disposable echo terminals verify that moves preserve live connections, drafts, locks and input isolation. One scenario switches a four-pane tab to the phone view, sends a reply to just one pane and restores the desktop layout. A native Rex split checks that two blocks travel together between workspaces while keeping separate tabs and locks.
-- `workspace-local` runs desktop and touch workflows with two private Rex servers. The phone checks cover progress, switching hosts with an unsent draft, explicit input, simulated IME events, portrait and landscape navigation, sizing and read-only recovery. A desktop-sized terminal checks the visible prompt, scrollback during new output and return to live output. The fixture maps IDs B and C to Unix sockets. Use the live checks below to exercise a real tunnel. Physical keyboards and phone input methods need separate device checks.
-- `tests.bootstrap_probe` compares attach plus data connect against bootstrap for the same terminal. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
-
-For layout changes, you can repeat the same scenarios with other installed Playwright engines. The title drag and keyboard merge cases catch differences in hit testing and Shift+F10 handling. The default local suite only requires Chromium.
-
-```sh
-mise exec -- python -m tests.arrange_e2e --browser firefox
-mise exec -- python -m tests.arrange_e2e --browser webkit
-```
+- Use `mise run check-local` for a broad integration change or a release. It includes the editor build, Ruff, all unit tests and all local scenarios. The optional `tui` check requires both `vi` backed by Vim and `tmux`.
+- For engine-specific layout issues, run the affected cases in an installed engine, for example `mise exec -- python -m tests.arrange_e2e --browser firefox drag keyboard`. WebKit uses `--browser webkit`.
+- The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
+- To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 
 To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows xterm output before the client filters device replies.
 

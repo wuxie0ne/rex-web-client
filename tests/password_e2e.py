@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright, expect
 
 import server
 from machines import Machines
-from tests.https_live_test import browser_env
+from tests.ui import browser_env
 
 
 @asynccontextmanager

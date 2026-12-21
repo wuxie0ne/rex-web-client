@@ -16,8 +16,8 @@ from playwright.async_api import async_playwright, expect
 
 import server
 from machines import Machines
-from tests.e2e import pause_uploads, until
 from tests.latency import remote, test_alias
+from tests.ui import pause_uploads, until
 
 
 async def run(pg, url):

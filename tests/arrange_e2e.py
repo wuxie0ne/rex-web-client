@@ -2,16 +2,25 @@
 
 import argparse
 import asyncio
-import tempfile
-from pathlib import Path
 
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
 
 from probe import cli
-from tests.e2e import pane_action, until
-from tests.https_live_test import browser_env
-from tests.isolated import sandbox
-from tests.tools_e2e import login, ready
+from tests.isolated import run_scenarios
+from tests.local_checks import ARRANGE, scenarios
+from tests.ui import (
+    create_workspace,
+    draft,
+    pane_action,
+    part,
+    phone_back,
+    ready,
+    select_session,
+    session_button,
+    tab_buttons,
+    terminal_page,
+    until,
+)
 
 
 async def drag(pg, source, dest, label, x=0.5, y=0.5, *, cancel=False):
@@ -52,29 +61,25 @@ async def layout(pg, *names):
 
 
 async def dragging(pg, ids):
-    def session(label):
-        return pg.locator(f'#local button[data-session="{ids[label]}"]')
-
     async def select(label):
-        await session(label).click()
-        await ready(pg, ids[label], False)
+        await select_session(pg, ids[label])
 
     panes = pg.locator("article")
-    tabs = pg.locator("#terminalTabs [role=tab]")
+    tabs = tab_buttons(pg)
     await select("build")
     await select("logs")
     await select("build")
     await until(pg, "[...parked.keys()].some(p=>p.reusable())")
     await pg.evaluate("""window.initialSockets = new Map(
         [...panels,...parked.keys()].map(p=>[p.target.label,p.socket]))""")
-    await drag(pg, session("logs"), panes.first, "Split right", x=0.93)
+    await drag(pg, session_button(pg, ids["logs"]), panes.first, "Split right", x=0.93)
     await layout(pg, "build", "logs")
     await expect(tabs).to_have_count(1)
     await ready(pg, ids["logs"], False)
-    await pg.click("article.focused [data-part=draftOpen]")
+    await part(pg, "draftOpen").click()
     await pg.fill("article.focused .terminalDraft textarea", "keep this draft")
     await pg.keyboard.press("Escape")
-    await pg.click("article.focused [data-part=access]")
+    await part(pg, "access").click()
     await ready(pg, ids["logs"], True)
     await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
     await layout(pg, "logs", "build")
@@ -124,9 +129,15 @@ async def dragging(pg, ids):
     await expect(tabs).to_have_count(1)
     await expect(pg.locator("#splitX")).to_be_disabled()
     await drag(
-        pg, session("shell"), panes.first, "A tab can contain up to four panes", x=0.94
+        pg,
+        session_button(pg, ids["shell"]),
+        panes.first,
+        "A tab can contain up to four panes",
+        x=0.94,
     )
-    await drag(pg, session("shell"), panes.last, "Replace view", cancel=True)
+    await drag(
+        pg, session_button(pg, ids["shell"]), panes.last, "Replace view", cancel=True
+    )
     await layout(pg, "build", "tests", "logs", "tasks")
     await pg.click("#zoom")
     await expect(pg.locator("article:visible")).to_have_count(1)
@@ -136,40 +147,82 @@ async def dragging(pg, ids):
     await ready(pg, ids["tests"], True)
     await layout(pg, "build", "tests", "logs", "tasks")
     await expect(pg.locator("article.inputLocked")).to_have_count(4)
-    await pg.set_viewport_size({"width": 360, "height": 780})
+    await expect(panes.nth(2).locator(".terminalDraft textarea")).to_have_value("")
+    await until(
+        pg,
+        "[...panels][2].term.buffer.active.getLine(0).translateToString(true)==='onlylogs'",
+    )
+    print("Detach, merge split trees, fill, capacity, cancellation and reload OK")
+
+
+async def phone_layout(pg, ids):
+    # Prepare one workspace and a second tab with four panes on desktop.
+    await select_session(pg, ids["shell"])
+    await pg.click("#byWorkspace")
+    await create_workspace(pg, "Project")
+    groups = pg.locator("#workspaceList section")
+    await pg.click("#addTab")
+    row = groups.first.locator(".workspaceSession")
+    await expect(row).to_be_visible()
+    await groups.last.locator(".workspaceOpen").click()
+    await pg.click("#byHost")
+    await select_session(pg, ids["build"])
+    await pg.click("#splitX")
+    await select_session(pg, ids["logs"])
+    await pg.click("#splitY")
+    await select_session(pg, ids["tasks"])
+    await pg.locator("article").first.locator("[data-part=screen]").click()
+    await pg.click("#splitY")
+    await select_session(pg, ids["tests"])
+    await layout(pg, "build", "tests", "logs", "tasks")
+    await pg.reload()
+    await ready(pg, ids["tests"], True)
+    await select_session(pg, ids["build"])
+
+    await pg.set_viewport_size({"width": 375, "height": 760})
     await expect(pg.locator("#tabBar")).to_be_hidden()
-    await pg.click("article.focused .phoneBack")
-    await session("logs").click()
+    await phone_back(pg).click()
+    await pg.click("#byWorkspace")
+    await expect(pg.locator("#createWorkspace")).to_be_hidden()
+    await expect(
+        groups.first.get_by_role("button", name="Manage workspace")
+    ).to_have_count(0)
+    await groups.first.locator(".workspaceOpen").click()
+    await expect(row).to_be_hidden()
+    await groups.first.locator(".workspaceOpen").click()
+    await expect(row).to_be_visible()
+    await pg.click("#byHost")
+    await select_session(pg, ids["shell"], locked=True)
+    await phone_back(pg).click()
+    await select_session(pg, ids["build"])
+    await expect(pg.locator("article:visible")).to_have_count(1)
+    await phone_back(pg).click()
+    await session_button(pg, ids["logs"]).click()
     await ready(pg, ids["logs"], True)
     await expect(pg.locator("article:visible")).to_have_count(1)
-    await expect(pg.locator("article.focused .phoneBack")).to_contain_text("logs")
+    await expect(phone_back(pg)).to_contain_text("logs")
     await expect(pg.locator("[data-part=draftMobile]:visible")).to_have_count(0)
-    await pg.click("article.focused [data-part=unlock]")
+    await part(pg, "unlock").click()
     await ready(pg, ids["logs"], False)
-    await pg.click("article.focused [data-part=draftMobile]")
-    dialog = pg.locator(".terminalDraft[open]")
+    await part(pg, "draftMobile").click()
+    dialog = draft(pg)
     await expect(dialog.locator("header")).to_contain_text("logs")
     await expect(dialog.locator("textarea")).to_have_value("")
     await dialog.locator("textarea").fill("mobile reply")
     await dialog.locator(".primary").click()
     await until(
         pg,
-        "term.buffer.active.getLine(0).translateToString(true)==='onlylogsmobile reply'",
+        "term.buffer.active.getLine(0).translateToString(true)==='mobile reply'",
     )
     assert await pg.evaluate("""[...panels].filter(p=>p!==active).every(
         p=>!p.term.buffer.active.getLine(0).translateToString(true))""")
     await pg.set_viewport_size({"width": 1280, "height": 800})
     await layout(pg, "build", "tests", "logs", "tasks")
     await expect(pg.locator("article:visible")).to_have_count(4)
-    print(
-        "Detach, merge split trees, fill from another tab, capacity, cancellation and mobile focus OK"
-    )
+    print("Phone workspace browsing, tab switch, isolated reply and restored split OK")
 
 
 async def menu_actions(pg, ids):
-    def session(label):
-        return pg.locator(f'#local button[data-session="{ids[label]}"]')
-
     async def focus_tab_bar():
         await pg.keyboard.press("Control+Shift+p")
         await expect(pg.locator("#quickQuery")).to_be_focused()
@@ -178,12 +231,10 @@ async def menu_actions(pg, ids):
         await pg.keyboard.press("Enter")
         await expect(tabs.last).to_be_focused()
 
-    panes = pg.locator("article")
-    tabs = pg.locator("#terminalTabs [role=tab]")
+    tabs = tab_buttons(pg)
     destination = pg.locator("#arrangeDestination")
     for name in ("tests", "build"):
-        await session(name).click()
-        await ready(pg, ids[name], False)
+        await select_session(pg, ids[name])
     await focus_tab_bar()
     # Receiving an input grant must not redirect the next arrow into the PTY.
     await pg.keyboard.press("ArrowLeft")
@@ -194,7 +245,7 @@ async def menu_actions(pg, ids):
     await expect(tabs.last).to_be_focused()
     await pg.keyboard.press("Enter")
     await expect(pg.locator("article.focused .xterm-helper-textarea")).to_be_focused()
-    await session("tests").click(button="right")
+    await session_button(pg, ids["tests"]).click(button="right")
     await pg.get_by_role("menuitem", name="Move into current tab…").press("Enter")
     await expect(destination).to_be_focused()
     await pg.keyboard.press("Escape")
@@ -230,16 +281,21 @@ async def menu_actions(pg, ids):
     await pane_action(pg, "Move pane…")
     await pg.get_by_role("button", name="Swap panes").click()
     await layout(pg, "tests", "build")
-    await pg.click("article.focused [data-part=paneMenu]")
+    await part(pg, "paneMenu").click()
     await pg.keyboard.press("Escape")
-    await expect(pg.locator("article.focused [data-part=paneMenu]")).to_be_focused()
+    await expect(part(pg, "paneMenu")).to_be_focused()
     print("Keyboard placement, pane actions, cancellation, merge and focus OK")
 
+
+async def transfer(pg, ids):
+    panes = pg.locator("article")
+    tabs = tab_buttons(pg)
+    await select_session(pg, ids["tests"])
+    await pg.click("#splitX")
+    await select_session(pg, ids["build"])
     await pg.click("#byWorkspace")
     groups = pg.locator("#workspaceList section")
-    await pg.click("#createWorkspace")
-    await pg.fill("#workspaceName", "Project")
-    await pg.keyboard.press("Enter")
+    await create_workspace(pg, "Project")
     await expect(groups).to_have_count(2)
     await expect(panes).to_have_count(1)
     row = (
@@ -286,7 +342,7 @@ async def menu_actions(pg, ids):
     await pg.keyboard.press("Escape")
     await pg.fill("#search", "")
     await pg.click("#byHost")
-    await drag(pg, session("logs"), panes.last, "Replace view")
+    await drag(pg, session_button(pg, ids["logs"]), panes.last, "Replace view")
     await confirmation.get_by_role("button", name="Move", exact=True).click()
     await layout(pg, "tests", "logs")
     await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
@@ -323,9 +379,9 @@ async def menu_actions(pg, ids):
 
 async def move_to_tab(pg, ids):
     for name in ("build", "logs"):
-        await pg.click(f'#local button[data-session="{ids[name]}"]')
+        await session_button(pg, ids[name]).click()
         await ready(pg, ids[name], False)
-    tabs = pg.locator("#terminalTabs [role=tab]")
+    tabs = tab_buttons(pg)
     await drag(pg, pg.locator(".paneTitle"), tabs.first, "Move into tab")
     await layout(pg, "build", "logs")
     await expect(tabs).to_have_count(1)
@@ -340,7 +396,7 @@ async def move_to_tab(pg, ids):
     await expect(tabs).to_have_count(1)
     print("Move to background tab and restore one view per terminal OK")
     await expect(pg.locator("#recent")).to_be_hidden()
-    await pg.click("article.focused [data-part=closePane]")
+    await part(pg, "closePane").click()
     await expect(pg.locator("#recent button")).to_have_count(1)
     await pg.click("#recent button")
     await ready(pg, ids["logs"], True)
@@ -350,14 +406,14 @@ async def move_to_tab(pg, ids):
     await pg.click("#splitX")
     # An explicit read-only request for an already visible terminal should
     # lock and focus it, leaving the empty split available for another task.
-    await pg.click(f'#local button[data-session="{ids["logs"]}"]', button="right")
+    await session_button(pg, ids["logs"]).click(button="right")
     await pg.get_by_role("menuitem", name="Open read-only").click()
     await ready(pg, ids["logs"], True)
     await expect(pg.locator(".emptySplit:visible")).to_have_count(1)
     await expect(pg.locator("article")).to_have_count(2)
     await drag(
         pg,
-        pg.locator(f'#local button[data-session="{ids["tasks"]}"]'),
+        session_button(pg, ids["tasks"]),
         tabs.last,
         "Move into tab",
     )
@@ -377,8 +433,8 @@ async def move_to_tab(pg, ids):
 
 
 async def native_blocks(pg, sid, build):
-    rows = pg.locator(f'#local button[data-session="{sid}"]')
-    tabs = pg.locator("#terminalTabs [role=tab]")
+    rows = session_button(pg, sid)
+    tabs = tab_buttons(pg)
     await expect(rows).to_have_count(2)
     await expect(rows.last).to_contain_text("#2 Logs")
     await rows.first.click()
@@ -390,9 +446,7 @@ async def native_blocks(pg, sid, build):
     await expect(tabs).to_have_text(["native #1", "native #2 Logs"])
     await expect(pg.locator("#route")).to_contain_text("native #2 Logs")
     await pg.click("#byWorkspace")
-    await pg.click("#createWorkspace")
-    await pg.fill("#workspaceName", "Project")
-    await pg.keyboard.press("Enter")
+    await create_workspace(pg, "Project")
     groups = pg.locator("#workspaceList section")
     await (
         groups.last.locator(".workspaceSession")
@@ -423,9 +477,7 @@ async def native_blocks(pg, sid, build):
     await ready(pg, sid, True)
     await tabs.first.click()
     await ready(pg, sid, False)
-    await expect(pg.locator("article.focused [data-part=route]")).to_contain_text(
-        "native #2 Logs"
-    )
+    await expect(part(pg, "route")).to_contain_text("native #2 Logs")
     await pg.reload()
     await ready(pg, sid, True)
     await layout(pg, "build", "native")
@@ -434,10 +486,9 @@ async def native_blocks(pg, sid, build):
 
 
 async def overflowing_tabs(pg, ids):
-    tabs = pg.locator("#terminalTabs [role=tab]")
+    tabs = tab_buttons(pg)
     for label, sid in ids.items():
-        await pg.click(f'#local button[data-session="{sid}"]')
-        await ready(pg, sid, False)
+        await select_session(pg, sid)
         await tabs.last.press("F2")
         field = pg.locator("#terminalTabs input")
         await field.fill(f"Integration environment · {label}")
@@ -466,59 +517,36 @@ async def overflowing_tabs(pg, ids):
     print("Active tab stays visible on resize, wheel browsing and wraparound OK")
 
 
-async def main(engine):
-    with tempfile.TemporaryDirectory() as directory:
-        async with sandbox(Path(directory)) as sock, async_playwright() as p:
-            ids = {
-                name: cli(
-                    sock,
-                    "new",
-                    name,
-                    "--shell=none",
-                    "--",
-                    "sh",
-                    "-c",
-                    "stty -echo -icanon; exec cat",
-                )
-                for name in ("build", "logs", "tasks", "tests", "shell")
-            }
-            errors = []
-            browser = await getattr(p, engine).launch(
-                env=browser_env() if engine == "chromium" else None
-            )
-            try:
-                pg = await login(browser, errors)
-                await dragging(pg, ids)
-                await pg.close()
-                pg = await login(browser, errors)
-                await menu_actions(pg, ids)
-                await pg.close()
-                pg = await login(browser, errors)
-                await move_to_tab(pg, ids)
-                await pg.close()
-                pg = await login(browser, errors, width=1920)
-                await overflowing_tabs(pg, ids)
-                await pg.close()
-                sid = cli(sock, "new", "native", "--shell=none", "--", "cat")
-                cli(
-                    sock,
-                    "split",
-                    "-s",
-                    sid,
-                    "--label",
-                    "Logs",
-                    "--shell=none",
-                    "--",
-                    "cat",
-                )
-                pg = await login(browser, errors)
-                await native_blocks(pg, sid, ids["build"])
-                await pg.close()
-                assert not errors, errors
-            finally:
-                if errors:
-                    print(errors)
-                await browser.close()
+async def run(case, browser, _root, sock):
+    ids = {
+        name: cli(
+            sock,
+            "new",
+            name,
+            "--shell=none",
+            "--",
+            "sh",
+            "-c",
+            "stty -echo -icanon; exec cat",
+        )
+        for name in ("build", "logs", "tasks", "tests", "shell")
+    }
+    if case == "blocks":
+        sid = cli(sock, "new", "native", "--shell=none", "--", "cat")
+        cli(sock, "split", "-s", sid, "--label", "Logs", "--shell=none", "--", "cat")
+        async with terminal_page(browser) as pg:
+            await native_blocks(pg, sid, ids["build"])
+        return
+    checks = {
+        "drag": dragging,
+        "phone-layout": phone_layout,
+        "keyboard": menu_actions,
+        "transfer": transfer,
+        "move": move_to_tab,
+        "overflow": overflowing_tabs,
+    }
+    async with terminal_page(browser, width=1920 if case == "overflow" else 1340) as pg:
+        await checks[case](pg, ids)
 
 
 if __name__ == "__main__":
@@ -526,4 +554,5 @@ if __name__ == "__main__":
     parser.add_argument(
         "--browser", choices=("chromium", "firefox", "webkit"), default="chromium"
     )
-    asyncio.run(main(parser.parse_args().browser))
+    args = scenarios(ARRANGE, parser)
+    asyncio.run(run_scenarios(args.cases, run, args.browser))

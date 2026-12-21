@@ -9,9 +9,9 @@ from pathlib import Path
 
 import server
 from probe import cli
-from tests.e2e import until
 from tests.isolated import display_workspace
 from tests.latency import CHILD, measure
+from tests.ui import until
 
 LOAD = r"""
         if key==b'l':

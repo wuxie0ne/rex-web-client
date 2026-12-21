@@ -20,7 +20,7 @@ For a new pane, `session.bootstrap` can attach and issue a data ticket in one co
 
 Full scrollback, theme fidelity and complex graphics may be incomplete. Limits are 32 MiB for the snapshot buffer, 16 MiB per Rex WebSocket message and 8 MiB per formatted screen. For an alternate-screen snapshot, the isolated decoder formats the active grid first, then switches its own copy to the primary screen. The browser writes primary output before the saved alternate grid. A primary formatting failure falls back to the active screen.
 
-xterm handles synchronized output (DEC 2026). For unsynchronized full clears, the renderer holds an empty paint for up to 40 ms to give the next write a chance to fill it. Parsing and input continue. On the DOM path, eligible rows of true-color block glyphs use two pixel rows in a reusable canvas. Text, cursor rows, selections and mixed styles use the ordinary renderer. This optimization depends on xterm 6 internals. Run `mise run display-test` after renderer or decoder changes.
+xterm handles synchronized output (DEC 2026). For unsynchronized full clears, the renderer holds an empty paint for up to 40 ms to give the next write a chance to fill it. Parsing and input continue. On the DOM path, eligible rows of true-color block glyphs use two pixel rows in a reusable canvas. Text, cursor rows, selections and mixed styles use the ordinary renderer. This optimization depends on xterm 6 internals. Run `mise run check display` after renderer or decoder changes.
 
 ## Interaction boundaries
 

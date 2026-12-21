@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import os
 import secrets
 import subprocess
 import tempfile
@@ -14,6 +13,7 @@ import server
 from machines import Machines
 from rexapi import TERM, Rex, attach
 from tests.https_e2e import exercise
+from tests.ui import browser_env
 
 # The child owns the directory. Exiting on newline removes its files before
 # Rex closes the disposable session. A hangup also runs the cleanup.
@@ -25,15 +25,6 @@ with tempfile.TemporaryDirectory(dir="/var/tmp",prefix="rex-live-") as root:
     os.chdir(root)
     sys.stdin.readline()
 """
-
-
-def browser_env():
-    env = os.environ.copy()
-    runtime = Path.home() / ".local/share/rex-web/playwright"
-    if (runtime / "lib").is_dir():
-        env["LD_LIBRARY_PATH"] = str(runtime / "lib")
-        env["FONTCONFIG_FILE"] = str(runtime / "fonts.conf")
-    return env
 
 
 async def exists(endpoint, sid):

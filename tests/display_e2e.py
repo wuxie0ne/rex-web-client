@@ -18,8 +18,7 @@ from playwright.async_api import async_playwright, expect
 import server
 from machines import Machines
 from probe import cli
-from tests.e2e import until
-from tests.https_live_test import browser_env
+from tests.ui import browser_env, part, session_button, until
 
 
 async def run(tmp, registry, sid):
@@ -38,7 +37,7 @@ async def run(tmp, registry, sid):
                 await pg.goto(origin)
                 await pg.fill("#login input", next(iter(server.codes)))
                 await pg.click("#login button")
-                await pg.click(f'#local button[data-session="{sid}"]')
+                await session_button(pg, sid).click()
                 await expect(pg.locator("#access")).to_have_text("Disable input")
                 await draft_input(pg)
                 await image_packets(pg)
@@ -63,7 +62,7 @@ async def draft_input(pg):
     }""")
     dialog = pg.locator(".terminalDraft")
     text = dialog.locator("textarea")
-    await pg.click("#draftOpen")
+    await part(pg, "draftOpen").click()
     await expect(text).to_be_focused()
     await expect(dialog.locator(".primary")).to_be_disabled()
     cdp = await pg.context.new_cdp_session(pg)
@@ -77,7 +76,7 @@ async def draft_input(pg):
     await pg.keyboard.press("Escape")
     await expect(dialog).to_be_hidden()
     assert await pg.evaluate("draftWrites") == []
-    await pg.click("#draftOpen")
+    await part(pg, "draftOpen").click()
     await expect(text).to_have_value("测试输入。\n第二行")
     # No bracketed paste in this pane. Dismissing the warning keeps the draft.
     pg.once("dialog", lambda prompt: prompt.dismiss())
@@ -91,19 +90,19 @@ async def draft_input(pg):
         "\r",
     ]
     await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004l", done))')
-    await pg.click("#draftOpen")
+    await part(pg, "draftOpen").click()
     await text.fill("确认插入")
     await dialog.locator(".draftInsert").click()
     await expect(dialog).to_be_hidden()
     assert await pg.evaluate("draftWrites.splice(0)") == ["确认插入"]
-    await pg.click("#draftOpen")
+    await part(pg, "draftOpen").click()
     await expect(text).to_have_value("")
     await text.fill("确认发送")
     await text.press("Control+Enter")
     assert await pg.evaluate("draftWrites.splice(0)") == ["确认发送", "\r"]
     size = pg.viewport_size
     await pg.set_viewport_size({"width": 390, "height": 844})
-    await pg.click("#draftMobile")
+    await part(pg, "draftMobile").click()
     await expect(text).to_be_focused()
     await text.fill("手机发送")
     await dialog.locator(".primary").click()
@@ -284,8 +283,8 @@ async def exercise(pg):
         }""")
     await pg.reload()
     await expect(pg.locator("#access")).to_have_text("Enable input")
-    await expect(pg.locator("#draftOpen")).to_be_hidden()
-    await expect(pg.locator("#draftMobile")).to_be_hidden()
+    await expect(part(pg, "draftOpen")).to_be_hidden()
+    await expect(part(pg, "draftMobile")).to_be_hidden()
     assert await pg.evaluate("""term.buffer.active.type==='alternate' &&
         term.buffer.normal.baseY===5000 &&
         term.buffer.active.getLine(0).translateToString(true).startsWith('END-color')""")
@@ -336,8 +335,8 @@ async def exercise(pg):
 async def mobile(pg):
     await pg.click("#access")
     await expect(pg.locator("#access")).to_have_text("Enable input")
-    await expect(pg.locator("#draftOpen")).to_be_hidden()
-    await expect(pg.locator("#draftMobile")).to_be_hidden()
+    await expect(part(pg, "draftOpen")).to_be_hidden()
+    await expect(part(pg, "draftMobile")).to_be_hidden()
     await pg.click("#machineOpen")
     for limit in ["50000", "10000"]:
         await pg.select_option("#scrollback", limit)

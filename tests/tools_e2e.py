@@ -1,461 +1,25 @@
-"""Browser and protocol checks using a private Rex daemon and temporary files."""
+"""Run independently selectable workflows with a fresh browser context and Rex."""
 
 import asyncio
-import secrets
-import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
 
-import server
 from probe import cli
 from rexapi import TERM, Rex, attach
-from tests.e2e import pane_action, pause_uploads, until
-from tests.https_live_test import browser_env
-from tests.isolated import sandbox
-
-
-async def login(browser, errors, width=1340, lang="en"):
-    pg = await browser.new_page(viewport={"width": width, "height": 840})
-    pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.set_default_timeout(7500)
-    await pg.goto(server.origin)
-    await pg.select_option("#loginLanguage", lang)
-    code = secrets.token_urlsafe()
-    server.codes[code] = float("inf")
-    await pg.fill("#login input", code)
-    await pg.click("#login button")
-    await pg.wait_for_selector("#local .paneRow")
-    return pg
-
-
-async def palette(pg, query, enable=False):
-    await pg.keyboard.press("Control+Shift+k")
-    await expect(pg.locator("#quickQuery")).to_be_focused()
-    await pg.fill("#quickQuery", query)
-    await expect(pg.locator("#quick [aria-selected=true]")).to_have_count(1)
-    await pg.keyboard.press("Shift+Enter" if enable else "Enter")
-    await expect(pg.locator("#quick")).to_be_hidden()
-
-
-async def ready(pg, sid, read_only):
-    await until(
-        pg,
-        """([s,locked])=>current?.session_id===s && active.reusable() &&
-           term.options.disableStdin===locked""",
-        arg=[sid, read_only],
-    )
-
-
-async def workspaces(browser, errors, first, second):
-    pg = await login(browser, errors)
-    await pg.click(f'#local button[data-session="{first}"]')
-    await ready(pg, first, False)
-    await pg.click("#splitX")
-    await pg.click(f'#local button[data-session="{second}"]')
-    await ready(pg, second, False)
-    await pg.click("#byWorkspace")
-    groups = pg.locator("#workspaceList section")
-    tabs = pg.locator("#terminalTabs [role=tab]")
-    for name in ["Frontend", "Infrastructure"]:
-        await pg.click("#createWorkspace")
-        await pg.fill("#workspaceName", name)
-        await pg.keyboard.press("Enter")
-    await expect(groups).to_have_count(3)
-    await expect(groups.last).to_contain_text("Unassigned")
-    row = pg.locator(".workspaceSession").filter(
-        has=pg.get_by_text("fixture-a", exact=True)
-    )
-    await row.locator("button").first.drag_to(groups.first.locator(".workspaceOpen"))
-    await expect(groups.first).to_contain_text("fixture-a")
-    await expect(groups.last).to_contain_text("fixture-b")
-    await groups.first.locator(".workspaceToggle").click()
-    await expect(row).to_be_hidden()
-    await groups.first.locator(".workspaceOpen").click()
-    await expect(row).to_be_visible()
-    await ready(pg, first, False)
-    await expect(pg.locator("article")).to_have_count(1)
-    await pg.click("#addTab")
-    await expect(tabs).to_have_count(2)
-    await until(pg, "active.reusable() && !term.options.disableStdin")
-    third = await pg.evaluate("current.session_id")
-    await expect(groups.first.locator(".workspaceSession")).to_have_count(2)
-    await groups.last.locator(".workspaceOpen").click()
-    await ready(pg, second, False)
-    await expect(tabs).to_have_count(1)
-    await pg.select_option("#workspacePicker", label="Frontend")
-    await ready(pg, third, False)
-    await tabs.first.click()
-    await ready(pg, first, False)
-    await pg.click("#access")
-    await ready(pg, first, True)
-    await tabs.last.click()
-    await ready(pg, third, False)
-    await tabs.first.click()
-    await ready(pg, first, True)
-    await tabs.first.press("Delete")
-    await expect(groups.first.locator(".workspaceSession")).to_have_count(2)
-    await expect(tabs).to_have_count(1)
-    await pg.reload()
-    await ready(pg, third, True)
-    await expect(groups.first).to_contain_text("fixture-a")
-    await row.locator("button").last.click()
-    await pg.get_by_role("menuitem", name="Move to workspace").click()
-    await pg.select_option("#moveDestination", label="Infrastructure")
-    await pg.click("#workspaceSubmit")
-    await expect(groups.nth(1)).to_contain_text("fixture-a")
-    await row.locator("button").first.click()
-    await ready(pg, first, False)
-    await expect(tabs).to_have_count(1)
-    await pg.set_viewport_size({"width": 375, "height": 760})
-    await pg.click("article.focused .phoneBack")
-    await expect(pg.locator("#createWorkspace")).to_be_hidden()
-    await expect(
-        groups.nth(1).get_by_role("button", name="Manage workspace")
-    ).to_have_count(0)
-    await groups.nth(1).locator(".workspaceOpen").click()
-    await expect(row).to_be_hidden()
-    await groups.nth(1).locator(".workspaceOpen").click()
-    await expect(row).to_be_visible()
-    await pg.set_viewport_size({"width": 1280, "height": 800})
-    await groups.nth(1).get_by_role("button", name="Manage workspace").click()
-    await pg.get_by_role("menuitem", name="Delete workspace…").click()
-    await pg.get_by_role("alertdialog").locator(".primary").click()
-    await expect(groups).to_have_count(2)
-    await expect(groups.last).to_contain_text("fixture-a")
-    await expect(groups.last).to_contain_text("fixture-b")
-    await pg.click("#byHost")
-    await pg.click(f'#local button[data-session="{third}"]')
-    await ready(pg, third, False)
-    await expect(pg.locator("#workspacePicker option:checked")).to_have_text("Frontend")
-    await pg.close()
-    print(
-        "Session membership, split transfer, input intent, phone browsing and desktop deletion OK"
-    )
-
-
-async def workspace_tabs(browser, errors, first, second):
-    pg = await login(browser, errors)
-    tabs = pg.locator("#terminalTabs [role=tab]")
-    await pg.click(f'#local button[data-session="{first}"]')
-    await ready(pg, first, False)
-    await pg.click("#splitX")
-    await pg.click(f'#local button[data-session="{second}"]')
-    await ready(pg, second, False)
-    await expect(tabs).to_have_count(1)
-    # Upgrade a layout written by the single-workspace client.
-    await pg.evaluate("sessionStorage.layout=JSON.stringify(selectedTab.layout)")
-    await pg.reload()
-    await ready(pg, second, True)
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    await tabs.first.dblclick()
-    field = pg.locator("#tabBar input")
-    await field.fill("Build & logs")
-    await field.press("Enter")
-    await pg.click("#splitY")
-    await pg.click("#addTab")
-    await expect(tabs).to_have_count(2)
-    await until(pg, "active.reusable() && !term.options.disableStdin")
-    third = await pg.evaluate("current.session_id")
-    await expect(pg.locator("article")).to_have_count(1)
-    await tabs.first.drag_to(tabs.last)
-    await expect(tabs.last).to_have_text("Build & logs")
-    await pg.keyboard.press("Alt+PageDown")
-    await expect(pg.locator("article")).to_have_count(3)
-    await pg.click("article.focused [data-part=closePane]")
-    await tabs.first.click()
-    await ready(pg, third, False)
-    await pg.click(f'#local button[data-session="{second}"]', button="right")
-    await pg.get_by_role("menuitem", name="Open read-only").click()
-    await ready(pg, second, True)
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    await pg.reload()
-    await ready(pg, second, True)
-    await expect(tabs.last).to_have_text("Build & logs")
-    await tabs.first.click()
-    await ready(pg, third, True)
-    await pg.click(f'#local button[data-session="{first}"]')
-    await ready(pg, first, False)
-    await expect(tabs).to_have_count(2)
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
-    await pg.set_viewport_size({"width": 375, "height": 760})
-    await expect(pg.locator("#tabBar")).to_be_hidden()
-    await pg.click("article.focused .phoneBack")
-    await pg.click(f'#local button[data-session="{third}"]')
-    await ready(pg, third, True)
-    await pg.click("article.focused .phoneBack")
-    await pg.click(f'#local button[data-session="{first}"]')
-    await ready(pg, first, False)
-    await expect(pg.locator("article:visible")).to_have_count(1)
-    await pg.set_viewport_size({"width": 1300, "height": 800})
-    await expect(pg.locator("article:visible")).to_have_count(2)
-    await pg.click("article.focused [data-part=closePane]")
-    await ready(pg, second, True)
-    await tabs.first.click()
-    await ready(pg, third, True)
-    await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
-    await ready(pg, first, True)
-    await expect(pg.locator("article:visible")).to_have_count(2)
-    await tabs.last.focus()
-    await pg.keyboard.press("Delete")
-    await ready(pg, third, True)
-    await expect(tabs).to_have_count(1)
-    await pg.click(f'#local button[data-session="{first}"]')
-    await ready(pg, first, False)
-    await pg.close()
-    print("Workspace tab migration, reorder, split focus, narrow switch and close OK")
-
-
-async def navigation(pg, first, second):
-    await pg.locator("#local button[data-session]").filter(has_text="fixture-a").click()
-    await ready(pg, first, False)
-    await pg.keyboard.press("Control+Shift+k")
-    await expect(pg.locator("#quickQuery")).to_be_focused()
-    await pg.fill("#quickQuery", "@cat")
-    await expect(pg.get_by_role("option")).to_have_count(1)
-    await pg.keyboard.press("Escape")
-    await expect(pg.locator(".xterm-helper-textarea")).to_be_focused()
-    await palette(pg, "Studio fixture-b")
-    await ready(pg, second, True)
-    await pg.keyboard.press("Alt+Backquote")
-    await ready(pg, first, True)
-    await pg.keyboard.press("Alt+Backquote")
-    await ready(pg, second, True)
-    await palette(pg, "fixture-a", True)
-    await ready(pg, first, False)
-    await pg.keyboard.press("Control+Shift+p")
-    await expect(pg.locator("#quickQuery")).to_have_value(">")
-    await pg.keyboard.press("ArrowDown")
-    await expect(pg.locator("#quickQuery")).to_have_attribute(
-        "aria-activedescendant", "quickResult1"
-    )
-    await pg.keyboard.press("Escape")
-    print("Switcher, program filter, keyboard, focus and read-only backtracking OK")
-
-
-async def race_paths(pg):
-    # Change the selection while a relative path is being checked.
-    started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
-
-    async def hold(route):
-        started.set()
-        await release.wait()
-        try:
-            await route.fulfill(json={"cwd": "/stale"})
-        finally:
-            finished.set()
-
-    pattern = "**/cwd?**"
-    await pg.click("#draftOpen")
-    dialog = pg.locator(".terminalDraft[open]")
-    await dialog.locator("textarea").fill("pending")
-    await dialog.locator(".draftPaths").click()
-    picker = pg.locator("#pathPicker")
-    await picker.get_by_text("hello world.txt", exact=True).click()
-    await pg.route(pattern, hold)
-    try:
-        await pg.click("#pickApply")
-        await asyncio.wait_for(started.wait(), 3)
-        await pg.click("#pickFolder")
-        release.set()
-        await asyncio.wait_for(finished.wait(), 3)
-        await expect(pg.locator("#pickApply")).to_be_enabled()
-        await expect(pg.locator("#pathSelection button")).to_have_count(2)
-        await expect(pg.locator("#pathResults")).to_contain_text("hello world.txt")
-        await pg.keyboard.press("Escape")
-        await expect(dialog.locator("textarea")).to_have_value("pending")
-        await pg.keyboard.press("Escape")
-    finally:
-        release.set()
-        await pg.unroute(pattern, hold)
-    print("Changing path selection invalidates a pending directory check OK")
-
-
-async def filter_while_loading(pg, base):
-    # First page is incomplete and held back until there is a filter.
-    # The prefix request must then go to the real Rex directory reader.
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def delayed(route):
-        started.set()
-        await release.wait()
-        await route.fulfill(
-            json={
-                "path": str(base),
-                "items": [{"kind": "dir", "name": "folder"}],
-                "truncated": True,
-            }
-        )
-
-    pattern = "**/terminal/tree?**"
-    await pg.route(pattern, delayed, times=1)
-    try:
-        await pg.keyboard.press("Control+Shift+Period")
-        await asyncio.wait_for(started.wait(), 3)
-        await pg.fill("#pathQuery", "HELLO")
-        release.set()
-        await expect(pg.locator("#pathResults")).to_contain_text("hello world.txt")
-        await expect(pg.locator("#pathResults p")).to_have_count(0)
-        await pg.fill("#pathQuery", "fold")
-        await expect(pg.locator("#pathResults")).to_contain_text("folder")
-        await pg.fill("#pathQuery", "")
-        await expect(pg.locator("#pathResults")).to_contain_text("hello world.txt")
-        await pg.keyboard.press("Escape")
-    finally:
-        release.set()
-        await pg.unroute(pattern, delayed)
-    print(
-        "A filter entered during a partial listing fetches the matching remote entries OK"
-    )
-
-
-async def path_input(pg, base):
-    await pg.click("#draftOpen")
-    dialog = pg.locator(".terminalDraft[open]")
-    text = dialog.locator("textarea")
-    await text.fill("Review ")
-    await dialog.locator(".draftPaths").click()
-    picker = pg.locator("#pathPicker")
-    await picker.get_by_text("hello world.txt", exact=True).click()
-    await picker.get_by_text("folder", exact=True).click()
-    await picker.get_by_text("it's 中文.js", exact=True).click()
-    await pg.click("#pickApply")
-    await expect(text).to_have_value(
-        "Review 'hello world.txt' 'folder/it'\\''s 中文.js'"
-    )
-    await expect(text).to_be_focused()
-    await pg.keyboard.press("Escape")
-    await pg.click("#filesButton")
-    file = pg.locator("#fileTree button[data-kind=file]").filter(
-        has_text="hello world.txt"
-    )
-    await file.drag_to(pg.locator("#draftOpen"))
-    await expect(dialog).to_be_visible()
-    assert str(base) in await text.input_value()
-    await text.fill("")
-    await pg.keyboard.press("Escape")
-    await pg.click("#filesClose")
-    await pg.keyboard.press("Control+Shift+Period")
-    await pg.select_option("#pathStyle", "absolute")
-    await pg.click("#pickFolder")
-    await pg.click("#pickApply")
-    await until(
-        pg,
-        "() => term.buffer.active.getLine(0)?.translateToString(true).includes('demo')",
-    )
-    print(
-        "Remote files, folders, nesting, spaces, quotes, Unicode and drag into draft OK"
-    )
-
-
-async def attachments(pg):
-    label = secrets.token_hex(6)
-    names = [label + ".txt", label + ".png"]
-    dialog = pg.locator(".terminalDraft[open]")
-    payloads = [b"sample", b"png-fixture"]
-    await pg.evaluate("""() => {
-      const enqueue=transfers.enqueue;
-      window.uploads=[];
-      transfers.enqueue=(host,path,...args)=>{
-        uploads.push(path);
-        return enqueue(host,path,...args);
-      }
-    }""")
-    try:
-        await pg.click("#draftOpen")
-        await dialog.locator(".draftFiles").set_input_files(
-            [
-                {"name": name, "mimeType": "application/octet-stream", "buffer": data}
-                for name, data in zip(names, payloads, strict=True)
-            ]
-        )
-        await expect(dialog.locator(".draftItems button")).to_have_count(2)
-        assert await pg.evaluate("uploads.length===0")
-        await pg.keyboard.press("Escape")
-        await pg.click("#draftOpen")
-        await expect(dialog.locator(".draftItems button")).to_have_count(2)
-        await dialog.locator(".draftInsert").click()
-        await expect(dialog).to_be_hidden()
-        saved = await pg.evaluate("uploads")
-        assert len(saved) == 2
-        for path, payload in zip(saved, payloads, strict=True):
-            assert Path(path).read_bytes() == payload
-        await until(
-            pg,
-            """s=> Array.from({length:term.rows},(_,i)=>
-            term.buffer.active.getLine(i)?.translateToString(true)).join("").includes(s)""",
-            arg=label,
-        )
-    finally:
-        for path in await pg.evaluate("uploads"):
-            p = Path(path)
-            if (
-                p.parent == Path("/tmp")
-                and p.name.startswith("rex-")
-                and label in p.name
-            ):
-                p.unlink(missing_ok=True)
-    print("Multiple attachments staged locally, uploaded once, pasted without Enter OK")
-
-
-async def cancel_upload(pg):
-    dialog = pg.locator(".terminalDraft[open]")
-    await pg.click("#draftOpen")
-    await pg.evaluate("""() => {
-      const dt=new DataTransfer();
-      dt.items.add(new File(["cancel-me"],"cancel.txt",{type:"text/plain"}));
-      document.querySelector(".terminalDraft textarea").dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true}));
-    }""")
-    await pause_uploads(pg, after_first=False)
-    await expect(dialog.locator(".draftItems button")).to_have_count(1)
-    await dialog.locator(".primary").click()
-    await until(pg, "paused.length===1")
-    await dialog.locator(".draftCancel").click()
-    await pg.evaluate("resumeFiles()")
-    await expect(dialog.locator(".draftMessage")).to_contain_text("canceled")
-    await expect(dialog.locator(".primary")).to_be_enabled()
-    assert await pg.evaluate("!transfers.busy")
-    path = Path(await pg.evaluate("uploads.at(-1)"))
-    assert not path.exists()
-    assert await pg.evaluate("""()=> !Array.from({length:term.rows},(_,i)=>
-            term.buffer.active.getLine(i)?.translateToString(true)).join("").includes("cancel.txt")""")
-    await dialog.locator(".draftItems button").click()
-    await pg.keyboard.press("Escape")
-    print("Pasted attachment, cancellation during file read and no implicit retry OK")
-
-
-async def evicted_draft(pg, first, second):
-    dialog = pg.locator(".terminalDraft[open]")
-    text = dialog.locator("textarea")
-    await pg.click("#draftOpen")
-    await text.fill("keep this draft")
-    await dialog.locator(".draftFiles").set_input_files(
-        {"name": "pending.txt", "mimeType": "text/plain", "buffer": b"pending"}
-    )
-    await text.evaluate("el=>el.setSelectionRange(5,9)")
-    await pg.keyboard.press("Escape")
-    await expect(pg.locator("#draftOpen")).to_have_accessible_name(
-        "Continue editing draft"
-    )
-    await palette(pg, "fixture-b")
-    await ready(pg, second, True)
-    await expect(pg.locator(".terminalDraft textarea")).to_have_value("")
-    # Use the actual timeout cleanup without keeping the test idle for 90 s.
-    await pg.evaluate("clearParked()")
-    await palette(pg, "fixture-a", True)
-    await ready(pg, first, False)
-    await pg.click("#draftOpen")
-    await expect(text).to_have_value("keep this draft")
-    assert await text.evaluate("el=>[el.selectionStart,el.selectionEnd]") == [5, 9]
-    await dialog.locator(".draftItems button").click()
-    await text.fill("")
-    await pg.keyboard.press("Escape")
-    await expect(pg.locator("#draftOpen")).to_have_accessible_name("Open text input")
-    assert await pg.evaluate("!uploads.some(p=>p.endsWith('pending.txt'))")
-    print(
-        "Evicting a terminal preserves only its own draft, cursor and unuploaded file OK"
-    )
+from tests import draft_checks, tab_checks
+from tests.isolated import run_scenarios
+from tests.local_checks import TOOLS, scenarios
+from tests.ui import (
+    palette,
+    pane_action,
+    part,
+    ready,
+    select_session,
+    session_button,
+    terminal_page,
+    until,
+)
 
 
 async def ports(pg, path, base):
@@ -489,9 +53,8 @@ sys.exit(7)
         while not port_file.exists():
             await asyncio.sleep(0.02)
     address = "127.0.0.1:" + port_file.read_text()
-    await pg.locator(f'#local button[data-session="{sid}"]').click()
-    await ready(pg, sid, False)
-    button = pg.locator("article.focused [data-part=panePorts]")
+    await select_session(pg, sid)
+    button = part(pg, "panePorts")
     await expect(button).to_have_attribute("data-count", "1")
     await button.click()
     await expect(pg.locator("#terminalPorts")).to_contain_text(address)
@@ -506,9 +69,7 @@ sys.exit(7)
         await expect(pg.locator("#terminalPorts")).to_contain_text("No listening ports")
         await pg.keyboard.press("Escape")
         await r.call(TERM + ".write", **ref, args={"data": "\n"})
-    await expect(pg.locator("article.focused [data-part=status]")).to_contain_text(
-        "Exit code 7"
-    )
+    await expect(part(pg, "status")).to_contain_text("Exit code 7")
     print("Listening port discovery, loopback copy, live removal and exit code OK")
     await pg.evaluate(
         "() => createSession('local',{cwd:'/tmp/missing-'+crypto.randomUUID()})"
@@ -557,8 +118,7 @@ async def inspect(pg, other, first):
     await pane_action(pg, "Fit to window")
     await until(pg, "active.owner==='self'")
     await other.emulate_media(color_scheme="dark")
-    await other.locator(f'#local button[data-session="{first}"]').click()
-    await ready(other, first, False)
+    await select_session(other, first)
     await until(other, "active.owner==='other'")
     await pane_action(other, "命令面板")
     await other.fill("#quickQuery", ">终端详情")
@@ -585,120 +145,7 @@ async def inspect(pg, other, first):
             while len(changes) < 2:
                 await asyncio.sleep(0.02)
         assert changes == ["dark", "light"], changes
-    await palette(pg, ">Export history")
-    await expect(pg.locator("#terminalPorts")).to_contain_text("No listening ports")
-    for fmt in ["text", "html", "vt"]:
-        async with pg.expect_download() as saved:
-            await pg.click("#captureActions [data-capture=" + fmt + "]")
-        data = (await (await saved.value).path()).read_bytes()
-        assert b"demo" in data
-        if fmt == "html":
-            assert b"Content-Security-Policy" in data
-    await pg.keyboard.press("Escape")
-    print(
-        "Explicit size takeover, release, port inspection and three history formats OK"
-    )
-
-
-async def narrow_draft(pg):
-    await pg.set_viewport_size({"width": 320, "height": 740})
-    await pg.click("#draftMobile")
-    dialog = pg.locator(".terminalDraft[open]")
-    await dialog.locator("textarea").fill("保留草稿")
-    await dialog.locator(".draftFiles").set_input_files(
-        [
-            {"name": filename, "mimeType": "text/plain", "buffer": b"pending"}
-            for filename in ("demo.txt", "中文附件.md")
-        ]
-    )
-    # Approximate a software keyboard which resizes only the visual viewport.
-    await pg.evaluate("document.body.style.setProperty('--visible-height','350px')")
-    await expect(dialog.locator("textarea")).to_be_focused()
-    assert await dialog.evaluate("""el=>el.scrollWidth<=el.clientWidth &&
-       el.scrollHeight<=el.clientHeight && el.getBoundingClientRect().bottom<=350 &&
-       el.querySelector('.draftMessage').scrollHeight<=el.querySelector('.draftMessage').clientHeight""")
-    await dialog.locator("textarea").evaluate("el=>el.setSelectionRange(1,3)")
-    await dialog.locator(".draftPaths").click()
-    await pg.locator("#pathPicker").get_by_text("hello world.txt", exact=True).click()
-    await expect(pg.locator("#pickApply")).to_be_enabled()
-    assert await pg.locator(
-        "#pathPicker"
-    ).evaluate("""el=>el.scrollWidth<=el.clientWidth &&
-        el.getBoundingClientRect().bottom<=350 && el.querySelector('#pathSelection button').getBoundingClientRect().height>=28""")
-    await pg.keyboard.press("Escape")
-    await expect(dialog.locator("textarea")).to_be_focused()
-    await expect(dialog.locator("textarea")).to_have_value("保留草稿")
-    assert await dialog.locator("textarea").evaluate(
-        "el=>[el.selectionStart,el.selectionEnd]"
-    ) == [1, 3]
-    await expect(dialog.locator(".draftItems button")).to_have_count(2)
-    await pg.keyboard.press("Escape")
-    print("Narrow draft and path picker keep actions visible above the keyboard OK")
-
-
-async def split(pg, path, first, base):
-    await palette(pg, ">Split right here")
-    await until(
-        pg, "panels.size===2 && active.reusable() && !term.options.disableStdin"
-    )
-    t = await pg.evaluate("current")
-    assert t["session_id"] != first
-    async with Rex(path) as r:
-        ref = await attach(r, t["session_id"], t["block_id"])
-        proc = await r.call(TERM + ".process", **ref, args={})
-        assert proc["child"]["cwd"] == str(base)
-    assert await pg.evaluate("id=>[...panels].some(p=>p.target.session_id===id)", first)
-    await pg.click("article.focused [data-part=draftOpen]")
-    await pg.fill(".terminalDraft[open] textarea", "undo-draft")
-    await pg.keyboard.press("Escape")
-    await pg.click("article.focused [data-part=closePane]")
-    await ready(pg, first, False)
-    await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
-    await ready(pg, t["session_id"], True)
-    assert await pg.evaluate("panels.size===2")
-    await expect(pg.locator("article.focused .terminalDraft textarea")).to_have_value(
-        "undo-draft"
-    )
-    await expect(
-        pg.locator("article:not(.focused) .terminalDraft textarea")
-    ).to_have_value("")
-    await pg.click("article.focused [data-part=closePane]")
-    await ready(pg, first, False)
-    print("Same-directory shell, isolated split and read-only view undo OK")
-    return t["session_id"]
-
-
-async def undo_session(pg, session_id, first):
-    selector = f'#local button[data-session="{session_id}"]'
-    row = pg.locator(selector)
-    await expect(row).to_have_count(1)
-    order = await pg.locator("#local button[data-session]").evaluate_all(
-        "rows=>rows.map(b=>b.dataset.session)"
-    )
-    await row.click(button="right")
-    await pg.get_by_role("menuitem", name="Close session…").click()
-    await (
-        pg.get_by_role("alertdialog")
-        .get_by_role("button", name="Close session")
-        .click()
-    )
-    await expect(row).to_have_count(0)
-    item = pg.locator("#undoNotices > div").filter(has_text="Closed session")
-    await item.get_by_text("Undo", exact=True).click()
-    await expect(row).to_have_count(1)
-    after = await pg.locator("#local button[data-session]").evaluate_all(
-        "rows=>rows.map(b=>b.dataset.session)"
-    )
-    assert after == order
-    await row.click()
-    await ready(pg, session_id, False)
-    await expect(pg.locator(".terminalDraft textarea")).to_have_value("undo-draft")
-    await pg.click("#draftOpen")
-    await pg.fill(".terminalDraft[open] textarea", "")
-    await pg.keyboard.press("Escape")
-    await palette(pg, "fixture-a", True)
-    await ready(pg, first, False)
-    print("Rex close lease and restore with original ID and order OK")
+    print("Explicit size takeover and release OK")
 
 
 async def network(pg, path, sid):
@@ -735,7 +182,7 @@ async def network(pg, path, sid):
         await ready(pg, sid, False)
         rex = streams[-1][0]
         generation = await pg.evaluate("generation")
-        await pg.click("#draftOpen")
+        await part(pg, "draftOpen").click()
         await pg.fill(".terminalDraft textarea", "not sent")
         await pg.keyboard.press("Escape")
         for n in range(2):
@@ -788,7 +235,7 @@ async def network(pg, path, sid):
         await pg.evaluate("value=>prefs.autoFit=value", auto_fit)
         await pg.click("#unlock")
         await ready(pg, sid, False)
-        await pg.click("#draftOpen")
+        await part(pg, "draftOpen").click()
         await expect(pg.locator(".terminalDraft textarea")).to_have_value("not sent")
         await pg.keyboard.press("Escape")
         print(
@@ -830,7 +277,7 @@ read end"""
         "-c",
         script,
     )
-    row = pg.locator(f'#local button[data-session="{sid}"]')
+    row = session_button(pg, sid)
     badge = row.locator(".activity")
     await expect(row).to_be_visible()
     await pg.click("#overviewOpen")
@@ -885,7 +332,24 @@ read end"""
     )
 
 
-async def large_history(pg, path):
+async def history(pg, path):
+    await pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    await pg.keyboard.type("demo")
+    await until(
+        pg, "term.buffer.active.getLine(0).translateToString(true).includes('demo')"
+    )
+    await palette(pg, ">Export history")
+    await expect(pg.locator("#terminalPorts")).to_contain_text("No listening ports")
+    for fmt in ["text", "html", "vt"]:
+        async with pg.expect_download() as saved:
+            await pg.click("#captureActions [data-capture=" + fmt + "]")
+        data = (await (await saved.value).path()).read_bytes()
+        assert b"demo" in data
+        if fmt == "html":
+            assert b"Content-Security-Policy" in data
+    await pg.keyboard.press("Escape")
+    print("Port inspection and three history formats OK")
+
     # More than one format RPC, but within the fixture's scrollback.
     line = "中测文" * 10 + "✅"
     sid = cli(
@@ -900,7 +364,7 @@ async def large_history(pg, path):
         "import sys;print('\\n'.join(f'{i:04d}-'+sys.argv[1] for i in range(4400)));print('history-ready');input()",
         line,
     )
-    await pg.locator(f'#local button[data-session="{sid}"]').click(button="right")
+    await session_button(pg, sid).click(button="right")
     await pg.get_by_role("menuitem", name="Open read-only").click()
     await ready(pg, sid, True)
     await until(
@@ -924,64 +388,54 @@ async def large_history(pg, path):
     print("Read-only history export and clipboard with 4,400 Unicode lines OK")
 
 
-async def main():
-    with tempfile.TemporaryDirectory(prefix="rex-tools-") as folder:
-        root = Path(folder)
-        base = root / "demo & 中文"
-        (base / "folder").mkdir(parents=True)
+async def run(case, browser, root, path):
+    base = root / "demo & 中文"
+    base.mkdir()
+    if case in ("paths", "drafts"):
+        (base / "folder").mkdir()
         (base / "folder" / "it's 中文.js").write_text("42")
         (base / "hello world.txt").write_text("sample")
-        async with sandbox(root) as path, async_playwright() as p:
-            first = cli(
-                path,
-                "new",
-                "fixture-a",
-                "--cwd",
-                str(base),
-                "--shell=none",
-                "--",
-                "cat",
-            )
-            second = cli(
-                path,
-                "new",
-                "fixture-b",
-                "--cwd",
-                str(base),
-                "--shell=none",
-                "--",
-                "sh",
-                "-c",
-                "read line",
-            )
-            errors = []
-            browser = await p.chromium.launch(env=browser_env())
-            try:
-                await workspaces(browser, errors, first, second)
-                await workspace_tabs(browser, errors, first, second)
-                pg = await login(browser, errors)
-                await navigation(pg, first, second)
-                await race_paths(pg)
-                await filter_while_loading(pg, base)
-                await path_input(pg, base)
-                await attachments(pg)
-                await cancel_upload(pg)
-                await evicted_draft(pg, first, second)
-                await check_theme(pg)
-                other = await login(browser, errors, 375, "zh-CN")
+
+    def create(name, *command):
+        return cli(
+            path, "new", name, "--cwd", str(base), "--shell=none", "--", *command
+        )
+
+    first = create("fixture-a", "cat")
+    if case in ("workspaces", "tabs", "navigation", "drafts"):
+        second = create("fixture-b", "sh", "-c", "read line")
+    async with terminal_page(browser) as pg:
+        await select_session(pg, first)
+        if case == "workspaces":
+            await tab_checks.workspaces(pg, first, second)
+        elif case == "tabs":
+            await tab_checks.workspace_tabs(pg, first, second)
+        elif case == "navigation":
+            await tab_checks.navigation(pg, first, second)
+        elif case == "drafts":
+            await draft_checks.drafts(pg, first, second)
+            async with terminal_page(browser, 375, "zh-CN") as other:
+                await select_session(other, first)
+                await draft_checks.narrow_draft(other)
+        elif case == "paths":
+            await draft_checks.paths(pg, base)
+        elif case == "theme":
+            await check_theme(pg)
+            async with terminal_page(browser, 375, "zh-CN") as other:
                 await inspect(pg, other, first)
-                await narrow_draft(other)
-                await other.close()
-                shell = await split(pg, path, first, base)
-                await undo_session(pg, shell, first)
-                await network(pg, path, first)
-                await activity(pg, path, base)
-                await ports(pg, path, base)
-                await large_history(pg, path)
-                assert not errors, errors
-            finally:
-                await browser.close()
+        elif case == "sessions":
+            await tab_checks.sessions(pg, path, first, base)
+        elif case == "reconnect":
+            await network(pg, path, first)
+        elif case == "notifications":
+            await activity(pg, path, base)
+        elif case == "ports":
+            await ports(pg, path, base)
+        elif case == "history":
+            await history(pg, path)
+        else:
+            raise ValueError(case)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(run_scenarios(scenarios(TOOLS).cases, run))

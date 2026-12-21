@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 import server
 from machines import Machines
 from probe import cli
-from tests.https_live_test import browser_env
+from tests.ui import browser_env
 
 
 @asynccontextmanager
@@ -88,6 +88,22 @@ async def sandbox(root):
             yield sock
 
 
+async def run_scenarios(cases, run, engine="chromium"):
+    """Reuse the browser process, giving each scenario a private server and files."""
+    async with (
+        async_playwright() as p,
+        await getattr(p, engine).launch(
+            env=browser_env() if engine == "chromium" else None
+        ) as browser,
+    ):
+        for case in cases:
+            print(f"Checking {case}", flush=True)
+            with tempfile.TemporaryDirectory(prefix="rex-ui-") as directory:
+                root = Path(directory)
+                async with sandbox(root) as sock:
+                    await run(case, browser, root, sock)
+
+
 @asynccontextmanager
 async def display_workspace():
     """Use a single private C host if requested, or the legacy dual-host setup."""
@@ -112,7 +128,9 @@ async def display_workspace():
 
 
 async def main():
-    from tests import mobile_e2e, workspace_e2e
+    from tests.local_checks import DESKTOP, MOBILE, PAIR, scenarios
+
+    cases = scenarios(PAIR).cases
 
     with tempfile.TemporaryDirectory(prefix="rex-pair-") as folder:
         root = Path(folder)
@@ -143,25 +161,19 @@ async def main():
             )
             browser = await p.chromium.launch(env=browser_env())
             try:
-                sid = cli(remote, "new", "mobile", "--shell=none", "--", "cat")
-                async with workspace(registry) as url:
-                    await workspace_e2e.test(browser, url, sockets)
-                reported = cli(
-                    local,
-                    "new",
-                    "status",
-                    "--shell=none",
-                    "--",
-                    "sh",
-                    "-c",
-                    r"printf '\033]7501;state=blocked:kind=permission:app=fixture:progress=37\033\\'; exec cat",
-                )
-                async with workspace(registry) as url:
-                    with patch.object(mobile_e2e, "url", url):
-                        pg = await mobile_e2e.open_test(browser, sid)
-                        await mobile_e2e.check(pg)
-                        await mobile_e2e.dashboard(browser, pg, sid, reported)
-                        await pg.close()
+                desktop = [case for case in cases if case in DESKTOP]
+                if desktop:
+                    from tests import workspace_e2e
+
+                    cli(remote, "new", "existing", "--shell=none", "--", "cat")
+                    async with workspace(registry) as url:
+                        await workspace_e2e.test(browser, url, sockets, desktop)
+                mobile = [case for case in cases if case in MOBILE]
+                if mobile:
+                    from tests import mobile_e2e
+
+                    async with workspace(registry):
+                        await mobile_e2e.test(browser, sockets, mobile)
             finally:
                 await browser.close()
 

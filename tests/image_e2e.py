@@ -9,8 +9,8 @@ from PIL import Image
 
 import server
 from probe import cli
-from tests.e2e import until
 from tests.isolated import display_workspace
+from tests.ui import until
 
 # Draw a known pixel fixture. Split both the APC introducer and the payload.
 PROGRAM = r"""

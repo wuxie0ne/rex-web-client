@@ -1,5 +1,6 @@
-"""Run browser and PTY checks serially without using configured Rex endpoints."""
+"""Run selected checks without using configured Rex endpoints."""
 
+import argparse
 import asyncio
 import shutil
 import sys
@@ -7,31 +8,78 @@ import tempfile
 from contextlib import nullcontext
 from pathlib import Path
 
-from tests.https_live_test import browser_env
-from tests.isolated import daemon
-
-# The first group uses Playwright routes, offline registries or its own daemons.
-STANDALONE = (
-    "terminal_input_e2e",
-    "appearance_e2e",
-    "file_e2e",
-    "password_e2e",
-    "tools_e2e",
-    "arrange_e2e",
-    "isolated",
+# These modules own their fixtures. Only the listed cases may be forwarded
+# to them. In particular, "mobile" must never start the live mobile runner.
+TOOLS = (
+    "workspaces",
+    "tabs",
+    "navigation",
+    "paths",
+    "drafts",
+    "theme",
+    "sessions",
+    "reconnect",
+    "notifications",
+    "ports",
+    "history",
 )
-INTEGRATION = (
-    "activity_e2e",
-    "native_files_probe",
-    "https_e2e",
-    "display_e2e",
-    "image_e2e",
-    "motion_e2e",
-    "rendering_e2e",
-)
+ARRANGE = ("drag", "keyboard", "transfer", "move", "overflow", "blocks", "phone-layout")
+DESKTOP = ("cursor", "clipboard", "dock", "restore")
+MOBILE = ("keys", "overview", "reply", "resize")
+PAIR = (*DESKTOP, *MOBILE)
+CASES = {"tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated": PAIR}
+STANDALONE = {
+    "input": "terminal_input_e2e",
+    "appearance": "appearance_e2e",
+    "files": "file_e2e",
+    "password": "password_e2e",
+}
+# These modules require a private socket supplied by this runner.
+INTEGRATION = {
+    "activity": "activity_e2e",
+    "native-files": "native_files_probe",
+    "https": "https_e2e",
+    "display": "display_e2e",
+    "image": "image_e2e",
+    "motion": "motion_e2e",
+    "rendering": "rendering_e2e",
+    "tui": "tui_e2e",
+}
+GROUPS = {
+    "tools": TOOLS,
+    "arrange": ARRANGE,
+    "desktop": DESKTOP,
+    "mobile": (*MOBILE, "phone-layout"),
+}
 
 
-async def check(name, root):
+def scenarios(names, parser=None):
+    """Keep the existing direct module commands running every case by default."""
+    parser = parser or argparse.ArgumentParser()
+    parser.add_argument("cases", nargs="*", choices=names)
+    args = parser.parse_args()
+    args.cases = args.cases or names
+    return args
+
+
+def plan(names):
+    selected = {case for name in names for case in GROUPS.get(name, (name,))}
+    for name, module in STANDALONE.items():
+        if name in selected:
+            yield module, ()
+    for module, cases in CASES.items():
+        subset = tuple(case for case in cases if case in selected)
+        if subset:
+            yield module, subset
+    for name, module in INTEGRATION.items():
+        if name in selected:
+            yield module, ()
+
+
+async def check(name, root, cases=()):
+    from tests.isolated import daemon
+    from tests.ui import browser_env
+
     env = browser_env()
     for key in (
         "REX_TEST_SSH",
@@ -43,12 +91,16 @@ async def check(name, root):
     ):
         env.pop(key, None)
     env["REX_WEB_STATE_DIR"] = str(root / "web")
-    print(f"\nRunning tests.{name}", flush=True)
-    fixture = nullcontext(root / "offline.sock") if name in STANDALONE else daemon(root)
+    print(f"\nRunning tests.{name}", *cases, flush=True)
+    fixture = (
+        daemon(root)
+        if name in INTEGRATION.values()
+        else nullcontext(root / "offline.sock")
+    )
     async with fixture as sock:
         env["REX_TEST_SOCKET"] = str(sock)
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-u", "-m", "tests." + name, env=env
+            sys.executable, "-u", "-m", "tests." + name, *cases, env=env
         )
         try:
             status = await proc.wait()
@@ -61,18 +113,38 @@ async def check(name, root):
 
 
 async def main():
-    modules = [*STANDALONE, *INTEGRATION]
-    if shutil.which("vi") and shutil.which("tmux"):
-        modules.append("tui_e2e")
-    else:
+    parser = argparse.ArgumentParser(description=__doc__)
+    names = [
+        *STANDALONE,
+        *(case for cases in CASES.values() for case in cases),
+        *INTEGRATION,
+    ]
+    parser.add_argument("--only", nargs="*", choices=[*names, *GROUPS], metavar="CHECK")
+    only = parser.parse_args().only
+    if only == []:
+        print("Run one or more checks with 'mise run check tabs reply'.")
+        print("Each group name also runs all checks on its line.\n")
+        for group, cases in GROUPS.items():
+            print(f"{group:10} {' '.join(cases)}")
+        print(f"\nOther checks    {' '.join(STANDALONE)} {' '.join(INTEGRATION)}")
+        return
+    selected = only or names
+    if "tui" in selected and not (shutil.which("vi") and shutil.which("tmux")):
+        if only:
+            parser.error("tui requires vi and tmux")
+        selected.remove("tui")
         print(
             "Skipping optional Vim and tmux checks. Both vi and tmux are required.",
             flush=True,
         )
+    modules = list(plan(selected))
     with tempfile.TemporaryDirectory(prefix="rex-check-") as tmp:
-        for name in modules:
-            await check(name, Path(tmp) / name)
-    print(f"\n{len(modules)} local browser and protocol checks passed.")
+        for name, cases in modules:
+            await check(name, Path(tmp) / name, cases)
+    if only:
+        print("\nPassed", *dict.fromkeys(only))
+    else:
+        print(f"\n{len(modules)} local browser and protocol checks passed.")
 
 
 if __name__ == "__main__":

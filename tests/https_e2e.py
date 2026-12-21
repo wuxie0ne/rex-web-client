@@ -24,8 +24,8 @@ import server
 from doctor import check
 from machines import Machines
 from probe import cli
-from tests.e2e import pane_action, pause_uploads, until
 from tests.native_files_probe import fixture
+from tests.ui import draft, pane_action, part, pause_uploads, phone_back, until
 
 
 class TestResolver(aiohttp.abc.AbstractResolver):
@@ -136,7 +136,7 @@ async def pane_transfer(pg, root, native=True):
     await until(pg, "paused.length===3")
     await expect(pg.locator("#filesButton")).to_have_attribute("data-tasks", "4")
     await expect(pg.locator("#route")).to_be_visible()
-    await pg.click("#paneMenu")
+    await part(pg, "paneMenu").click()
     await expect(
         pg.get_by_role("menuitem", name="Download from working directory")
     ).to_be_enabled()
@@ -208,8 +208,8 @@ async def native_attachment(pg, host):
 
     await pg.click("#unlock")
     await expect(pg.locator("#access")).to_have_text("Disable input")
-    await pg.click("#draftOpen")
-    dialog = pg.locator(".terminalDraft[open]")
+    await part(pg, "draftOpen").click()
+    dialog = draft(pg)
     await dialog.locator("textarea").fill("")
     pg.on("websocket", monitor)
     try:
@@ -342,7 +342,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             await expect(pg.locator("#inputGuard")).to_be_visible()
             await pg.click("#unlock")
             await expect(pg.locator("#access")).to_have_text("Disable input")
-            await pg.click("#draftOpen")
+            await part(pg, "draftOpen").click()
             await pg.fill(".terminalDraft textarea", "expires-unsent")
             await pg.keyboard.press("Escape")
             server.sessions.clear()
@@ -447,12 +447,12 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 assert await download() == data
                 await pg.click("#filesClose")
                 await pg.set_viewport_size({"width": 390, "height": 844})
-                await pg.click("#paneMenu")
+                await part(pg, "paneMenu").click()
                 await expect(
                     pg.get_by_role("menuitem", name="Download from working directory")
                 ).to_have_count(0)
                 await pg.keyboard.press("Escape")
-                await pg.click("article.focused .phoneBack")
+                await phone_back(pg).click()
                 await pg.click("#filesButton")
                 await expect(pg.locator("#nativeUpload")).to_be_visible()
                 await expect(pg.locator("#fileTree")).to_be_hidden()

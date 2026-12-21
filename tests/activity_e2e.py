@@ -18,7 +18,7 @@ from activity import WATCHERS
 from machines import Machines
 from probe import cli
 from rexapi import TERM, Rex, attach
-from tests.https_live_test import browser_env
+from tests.ui import browser_env
 
 
 async def session_sidebar(pages, path, other):

@@ -16,21 +16,20 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `static/commands.js`, `paths.js`, `terminal-tools.js`, `overview.js` | Quick switch, remote paths, terminal details and activity |
 | `static/terminal.js`, `history.js` | Native draft and input, search, scrollback and touch navigation |
 | `static/files.js`, `transfers.js`, `editor.js` | File browser, transfer queue and editor entry point |
-| `tests/` | Unit tests, browser checks and integration probes |
+| `tests/test_*.py`, `tests/web_client.py` | Python unit tests and an authenticated HTTP client fixture |
+| `tests/local_checks.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable Rex fixtures |
+| `tests/*_e2e.py`, `tests/tab_checks.py`, `tests/draft_checks.py` | Browser scenarios and integration checks |
 | `deploy/` | Example systemd user services |
 | `docs/` | [Architecture](docs/architecture.md), [protocol notes](docs/protocol.md) and [test results](docs/results.md) |
 
 ## Before submitting a change
 
-```sh
-mise run build
-mise exec -- ruff check .
-mise run test
-git diff --check
-```
+Run `git diff --check` and choose the [local checks](docs/testing.md#local-checks) for the behavior you changed.
 
-For a full local run with disposable Rex daemons and Chromium, use `mise run check-local`. It includes the build, Ruff and unit checks above. See [local checks](docs/testing.md#local-checks) for the prerequisites.
+- For Python, run Ruff on the touched files and select a test module or method, for example `mise run test tests.test_sessions`.
+- For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Rebuild with `mise run build` when the editor source or its dependencies change.
+- For broad integration or release checks, `mise run check-local` already includes the build, Ruff, all unit tests and the local browser and protocol suites.
 
-Write documentation in English. For UI changes, keep the English and Simplified Chinese strings in sync and check both narrow and desktop layouts. For terminal changes, test the first screen, input, read-only reconnection and isolation between sessions. Choose the relevant checks from the [testing guide](docs/testing.md). Send input only to disposable test sessions and clean them up afterwards.
+Write documentation in English. Keep English and Simplified Chinese UI strings in sync. Check the affected desktop and phone interactions. For changes to terminal input or reconnection, cover input ownership, read-only recovery and isolation between sessions. Send input only to disposable test sessions and clean them up afterwards.
 
 When reporting a problem, include the browser, Rex version, API revision, connection method and shortest steps to reproduce it. Replace hostnames, private addresses, usernames and terminal output with examples. Keep personal configuration, keys, login codes, cookies and state files out of reports and commits.

@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright, expect
 import server
 from machines import Forward, Machines
 from probe import cli
-from tests.e2e import until
+from tests.ui import phone_back, until
 
 ALIAS = os.environ.get("REX_TEST_SSH") or server.config.get("legacy_tunnel")
 
@@ -146,7 +146,7 @@ async def run(browser, state, sid):
                 mobile,
                 "term && term.buffer.active.getLine(0).translateToString(true)==='xz'",
             )
-            await mobile.click("article.focused .phoneBack")
+            await phone_back(mobile).click()
             await mobile.click("#machineOpen")
             await expect(mobile.locator("#machineNotice")).to_be_empty()
             await mcard.scroll_into_view_if_needed()
