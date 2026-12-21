@@ -17,7 +17,16 @@
     const folder = cwd.split("/").filter(Boolean).at(-1) || cwd;
     const name = clean(item.program);
     const app = /^(ba|da|z|fi|k)?sh$/.test(name) && folder ? "" : name;
-    return { ...item, cwd, work: [folder, app].filter(Boolean).join(" · ") };
+    const title = clean(item.harness_title);
+    const suffix = " | " + folder;
+    const conversation =
+      folder && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+    return {
+      ...item,
+      cwd,
+      conversation,
+      work: [folder, app].filter(Boolean).join(" · "),
+    };
   }
   window.workInfo = (target) => {
     const item = cache.get(target.host)?.get(target.block_id);
@@ -30,12 +39,16 @@
       const records = item?.records || [];
       const btn = el.querySelector("button[data-session]");
       const { label, detail } = btn.dataset;
-      btn.querySelector("b").textContent = item?.work || label;
+      btn.querySelector("b").textContent =
+        item?.conversation || item?.work || label;
       btn.querySelector("small").textContent = item?.work
-        ? [label, btn.dataset.window].filter(Boolean).join(" / ")
+        ? [item.conversation && item.work, label, btn.dataset.window]
+            .filter(Boolean)
+            .join(" / ")
         : detail;
       btn.dataset.cwd = item?.cwd || "";
       btn.title = [
+        item?.conversation,
         item?.cwd,
         item?.program,
         label,
@@ -211,6 +224,10 @@
     feed.ws?.close();
   }
 
+  window.refreshSessionOrder = (host) => {
+    if (!feeds.get(host)?.data) list(host);
+  };
+
   function paintTree(host, feed) {
     if (feeds.get(host) !== feed || !feed.data) return;
     const signature = JSON.stringify([machine(host).label, feed.data.tree]);
@@ -218,7 +235,7 @@
     if (signature === feed.tree && box.querySelector("h3 .online")) return;
     clearTimeout(feed.defer);
     if (
-      box.querySelector(".rowRename, .confirmation") ||
+      box.querySelector(".rowRename, .confirmation, .dragging") ||
       !$("#contextActions").hidden
     ) {
       feed.defer = setTimeout(() => paintTree(host, feed), 300);

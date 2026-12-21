@@ -48,11 +48,25 @@ async def change(r, data):
         }
     sid = data.get("session_id")
     if (
-        action not in ("rename", "destroy")
+        action not in ("rename", "destroy", "move")
         or not isinstance(sid, str)
         or not SID.fullmatch(sid)
     ):
         raise web.HTTPBadRequest()
+    if action == "move":
+        before = data.get("before_session_id")
+        if "before_session_id" not in data or (
+            before is not None
+            and (
+                not isinstance(before, str)
+                or not SID.fullmatch(before)
+                or before == sid
+            )
+        ):
+            raise web.HTTPBadRequest()
+        await r.call("session.attach", session_id=sid)
+        await r.call("session.move", session_id=sid, before_session_id=before)
+        return {"session_id": sid}
     await r.call("session.attach", session_id=sid)
     rows = (await r.call("session.list")).get("sessions", [])
     row = next((item for item in rows if item["session_id"] == sid), None)

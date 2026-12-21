@@ -160,6 +160,7 @@ class Rex:
             "session.view",
             TERM + ".process",
             TERM + ".program_status",
+            TERM + ".title",
         }
         async with self.queries if independent else self.lock, asyncio.timeout(10):
             self.num += 1

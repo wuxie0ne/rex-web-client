@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from aiohttp import web
 
@@ -24,12 +25,18 @@ STRUCTURE = {
     "event_dropped",
 }
 ACTIVITY = {
+    "title_changed",
     "process_changed",
     "pwd_changed",
     "program_status_changed",
     "program_status_removed",
     "child_exited",
 }
+
+
+def stable_title(value):
+    # A spinning braille prefix can change many times per second in Codex.
+    return re.sub(r"^[\u2800-\u28ff]\s*", "", (value or "").strip())[:256]
 
 
 class Watch:
@@ -39,6 +46,7 @@ class Watch:
         self.changed = asyncio.Event()
         self.full = True
         self.dirty = set()
+        self.titles = {}
 
     def invalidate(self, event):
         if event.get("type") == "session_event":
@@ -46,6 +54,7 @@ class Watch:
         kind = event.get("type")
         if kind in STRUCTURE:
             self.full = True
+            self.titles.clear()
         elif kind == "block_event":
             data = event.get("payload", {})
             if (
@@ -53,7 +62,14 @@ class Watch:
                 or data.get("name") not in ACTIVITY
             ):
                 return
-            if len(self.dirty) < 1024 and data.get("block_id"):
+            bid = data.get("block_id")
+            if bid and data["name"] == "title_changed":
+                info = data.get("payload") or {}
+                key = (info.get("owner"), stable_title(info.get("title")))
+                if self.titles.get(bid) == key:
+                    return
+                self.titles[bid] = key
+            if len(self.dirty) < 1024 and bid:
                 self.dirty.add(data["block_id"])
             else:
                 self.full = True

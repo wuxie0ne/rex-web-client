@@ -47,6 +47,27 @@ class Activity(unittest.IsolatedAsyncioTestCase):
         watch.publish("fresh")
         self.assertEqual(q.get_nowait(), "fresh")
 
+    def test_ignore_title_animation(self):
+        watch = activity.Watch()
+        for title, changed in [
+            ("⠋ Task", True),
+            ("⠙ Task", False),
+            ("New task", True),
+            ("", True),
+        ]:
+            watch.changed.clear()
+            watch.invalidate(
+                {
+                    "type": "block_event",
+                    "payload": {
+                        "block_id": "a",
+                        "name": "title_changed",
+                        "payload": {"title": title},
+                    },
+                }
+            )
+            self.assertEqual(watch.changed.is_set(), changed)
+
     async def test_dirty_pane_only(self):
         tree = [
             {

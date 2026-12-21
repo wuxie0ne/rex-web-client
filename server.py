@@ -236,7 +236,33 @@ async def tree(request):
         raise web.HTTPServiceUnavailable()
 
 
-async def work_context(r, ref, *, abbreviate=True):
+HARNESSES = {"codex", "pi", "agy", "claude", "gemini", "opencode", "aider"}
+
+
+async def harness_title(r, ref, foreground, program, records):
+    # Match the foreground process, never another conversation in the same cwd.
+    reported = next(
+        (
+            i["title"]
+            for i in records
+            if i.get("title")
+            and (i.get("effective_app") or i.get("app") or "").lower() == program
+        ),
+        "",
+    )
+    try:
+        info = await r.call(TERM + ".title", **ref, args={})
+    except RuntimeError:
+        info = {}
+    owner = info.get("owner")
+    if not owner or all(owner.get(k) == foreground.get(k) for k in ("pid", "name")):
+        title = activity.stable_title(info.get("title"))
+        if title and title.lower() != program:
+            return title
+    return activity.stable_title(reported)
+
+
+async def work_context(r, ref, *, abbreviate=True, records=None):
     # Keep argv, user IDs and ancestry off the browser API.
     try:
         process = await r.call(TERM + ".process", **ref, args={})
@@ -251,7 +277,17 @@ async def work_context(r, ref, *, abbreviate=True):
             cwd = "~" + cwd[len(home) :]
     else:
         cwd = ""
-    return {"cwd": cwd, "program": foreground.get("name") or child.get("name") or ""}
+    program = foreground.get("name") or child.get("name") or ""
+    if program == "node":
+        tool = (foreground.get("argv0") or "").split("/")[-1]
+        if tool in HARNESSES:
+            program = tool
+    result = {"cwd": cwd, "program": program}
+    if records is not None and foreground and program.lower() in HARNESSES:
+        result["harness_title"] = await harness_title(
+            r, ref, foreground, program.lower(), records
+        )
+    return result
 
 
 async def cwd(request):
@@ -317,13 +353,14 @@ async def snapshot(r, version, previous=None, dirty=None, scope="all"):
         ref = {"session_id": session["session_id"], "block_id": b["block_id"]}
         # Parallelize across panes. Pipelining both reads on a lone
         # pane increased latency on the measured SSH tunnel.
+        records = await program_status(r, ref)
         return {
             **ref,
             "session": session["label"],
             "window": b["window"],
             "block": b["label"],
-            "records": await program_status(r, ref),
-            **await work_context(r, ref),
+            "records": records,
+            **await work_context(r, ref, records=records),
         }
 
     async for row in parallel_reads(panes, describe):

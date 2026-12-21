@@ -3,6 +3,7 @@
 import asyncio
 import os
 import secrets
+import shutil
 import tempfile
 import time
 from contextlib import redirect_stdout
@@ -17,6 +18,77 @@ from activity import WATCHERS
 from machines import Machines
 from probe import cli
 from rexapi import TERM, Rex, attach
+from tests.https_live_test import browser_env
+
+
+async def session_sidebar(pages, path, other):
+    # A disposable foreground process sets the same OSC title as Codex.
+    with tempfile.TemporaryDirectory() as tmp:
+        tool = shutil.copy("/bin/sh", Path(tmp) / "codex")
+        sid = cli(
+            path,
+            "new",
+            "order-" + secrets.token_hex(5),
+            "--shell=none",
+            "--",
+            tool,
+            "-c",
+            r"printf '\033]0;⠏ Fix session order\007'; read line; "
+            r"printf '\033]0;⠋ Review changes\007'; read line; exec cat",
+        )
+        try:
+            desktop, mobile = pages
+            row = f'#local button[data-session="{sid}"]'
+            peer = f'#local button[data-session="{other}"]'
+            for pg in pages:
+                await expect(pg.locator(row + " b")).to_have_text("Fix session order")
+                await expect(pg.locator(row + " small")).to_contain_text("order-")
+            async with Rex(path) as r:
+                ref = await attach(r, sid)
+                await r.call(TERM + ".write", **ref, args={"data": "next\n"})
+                await expect(desktop.locator(row + " b")).to_have_text("Review changes")
+                await desktop.fill("#search", "Review changes")
+                await expect(desktop.locator(row)).to_be_visible()
+                await expect(desktop.locator(peer)).to_be_hidden()
+                await desktop.fill("#search", "")
+                order = f"{row}, {peer}"
+                first, second = await desktop.locator(order).evaluate_all(
+                    "els => els.map(el => el.dataset.session)"
+                )
+                a, b = (row, peer) if first == sid else (peer, row)
+                await desktop.locator(b).drag_to(
+                    desktop.locator(a), target_position={"x": 30, "y": 4}
+                )
+                for pg in pages:
+                    await expect(pg.locator(order).first).to_have_attribute(
+                        "data-session", second
+                    )
+                await mobile.reload()
+                await expect(mobile.locator(order)).to_have_count(2)
+                await expect(mobile.locator(order).first).to_have_attribute(
+                    "data-session", second
+                )
+                await mobile.locator(b).locator("..").locator(".more").click()
+                await mobile.get_by_role("menuitem", name="Move down").click()
+                for pg in pages:
+                    await expect(pg.locator(order).first).to_have_attribute(
+                        "data-session", first
+                    )
+                await desktop.evaluate('document.body.dataset.placement = "top"')
+                await desktop.locator(b).drag_to(
+                    desktop.locator(a), target_position={"x": 6, "y": 20}
+                )
+                await expect(mobile.locator(order).first).to_have_attribute(
+                    "data-session", second
+                )
+                await desktop.evaluate('document.body.dataset.placement = "left"')
+                await r.call(TERM + ".write", **ref, args={"data": "end\n"})
+                await expect(desktop.locator(row + " b")).not_to_have_text(
+                    "Review changes"
+                )
+            print("Live harness titles, search, drag ordering and mobile move OK")
+        finally:
+            cli(path, "kill", sid)
 
 
 async def run(browser, app, path):
@@ -28,7 +100,7 @@ async def run(browser, app, path):
             "request",
             lambda req: (
                 fallback.append(req.url)
-                if req.url.endswith(("/sessions", "/overview"))
+                if req.method == "GET" and req.url.endswith(("/sessions", "/overview"))
                 else None
             ),
         )
@@ -59,6 +131,7 @@ async def run(browser, app, path):
             "External creation visible in both browsers (ms)",
             round((time.monotonic() - started) * 1000),
         )
+        await session_sidebar(pages, path, sid)
         await pages[0].click("#overviewOpen")
         async with Rex(path) as r:
             ref = await attach(r, sid)
@@ -123,7 +196,7 @@ async def main():
             await app.start_server()
         try:
             async with async_playwright() as p:
-                browser = await p.chromium.launch()
+                browser = await p.chromium.launch(env=browser_env())
                 with patch.multiple(
                     server,
                     origin=str(app.make_url("/")).rstrip("/"),

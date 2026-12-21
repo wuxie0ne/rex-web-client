@@ -110,8 +110,132 @@ async function changeSession(host, session, label, destroy = false) {
   }
   updateActivity();
 }
+// Rex orders sessions, even when several visible rows belong to one session.
+function sessionOrder(section) {
+  return [
+    ...new Set(
+      Array.from(
+        section.querySelectorAll("[data-session-id]"),
+        (row) => row.dataset.sessionId,
+      ),
+    ),
+  ];
+}
+async function moveSession(section, id, before) {
+  if (section.hasAttribute("aria-busy") || !section.isConnected) return;
+  section.setAttribute("aria-busy", "true");
+  try {
+    await sessionRequest(section.id, {
+      action: "move",
+      session_id: id,
+      before_session_id: before ?? null,
+    });
+    // The shared event feed publishes the new order to all clients.
+    window.refreshSessionOrder(section.id);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    section.removeAttribute("aria-busy");
+  }
+}
+function orderActions(row) {
+  const section = row.parentElement;
+  const ids = sessionOrder(section);
+  const id = row.dataset.sessionId;
+  const i = ids.indexOf(id);
+  if (ids.length < 2) return [];
+  return [
+    [tr("移到顶部"), "up", i > 0 && (() => moveSession(section, id, ids[0]))],
+    [tr("上移"), "up", i > 0 && (() => moveSession(section, id, ids[i - 1]))],
+    [
+      tr("下移"),
+      "down",
+      i < ids.length - 1 && (() => moveSession(section, id, ids[i + 2])),
+    ],
+    null,
+  ];
+}
+
+let sessionDrag;
+function clearDrop() {
+  if (!sessionDrag?.marker) return;
+  delete sessionDrag.marker.dataset.drop;
+  sessionDrag.marker = null;
+}
+function bindSessionDrag(row) {
+  const section = row.parentElement;
+  const button = row.querySelector("button");
+  button.draggable = true;
+  button.ondragstart = (e) => {
+    if (section.hasAttribute("aria-busy")) return e.preventDefault();
+    const id = row.dataset.sessionId;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-rex-session", id);
+    sessionDrag = { section, id, ids: sessionOrder(section) };
+    row.classList.add("dragging");
+  };
+  button.ondragend = () => {
+    clearDrop();
+    row.classList.remove("dragging");
+    sessionDrag = null;
+  };
+  row.ondragover = (e) => {
+    const drag = sessionDrag;
+    const id = row.dataset.sessionId;
+    if (!drag || drag.section !== section || drag.id === id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const horizontal =
+      getComputedStyle(section).display === "flex" &&
+      getComputedStyle(section).flexDirection === "row";
+    const rect = row.getBoundingClientRect();
+    const offset = horizontal
+      ? e.clientX - rect.left - rect.width / 2
+      : e.clientY - rect.top - rect.height / 2;
+    // A drop near the center should swap adjacent sessions in either direction.
+    const after =
+      Math.abs(offset) < 3
+        ? drag.ids.indexOf(id) > drag.ids.indexOf(drag.id)
+        : offset > 0;
+    const group = [...section.querySelectorAll("[data-session-id]")].filter(
+      (el) => el.dataset.sessionId === id && !el.hidden,
+    );
+    clearDrop();
+    drag.marker = after ? group.at(-1) : group[0];
+    drag.marker.dataset.drop = horizontal
+      ? after
+        ? "right"
+        : "left"
+      : after
+        ? "bottom"
+        : "top";
+    drag.before = after ? drag.ids[drag.ids.indexOf(id) + 1] : id;
+  };
+  row.ondragleave = (e) => {
+    if (!row.contains(e.relatedTarget)) clearDrop();
+  };
+  row.ondrop = (e) => {
+    const drag = sessionDrag;
+    if (
+      !drag ||
+      drag.section !== section ||
+      !drag.marker ||
+      drag.id === row.dataset.sessionId
+    )
+      return;
+    e.preventDefault();
+    clearDrop();
+    if (
+      drag.before !== drag.id &&
+      drag.before !== drag.ids[drag.ids.indexOf(drag.id) + 1]
+    )
+      moveSession(section, drag.id, drag.before);
+  };
+}
+
 function sessionMenu(row, trigger, host, session, actions = () => [], target) {
   row.dataset.sessionId = session.session_id;
+  bindSessionDrag(row);
   row.applyLabel = (label) => {
     session.label = label;
     if (target) {
@@ -126,6 +250,7 @@ function sessionMenu(row, trigger, host, session, actions = () => [], target) {
     row,
     () => [
       ...actions(),
+      ...orderActions(row),
       [
         tr("重命名"),
         "pencil",

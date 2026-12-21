@@ -9,7 +9,8 @@ Click a session to open its pane and enable input. To watch without typing, righ
 Each connection starts read-only. Only the host, session and block you choose receive the input request. A blue border, lock and **Enable input** button mark read-only panes. If you type or paste while locked, enable input and try again. **Refreshing or reconnecting restores read-only mode and never replays input.**
 
 - **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the local one. Rex assigns the name.
-- **Find** a session by name or working directory. The first line shows the directory and foreground program, such as `src · vim`. Shells show just the folder. The second line keeps the Rex name. Hover for the path. Missing process data falls back to the session name.
+- **Reorder sessions** by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. Rex stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
+- **Find** a session by its Rex name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and Rex name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
 - **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
 - **Close view** disconnects the view and leaves the session running. **Delete session** asks you to check the host and name, then terminates every window and program in the session.
 

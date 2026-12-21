@@ -1,5 +1,8 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  移到顶部: "Move to top",
+  上移: "Move up",
+  下移: "Move down",
   回滚行数: "Scrollback lines",
   回到最新输出: "Jump to latest output",
   搜索终端: "Find in terminal",

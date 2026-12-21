@@ -31,6 +31,49 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         r.call.side_effect = RuntimeError("unsupported")
         self.assertEqual(await work_context(r, {}), {})
 
+    async def test_move_session(self):
+        r = AsyncMock()
+        move = {"action": "move", "session_id": SID}
+        for payload in [
+            move,
+            *[dict(move, before_session_id=x) for x in (SID, 1, "session:abc")],
+        ]:
+            with self.assertRaises(web.HTTPBadRequest):
+                await change(r, payload)
+        r.call.assert_not_called()
+        for before in [SID[:-1] + "2", None]:
+            await change(r, dict(move, before_session_id=before))
+            self.assertEqual(r.call.await_args_list[-2].args, ("session.attach",))
+            r.call.assert_awaited_with(
+                "session.move", session_id=SID, before_session_id=before
+            )
+
+    async def test_harness_title(self):
+        from server import work_context
+
+        r = AsyncMock()
+        process = {"foreground": {"name": "node", "argv0": "/bin/pi", "pid": 12}}
+        records = [
+            {"app": "other", "title": "wrong"},
+            {"app": "pi", "title": "Reported"},
+        ]
+        for info, expected in [
+            (
+                {"owner": {"name": "node", "pid": 12}, "title": "⠋ Current task"},
+                "Current task",
+            ),
+            ({"owner": {"name": "node", "pid": 13}, "title": "Stale"}, "Reported"),
+            ({"owner": {"name": "fish", "pid": 12}, "title": "Stale"}, "Reported"),
+            (RuntimeError("unsupported"), "Reported"),
+        ]:
+            r.call.side_effect = [process, info]
+            result = await work_context(r, {}, records=records)
+            self.assertEqual(
+                result, {"program": "pi", "cwd": "", "harness_title": expected}
+            )
+        r.call.side_effect = [{"foreground": {"name": "fish"}}]
+        self.assertNotIn("harness_title", await work_context(r, {}, records=records))
+
     async def test_create_fixed_shell(self):
         r = AsyncMock()
         r.call.return_value = {

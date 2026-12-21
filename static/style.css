@@ -348,6 +348,24 @@ section .ended {
   padding-right: 3px;
   margin: 2px 0;
 }
+#hosts [data-session-id] > button:first-child {
+  cursor: grab;
+}
+#hosts .dragging {
+  opacity: 0.45;
+}
+#hosts [data-drop="top"] {
+  box-shadow: inset 0 2px var(--accent);
+}
+#hosts [data-drop="bottom"] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+#hosts [data-drop="left"] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+#hosts [data-drop="right"] {
+  box-shadow: inset -2px 0 var(--accent);
+}
 .paneRow:hover {
   background: var(--hover);
 }
