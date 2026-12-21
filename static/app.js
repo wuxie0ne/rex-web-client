@@ -30,6 +30,10 @@ logout.onclick = async () => {
     if (!res.ok && res.status !== 401) throw Error();
     window.rexSigningOut = true;
     login();
+    // The next document owns sign-in. Don't accept credentials here while
+    // reload is still waiting on the network.
+    form.querySelector("input").disabled = true;
+    form.querySelector("button").disabled = true;
     localStorage.rexLogout = String(Date.now());
     location.reload();
   } catch {

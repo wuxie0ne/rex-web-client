@@ -87,7 +87,13 @@ async def exercise(browser, root):
         )
         for field in ("currentPassword", "newPassword", "confirmPassword"):
             await expect(pg.locator("#" + field)).to_have_value("")
-        await pg.click("#logout")
+        await pg.evaluate("""addEventListener("beforeunload", () => {
+            const input = document.querySelector("#login input");
+            sessionStorage.earlySignIn = String(!input.disabled && !!input.offsetWidth);
+        }, {once: true})""")
+        async with pg.expect_navigation(wait_until="domcontentloaded"):
+            await pg.click("#logout")
+        assert await pg.evaluate("sessionStorage.earlySignIn") == "false"
         await pg.fill("#login input", first)
         await pg.click("#login button")
         await expect(pg.locator("#login p")).to_have_text(

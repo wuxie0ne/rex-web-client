@@ -49,6 +49,10 @@ The service user can generate a one-time login code valid for five minutes. Rest
 
 To use another device, configure an authenticated private HTTPS endpoint that proxies to the local loopback port. Preserve `Host` and `Origin` and allow WebSocket upgrades. Set `origin` to the exact URL the browser uses, including the scheme and any nonstandard port. Restart Rex Web.
 
+For example, a proxy can serve `https://work.example.com:8443/` from `http://127.0.0.1:17832`. Set `origin` to `https://work.example.com:8443` and keep `port` at `17832`. A **403 on the home page** usually means the incoming `Host` differs from the configured browser address. Check the public port, the proxy's host header and the working directory of the running server. After a change, restart Rex Web and open the public URL. Direct requests using the loopback address will now fail the host check.
+
+When two trusted instances share a hostname, use distinct public ports, loopback ports and state directories. Rex Web includes the explicit public port in the login cookie name so signing in or out of one instance leaves the other session intact. [Cookies are shared across ports](https://www.rfc-editor.org/rfc/rfc6265#section-8.5). Use separate hostnames for services with different trust boundaries.
+
 This endpoint serves the browser. A remote Rex HTTPS endpoint connects **Rex Web to another Rex Server**. Configure the two independently.
 
 ## Sign-in and recovery

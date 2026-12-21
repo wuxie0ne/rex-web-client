@@ -22,14 +22,25 @@ from passwords import PASSWORD
 from probe import cli
 from rexapi import TERM, RevisionError, Rex, TerminalGone, attach, blocks, frames
 
+
+def login_cookie(browser_origin):
+    # Browsers share cookies across ports. Use the public port, which can
+    # differ from the loopback listener behind an HTTPS reverse proxy.
+    site = urlsplit(browser_origin)
+    secure = site.scheme == "https"
+    name = "__Host-rwp" if secure else "rwp"
+    if site.port is not None:
+        name += f"-{site.port}"
+    return secure, name
+
+
 config = json.loads(
     Path(
         "config.json" if Path("config.json").exists() else "config.example.json"
     ).read_text()
 )
 origin = config["origin"]
-secure = origin.startswith("https://")
-cookie = "__Host-rwp" if secure else "rwp"
+secure, cookie = login_cookie(origin)
 sessions = {}
 streams = {}
 codes = {}

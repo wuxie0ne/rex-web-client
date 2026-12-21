@@ -59,6 +59,42 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             )
         ).status
 
+    async def test_second_https_port_keeps_the_first_login(self):
+        origin = "https://workspace.test:8443"
+        secure, cookie = server.login_cookie(origin)
+        self.assertTrue(secure)
+        self.assertTrue(cookie.startswith("__Host-"))
+        self.assertNotEqual(cookie, server.cookie)
+        self.assertNotEqual(
+            cookie, server.login_cookie("https://workspace.test:8444")[1]
+        )
+        headers = {"Host": "workspace.test:8443", "Origin": origin}
+        client = self.client
+        with patch.multiple(server, origin=origin, secure=secure, cookie=cookie):
+            self.assertEqual((await client.get("/", headers=headers)).status, 200)
+            self.assertEqual((await client.get("/", headers=self.headers)).status, 403)
+            # A browser sends the first instance's cookie to this port too.
+            headers["Cookie"] = self.auth["Cookie"]
+            self.assertEqual(
+                (await client.get("/api/auth", headers=headers)).status, 401
+            )
+            code = next(iter(server.codes))
+            denied = await client.post(
+                "/api/login", headers={**headers, "Origin": self.origin}, data=code
+            )
+            self.assertEqual(denied.status, 403)
+            res = await client.post("/api/login", headers=headers, data=code)
+            self.assertEqual(res.status, 200)
+            self.assertTrue(res.cookies[cookie]["secure"])
+            headers["Cookie"] += f"; {cookie}={res.cookies[cookie].value}"
+            self.assertEqual(
+                (await client.get("/api/auth", headers=headers)).status, 204
+            )
+            logged_out = await client.post("/api/logout", headers=headers)
+            self.assertEqual(set(logged_out.cookies), {cookie})
+            self.assertEqual(logged_out.cookies[cookie]["max-age"], "0")
+        self.assertEqual((await client.get("/api/auth", headers=self.auth)).status, 204)
+
     async def test_password_lifecycle(self):
         self.assertEqual((await self.login(self.code)).status, 403)
         self.assertEqual(await self.change(headers=self.headers), 401)
