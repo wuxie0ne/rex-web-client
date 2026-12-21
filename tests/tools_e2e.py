@@ -373,6 +373,8 @@ async def history(pg, path):
         term.buffer.active.getLine(term.buffer.active.baseY+i)?.translateToString(true)).includes("history-ready")""",
     )
     await palette(pg, ">Export history")
+    await pg.click("#clipboardHelp summary")
+    await expect(pg.locator("#clipboardHelp")).to_contain_text("Ctrl+Insert")
     async with pg.expect_download() as saved:
         await pg.click("#captureActions [data-capture=text]")
     data = (await (await saved.value).path()).read_bytes()

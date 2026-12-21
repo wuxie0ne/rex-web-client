@@ -195,7 +195,7 @@ function bindTerminalInput(term, send, accessEpoch) {
     userInput = false;
     if (!forward) return;
     track(data);
-    for (let i = 0; i < data.length;) {
+    for (let i = 0; i < data.length; ) {
       let end = Math.min(data.length, i + 8192);
       if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
       send({ type: "input", data: data.slice(i, end) });
@@ -204,7 +204,22 @@ function bindTerminalInput(term, send, accessEpoch) {
   });
 }
 
+const appleClipboard = /Mac|iPad|iPhone/.test(navigator.platform);
+function selectionHint() {
+  return appleClipboard ? tr("按住 Option 拖选") : tr("按住 Shift 拖选");
+}
+
 function bindTerminalKeys(t, copyText, paneActive) {
+  // A mouse-tracking TUI receives the button press before contextmenu.
+  // Reserve a right click on a selection (or Alt+right click) for the Web menu.
+  t.element.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.button === 2 && (e.altKey || e.shiftKey || t.hasSelection()))
+        e.stopPropagation();
+    },
+    true,
+  );
   t.attachCustomKeyEventHandler((e) => {
     if (
       e.key === "Enter" &&
@@ -228,7 +243,10 @@ function bindTerminalKeys(t, copyText, paneActive) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return true;
     const key = e.key.toLowerCase();
     if (key === "v") return false;
-    if (key !== "c" || !t.hasSelection()) return true;
+    const copyOnly =
+      (key === "c" && (e.shiftKey || e.metaKey)) ||
+      (key === "insert" && e.ctrlKey);
+    if (!copyOnly && (key !== "c" || !t.hasSelection())) return true;
     if (e.type === "keydown") {
       e.preventDefault();
       if (!e.repeat) copyText(t.getSelection());

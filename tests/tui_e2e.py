@@ -66,7 +66,11 @@ async def run(tmp, registry, sid):
                 await pg.keyboard.type("yyp")
                 await until(pg, "visible().startsWith('Hello World\\nHello World')")
                 await pg.keyboard.type("A")
-                await pg.evaluate("term.paste(' 测试')")
+                await pg.context.grant_permissions(
+                    ["clipboard-read", "clipboard-write"]
+                )
+                await pg.evaluate("navigator.clipboard.writeText(' 测试')")
+                await press("Control+v")
                 await press("Control+BracketLeft")
                 await pg.keyboard.type(":wq")
                 await press("Enter")

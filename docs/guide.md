@@ -162,9 +162,20 @@ When the current program has a recovery record, **Resume available** indicates w
 
 ## Keyboard, mouse and clipboard
 
-- Right-click a terminal to copy, paste, select all or split. If the program captures the mouse, right-click the title bar. Shift + right-click opens the browser menu. Use the arrow keys, Enter and Esc in menus. Text inputs and touch long-press keep platform behavior.
-- Hold Shift while dragging (Option on macOS) for a local selection. Use Ctrl+C, Command+C on macOS, or the copy button. Without a selection, Ctrl+C reaches the terminal. Clipboard operations require browser permission.
-- While the page is focused and visible, programs in the active writable pane can use OSC 52 to write text to your clipboard without a mouse selection. This supports shell tools such as `yank`, editor commands and Pi drag selection. Rex Web ignores OSC 52 clipboard reads. The remote program supplies the text, so check it before pasting into a shell.
+For a reliable copy, drag to select and check that **Copy** is enabled in the pane’s **…** menu. Use it or press Ctrl+Insert. In a mouse-driven app, hold Shift while dragging (Option on macOS). The pane’s **Terminal details → How to copy and paste** provides a quick reminder.
+
+| Task | What to do |
+| --- | --- |
+| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag, or Option + drag on macOS. A highlight inside Vim, tmux or another TUI belongs to that app. |
+| Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
+| Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
+| Right-click | With a Web selection or ordinary shell, open the Rex Web menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
+| Paste into a writable terminal | Press Ctrl+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
+| Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for server scrollback. Read-only panes allow copying. |
+| Paste on a phone | Use **Write a message**, long-press in the text box and choose the system paste action. Review before inserting or sending. The terminal key bar’s **Paste** button goes directly to the terminal. Its Ctrl+C and Ctrl+V buttons send control characters to the program. |
+| Copy or paste in a draft or editor | Use the usual text field shortcuts. A draft holds pasted files until you confirm. Vim and tmux use their own registers or buffers for internal copy and paste. |
+
+Browser permissions can block menu clipboard access. Use the system paste shortcut if reading the clipboard is denied. Text from the active, focused, writable terminal can also reach the clipboard through OSC 52, for example from a configured editor, a shell tool or Pi. Rex Web ignores OSC 52 read requests. Inspect clipboard contents before pasting into a shell.
 
 ## Paste screenshots
 

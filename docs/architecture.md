@@ -40,6 +40,8 @@ A remote path stays associated with its machine. Relative paths are computed aga
 
 The local worker checks file identity and versions and prepares atomic saves. On HTTPS, a live terminal block provides directory listings and preview bytes. A disposable FS block provides path-based transfers even without a terminal. Rex Web creates new directories with a single directory entry in the same archive protocol. It serializes competing uploads to one literal destination within the process. The preflight check cannot exclude other writers. Keep remote edits, rename and deletion unavailable until Rex can supply equivalent conflict detection and safe mutations.
 
+The Web selection belongs to xterm. Programs may draw their own selection and request mouse reports. The client reserves a right-click on a Web selection or with Alt before xterm can send the press to the PTY. Ordinary Ctrl+C must remain usable as an interrupt. System paste and menu paste share one multiline check and use xterm's bracketed paste handling. The active, focused, writable pane can accept OSC 52 writes. Clipboard reads requested by programs are ignored.
+
 For PNG paste, the FS upload keeps the app, process ID and input grant check separate from inserting the path. Terminal uploads can type a path automatically before these checks. A remote file may remain after cancellation because the native FS API has no deletion operation. Local clipboard images expire on a later paste. See the [clipboard guide](guide.md#paste-screenshots) for locations.
 
 Exported terminal history is bounded separately from browser scrollback. Ports are host metadata. A port on a remote loopback interface has no implicit route from the browser.

@@ -708,6 +708,7 @@ function makePane(root) {
         tracking &&
         tracking !== "none" &&
         !terminal.options.disableStdin &&
+        !terminal.hasSelection() &&
         !e.altKey
       )
         return [];
@@ -715,6 +716,7 @@ function makePane(root) {
         terminal && !terminal.options.disableStdin && !$("#keys").hidden;
       const paste = $("#paste").onclick;
       const selection = terminal?.getSelection();
+      const clipboard = terminal && (screen || !small.matches);
       const target = current;
       const valid = () => target && current === target;
       const canMove =
@@ -722,30 +724,36 @@ function makePane(root) {
         !small.matches &&
         (panels.size > 1 || terminalTabs.length > 1);
       return [
-        screen &&
-          terminal && [
-            tr("复制"),
-            "copy",
-            selection && (() => terminal === term && $("#copy").click()),
-          ],
-        screen &&
-          terminal && [
-            tr("粘贴"),
-            "document",
-            writable &&
-              (() => {
-                if (terminal === term && !terminal.options.disableStdin) {
-                  term.focus();
-                  paste();
-                }
-              }),
-          ],
-        screen &&
-          terminal && [
-            tr("全选"),
-            "rows",
-            () => terminal === term && terminal.selectAll(),
-          ],
+        clipboard && [
+          tr("复制"),
+          "copy",
+          selection && (() => terminal === term && $("#copy").click()),
+          false,
+          selection ? (appleClipboard ? "⌘C" : "Ctrl+C") : selectionHint(),
+        ],
+        clipboard && [
+          tr("粘贴"),
+          "document",
+          writable &&
+            (() => {
+              if (terminal === term && !terminal.options.disableStdin) {
+                term.focus();
+                paste();
+              }
+            }),
+          false,
+          appleClipboard ? "⌘V" : "Ctrl+V",
+        ],
+        clipboard && [
+          tr("复制当前屏幕"),
+          "copy",
+          () => terminal === term && captureTerminal(panel, "screen"),
+        ],
+        clipboard && [
+          tr("全选"),
+          "rows",
+          () => terminal === term && terminal.selectAll(),
+        ],
         historyTools && [tr("搜索终端"), "search", historyTools.open],
         terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
         writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
@@ -967,7 +975,7 @@ function makePane(root) {
     }
     let epoch = 0;
     async function copyText(text) {
-      if (!text) return note(tr("先在终端选择文本"));
+      if (!text) return note(selectionHint());
       try {
         await navigator.clipboard.writeText(text);
         note(tr("已复制"), "check", 1400);
@@ -983,6 +991,16 @@ function makePane(root) {
       ws.readyState === 1 &&
       document.hasFocus() &&
       !document.hidden;
+    function pasteText(text) {
+      if (!text || !paneActive()) return;
+      if (
+        !term.modes.bracketedPasteMode &&
+        /[\r\n]/.test(text) &&
+        !confirm(tr("多行文本可能执行命令，确认粘贴？"))
+      )
+        return;
+      if (paneActive()) term.paste(text);
+    }
     async function pasteImage(image) {
       if (!paneActive() || pasting) return;
       if (image.size > 12 * 1024 * 1024) {
@@ -1038,6 +1056,8 @@ function makePane(root) {
       for (const [label, key] of Object.entries(keys)) {
         const btn = element("button", label, bar);
         if (key === "\x7f") btn.dataset.msg = "退格";
+        if (key === "\x03") setMessage(btn, "Ctrl+C · 中断");
+        if (key === "\x16") setMessage(btn, "Ctrl+V · 发送按键");
         btn.onpointerdown = (e) => e.preventDefault();
         btn.onclick = () =>
           send({
@@ -1059,25 +1079,21 @@ function makePane(root) {
       $("#paste").onclick = async () => {
         const grant = epoch;
         try {
-          const items = await navigator.clipboard.read();
-          for (const item of items) {
+          if (!navigator.clipboard.read) {
+            const text = await navigator.clipboard.readText();
+            if (grant === epoch) pasteText(text);
+            return;
+          }
+          for (const item of await navigator.clipboard.read()) {
             const type = item.types.includes("image/png")
               ? "image/png"
               : "text/plain";
             if (!item.types.includes(type)) continue;
             const blob = await item.getType(type);
-            if (grant !== epoch || !ready || id !== generation) return;
+            if (grant !== epoch || !paneActive()) return;
             if (type === "image/png") return pasteImage(blob);
             const text = await blob.text();
-            if (grant !== epoch || !ready || id !== generation) return;
-            if (text.length > 8192)
-              return note(tr("剪贴板超过 8192 字符，请分段粘贴"), "error");
-            if (
-              /[\r\n]/.test(text) &&
-              !confirm(tr("多行文本可能执行命令，确认粘贴？"))
-            )
-              return;
-            term.paste(text);
+            if (grant === epoch) pasteText(text);
             return;
           }
         } catch {
@@ -1191,16 +1207,12 @@ function makePane(root) {
               const image = Array.from(e.clipboardData.files).find(
                 (f) => f.type === "image/png",
               );
-              // xterm reads text/plain itself. Prevent a second native insert
-              // and layout of the entire paste in the hidden IME textarea.
-              if (!image) {
-                if (e.clipboardData.types.includes("text/plain"))
-                  e.preventDefault();
-                return;
-              }
+              // Handle both shortcuts and menu pastes once, with the same
+              // multiline guard. Never insert a second copy into the IME area.
               e.preventDefault();
               e.stopImmediatePropagation();
-              await pasteImage(image);
+              if (image) await pasteImage(image);
+              else pasteText(e.clipboardData.getData("text/plain"));
             },
             true,
           );

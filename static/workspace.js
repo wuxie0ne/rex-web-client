@@ -657,11 +657,16 @@ const contextActions = (() => {
       if (!action) continue;
       if (divider) menu.append(document.createElement("hr"));
       divider = false;
-      const [label, glyph, run, danger] = action;
+      const [label, glyph, run, danger, hint] = action;
       const btn = element("button", label, menu);
       btn.setAttribute("role", "menuitem");
       btn.tabIndex = -1;
       btn.disabled = !run;
+      if (hint) {
+        btn.dataset.hint = hint;
+        btn.setAttribute("aria-label", label);
+        btn.setAttribute("aria-description", hint);
+      }
       if (danger) btn.className = "danger";
       icon(btn, glyph);
       btn.onclick = () => {

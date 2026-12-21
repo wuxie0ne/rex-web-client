@@ -119,6 +119,52 @@ async def clipboard(pg, row):
     await pg.wait_for_function(
         "()=>Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i)?.translateToString(true)).some(line=>line?.includes('context-paste'))"
     )
+    await pg.evaluate(r"""() => {
+        window.mouseReports = 0;
+        window.pasteCount = 0;
+        term.onData(s => {
+            if (s.startsWith("\x1b[<")) mouseReports++;
+            if (s.includes("clip-line")) pasteCount++;
+        });
+        term.focus();
+    }""")
+    await pg.evaluate('navigator.clipboard.writeText("clip-line\\nnext")')
+    await pg.keyboard.press("Control+v")  # Playwright dismisses the confirmation.
+    assert await pg.evaluate("pasteCount") == 0
+    await pg.evaluate(r"""() => new Promise(resolve =>
+        term.write("\x1b[?2004h\x1b[?1000h\x1b[?1006h",resolve))""")
+    await pg.keyboard.press("Control+v")
+    await until(pg, "pasteCount===1")
+    await screen.click(button="right")
+    await expect(actions).to_be_hidden()
+    count = await pg.evaluate("mouseReports")
+    assert count > 0
+    await screen.click(button="right", modifiers=["Alt"])
+    await expect(actions).to_be_visible()
+    await pg.keyboard.press("Escape")
+    await screen.click(button="right", modifiers=["Shift"])
+    await expect(actions).to_be_hidden()
+    assert await pg.evaluate("mouseReports") == count
+
+    # A Web selection in a mouse-reporting terminal remains local on right-click.
+    await pg.evaluate(r"""() => new Promise(resolve =>
+        term.write("\x1b[Hweb-text",resolve))""")
+    cols, rows = await pg.evaluate("[term.cols,term.rows]")
+    x = grid["x"] + 1
+    y = grid["y"] + grid["height"] / (2 * rows)
+    await pg.keyboard.down("Shift")
+    await pg.mouse.move(x, y)
+    await pg.mouse.down()
+    await pg.mouse.move(x + 8 * grid["width"] / cols, y, steps=4)
+    await pg.mouse.up()
+    await pg.keyboard.up("Shift")
+    assert await pg.evaluate("term.getSelection()") == "web-text"
+    await screen.click(button="right")
+    await actions.get_by_text("复制", exact=True).click()
+    assert await pg.evaluate("navigator.clipboard.readText()") == "web-text"
+    assert await pg.evaluate("mouseReports") == count
+    assert await pg.evaluate("pasteCount") == 1
+    print("TUI mouse reporting, Shift-drag, right-click routing and bracketed paste OK")
     print("Terminal context menu, keyboard navigation, copy and paste OK")
 
 

@@ -2154,6 +2154,17 @@ summary {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+#contextActions button[data-hint]:disabled {
+  opacity: 1;
+  color: color-mix(in srgb, var(--sub) 68%, transparent);
+}
+#contextActions button[data-hint]::after {
+  content: attr(data-hint);
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+  white-space: nowrap;
+}
 #contextActions button:enabled:is(:hover, :focus-visible) {
   background: var(--tint);
   outline: none;

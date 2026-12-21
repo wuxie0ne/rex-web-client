@@ -164,6 +164,17 @@ async def run():
         await press("Enter")
         await press("Control+c")
         await check("\r", "\x03")
+        await press("Control+Shift+c")
+        await press("Control+Insert")
+        await check()
+        assert await page.evaluate("copies.slice(-2)") == ["", ""]
+        await page.evaluate("new Promise(done => term.write('select', done))")
+        await page.evaluate("term.select(0, 0, 6)")
+        for shortcut in ("Control+c", "Control+Shift+c", "Control+Insert", "Meta+c"):
+            await press(shortcut)
+            await check()
+            assert await page.evaluate("copies.at(-1)") == "select"
+        await page.evaluate("term.clearSelection()")
         await page.evaluate("term.options.disableStdin = true")
         await press("Shift+Enter")
         await press("Control+Enter")

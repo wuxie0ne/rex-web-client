@@ -42,7 +42,7 @@ To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in t
 ## Integration tests with Rex
 
 - `mise run check https` uses a private Rex daemon, a test CA and a loopback mutual TLS bridge. It covers host management, reconnects, login expiry, directory operations, screenshot paste and transfers. The image test simulates the foreground process and checks the actual PNG file and the terminal receiving its path. Use `native-files` to exercise the byte protocol alone.
-- `mise run check files write` uses disposable local directories. It needs no running terminal. `mise run check tui` exercises actual Vim and tmux.
+- `mise run check files write` uses disposable local directories. It needs no running terminal. `mise run check clipboard` covers Web versus application selections and mouse reporting. `mise run check tui` exercises actual Vim and tmux.
 - `mise run latency` measures key-to-pixel time with a private local Rex instance. The old remote comparison is historical.
 - The short tasks `machines-test`, `workspace-test`, `mobile-test` and `e2e` select isolated scenarios. Prefer `mise run check` followed by a scenario name. Direct module invocations that accept `REX_TEST_SOCKET` should only use a dedicated daemon.
 

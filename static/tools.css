@@ -597,6 +597,20 @@ kbd {
   font-size: 13px;
   margin: 20px 0 8px;
 }
+#clipboardHelp {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+#clipboardHelp summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text);
+}
+#clipboardHelp p {
+  margin: 8px 0 0;
+}
 #portHint {
   margin-left: 10px;
   color: var(--sub);

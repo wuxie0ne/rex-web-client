@@ -88,6 +88,17 @@ const messages = {
   终端详情: "Terminal details",
   监听端口: "Listening ports",
   终端输出: "Terminal output",
+  如何复制和粘贴: "How to copy and paste",
+  "直接拖选文字。程序接管鼠标时，按住 Shift 拖选，Mac 用 Option。程序自己的高亮不算网页选区。":
+    "Drag to select text. If the app captures the mouse, hold Shift while dragging, or Option on Mac. Highlighting inside the app is separate from the Web selection.",
+  "有网页选区时 Ctrl+C 复制，没选中时会把中断键发给程序。只想复制请用 Ctrl+Insert 或菜单里的「复制」。Mac 用 ⌘C。":
+    "Ctrl+C copies a Web selection. With nothing selected it sends an interrupt. To copy safely use Ctrl+Insert or Copy in the menu. On Mac use ⌘C.",
+  "按 Ctrl+V 粘贴，Mac 用 ⌘V。普通右键可能由程序接收，按住 Alt 点右键或点窗格的「…」打开网页菜单。":
+    "Paste with Ctrl+V or ⌘V on Mac. If the app handles right-clicks, use Alt + right-click or the pane’s … button for the Web menu.",
+  "手机建议在「写消息」中粘贴。终端按键栏里的 Ctrl+C 和 Ctrl+V 会直接发给程序。":
+    "On phones, paste in Write a message. The Ctrl+C and Ctrl+V buttons on the terminal key bar send keys directly to the app.",
+  "Ctrl+C · 中断": "Ctrl+C · Interrupt",
+  "Ctrl+V · 发送按键": "Ctrl+V · Send key",
   复制当前屏幕: "Copy screen",
   复制历史输出: "Copy history",
   导出终端历史: "Export history",
@@ -251,6 +262,8 @@ const messages = {
   重新连接: "Reconnect",
   适应窗口: "Fit to window",
   复制选区: "Copy selection",
+  "按住 Shift 拖选": "Shift + drag to select",
+  "按住 Option 拖选": "Option + drag to select",
   左右分屏: "Split left and right",
   上下分屏: "Split top and bottom",
   最大化窗格: "Maximize pane",
@@ -403,15 +416,12 @@ const messages = {
   "图片超过 12 MiB": "Image exceeds 12 MiB",
   "正在粘贴…": "Pasting…",
   无法读取剪贴板图片: "Could not read the clipboard image",
-  "剪贴板超过 8192 字符，请分段粘贴":
-    "Paste in chunks of up to 8192 characters",
   "多行文本可能执行命令，确认粘贴？":
     "Pasting multiple lines can run commands. Continue?",
   "无法读取剪贴板，请使用系统粘贴": "Cannot read clipboard. Use system paste.",
   进程已退出: "Process exited",
   "进程已退出，请选择其他窗格": "Process exited. Choose another pane.",
   "点击改名 · ": "Click to rename · ",
-  先在终端选择文本: "Select text in the terminal first",
   已复制: "Copied",
   浏览器不允许写剪贴板: "Clipboard access denied",
   开启输入: "Enable input",
