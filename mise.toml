@@ -58,6 +58,10 @@ run = "python -m tests.rendering_e2e"
 description = "Exercise terminal tools on a private Rex daemon"
 run = "python -m tests.tools_e2e"
 
+[tasks.arrange-test]
+description = "Exercise pane and tab moves on a private Rex daemon"
+run = "python -m tests.arrange_e2e"
+
 [tasks.workspace-local]
 description = "Exercise desktop and mobile with two private Rex daemons"
 run = "python -m tests.isolated"

@@ -12,7 +12,9 @@ Open existing [Rex](https://www.superlogical.com/rex/docs/reference/api) termina
 *The desktop workspace with sample hosts and terminal output.*
 
 - **Switch sessions** by name, host, conversation title, directory or program. Use **Ctrl+Shift+K** to search and **Ctrl+Shift+P** for commands. On macOS, use Command in place of Ctrl.
-- **Split a terminal** in its current directory or work across hosts. Overview brings sessions waiting for your attention to the top.
+- **Organize sessions by project** in [workspaces](docs/guide.md#organize-sessions-in-workspaces). Each workspace remembers its own tabs and splits. Switch tabs with **Alt+PageUp/PageDown**. Closing a tab leaves its sessions running.
+- **Arrange panes** by dragging a session or another tab onto a pane edge. Keep builds and logs together across hosts. The [layout guide](docs/guide.md#arrange-tabs-and-panes) covers menu and keyboard controls.
+- **[Check progress and reply on a phone](docs/guide.md#check-progress-and-reply-on-a-phone)**. See which tasks need attention, open one terminal at a time and tap **Write a message** to reply.
 - **Reconnect read-only** with a resumed output stream or a new snapshot. Rex Web never replays keystrokes. Recovery after a server restart depends on Rex.
 - **Compose in a native text box**, add local files or remote paths and review the draft before sending. Browse and download files through Rex HTTPS. Editing requires local or SSH file access.
 - **Inspect a terminal** to see listening ports, manage its size across devices, copy output or export history.

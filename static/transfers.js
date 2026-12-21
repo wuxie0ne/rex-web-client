@@ -330,8 +330,7 @@ const transfers = (() => {
 
 function paneTransfers(panel) {
   const find = (selector) => panel.root.querySelector(selector),
-    upload = find('[data-part="paneUpload"]'),
-    download = find('[data-part="paneDownload"]'),
+    menu = find('[data-part="paneMenu"]'),
     bar = find(".transferBar"),
     label = bar.querySelector(".transferLabel"),
     input = bar.querySelector("input"),
@@ -356,7 +355,7 @@ function paneTransfers(panel) {
       },
     );
   }
-  upload.onclick = () => {
+  function upload() {
     const picker = document.createElement("input"),
       original = target;
     picker.type = "file";
@@ -376,8 +375,8 @@ function paneTransfers(panel) {
       }
     };
     picker.click();
-  };
-  download.onclick = async () => {
+  }
+  async function download() {
     if (bar.matches(":popover-open")) return close();
     const t = target;
     request?.abort();
@@ -385,21 +384,7 @@ function paneTransfers(panel) {
     input.value = "";
     input.disabled = submit.disabled = true;
     label.textContent = tr("连接中…");
-    bar.showPopover();
-    const rect = download.getBoundingClientRect();
-    bar.style.left =
-      Math.max(
-        4,
-        Math.min(
-          innerWidth - bar.offsetWidth - 4,
-          rect.right - bar.offsetWidth + 36,
-        ),
-      ) + "px";
-    bar.style.top =
-      Math.max(
-        4,
-        Math.min(innerHeight - bar.offsetHeight - 4, rect.bottom + 4),
-      ) + "px";
+    showPopup(bar, menu);
     try {
       const dir = await terminalDirectory(t, signal);
       if (signal.aborted || !bar.matches(":popover-open")) return;
@@ -425,7 +410,7 @@ function paneTransfers(panel) {
     } catch {
       if (!signal.aborted) label.textContent = tr("无法获取当前目录");
     }
-  };
+  }
   input.onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
@@ -443,7 +428,8 @@ function paneTransfers(panel) {
         last = null;
         target = next;
       }
-      upload.hidden = download.hidden = !next;
     },
+    upload,
+    download,
   };
 }

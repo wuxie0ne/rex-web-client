@@ -55,6 +55,7 @@ function setFleet(data) {
       p.reset("机器已停用或移除");
     else p.title();
   }
+  updateBackgroundTabs((target) => target && !machine(target.host)?.available);
   forgetTerminalDrafts((target) => !machine(target.host)?.available);
   window.updateFileHosts?.();
   window.updateNewSession?.();
@@ -530,7 +531,7 @@ async function reloadManager() {
   }
 }
 $("#machineOpen").onclick = () => {
-  $("#addMachine").open = !matchMedia("(max-width:760px)").matches;
+  $("#addMachine").open = !small.matches;
   navigate("machines");
   reloadManager();
 };

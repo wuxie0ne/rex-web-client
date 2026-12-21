@@ -43,10 +43,17 @@
       );
     return {
       ...item,
+      block: clean(item.block),
       records,
       state: records[0]?.state || "unknown",
       get status() {
         return records.length ? recordLabel(records[0]) : "";
+      },
+      get progressLabel() {
+        const progress = records[0]?.progress;
+        return [this.status, Number.isInteger(progress) && progress + "%"]
+          .filter(Boolean)
+          .join(" ");
       },
       cwd,
       conversation,
@@ -66,8 +73,10 @@
       const records = item?.records || [];
       const btn = el.querySelector("button[data-session]");
       const { label, detail } = btn.dataset;
-      btn.querySelector("b").textContent =
-        item?.conversation || item?.work || label;
+      btn.querySelector("b").textContent = terminalName(
+        item?.conversation || item?.work || label,
+        item,
+      );
       btn.querySelector("small").textContent = item?.work
         ? [
             item.conversation && item.work,
@@ -116,7 +125,7 @@
         p.showPorts?.(workInfo(p.target)?.signal?.ports);
       }
     filterSessions();
-    drawRecent();
+    renderTabs();
   };
   let cycle = 0,
     refreshTimer;
@@ -316,16 +325,20 @@
       const button = element("button", "", content);
       button.dataset.session = item.session_id;
       button.dataset.block = item.block_id;
-      const title = item.conversation || item.work || item.session;
+      const title =
+        item.conversation || (!small.matches && item.work) || item.session;
       const caption = element("div", "", button);
       caption.className = "overviewName";
-      element("b", title, caption);
+      element("b", terminalName(title, item), caption);
       const details = [
         title !== item.session && item.session,
         item.window,
         item.cwd,
       ].filter(Boolean);
-      if (details.length) element("small", details.join("  /  "), button);
+      const subtitle = small.matches
+        ? title !== item.session && item.session
+        : details.join("  /  ");
+      if (subtitle) element("small", subtitle, button);
       button.title = [title, ...details, item.block, item.block_id.slice(-6)]
         .filter(Boolean)
         .join(" · ");
@@ -414,6 +427,7 @@
   }
   $("#nextWaiting").onclick = nextWaitingPane;
   window.addEventListener("rex-language", () => renderView());
+  small.addEventListener("change", () => renderView());
   window.addEventListener("storage", (e) => {
     if (e.key !== "rexNotifications") return;
     setToggle();
@@ -449,6 +463,16 @@
         describe({ ...b, host, signal: events?.signals?.[b.block_id] }),
       ]),
     );
+    // Rex lists blocks in layout order. Their names and working directories
+    // may coincide, even within a window. Keep the ordinal out of saved IDs.
+    const sessions = Map.groupBy(items.values(), (item) => item.session_id);
+    for (const blocks of sessions.values()) {
+      if (blocks.length < 2) continue;
+      blocks.forEach((item, i) => {
+        const name = item.block === "shell" ? "" : item.block;
+        item.blockTag = ["#" + (i + 1), name].filter(Boolean).join(" ");
+      });
+    }
     transitions(cache.get(host), items);
     meta.set(host, {
       version: data.version,
@@ -586,12 +610,17 @@
     renderView();
     refreshOverview();
   };
+  let returnToTerminal = false;
   $("#overviewOpen").onclick = () => {
+    returnToTerminal = small.matches && page === "panes";
     filter = "all";
     navigate("overview");
     updateActivity();
   };
-  $("#overviewClose").onclick = () => goBack();
+  $("#overviewClose").onclick = () => {
+    if (returnToTerminal && active?.target) navigate("panes");
+    else goBack();
+  };
   $("#overviewRefresh").onclick = () => refreshOverview(true);
   function pause() {
     for (const host of feeds.keys()) stop(host);

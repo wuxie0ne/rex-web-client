@@ -11,9 +11,11 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
 | `files.py`, `remote_read.py`, `native_files.py`, `attachments.py` | Filesystem operations, native transfers and screenshots |
-| `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, split layout, session actions and undo |
+| `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
+| `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
 | `static/commands.js`, `paths.js`, `terminal-tools.js`, `overview.js` | Quick switch, remote paths, terminal details and activity |
-| `static/terminal.js`, `files.js`, `transfers.js`, `editor.js` | Native draft and input, file browser, transfer queue and editor entry point |
+| `static/terminal.js`, `history.js` | Native draft and input, search, scrollback and touch navigation |
+| `static/files.js`, `transfers.js`, `editor.js` | File browser, transfer queue and editor entry point |
 | `tests/` | Unit tests, browser checks and integration probes |
 | `deploy/` | Example systemd user services |
 | `docs/` | [Architecture](docs/architecture.md), [protocol notes](docs/protocol.md) and [test results](docs/results.md) |

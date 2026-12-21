@@ -253,7 +253,7 @@ kbd {
   min-height: 26px;
   padding: 2px 4px;
 }
-@media (min-width: 761px) {
+@media (width > 760px) and ((width > 960px) or (not (pointer: coarse))) {
   body:is([data-placement="top"], [data-placement="bottom"]) #quickOpen kbd {
     display: none;
   }
@@ -261,7 +261,7 @@ kbd {
     display: block;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   #quickOpen {
     min-height: 44px;
     margin-right: -9px;
@@ -836,7 +836,7 @@ article.dropPath {
   outline: 2px dashed var(--accent);
   outline-offset: -3px;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   .toolHead,
   .toolBody {
     padding: 8px 12px;
@@ -907,7 +907,7 @@ article.dropPath {
   }
   .terminalDraft footer button {
     padding-inline: 6px;
-    min-height: 40px;
+    min-height: 44px;
   }
   .terminalDraft footer button svg {
     width: 18px;
@@ -953,7 +953,7 @@ article.dropPath {
   gap: 6px;
   overflow-y: auto;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   #undoNotices {
     width: max-content;
   }
@@ -1023,9 +1023,20 @@ nav [data-part="panePorts"]::after {
   content: attr(data-count);
   font-size: 11px;
 }
-@media (max-width: 760px) {
-  nav [data-part="panePorts"] {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  nav [data-part="panePorts"],
+  #overviewGrid h3 small {
     display: none;
+  }
+  #overviewGrid .overviewName {
+    font-size: 15px;
+  }
+  #overviewGrid .record {
+    font-size: 13px;
+    margin-top: 5px;
+  }
+  #overview .pageTitle {
+    padding-top: max(6px, env(safe-area-inset-top));
   }
 }
 @container (max-width:640px) {

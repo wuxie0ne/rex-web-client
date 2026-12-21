@@ -146,7 +146,7 @@ async def run(browser, state, sid):
                 mobile,
                 "term && term.buffer.active.getLine(0).translateToString(true)==='xz'",
             )
-            await mobile.click("#sidebar")
+            await mobile.click("article.focused .phoneBack")
             await mobile.click("#machineOpen")
             await expect(mobile.locator("#machineNotice")).to_be_empty()
             await mcard.scroll_into_view_if_needed()

@@ -1,29 +1,30 @@
 # Using Rex Web
 
-[Home](../README.md) · [Setup](setup.md) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
+[Home](../README.md) · [Setup](setup.md) · [Workspaces](#organize-sessions-in-workspaces) · [Phone](#check-progress-and-reply-on-a-phone) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
 
 ## Open a terminal
 
-Click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. On desktop, the menu appears on hover, focus or selection. Touch devices always show it.
+On desktop, click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. The menu appears on hover, focus or selection. [Phones](#check-progress-and-reply-on-a-phone) keep the menu visible.
 
 Each connection starts read-only. Only the host, session and block you choose receive the input request. A blue border, lock and **Enable input** button mark read-only panes. If you type or paste while locked, enable input and try again. **Refreshing or reconnecting restores read-only mode and never replays input.** If the connection drops while typing, check the last command before sending it again.
 
 - **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the local one. Rex assigns the name.
-- **Reorder sessions** by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. Rex stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
+- **Reorder sessions** on desktop by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. Rex stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
 - **Find** a session by its Rex name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and Rex name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
 - **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
-- **Close view** disconnects a pane and leaves its session running. Select **Undo** or run **Reopen closed view** to restore it read-only. The tab remembers up to eight closed views and can recreate a nearby split when there is space.
+- **Close view** disconnects a pane and leaves its session running. Select **Undo** or run **Reopen closed view** to restore it read-only. The browser tab remembers up to eight closed views and can recreate a nearby split when there is space. The **Hosts** sidebar also offers read-only shortcuts to recently used terminals that are no longer open.
 - **Close session…** asks for confirmation and briefly keeps the programs available for undo. Choose **Undo** in the message within about 49 seconds. Keep the page and connection open. If the connection fails before confirmation, refresh the list to check the result.
 - **Delete session…** permanently terminates every window and program in the session after confirmation.
 
 ### Switch sessions and run commands
 
-Click the shortcut at the right end of the session search field. On phones, tap the command icon. The host icon beside the pane title opens the command palette directly. Use Ctrl on Windows and Linux or Command on macOS.
+Click the shortcut at the right end of the session search field. To open the command palette from a terminal, click the host icon beside the pane title on desktop or tap **… → Command palette** on a phone. Use Ctrl on Windows and Linux or Command on macOS.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+Shift+K | Find a session, host, conversation title, folder or program |
+| Ctrl+Shift+K | Find a session by name, workspace, tab name, host, conversation title, folder or program |
 | Ctrl+Shift+P | Run a command in the current workspace |
+| Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
 | Alt+Backquote | Return to the previous session |
 | Ctrl+Shift+Period | Insert paths into a writable terminal |
 
@@ -31,21 +32,76 @@ Type several words to narrow the results. Use the **Programs** tab or prefix the
 
 ![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
 
-## Arrange the workspace
+## Organize sessions in workspaces
 
-Run **New terminal here**, **Split right here** or **Split below here** to create a new shell on the same host in the foreground program's directory. A folder's context menu offers **Open terminal here**. If Rex reports a different starting directory, check it before enabling input.
+A workspace groups sessions for a project, including sessions on different hosts. Its tabs show the views you have open. Each tab can split into up to four panes. For example, keep a web server and its logs side by side in **Development** and a test runner in a second tab. Switch projects and return to the same tab and pane.
 
-On desktop, you can also split horizontally or vertically and choose another pane. View up to four terminals across hosts. Drag a divider to resize, double-click to equalize, or maximize one pane to focus. Splits belong to the browser and leave the native Rex layout intact.
+![Rex Web with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
 
-The browser remembers desktop splits, ratios and focus per site. A refresh restores the tab's layout read-only. A new tab uses the last saved layout. Clearing site data removes these preferences. Switching sessions keeps up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Other visible splits retain their input settings.
+1. In the desktop sidebar, select **Workspaces → New workspace** and enter a name. You can also keep using **Unassigned** without creating any workspaces. **Hosts** shows the original list and its host-specific ordering.
+2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
+3. Click a workspace name or use the picker beside the tabs to switch projects. The arrow beside a name collapses its session list. Search also matches workspace and tab names. Opening a session jumps to its workspace unless you are filling an empty split. New shells join the current workspace.
+4. In **Workspaces**, the line below a session shows its host and, for named or split tabs, its tab. Use **…** on the session to rename, close or delete it.
+5. Use **…** on a workspace to rename or delete it. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
 
-On mobile, tap a session for a full-screen pane and use the top-left control to return. The touch bar offers Enter, arrows, Esc and Ctrl combinations reserved by browsers. Compose text with the mobile input field, then tap **Insert**. Changing pages leaves remote jobs running.
+Membership and layouts are local to this browser. A new browser tab starts with the most recently saved snapshot. Existing browser tabs keep their own layouts. Top and bottom session bars show hosts. Use side navigation for the grouped list.
+
+### Arrange tabs and panes
+
+Each terminal has one place in a browser tab. Opening the same terminal again takes you there. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. Each block keeps its own input lock. Closing a view leaves the session running.
+
+To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
+
+| On desktop | Result |
+| --- | --- |
+| Drag a session to an edge | Move the terminal into a new split on that side |
+| Drag a session to the center | Fill an empty pane or replace its view. Two panes already in the tab swap places |
+| Drag a pane title to another pane | Swap at the center or split at an edge |
+| Drag a session or pane title onto a tab | Fill an empty pane or split beside that tab's focused pane |
+| Drag a pane title to **+** or empty space on the tab bar | Give the pane its own tab |
+| Drag a different tab onto a pane | Merge the tab with its existing splits intact |
+| Drag a tab along the tab bar | Reorder tabs |
+
+You can also choose **Move into current tab…** in a session menu, **Move pane…** or **Move to new tab** in a pane menu, or **Merge into current tab…** from a different tab's context menu. Pick a destination pane and direction. Esc cancels the operation. When a move crosses workspaces, confirm the transfer of the whole Rex session. An empty source tab closes automatically.
+
+The controls at the right end of the tab bar split or maximize the focused pane. Drag a divider to resize or double-click it for equal sizes. A number on the tab shows its pane count and a colored dot summarizes activity. See the [four-pane layout in dark mode](assets/panes-dark.png).
+
+Each pane has its own input lock and **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
+
+- **Open a new shell** with **+** on the tab bar. Run **New terminal here**, **Split right here** or **Split below here** to use the foreground program's directory. A folder's context menu offers **Open terminal here**. If Rex reports a different starting directory, check it before enabling input.
+- **Switch** by clicking a tab or pressing Alt+PageUp or Alt+PageDown. If the tabs overflow, use the mouse wheel over the tab bar to browse them. Switching tabs or workspaces restores each pane's previous input setting. Wait for the lock to clear before typing. Reloading, signing in again or recovering from a connection loss starts read-only.
+- **Name a tab** by double-clicking its title. Right-click to restore its automatic title. A split tab uses its first terminal for the automatic title, so moving focus leaves the name stable.
+- **Use the keyboard** by pressing Ctrl+Shift+P in a desktop terminal and choosing **Focus tab bar**. Left and Right switch tabs, Home and End jump to the first and last, Shift+Left and Shift+Right reorder, F2 renames and Delete closes. Press Enter to focus the selected terminal.
+- **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
+- **Close a tab** with **×** to release its views and discard its arrangement. Closing its last pane also closes the tab. Its sessions stay in their workspace.
+
+The browser remembers tabs, names, split ratios and focus per site. Older layouts open in **Unassigned**. Clearing site data removes these preferences. The browser loads other tabs on demand and can keep up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Visible splits retain their input settings.
+
+## Check progress and reply on a phone
+
+1. Tap **Overview** in the session list or the activity icon at the top of a terminal. An amber dot means a task needs attention. Tap a task to inspect its output. Opening a new view from Overview starts read-only.
+2. Tap the terminal name at the top left to return to the session list. Tap a session to switch to it. An existing view keeps its input setting. A new view opened from the list requests input. Viewing progress leaves the software keyboard closed.
+3. To reply, tap **Enable input** if locked, then **Write a message**. Check the host and terminal above the draft. **Insert only** pastes the text. **Send with Enter** also submits it and can run a shell command. Close the box to keep a draft, then tap **Continue editing draft** when you return.
+
+<p>
+  <img src="assets/phone-overview.png" width="220" alt="Activity overview with a waiting task and a running task at 67%">
+  <img src="assets/phone-terminal.png" width="220" alt="A single terminal with a progress indicator and Write a message at the bottom">
+  <img src="assets/phone-reply.png" width="220" alt="Draft addressed to a specific host and terminal with Insert only and Send with Enter actions">
+</p>
+
+When the desktop terminal is taller than the screen, the phone follows the live line. Swipe to read older output and tap the down arrow to return. You can pan across wide lines. Opening a terminal on a phone leaves its size unchanged. Use **… → Fit to window** to request a resize.
+
+The keyboard icon reveals terminal keys, arrows, Esc, Ctrl combinations, **Insert** and **Paste**.
+
+Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. The session list can also show workspaces already saved in this browser. Other devices share the running Rex sessions and keep their own layouts.
+
+## Terminal input and display
 
 ### Compose terminal input
 
-With input enabled, click the pencil beside the input switch or next to the mobile input field. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
+With input enabled, click the pencil beside the input switch on desktop or tap **Write a message** on a phone. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
 
-Drafts stay in this tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
+Drafts stay in this browser tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The browser tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
 
 In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break when supported. Otherwise they send an extended Shift+Enter sequence that the foreground program must recognize.
 
@@ -61,7 +117,7 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom tabs scroll horizontally. JetBrains Mono ships locally for Latin text. Other scripts use system fonts. Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
+In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom session bars scroll horizontally. JetBrains Mono ships locally for Latin text. Other scripts use system fonts. Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
 
 The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures the round trip from browser through Rex Web to the Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling.
 
@@ -88,11 +144,11 @@ Start with **Renderer → Auto**. In a pane where repeated WebGL draws of dense 
 
 Status comes from [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status) and terminal progress events. Authorization, question and sign-in requests have separate labels. Missing reports appear as unknown. A terminal bell briefly highlights its row.
 
-The bell in Overview enables background notifications for this browser. Allow notifications when prompted. While the tab is hidden, newly blocked, completed and failed tasks can trigger generic alerts. Terminal notification events also produce a generic alert. No terminal text, host label, path or task title appears in the notification. Click the alert to locate the pane. Browser and operating system settings affect delivery.
+The bell in Overview enables background notifications for this browser. Allow notifications when prompted. While the browser tab is hidden, newly blocked, completed and failed tasks can trigger generic alerts. Terminal notification events also produce a generic alert. No terminal text, host label, path or task title appears in the notification. Click the alert to locate the pane. Browser and operating system settings affect delivery.
 
 Visible pages and hidden pages with notifications enabled share one status control connection per host. Updates are batched for about 180 ms. After 45 seconds without relevant events, the service checks a snapshot. Host configuration is checked about every 20 seconds. If the subscription fails, the browser uses HTTP while retrying. The last subscriber leaving closes the connection. These subscriptions cannot send terminal input.
 
-Read-only panes retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **Fit to window**. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Disabling input releases sizing control. Other clients can still type independently.
+Read-only panes retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Disabling input releases sizing control. Other clients can still type independently.
 
 ### Terminal details and history
 
@@ -128,11 +184,11 @@ Each pane caches up to 24 images and 32 million pixels total. An additional inde
 
 ## File transfers
 
-Use the up arrow on a pane to select local files. The down arrow asks for a single filename in that pane's current directory. The host supplies the directory from the foreground process or its child shell. If neither is available, the shortcut stops. Use **Files** to specify a path.
+In a desktop pane’s **…** menu, choose **Upload to working directory** to select local files. **Download from working directory** asks for a single filename in that directory. The host supplies the directory from the foreground process or its child shell. If neither is available, the shortcut stops. Use **Files** on a phone or to specify a path.
 
-**Files → Transfers** collects tasks across hosts and panes in this tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
+**Files → Transfers** collects tasks across hosts and panes in this browser tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
 
-Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local and SSH downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
+Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local and SSH downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
 
 ### HTTPS without SSH
 
@@ -150,7 +206,7 @@ For an HTTPS-only host, open a terminal and select **Files → Folders**. The **
 
 The local host and SSH-enabled hosts provide editable directory access under the connected OS account. **Files** starts in the pane's working directory or falls back to the account's home. Enter an absolute or relative path, filename or `~` and press Enter. You can switch hosts independently of the terminal.
 
-- **Layout** — With side navigation, the tree sits below the session list. With top or bottom tabs, the tree and editor share the right panel equally by default. Drag dividers to resize and double-click to reset. Return to **Terminal** to restore hidden splits. Mobile shows the tree and file contents separately.
+- **Layout** — With side navigation, the tree sits below the session list. With top or bottom session bars, the tree and editor share the right panel equally by default. Drag dividers to resize and double-click to reset. Return to **Terminal** to restore hidden splits. Mobile shows the tree and file contents separately.
 - **Navigation** — Folders load on demand in pages of 80. Search filters the current directory. Open up to ten tabs. Older non-editing tabs are reused first. Each tab keeps its host and path when you switch the tree to another host.
 - **Editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
 - **Preview** — Markdown opens rendered. Switch to source or preview the draft. Relative links stay on the file's host. External HTTP(S) links open on click. Raw HTML and automatic image requests are disabled. Downloads use the saved version.

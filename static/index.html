@@ -37,7 +37,7 @@
       >
     </form>
     <main hidden>
-      <aside>
+      <aside id="sessionSidebar">
         <div class="brand">
           <div class="mark" data-icon="terminal"></div>
           <strong>Rex</strong>
@@ -60,6 +60,12 @@
             <kbd></kbd>
           </button>
         </div>
+        <div id="sessionView">
+          <button id="byHost">按主机</button>
+          <button id="byWorkspace">按工作区</button>
+        </div>
+        <div id="workspaceList" hidden></div>
+        <button id="createWorkspace" data-icon="newDir" hidden>新建工作区</button>
         <div id="hosts"></div>
         <div id="recent" hidden></div>
         <div id="sideActions">
@@ -71,211 +77,226 @@
       </aside>
       <div id="work">
         <div id="panes" class="page">
-          <article>
-            <nav>
-              <button id="sidebar" data-icon="sidebar" title="切换侧栏"></button
-              ><button
-                class="paneGlyph"
-                data-icon="terminal"
-                title="命令面板"
-                aria-haspopup="dialog"
-              ></button>
-              <b id="route" role="button" tabindex="0" title="点击改名">终端</b>
-              <input
-                hidden
-                id="rename"
-                aria-label="终端名称"
-                maxlength="128"
-                autocomplete="off"
-              />
-              <span id="programTitle"></span><span id="latency" hidden></span
-              ><span id="status"></span>
-              <button
-                id="panePorts"
-                data-icon="network"
-                title="监听端口"
-                hidden
-              ></button>
-              <button
-                id="historyBottom"
-                data-icon="down"
-                title="回到最新输出"
-                hidden
-              ></button>
-              <button
-                id="historyOpen"
-                data-icon="search"
-                title="搜索终端"
-                hidden
-              ></button>
-              <button
-                id="draftOpen"
-                class="desktop"
-                data-icon="pencil"
-                title="打开输入框"
-                aria-haspopup="dialog"
-                hidden
-              ></button>
-              <button id="access" hidden></button>
-              <button
-                id="retry"
-                hidden
-                title="重新连接"
-                data-icon="refresh"
-              ></button>
-              <button id="fit" hidden data-icon="fit" title="适应窗口"></button>
-              <button
-                id="copy"
-                hidden
-                data-icon="copy"
-                title="复制选区"
-              ></button>
-              <button
-                id="paneUpload"
-                hidden
-                data-icon="upload"
-                title="上传到当前目录"
-              ></button>
-              <button
-                id="paneDownload"
-                hidden
-                data-icon="download"
-                title="从当前目录下载"
-              ></button>
-              <div class="transferBar" popover="auto">
-                <span class="transferLabel" role="status"></span>
-                <input
-                  autocomplete="off"
-                  placeholder="文件名"
-                  aria-label="文件名"
-                  required
-                />
-                <button
-                  type="submit"
-                  title="下载文件"
-                  data-icon="download"
-                ></button>
-                <button type="button" title="取消" data-icon="x"></button>
-              </div>
-              <button
-                id="splitX"
-                class="desktop"
-                data-icon="split"
-                title="左右分屏"
-              ></button>
-              <button
-                id="splitY"
-                class="desktop"
-                data-icon="rows"
-                title="上下分屏"
-              ></button>
-              <button
-                id="zoom"
-                class="desktop"
-                data-icon="zoom"
-                title="最大化窗格"
-              ></button>
-              <button
-                id="closePane"
-                data-icon="x"
-                title="关闭视图，保留会话"
-              ></button>
-            </nav>
-            <dialog class="terminalDraft" aria-label="终端输入">
-              <header>
-                <h2>终端输入</h2>
-                <span></span>
-                <button data-icon="x" title="关闭并保留草稿"></button>
-              </header>
-              <textarea
-                rows="7"
-                aria-label="终端输入"
-                placeholder="输入、粘贴或语音输入，按 Enter 换行"
-                autocomplete="off"
-                autofocus
-              ></textarea>
-              <div class="draftItems"></div>
-              <output class="draftMessage" role="status"></output>
-              <input type="file" multiple class="draftFiles" hidden />
-              <footer>
-                <button
-                  class="draftAttach"
-                  data-icon="paperclip"
-                  title="添加本机附件"
-                ></button>
-                <button
-                  class="draftPaths"
-                  data-icon="folder"
-                  title="插入远程路径"
-                ></button>
-                <small class="desktop">Ctrl / ⌘ + Enter</small>
-                <button class="draftCancel" hidden>取消</button>
-                <button class="draftInsert" disabled>仅插入</button>
-                <button class="primary" disabled>发送并回车</button>
-              </footer>
-            </dialog>
-            <div class="terminalFind" role="search" hidden>
-              <input
-                type="search"
-                maxlength="256"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="搜索终端"
-                aria-label="搜索终端"
-              />
-              <output></output>
-              <button data-icon="up" title="上一个匹配"></button>
-              <button data-icon="up" title="下一个匹配"></button>
-              <button data-icon="x" title="关闭搜索"></button>
+          <div id="tabBar" class="desktop">
+            <button id="sidebar" data-icon="sidebar" aria-controls="sessionSidebar" title="切换侧栏"></button>
+            <select id="workspacePicker" aria-label="切换工作区" hidden></select>
+            <div id="terminalTabs" role="tablist" aria-label="终端标签页"></div>
+            <button id="addTab" data-icon="plus" title="新建终端"></button>
+            <div class="layoutActions">
+              <button id="splitX" data-icon="split" title="左右分屏"></button>
+              <button id="splitY" data-icon="rows" title="上下分屏"></button>
+              <button id="zoom" data-icon="zoom" title="最大化窗格"></button>
             </div>
-            <div id="viewport">
-              <div id="welcome">
-                <div class="emblem"><span data-icon="terminal"></span></div>
-                <h1>终端工作台</h1>
-                <p>选择已有窗格，或在远端启动新的 Shell</p>
-                <div>
-                  <button class="primary" id="start" data-icon="plus">
-                    新建会话</button
-                  ><button id="choose" data-icon="search">查找会话</button>
+          </div>
+          <div id="terminalPanel" role="tabpanel">
+            <article>
+              <nav>
+                <button
+                  class="phoneBack"
+                  data-icon="back"
+                  title="返回会话列表"
+                  aria-controls="sessionSidebar"
+                >
+                  <i aria-hidden="true"></i>
+                  <span>
+                    <b id="phoneName"></b>
+                    <small>
+                      <span id="phoneHost"></span>
+                      <span class="phoneState" id="phoneState"></span>
+                    </small>
+                  </span>
+                </button>
+                <button
+                  class="paneGlyph"
+                  data-icon="terminal"
+                  title="命令面板"
+                  aria-haspopup="dialog"
+                ></button>
+                <div class="paneTitle" draggable="true" title="拖动以移动窗格">
+                  <b id="route" role="button" tabindex="0" title="点击改名">终端</b>
+                  <span class="paneHost"></span>
+                  <span id="programTitle"></span>
                 </div>
-              </div>
-              <div id="screen"></div>
-              <div id="hint" role="status" hidden></div>
-            </div>
-            <div id="inputGuard" hidden>
-              <span data-icon="lock">只读模式</span>
-              <button
-                class="lockedSearch"
-                data-icon="search"
-                title="搜索终端"
-              ></button>
-              <button id="unlock" type="button">开启输入</button>
-            </div>
-            <span id="pasteStatus" role="status"></span>
-            <div id="keys" hidden>
-              <div id="keybar" aria-label="终端按键"></div>
-              <div id="compose">
+                <input
+                  hidden
+                  id="rename"
+                  aria-label="终端名称"
+                  maxlength="128"
+                  autocomplete="off"
+                />
+                <span id="latency" hidden></span>
+                <span id="status" role="status"></span>
                 <button
-                  id="draftMobile"
+                  id="panePorts"
+                  data-icon="network"
+                  title="监听端口"
+                  hidden
+                ></button>
+                <button
+                  id="historyBottom"
+                  data-icon="down"
+                  title="回到最新输出"
+                  hidden
+                ></button>
+                <button
+                  id="historyOpen"
+                  data-icon="search"
+                  title="搜索终端"
+                  hidden
+                ></button>
+                <button
+                  id="draftOpen"
+                  class="desktop"
                   data-icon="pencil"
                   title="打开输入框"
                   aria-haspopup="dialog"
+                  hidden
                 ></button>
-                <input
-                  type="text"
-                  id="ime"
-                  placeholder="输入中文或粘贴文字"
-                  maxlength="8192"
-                  autocomplete="off"
-                  autocorrect="off"
-                  spellcheck="false"
+                <button
+                  class="phoneOverview"
+                  data-icon="activity"
+                  title="活动总览"
+                ></button>
+                <button id="access" hidden></button>
+                <button
+                  id="copy"
+                  hidden
+                  data-icon="copy"
+                  title="复制选区"
+                ></button>
+                <button
+                  id="paneMenu"
+                  data-icon="more"
+                  title="窗格操作"
+                ></button>
+                <div class="transferBar" popover="auto">
+                  <span class="transferLabel" role="status"></span>
+                  <input
+                    autocomplete="off"
+                    placeholder="文件名"
+                    aria-label="文件名"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    title="下载文件"
+                    data-icon="download"
+                  ></button>
+                  <button type="button" title="取消" data-icon="x"></button>
+                </div>
+                <button
+                  id="closePane"
+                  data-icon="x"
+                  title="关闭视图，保留会话"
+                ></button>
+              </nav>
+              <dialog class="terminalDraft" aria-label="终端输入">
+                <header>
+                  <h2>终端输入</h2>
+                  <span></span>
+                  <button data-icon="x" title="关闭并保留草稿"></button>
+                </header>
+                <textarea
+                  rows="7"
                   aria-label="终端输入"
+                  placeholder="输入、粘贴或语音输入，按 Enter 换行"
+                  autocomplete="off"
+                  autofocus
+                ></textarea>
+                <div class="draftItems"></div>
+                <output class="draftMessage" role="status"></output>
+                <input type="file" multiple class="draftFiles" hidden />
+                <footer>
+                  <button
+                    class="draftAttach"
+                    data-icon="paperclip"
+                    title="添加本机附件"
+                  ></button>
+                  <button
+                    class="draftPaths"
+                    data-icon="folder"
+                    title="插入远程路径"
+                  ></button>
+                  <small class="desktop">Ctrl / ⌘ + Enter</small>
+                  <button class="draftCancel" hidden>取消</button>
+                  <button class="draftInsert" disabled>仅插入</button>
+                  <button class="primary" disabled>发送并回车</button>
+                </footer>
+              </dialog>
+              <div class="terminalFind" role="search" hidden>
+                <input
+                  type="search"
+                  maxlength="256"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="搜索终端"
+                  aria-label="搜索终端"
                 />
-                <button id="insert">插入</button
-                ><button id="paste">粘贴</button>
+                <output></output>
+                <button data-icon="up" title="上一个匹配"></button>
+                <button data-icon="up" title="下一个匹配"></button>
+                <button data-icon="x" title="关闭搜索"></button>
               </div>
-            </div>
-          </article>
+              <div id="viewport">
+                <div id="welcome">
+                  <div class="emblem"><span data-icon="terminal"></span></div>
+                  <h1>终端工作台</h1>
+                  <strong class="emptySplit" data-icon="split">拖入会话或标签页</strong>
+                  <p>选择已有窗格，或在远端启动新的 Shell</p>
+                  <div>
+                    <button class="primary" id="start" data-icon="plus">
+                      新建会话</button
+                    ><button id="choose" data-icon="search">查找会话</button>
+                  </div>
+                </div>
+                <div id="screen"></div>
+                <div id="hint" role="status" hidden></div>
+              </div>
+              <div id="inputGuard" hidden>
+                <span data-icon="lock">只读模式</span>
+                <button
+                  class="lockedSearch"
+                  data-icon="search"
+                  title="搜索终端"
+                ></button>
+                <button id="unlock" type="button">开启输入</button>
+              </div>
+              <span id="pasteStatus" role="status"></span>
+              <div id="keys" hidden>
+                <div class="replyBar">
+                  <button
+                    id="toggleKeys"
+                    data-icon="keyboard"
+                    aria-expanded="false"
+                    title="终端按键"
+                  ></button>
+                  <button
+                    id="draftMobile"
+                    data-icon="pencil"
+                    title="写消息"
+                    aria-haspopup="dialog"
+                  ><span>写消息</span></button>
+                </div>
+                <div class="extraKeys" hidden>
+                  <div id="keybar" aria-label="终端按键"></div>
+                  <div id="compose">
+                    <input
+                      type="text"
+                      id="ime"
+                      placeholder="输入中文或粘贴文字"
+                      maxlength="8192"
+                      autocomplete="off"
+                      autocorrect="off"
+                      spellcheck="false"
+                      aria-label="终端输入"
+                    />
+                    <button id="insert">插入</button>
+                    <button id="paste">粘贴</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
         </div>
         <div id="overview" class="page" hidden>
           <div class="pageTitle">
@@ -545,8 +566,8 @@
                 >导航位置<select id="placement">
                   <option value="left">左侧栏</option>
                   <option value="right">右侧栏</option>
-                  <option value="top">顶部标签</option>
-                  <option value="bottom">底部标签</option>
+                  <option value="top">顶部会话栏</option>
+                  <option value="bottom">底部会话栏</option>
                 </select></label
               >
               <label class="desktop"
@@ -667,6 +688,27 @@
         </div>
       </div>
       <div id="undoNotices" aria-live="polite"></div>
+      <div id="paneDropPreview" hidden></div>
+      <dialog id="arrangeDialog" aria-labelledby="arrangeTitle">
+        <strong id="arrangeTitle"></strong>
+        <p id="arrangeSource"></p>
+        <label for="arrangeDestination">目标窗格</label>
+        <select id="arrangeDestination"></select>
+        <div id="placementGrid"></div>
+        <p id="placementHint" role="status"></p>
+        <button id="arrangeCancel">取消</button>
+      </dialog>
+      <dialog id="workspaceDialog" aria-labelledby="workspaceTitle">
+        <form>
+          <strong id="workspaceTitle"></strong>
+          <input id="workspaceName" placeholder="工作区名称" aria-label="工作区名称" maxlength="64" required autocomplete="off" />
+          <select id="moveDestination" aria-label="移至工作区"></select>
+          <div>
+            <button id="workspaceCancel" type="button">取消</button>
+            <button id="workspaceSubmit" type="submit" class="primary">保存</button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="pathPicker" class="toolDialog" aria-label="插入远程路径">
         <header class="toolHead">
           <i></i>
@@ -773,8 +815,11 @@
     <script src="/transfers.js"></script>
     <script src="/terminal.js"></script>
     <script src="/paths.js"></script>
+    <script src="/tabs.js"></script>
     <script src="/app.js"></script>
     <script src="/sessions.js"></script>
+    <script src="/workspaces.js"></script>
+    <script src="/arrange.js"></script>
     <script src="/files.js"></script>
     <script src="/machines.js"></script>
     <script src="/overview.js"></script>

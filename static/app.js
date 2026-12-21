@@ -10,6 +10,7 @@ function login(keepDrafts = true) {
   passwordSettings.open = false;
   passwordForm.reset();
   layoutReady = false;
+  resumeInput = new WeakSet();
   transfers.reset();
   clearParked();
   window.stopActivity?.();
@@ -261,24 +262,8 @@ async function list(host, rows) {
         menu.className = "more";
         icon(menu, "more");
 
-        function select(writable) {
-          if (matchMedia("(max-width:760px)").matches) toggleSidebar(false);
-          openPane(target, writable);
-        }
-        btn.onclick = () => select(true);
-        sessionMenu(
-          row,
-          menu,
-          host,
-          s,
-          () => [
-            [tr("打开终端"), "terminal", btn.onclick],
-            [tr("只读打开"), "eye", () => select(false)],
-            [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
-            null,
-          ],
-          target,
-        );
+        btn.onclick = () => chooseSession(target);
+        sessionMenu(row, menu, host, s, target);
       }
     }
     highlight();
@@ -312,10 +297,17 @@ function workName(t) {
   const item = window.workInfo?.(t);
   return item?.work || "";
 }
+function terminalName(name, info) {
+  return info?.blockTag ? name + " " + info.blockTag : name;
+}
 function routeName(t) {
   const info = window.workInfo?.(t);
   const heading = info?.conversation || workName(t);
-  return [heading, t.label !== heading && t.label, displayHost(t.host)]
+  return [
+    terminalName(t.label, info),
+    heading !== t.label && heading,
+    displayHost(t.host),
+  ]
     .filter(Boolean)
     .join("  ·  ");
 }
@@ -330,16 +322,16 @@ function rememberPane(target) {
 function drawRecent() {
   const bar = $("#recent");
   recent = recent.filter((t) => machine(t.host)?.available);
-  sessionStorage.recent = JSON.stringify(recent);
+  const saved = JSON.stringify(recent);
+  if (sessionStorage.recent !== saved) sessionStorage.recent = saved;
+  const closed = recent
+    .filter((t) => window.workInfo?.(t) && !tabForTarget(t, workspaceOf(t)))
+    .slice(0, 3);
   bar.replaceChildren();
-  bar.hidden = recent.length < 2;
-  for (const t of recent) {
+  bar.hidden = !closed.length;
+  for (const t of closed) {
     const btn = element("button", routeName(t), bar);
     btn.title = tr("只读接回 ") + routeName(t);
-    btn.classList.toggle(
-      "active",
-      current?.host === t.host && current.block_id === t.block_id,
-    );
     btn.onclick = () => visitPane(t);
   }
 }
@@ -367,11 +359,30 @@ function makePane(root) {
     fitTimer,
     lastFit = "",
     noticeTimer;
+  const phoneBack = root.querySelector(".phoneBack");
+  const phoneBadge = phoneBack.querySelector("i");
+  const extraKeys = root.querySelector(".extraKeys");
+  phoneBack.onclick = () => toggleSidebar(true);
+  root.querySelector(".phoneOverview").onclick = () =>
+    document.getElementById("overviewOpen").click();
+  function showKeys(show) {
+    extraKeys.hidden = !show;
+    $("#toggleKeys").setAttribute("aria-expanded", show);
+  }
+  $("#toggleKeys").onclick = () => showKeys(extraKeys.hidden);
   const statusLine = $("#status");
   function status(key, suffix = "") {
     statusLine.dataset.key = key;
     statusLine.dataset.suffix = suffix;
     statusLine.textContent = tr(key) + suffix;
+  }
+  function showAccess(writable) {
+    const access = $("#access");
+    const action = writable ? "关闭输入" : "开启输入";
+    setMessage(access, action);
+    access.title = tr(writable ? "可输入" : "只读") + " · " + tr(action);
+    icon(access, writable ? "unlock" : "lock");
+    access.setAttribute("aria-label", tr(action));
   }
   let gpu, renderMode, graphics, historyTools;
   function useDOM() {
@@ -441,6 +452,7 @@ function makePane(root) {
       );
   }
   function queueFit() {
+    if (small.matches) historyTools?.revealCursor();
     clearTimeout(fitTimer);
     fitTimer = setTimeout(() => resize(), 100);
   }
@@ -484,7 +496,7 @@ function makePane(root) {
       if (writable === term.options.disableStdin) $("#access").click();
     },
     focus() {
-      if (!term?.options.disableStdin) term?.focus();
+      if (!small.matches && !term?.options.disableStdin) term?.focus();
       queueFit();
     },
     style() {
@@ -501,19 +513,52 @@ function makePane(root) {
       feedback?.configure();
       if (statusLine.dataset.key)
         status(statusLine.dataset.key, statusLine.dataset.suffix);
+      if (!$("#access").hidden)
+        showAccess($("#access").dataset.msg === "关闭输入");
       panel.title();
     },
     title() {
+      const info = current && window.workInfo?.(current);
+      const name = current ? terminalName(current.label, info) : tr("终端");
+      if (small.matches) {
+        const host = current ? displayHost(current.host) : tr("返回会话列表");
+        const progress = info?.progressLabel || "";
+        hostBadge(phoneBadge, current && machine(current.host));
+        if ($("#phoneName").textContent !== name)
+          $("#phoneName").textContent = name;
+        if ($("#phoneHost").textContent !== host)
+          $("#phoneHost").textContent = host;
+        if ($("#phoneState").textContent !== progress)
+          $("#phoneState").textContent = progress;
+        phoneBack.dataset.state = info?.state || "";
+        phoneBack.setAttribute(
+          "aria-label",
+          [tr("返回会话列表"), name, current && host, progress]
+            .filter(Boolean)
+            .join(" · "),
+        );
+      }
       if (current) {
         hostBadge(root.querySelector(".paneGlyph"), machine(current.host));
-        $("#route").textContent = routeName(current);
-        $("#route").title = [
-          window.workInfo?.(current)?.cwd,
-          current.label,
+        const detail = info?.conversation || info?.work;
+        const suffix =
+          detail && detail !== "~" && detail !== current.label
+            ? " · " + detail
+            : "";
+        if (route.textContent !== name + suffix) {
+          route.textContent = name;
+          if (suffix) element("small", suffix, route);
+        }
+        const host = displayHost(current.host);
+        if (hostName.textContent !== host) hostName.textContent = host;
+        route.title = [
+          routeName(current),
+          info?.cwd,
           tr("点击改名"),
+          tr("拖动以移动窗格"),
         ]
           .filter(Boolean)
-          .join(" · ");
+          .join("\n");
       }
     },
     reset(message = "") {
@@ -528,14 +573,17 @@ function makePane(root) {
       term?.dispose();
       resetControls();
       term = current = socket = fit = null;
+      panel.title();
       saveLayout();
       $("#screen").replaceChildren();
       $("#welcome").hidden = false;
-      $("#hint").hidden = $("#access").hidden = $("#retry").hidden = true;
+      $("#hint").hidden = $("#access").hidden = true;
       endRename();
-      program.textContent = "";
+      program.title = program.textContent = "";
       hostBadge(root.querySelector(".paneGlyph"), null);
-      $("#route").textContent = tr("终端");
+      route.textContent = tr("终端");
+      route.title = tr("点击改名");
+      hostName.textContent = "";
       status(message);
       $("#pasteStatus").textContent = "";
       if (active === panel) {
@@ -571,23 +619,30 @@ function makePane(root) {
   };
   panel.transfer = paneTransfers(panel);
   panels.add(panel);
-  root.addEventListener("pointerdown", () => focusPane(panel), true);
+  root.addEventListener(
+    "pointerdown",
+    () => {
+      if (active !== panel) focusPane(panel);
+    },
+    true,
+  );
   root.addEventListener("focusin", () => {
     if (active !== panel) focusPane(panel);
   });
   const route = $("#route"),
     rename = $("#rename"),
+    heading = root.querySelector(".paneTitle"),
+    hostName = root.querySelector(".paneHost"),
     program = $("#programTitle");
   function endRename() {
     rename.hidden = true;
-    route.hidden = false;
-    program.hidden = false;
+    heading.hidden = false;
   }
   route.onclick = () => {
     if (!current || rename.disabled) return;
     const target = current;
     rename.value = target.label;
-    route.hidden = program.hidden = true;
+    heading.hidden = true;
     rename.hidden = false;
     rename.focus();
     rename.select();
@@ -631,129 +686,147 @@ function makePane(root) {
       route.click();
     }
   };
-  $("#retry").onclick = () => connect(current);
-  $("#sidebar").onclick = () =>
-    toggleSidebar(document.querySelector("aside").hidden);
   $("#start").onclick = () => createSession();
   $("#choose").onclick = () => showQuick();
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
-  $("#splitX").onclick = () => splitPane(panel, "horizontal");
-  $("#splitY").onclick = () => splitPane(panel, "vertical");
-  $("#zoom").onclick = () => {
-    document.querySelector("#panes").classList.toggle("zoomed");
-    if (panels.size === 1 && !small.matches)
-      toggleSidebar(document.querySelector("aside").hidden);
-  };
   $("#closePane").onclick = () => closePane(panel);
-  $("#fit").onclick = () => resize(true);
-  contextActions(root, (e) => {
-    const screen = $("#screen").contains(e.target);
-    const terminal = term;
-    if (!current && !terminal)
+  contextActions(
+    root,
+    (e) => {
+      const screen = e && $("#screen").contains(e.target);
+      const terminal = term;
+      if (!current && !terminal)
+        return [
+          [tr("新建会话"), "plus", $("#start").onclick],
+          [tr("查找会话"), "search", $("#choose").onclick],
+          [tr("关闭视图"), "x", $("#closePane").onclick],
+        ];
+      const tracking = terminal?.modes.mouseTrackingMode;
+      if (
+        screen &&
+        tracking &&
+        tracking !== "none" &&
+        !terminal.options.disableStdin &&
+        !e.altKey
+      )
+        return [];
+      const writable =
+        terminal && !terminal.options.disableStdin && !$("#keys").hidden;
+      const paste = $("#paste").onclick;
+      const selection = terminal?.getSelection();
+      const target = current;
+      const valid = () => target && current === target;
+      const canMove =
+        target &&
+        !small.matches &&
+        (panels.size > 1 || terminalTabs.length > 1);
       return [
-        [tr("新建会话"), "plus", $("#start").onclick],
-        [tr("查找会话"), "search", $("#choose").onclick],
-      ];
-    const tracking = terminal?.modes.mouseTrackingMode;
-    if (
-      screen &&
-      tracking &&
-      tracking !== "none" &&
-      !terminal.options.disableStdin &&
-      !e.altKey
-    )
-      return [];
-    const writable =
-      terminal && !terminal.options.disableStdin && !$("#keys").hidden;
-    const paste = $("#paste").onclick;
-    const selection = terminal?.getSelection();
-    return [
-      screen &&
-        terminal && [
-          tr("复制"),
-          "copy",
-          selection && (() => terminal === term && $("#copy").click()),
-        ],
-      screen &&
-        terminal && [
-          tr("粘贴"),
-          "document",
+        screen &&
+          terminal && [
+            tr("复制"),
+            "copy",
+            selection && (() => terminal === term && $("#copy").click()),
+          ],
+        screen &&
+          terminal && [
+            tr("粘贴"),
+            "document",
+            writable &&
+              (() => {
+                if (terminal === term && !terminal.options.disableStdin) {
+                  term.focus();
+                  paste();
+                }
+              }),
+          ],
+        screen &&
+          terminal && [
+            tr("全选"),
+            "rows",
+            () => terminal === term && terminal.selectAll(),
+          ],
+        historyTools && [tr("搜索终端"), "search", historyTools.open],
+        terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
+        writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
+        screen &&
+          writable && [
+            tr("关闭输入"),
+            "lock",
+            () => {
+              if (terminal === term && !terminal.options.disableStdin)
+                $("#access").click();
+            },
+          ],
+        target && [tr("重新连接"), "refresh", () => valid() && connect(target)],
+        null,
+        !small.matches &&
           writable &&
-            (() => {
-              if (terminal === term && !terminal.options.disableStdin) {
-                term.focus();
-                paste();
-              }
-            }),
+          supportsTerminal(target.host, "list_dir") && [
+            tr("插入远程路径"),
+            "folder",
+            () => pickPaths(panel),
+          ],
+        !screen &&
+          !small.matches &&
+          target && [
+            tr("上传到当前目录"),
+            "upload",
+            () => valid() && panel.transfer.upload(),
+          ],
+        !screen &&
+          !small.matches &&
+          target && [
+            tr("从当前目录下载"),
+            "download",
+            () => valid() && panel.transfer.download(),
+          ],
+        !small.matches &&
+          target && [
+            tr("在当前目录新建终端"),
+            "folderTerm",
+            () => valid() && createHere(target),
+          ],
+        null,
+        !small.matches &&
+          target && [tr("重命名"), "pencil", () => route.click()],
+        (screen || small.matches) && [
+          tr("命令面板"),
+          "command",
+          () => showQuick(">"),
         ],
-      historyTools && [tr("搜索终端"), "search", historyTools.open],
-      terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
-      writable &&
-        supportsTerminal(current.host, "list_dir") && [
-          tr("插入远程路径"),
-          "folder",
-          () => pickPaths(panel),
+        screen &&
+          !small.matches && [
+            tr("左右分屏"),
+            "split",
+            panels.size < 4 && (() => splitPane(panel, "horizontal")),
+          ],
+        screen &&
+          !small.matches && [
+            tr("上下分屏"),
+            "rows",
+            panels.size < 4 && (() => splitPane(panel, "vertical")),
+          ],
+        canMove && [
+          tr("移动窗格…"),
+          "split",
+          () => valid() && arrangeView(paneSource(panel)),
         ],
-      screen &&
-        terminal && [
-          tr("全选"),
-          "rows",
-          () => terminal === term && terminal.selectAll(),
-        ],
-      null,
-      current && [tr("重命名"), "pencil", () => route.click()],
-      writable && [tr("适应窗口"), "fit", () => resize(true)],
-      writable && [
-        tr("关闭输入"),
-        "eye",
-        () => {
-          if (terminal === term && !terminal.options.disableStdin)
-            $("#access").click();
-        },
-      ],
-      !$("#retry").hidden && [
-        tr("重新连接"),
-        "refresh",
-        () => $("#retry").click(),
-      ],
-      null,
-      current && [
-        tr("在当前目录新建终端"),
-        "folderTerm",
-        () => createHere(current),
-      ],
-      current && [tr("命令面板"), "command", () => showQuick(">")],
-      !small.matches && [
-        tr("左右分屏"),
-        "split",
-        panels.size < 4 && $("#splitX").onclick,
-      ],
-      !small.matches && [
-        tr("上下分屏"),
-        "rows",
-        panels.size < 4 && $("#splitY").onclick,
-      ],
-      current && [tr("关闭视图"), "x", $("#closePane").onclick],
-    ];
-  });
+        canMove &&
+          panels.size > 1 && [
+            tr("移至新标签页"),
+            "external",
+            () => valid() && detachPane(panel),
+          ],
+        [tr("关闭视图"), "x", $("#closePane").onclick],
+      ];
+    },
+    $("#paneMenu"),
+  );
   function inputGuard(locked) {
     root.classList.toggle("inputLocked", locked);
     $("#inputGuard").hidden = !locked;
-    if (locked) {
-      const terminal = term;
-      requestAnimationFrame(() => {
-        if (terminal !== term || !root.classList.contains("inputLocked"))
-          return;
-        const viewport = $("#viewport");
-        const grid = term.element?.querySelector(".xterm-screen");
-        if (!grid || !viewport.clientHeight) return;
-        const bottom =
-          grid.getBoundingClientRect().top +
-          (grid.clientHeight * (term.buffer.active.cursorY + 1)) / term.rows;
-        const delta = bottom - viewport.getBoundingClientRect().bottom;
-        if (delta > 0) viewport.scrollTop += Math.ceil(delta) + 4;
-      });
-    } else {
+    if (locked || small.matches) historyTools?.revealCursor();
+    if (!locked) {
       root.classList.remove("inputAttempt");
       if ($("#pasteStatus").dataset.tone === "lock") {
         clearTimeout(noticeTimer);
@@ -800,6 +873,7 @@ function makePane(root) {
   for (const type of guardEvents)
     document.addEventListener(type, warnLocked, true);
   function resetControls(keepDraft = false) {
+    showKeys(false);
     ports.hidden = true;
     window.closeTerminalDetails?.(panel);
     if (keepDraft) draft.enable(false);
@@ -809,11 +883,12 @@ function makePane(root) {
     historyTools = null;
     feedback?.dispose();
     feedback = null;
-    $("#fit").hidden = $("#keys").hidden = $("#copy").hidden = true;
+    $("#keys").hidden = $("#copy").hidden = true;
     $("#ime").value = "";
     $("#keybar").replaceChildren();
   }
   function connect(target, enableInput = false, attempt = 0) {
+    if (!enableInput) resumeInput.delete(target);
     if (!samePane(target, current)) {
       connection = crypto.randomUUID();
       sentInput = false;
@@ -838,7 +913,7 @@ function makePane(root) {
     $("#screen").replaceChildren();
     $("#viewport").scrollTo(0, 0);
     endRename();
-    program.textContent = "";
+    program.title = program.textContent = "";
     current = target;
     draft.restore();
     panel.transfer.bind(current);
@@ -848,7 +923,6 @@ function makePane(root) {
     highlight();
     const { host, session_id, block_id, label } = target;
     panel.title();
-    $("#retry").hidden = false;
     $("#access").hidden = true;
     $("#pasteStatus").textContent = "";
     status("同步中");
@@ -1014,7 +1088,7 @@ function makePane(root) {
       ended = true;
       ready = false;
       resetControls();
-      $("#access").hidden = $("#retry").hidden = true;
+      $("#access").hidden = true;
       if (term) term.options.disableStdin = true;
       status(
         "进程已退出",
@@ -1028,6 +1102,7 @@ function makePane(root) {
       drawRecent();
       if (active === panel) sessionStorage.removeItem("pane");
       current = null;
+      panel.title();
       hostBadge(root.querySelector(".paneGlyph"), null);
       panel.transfer.bind(null);
       saveLayout();
@@ -1043,6 +1118,7 @@ function makePane(root) {
         .replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
         .trim()
         .slice(0, 160);
+      program.title = program.textContent;
     }
     function isBlank() {
       const buffer = term.buffer.active;
@@ -1078,15 +1154,6 @@ function makePane(root) {
         if (term) {
           term.resize(m.cols, m.rows);
           window.refreshTerminalSize?.(panel);
-          $("#route").title =
-            tr("点击改名 · ") +
-            displayHost(target.host) +
-            " / " +
-            target.block_id +
-            " · " +
-            m.cols +
-            " × " +
-            m.rows;
         } else {
           term = new Terminal({
             cols: m.cols,
@@ -1151,11 +1218,14 @@ function makePane(root) {
         feedback?.start();
         if (active === panel) rememberPane(target);
         const access = $("#access");
-        $("#copy").hidden = false;
+        term.onSelectionChange(() => {
+          if (id === generation && !ended)
+            $("#copy").hidden = !term.hasSelection();
+        });
         $("#copy").onclick = () => copyText(term.getSelection());
         access.hidden = false;
         access.disabled = false;
-        setMessage(access, "开启输入");
+        showAccess(false);
         access.onclick = () => {
           if (id !== generation || ws.readyState !== 1) return;
           access.disabled = true;
@@ -1168,6 +1238,7 @@ function makePane(root) {
             }),
           );
           if (ready) {
+            if (!parked.has(panel)) resumeInput.delete(target);
             ready = false;
             pasting = false;
             term.options.disableStdin = true;
@@ -1195,22 +1266,25 @@ function makePane(root) {
       } else if (m.type === "access") {
         epoch++;
         ready = m.writable;
+        if (!ready && !parked.has(panel)) resumeInput.delete(target);
         if (!ready) sentInput = false;
         inputGuard(!ready);
-        $("#fit").hidden = $("#keys").hidden = !ready;
+        $("#keys").hidden = !ready;
         draft.enable(ready);
         if (ready) setupInput();
-        else $("#ime").value = "";
+        else {
+          showKeys(false);
+          $("#ime").value = "";
+        }
         term.options.disableStdin = !ready;
         if (ready) syncTheme();
         window.refreshTerminalSize?.(panel);
         $("#access").disabled = false;
-        setMessage($("#access"), ready ? "关闭输入" : "开启输入");
+        showAccess(ready);
         lastFit = "";
         if (ready) queueFit();
         status(ready ? "可输入" : "只读");
-        if (active === panel && page === "panes" && (ready || !small.matches))
-          term.focus();
+        if (active === panel && canAutoFocusTerminal()) term.focus();
       } else if (m.type === "ports") {
         panel.showPorts(m.count);
       } else if (m.type === "themeUnavailable") {
@@ -1219,15 +1293,16 @@ function makePane(root) {
         panel.owner = m.value;
         window.refreshTerminalSize?.(panel);
       } else if (m.type === "interrupted" || m.type === "resumed") {
+        resumeInput.delete(target);
         ready = pasting = false;
         epoch++;
         term.options.disableStdin = true;
         inputGuard(true);
         draft.enable(false);
-        $("#keys").hidden = $("#fit").hidden = true;
+        $("#keys").hidden = true;
         $("#ime").value = "";
         $("#access").disabled = m.type === "interrupted";
-        setMessage($("#access"), "开启输入");
+        showAccess(false);
         status(m.type === "interrupted" ? "正在恢复输出" : "只读");
         if (m.type === "resumed") {
           grantEpoch = m.epoch;
@@ -1331,6 +1406,7 @@ function makePane(root) {
         });
     };
     ws.onclose = async () => {
+      if (id === generation) resumeInput.delete(target);
       if (id === generation && parked.has(panel)) return dropParked(panel);
       await chain;
       if (id !== generation || failed || ended) return;
@@ -1351,6 +1427,7 @@ function makePane(root) {
     };
   }
 
+  if (small.matches && window.hostBadge) panel.title();
   return panel;
 }
 focusPane(makePane(template));
@@ -1368,23 +1445,28 @@ window.addEventListener("DOMContentLoaded", async () => {
   layoutReady = true;
   if (restored) {
     saveLayout();
+    revealTab();
+    if (small.matches && !active.target) toggleSidebar(true);
     if (!small.matches) toggleSidebar(localStorage.showSessions !== "false");
     return;
   }
   if (validTarget(saved) && machine(saved.host)?.available) openPane(saved);
   else if (small.matches) toggleSidebar(true);
   else navigate("panes");
+  saveLayout();
   if (!small.matches)
     toggleSidebar(!validTarget(saved) || localStorage.showSessions !== "false");
 });
 
 window.addEventListener("rex-language", () => {
-  clearParked();
-  if (!form.hidden) {
-    updateNewSession();
-    for (const p of panels) p.localize();
-    for (const el of document.querySelectorAll(".ended button[data-label]"))
-      el.textContent = el.dataset.label + tr(" · 已结束");
-    for (const host of fleet.hosts) paintActivity(host.id);
+  if (!form.hidden) return;
+  updateNewSession();
+  for (const p of parked.keys()) {
+    localizeTemplate(p.root);
+    p.localize();
   }
+  for (const p of panels) p.localize();
+  for (const el of document.querySelectorAll(".ended button[data-label]"))
+    el.textContent = el.dataset.label + tr(" · 已结束");
+  for (const host of fleet.hosts) paintActivity(host.id);
 });

@@ -164,21 +164,21 @@ async def exercise(browser, state):
     await expect(card.locator(".badgePicker")).to_be_hidden()
     await mobile.click("#machineClose")
     await mobile.click(f"#{remote} .tile")
-    await expect(mobile.locator(".paneGlyph")).to_be_visible()
-    await expect(mobile.locator(".paneGlyph")).to_have_attribute(
+    await expect(mobile.locator(".phoneBack i")).to_be_visible()
+    await expect(mobile.locator(".phoneBack i")).to_have_attribute(
         "data-badge", "teal-cloud"
     )
     await mobile.evaluate("""() => {
-        for(const id of ["access","copy","fit","latency"]) document.getElementById(id).hidden=false;
+        for(const id of ["access","copy","latency"]) document.getElementById(id).hidden=false;
         document.getElementById("access").textContent="Disable input";
         document.getElementById("latency").textContent="456 ms";
     }""")
-    for width in (320, 360, 390, 410):
+    for width in (360, 390, 430):
         await mobile.set_viewport_size({"width": width, "height": 800})
         assert await mobile.locator("nav").evaluate(
             "el=>el.scrollWidth<=el.clientWidth+1"
         ), width
-        assert await mobile.locator(".paneGlyph").evaluate("""el=>{
+        assert await mobile.locator(".phoneBack i").evaluate("""el=>{
           const a=el.getBoundingClientRect(),b=el.firstChild.getBoundingClientRect();
           return Math.abs(a.left+a.width/2-b.left-b.width/2)<1;
         }""")

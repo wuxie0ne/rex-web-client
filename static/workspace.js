@@ -1,5 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const icons = {
+  keyboard:
+    "M2 5h20v14H2zM6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M8 15h8",
   command:
     "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z",
   bell: "M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7m5 10a2.5 2.5 0 0 0 4 0",
@@ -11,6 +13,10 @@ const icons = {
     "M20 11L11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 1 1-3-3l8-8",
   external: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
   right: "m9 5 7 7-7 7",
+  left: "M20 12H4m7-7-7 7 7 7",
+  replace: "M3 8h17m-4-4 4 4-4 4M21 16H4m4 4-4-4 4-4",
+  unlock: "M3 10h14v11H3z M13 10V7a4 4 0 0 1 8 0v1 M10 14v3",
+  restore: "M20 10h-6V4m0 6 6-6M4 14h6v6m0-6-6 6",
   network:
     "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M3 12h18M12 3q-8 9 0 18 8-9 0-18",
   cloud:
@@ -76,7 +82,9 @@ function renderNotice(line, text, tone) {
 document
   .querySelectorAll("[data-icon]")
   .forEach((el) => icon(el, el.dataset.icon));
-const small = matchMedia("(max-width:760px)"),
+const small = matchMedia(
+    "(max-width: 760px), (pointer: coarse) and (max-width: 960px)",
+  ),
   dark = matchMedia("(prefers-color-scheme: dark)");
 const panels = new Set();
 const parked = new Map();
@@ -196,6 +204,7 @@ function applyPrefs() {
     lineHeight: opt.lineHeight,
   });
   for (const p of panels) p.style();
+  window.renderWorkspaces?.();
   window.syncFiles?.();
 }
 for (const k in defaults)
@@ -219,6 +228,7 @@ dark.onchange = applyPrefs;
 applyPrefs();
 function toggleSidebar(show) {
   $("aside").hidden = !show;
+  $("#sidebar").setAttribute("aria-expanded", show);
   if (!small.matches) localStorage.showSessions = String(show);
   if (small.matches && show) {
     page = "home";
@@ -228,6 +238,17 @@ function toggleSidebar(show) {
     $("#work").hidden = true;
     document.body.dataset.page = page;
   }
+}
+// Deferred navigation and input grants can finish while the user is already
+// navigating tabs, typing in a field or choosing an action.
+function canAutoFocusTerminal() {
+  return (
+    !small.matches &&
+    page === "panes" &&
+    !document.activeElement?.closest(
+      "#terminalTabs, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true], textarea:not(.xterm-helper-textarea)",
+    )
+  );
 }
 function navigate(id) {
   if (id !== "machines") $("#passwordSettings").open = false;
@@ -239,6 +260,7 @@ function navigate(id) {
     .forEach((el) => (el.hidden = el.id !== id));
   if (small.matches) $("aside").hidden = true;
   else if (id !== "panes") $("aside").hidden = false;
+  $("#sidebar").setAttribute("aria-expanded", !$("aside").hidden);
   for (const [button, view] of Object.entries({
     machineOpen: "machines",
     overviewOpen: "overview",
@@ -249,8 +271,7 @@ function navigate(id) {
   window.syncFiles?.();
   if (id === "panes")
     requestAnimationFrame(() => {
-      if (page === "panes" && $("#panes").offsetWidth && !$("dialog[open]"))
-        active?.focus();
+      if (canAutoFocusTerminal() && $("#panes").offsetWidth) active?.focus();
     });
 }
 function goBack() {
@@ -263,9 +284,17 @@ $("#terminalHome").onclick = () => {
   window.revealTerminal?.();
 };
 function responsive() {
-  for (const p of panels) p.root.classList.toggle("focused", active === p);
+  for (const el of document.querySelectorAll("aside [draggable]"))
+    el.draggable = !small.matches;
+  for (const p of panels) {
+    p.root.classList.toggle("focused", active === p);
+    if (small.matches) {
+      p.term?.blur();
+      p.title();
+    }
+  }
   if (page === "home" && !small.matches) navigate("panes");
-  if (small.matches) $("aside").hidden = page !== "home";
+  if (small.matches) toggleSidebar(page === "home");
   else toggleSidebar(localStorage.showSessions !== "false");
   applyPrefs();
 }
@@ -289,86 +318,24 @@ function hardwareWebGL() {
   } catch {}
   return accelerated;
 }
-// Freeze writes during startup, auth teardown and recursive split restoration.
-let layoutReady = false;
-function saveLayout() {
-  if (!layoutReady) return;
-  if (document.readyState === "loading" || small.matches || !active) return;
-  window.fitFiles?.();
-  function read(el) {
-    if (el.matches("article")) {
-      const p = [...panels].find((p) => p.root === el);
-      return { target: p?.target, active: p === active };
-    }
-    return {
-      direction: el.classList.contains("vertical") ? "vertical" : "horizontal",
-      ratio: el.firstElementChild.style.flexGrow || "1",
-      children: [read(el.firstElementChild), read(el.lastElementChild)],
-    };
-  }
-  const value = JSON.stringify(read($("#panes").firstElementChild));
-  if (sessionStorage.layout !== value) sessionStorage.layout = value;
-  if (localStorage.rexLayout !== value) localStorage.rexLayout = value;
-}
-function restoreLayout() {
-  if (small.matches) return false;
-  const layout =
-    storedJSON(sessionStorage.layout) ?? storedJSON(localStorage.rexLayout);
-  let leaves = 0;
-  function valid(node, depth = 0) {
-    if (!node || depth > 3 || typeof node !== "object") return false;
-    if (!node.children) {
-      const t = node.target;
-      return ++leaves <= 4 && (!t || validTarget(t));
-    }
-    return (
-      ["horizontal", "vertical"].includes(node.direction) &&
-      Number(node.ratio) > 0 &&
-      Number(node.ratio) < 2 &&
-      Array.isArray(node.children) &&
-      node.children.length === 2 &&
-      node.children.every((child) => valid(child, depth + 1))
-    );
-  }
-  if (!valid(layout) || (!layout.children && !layout.target)) return false;
-  let selected;
-  function load(item, p) {
-    if (item.children) {
-      const other = splitPane(p, item.direction);
-      if (!other) return;
-      p.root.style.flexGrow = item.ratio;
-      other.root.style.flexGrow = String(2 - Number(item.ratio));
-      load(item.children[0], p);
-      load(item.children[1], other);
-    } else {
-      if (item.active) selected = p;
-      if (machine(item.target?.host)?.available) p.open(item.target);
-    }
-  }
-  navigate("panes");
-  load(layout, active);
-  focusPane(selected || active);
-  return true;
-}
 function focusPane(p) {
   const changed = active !== p;
   active = p;
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
   if (p.target) sessionStorage.pane = JSON.stringify(p.target);
-  if (changed && p.target && p.reusable()) rememberPane(p.target);
+  if (changed && p.target && p.term && p.socket?.readyState === 1)
+    rememberPane(p.target);
+  updateLayoutControls();
   highlight();
   saveLayout();
 }
-function splitPane(p, direction, showSessions = true, before = false) {
-  if (small.matches || panels.size >= 4) return;
-  unzoom();
+function splitGroup(direction, first, second, ratio = 1) {
   const group = document.createElement("div");
   group.className = "split " + direction;
-  p.root.replaceWith(group);
-  group.style.flexGrow = p.root.style.flexGrow;
-  p.root.style.flexGrow = "";
-  group.append(p.root);
+  first.style.flexGrow = ratio;
+  second.style.flexGrow = 2 - ratio;
+  group.append(first);
   const bar = element("div", "", group);
   bar.className = "divider";
   bar.onpointerdown = (e) => bar.setPointerCapture(e.pointerId);
@@ -389,16 +356,25 @@ function splitPane(p, direction, showSessions = true, before = false) {
       group.lastElementChild.style.flexGrow = "1";
     saveLayout();
   };
-  const root = clonePane();
-  if (before) {
-    group.prepend(root);
-    group.insertBefore(bar, p.root);
-  } else group.append(root);
-  const other = makePane(root);
-  focusPane(other);
-  window.revealTerminal?.();
+  group.append(second);
+  return group;
+}
+function splitPane(p, direction, showSessions = true, before = false) {
+  if (!layoutReady || small.matches || panels.size >= 4 || !panels.has(p))
+    return;
+  const blank = {};
+  selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
+    item !== p.leaf
+      ? item
+      : {
+          direction,
+          ratio: 1,
+          children: before ? [blank, item] : [item, blank],
+        },
+  );
+  selectTab(selectedTab, { rebuild: true, focus: blank });
   if (showSessions) toggleSidebar(true);
-  return other;
+  return active;
 }
 function clonePane() {
   const root = original.cloneNode(true);
@@ -408,23 +384,42 @@ function clonePane() {
 }
 function unzoom() {
   $("#panes").classList.remove("zoomed");
+  updateLayoutControls();
 }
+function updateLayoutControls() {
+  for (const button of [$("#splitX"), $("#splitY")]) {
+    button.disabled = panels.size >= 4;
+    button.title = tr(
+      button.disabled ? "每个标签页最多四个窗格" : button.dataset.msgTitle,
+    );
+  }
+  const zoom = $("#zoom");
+  const maximized = $("#panes").classList.contains("zoomed");
+  zoom.disabled = panels.size < 2;
+  zoom.title = tr(maximized ? "还原窗格" : "最大化窗格");
+  zoom.setAttribute("aria-label", zoom.title);
+  zoom.setAttribute("aria-pressed", maximized);
+  zoom
+    .querySelector("path")
+    .setAttribute("d", maximized ? icons.restore : icons.zoom);
+}
+$("#sidebar").onclick = () => toggleSidebar($("aside").hidden);
+$("#splitX").onclick = () => splitPane(active, "horizontal");
+$("#splitY").onclick = () => splitPane(active, "vertical");
+$("#zoom").onclick = () => {
+  $("#panes").classList.toggle("zoomed");
+  updateLayoutControls();
+  active.focus();
+};
+window.addEventListener("rex-language", updateLayoutControls);
 function closePane(p) {
   unzoom();
+  if (panels.size === 1) return closeTab(selectedTab);
   if (p.target) rememberClosedView(p);
-  if (panels.size === 1) {
-    p.reset();
-    toggleSidebar(true);
-    return;
-  }
-  const parent = p.root.parentElement;
-  p.dispose();
-  panels.delete(p);
-  p.root.remove();
-  parent.querySelector(":scope > .divider").remove();
-  parent.firstElementChild.style.flexGrow = parent.style.flexGrow;
-  parent.replaceWith(parent.firstElementChild);
-  focusPane([...panels][0]);
+  selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
+    item === p.leaf ? null : item,
+  );
+  selectTab(selectedTab, { rebuild: true });
   if (!active.target) sessionStorage.removeItem("pane");
 }
 const template = $("article");
@@ -442,14 +437,18 @@ function clearParked() {
   for (const p of parked.keys()) dropParked(p);
 }
 function park(p) {
-  p.permission(false);
+  if (!p.term.options.disableStdin) resumeInput.add(p.target);
   p.term.blur();
+  p.root.remove();
   p.root.classList.remove("focused");
   parked.set(
     p,
     setTimeout(() => dropParked(p), 90000),
   );
-  if (parked.size > (small.matches ? 1 : 3))
+  p.permission(false);
+}
+function trimParked() {
+  while (parked.size > (small.matches ? 1 : 3))
     dropParked(parked.keys().next().value);
 }
 function samePane(a, b) {
@@ -469,9 +468,28 @@ function visitPane(target, writable = false) {
     window.revealTerminal?.();
   } else openPane(target, writable);
 }
+// On a phone the session list doubles as the tab and pane switcher.
+// Preserve the lock of an existing view just as a desktop tab switch does.
+function chooseSession(target) {
+  if (small.matches) {
+    const group = workspaceOf(target);
+    const tab = tabForTarget(target, group);
+    if (tab) {
+      useWorkspace(group);
+      if (tab !== selectedTab) return selectTab(tab, { target });
+      const shown = [...panels].find((p) => samePane(p.target, target));
+      if (shown) {
+        focusPane(shown);
+        navigate("panes");
+        return;
+      }
+    }
+  }
+  openPane(target, true);
+}
 function openPane(target, writable = false) {
-  const matches = (p) => samePane(p.target, target);
-  const match = [...panels].find(matches);
+  const match = [...panels].find((p) => samePane(p.target, target));
+  if (!match && fillEmptySplit(target, writable)) return;
   if (match) focusPane(match);
   navigate("panes");
   window.revealTerminal?.();
@@ -480,44 +498,27 @@ function openPane(target, writable = false) {
     match.focus();
     return;
   }
-  const cached = [...parked.keys()].find(matches);
-  if (cached && !cached.reusable()) dropParked(cached);
-  const next = parked.has(cached) ? cached : null;
-  const prev = active;
-  if (match || (!next && !prev.reusable())) {
-    prev.open(target, writable);
-    return;
+  if (match) return match.open(target, writable);
+  const owner = workspaceOf(target);
+  if (owner !== currentWorkspace) {
+    useWorkspace(owner);
+    const found = tabForTarget(target);
+    if (found) return selectTab(found, { target, writable });
+    if (
+      terminalTabs.length === 1 &&
+      !terminalTabs[0].layout.children &&
+      !terminalTabs[0].layout.target
+    ) {
+      terminalTabs[0].layout = { target, active: true };
+      return selectTab(terminalTabs[0], { target, writable });
+    }
+    return openNewTab(target, writable);
   }
-  if (next) {
-    clearTimeout(parked.get(next));
-    parked.delete(next);
-  }
-  const root = next?.root || clonePane();
-  root.style.flexGrow = prev.root.style.flexGrow;
-  // Preserve the primary slot's DOM identifiers even across split swaps.
-  for (const el of root.querySelectorAll("[data-part]")) {
-    if (prev.root.querySelector('[data-part="' + el.dataset.part + '"]')?.id)
-      el.id = el.dataset.part;
-    else el.removeAttribute("id");
-  }
-  const keep = prev.reusable();
-  if (keep) park(prev);
-  prev.root.replaceWith(root);
-  panels.delete(prev);
-  const p = next || makePane(root);
-  panels.add(p);
-  active = p;
-  if (!keep) prev.dispose();
-  if (!next) p.open(target, writable);
-  else {
-    p.target.label = target.label;
-    rememberPane(p.target);
-    p.title();
-    p.permission(writable);
-    p.term.refresh(0, p.term.rows - 1);
-  }
-  focusPane(p);
-  p.focus();
+  const tab = tabForTarget(target);
+  if (tab) return selectTab(tab, { target, writable });
+  if (!active.target && (!small.matches || panels.size === 1))
+    return active.open(target, writable);
+  openNewTab(target, writable);
 }
 for (const key of ["term", "current", "generation", "socket"]) {
   Object.defineProperty(window, key, {
@@ -702,13 +703,15 @@ const contextActions = (() => {
     window.addEventListener(type, () => dismiss());
   return (el, get, trigger) => {
     sources.set(el, get);
+    const show = () => {
+      dismiss();
+      open(el, trigger || el);
+    };
     if (trigger) {
       trigger.setAttribute("aria-haspopup", "menu");
-      trigger.onclick = () => {
-        dismiss();
-        open(el, trigger);
-      };
+      trigger.onclick = show;
     }
+    return show;
   };
 })();
 

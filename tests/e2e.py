@@ -42,6 +42,11 @@ def stop(proc):
     proc.wait(timeout=30)
 
 
+async def pane_action(pg, label):
+    await pg.click("article.focused [data-part=paneMenu]")
+    await pg.get_by_role("menuitem", name=label, exact=True).click()
+
+
 async def until(pg, js, arg=None):
     async with asyncio.timeout(10):
         while not await pg.evaluate(js, arg):
@@ -226,11 +231,13 @@ async def main():
                 "term && term.buffer.active.getLine(0).translateToString(true)==='0123456789' && socket.readyState===1",
             )
             print("C recovery", round((time.monotonic() - recovery_start) * 1000), "ms")
-            await mobile.wait_for_selector("#access")
+            await mobile.wait_for_selector("#unlock")
             assert await mobile.evaluate("term.options.disableStdin")
-            await mobile.click("#access")
+            await mobile.tap("#unlock")
             await until(mobile, "!term.options.disableStdin")
-            await mobile.keyboard.press("q")
+            await mobile.tap("#toggleKeys")
+            await mobile.fill("#ime", "q")
+            await mobile.tap("#insert")
             await until(
                 mobile,
                 "term.buffer.active.getLine(0).translateToString(true)==='0123456789q'",

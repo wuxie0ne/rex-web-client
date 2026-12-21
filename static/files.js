@@ -1320,7 +1320,7 @@
     if (side) {
       const minimum = panes.classList.contains("zoomed")
         ? 360
-        : Math.max(360, neededWidth(panes.firstElementChild));
+        : Math.max(360, neededWidth($("#terminalPanel").firstElementChild));
       const available = Math.floor(work.clientWidth - minimum);
       panel.style.setProperty("--available", Math.max(0, available) + "px");
       const minimumFiles = panel.classList.contains("paired")

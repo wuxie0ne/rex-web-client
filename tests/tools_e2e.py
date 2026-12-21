@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright, expect
 import server
 from probe import cli
 from rexapi import TERM, Rex, attach
-from tests.e2e import pause_uploads, until
+from tests.e2e import pane_action, pause_uploads, until
 from tests.https_live_test import browser_env
 from tests.isolated import sandbox
 
@@ -22,7 +22,9 @@ async def login(browser, errors, width=1340, lang="en"):
     pg.set_default_timeout(7500)
     await pg.goto(server.origin)
     await pg.select_option("#loginLanguage", lang)
-    await pg.fill("#login input", next(iter(server.codes)))
+    code = secrets.token_urlsafe()
+    server.codes[code] = float("inf")
+    await pg.fill("#login input", code)
     await pg.click("#login button")
     await pg.wait_for_selector("#local .paneRow")
     return pg
@@ -44,6 +46,165 @@ async def ready(pg, sid, read_only):
            term.options.disableStdin===locked""",
         arg=[sid, read_only],
     )
+
+
+async def workspaces(browser, errors, first, second):
+    pg = await login(browser, errors)
+    await pg.click(f'#local button[data-session="{first}"]')
+    await ready(pg, first, False)
+    await pg.click("#splitX")
+    await pg.click(f'#local button[data-session="{second}"]')
+    await ready(pg, second, False)
+    await pg.click("#byWorkspace")
+    groups = pg.locator("#workspaceList section")
+    tabs = pg.locator("#terminalTabs [role=tab]")
+    for name in ["Frontend", "Infrastructure"]:
+        await pg.click("#createWorkspace")
+        await pg.fill("#workspaceName", name)
+        await pg.keyboard.press("Enter")
+    await expect(groups).to_have_count(3)
+    await expect(groups.last).to_contain_text("Unassigned")
+    row = pg.locator(".workspaceSession").filter(
+        has=pg.get_by_text("fixture-a", exact=True)
+    )
+    await row.locator("button").first.drag_to(groups.first.locator(".workspaceOpen"))
+    await expect(groups.first).to_contain_text("fixture-a")
+    await expect(groups.last).to_contain_text("fixture-b")
+    await groups.first.locator(".workspaceToggle").click()
+    await expect(row).to_be_hidden()
+    await groups.first.locator(".workspaceOpen").click()
+    await expect(row).to_be_visible()
+    await ready(pg, first, False)
+    await expect(pg.locator("article")).to_have_count(1)
+    await pg.click("#addTab")
+    await expect(tabs).to_have_count(2)
+    await until(pg, "active.reusable() && !term.options.disableStdin")
+    third = await pg.evaluate("current.session_id")
+    await expect(groups.first.locator(".workspaceSession")).to_have_count(2)
+    await groups.last.locator(".workspaceOpen").click()
+    await ready(pg, second, False)
+    await expect(tabs).to_have_count(1)
+    await pg.select_option("#workspacePicker", label="Frontend")
+    await ready(pg, third, False)
+    await tabs.first.click()
+    await ready(pg, first, False)
+    await pg.click("#access")
+    await ready(pg, first, True)
+    await tabs.last.click()
+    await ready(pg, third, False)
+    await tabs.first.click()
+    await ready(pg, first, True)
+    await tabs.first.press("Delete")
+    await expect(groups.first.locator(".workspaceSession")).to_have_count(2)
+    await expect(tabs).to_have_count(1)
+    await pg.reload()
+    await ready(pg, third, True)
+    await expect(groups.first).to_contain_text("fixture-a")
+    await row.locator("button").last.click()
+    await pg.get_by_role("menuitem", name="Move to workspace").click()
+    await pg.select_option("#moveDestination", label="Infrastructure")
+    await pg.click("#workspaceSubmit")
+    await expect(groups.nth(1)).to_contain_text("fixture-a")
+    await row.locator("button").first.click()
+    await ready(pg, first, False)
+    await expect(tabs).to_have_count(1)
+    await pg.set_viewport_size({"width": 375, "height": 760})
+    await pg.click("article.focused .phoneBack")
+    await expect(pg.locator("#createWorkspace")).to_be_hidden()
+    await expect(
+        groups.nth(1).get_by_role("button", name="Manage workspace")
+    ).to_have_count(0)
+    await groups.nth(1).locator(".workspaceOpen").click()
+    await expect(row).to_be_hidden()
+    await groups.nth(1).locator(".workspaceOpen").click()
+    await expect(row).to_be_visible()
+    await pg.set_viewport_size({"width": 1280, "height": 800})
+    await groups.nth(1).get_by_role("button", name="Manage workspace").click()
+    await pg.get_by_role("menuitem", name="Delete workspace…").click()
+    await pg.get_by_role("alertdialog").locator(".primary").click()
+    await expect(groups).to_have_count(2)
+    await expect(groups.last).to_contain_text("fixture-a")
+    await expect(groups.last).to_contain_text("fixture-b")
+    await pg.click("#byHost")
+    await pg.click(f'#local button[data-session="{third}"]')
+    await ready(pg, third, False)
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text("Frontend")
+    await pg.close()
+    print(
+        "Session membership, split transfer, input intent, phone browsing and desktop deletion OK"
+    )
+
+
+async def workspace_tabs(browser, errors, first, second):
+    pg = await login(browser, errors)
+    tabs = pg.locator("#terminalTabs [role=tab]")
+    await pg.click(f'#local button[data-session="{first}"]')
+    await ready(pg, first, False)
+    await pg.click("#splitX")
+    await pg.click(f'#local button[data-session="{second}"]')
+    await ready(pg, second, False)
+    await expect(tabs).to_have_count(1)
+    # Upgrade a layout written by the single-workspace client.
+    await pg.evaluate("sessionStorage.layout=JSON.stringify(selectedTab.layout)")
+    await pg.reload()
+    await ready(pg, second, True)
+    await expect(pg.locator("article.inputLocked")).to_have_count(2)
+    await tabs.first.dblclick()
+    field = pg.locator("#tabBar input")
+    await field.fill("Build & logs")
+    await field.press("Enter")
+    await pg.click("#splitY")
+    await pg.click("#addTab")
+    await expect(tabs).to_have_count(2)
+    await until(pg, "active.reusable() && !term.options.disableStdin")
+    third = await pg.evaluate("current.session_id")
+    await expect(pg.locator("article")).to_have_count(1)
+    await tabs.first.drag_to(tabs.last)
+    await expect(tabs.last).to_have_text("Build & logs")
+    await pg.keyboard.press("Alt+PageDown")
+    await expect(pg.locator("article")).to_have_count(3)
+    await pg.click("article.focused [data-part=closePane]")
+    await tabs.first.click()
+    await ready(pg, third, False)
+    await pg.click(f'#local button[data-session="{second}"]', button="right")
+    await pg.get_by_role("menuitem", name="Open read-only").click()
+    await ready(pg, second, True)
+    await expect(pg.locator("article.inputLocked")).to_have_count(2)
+    await pg.reload()
+    await ready(pg, second, True)
+    await expect(tabs.last).to_have_text("Build & logs")
+    await tabs.first.click()
+    await ready(pg, third, True)
+    await pg.click(f'#local button[data-session="{first}"]')
+    await ready(pg, first, False)
+    await expect(tabs).to_have_count(2)
+    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await pg.set_viewport_size({"width": 375, "height": 760})
+    await expect(pg.locator("#tabBar")).to_be_hidden()
+    await pg.click("article.focused .phoneBack")
+    await pg.click(f'#local button[data-session="{third}"]')
+    await ready(pg, third, True)
+    await pg.click("article.focused .phoneBack")
+    await pg.click(f'#local button[data-session="{first}"]')
+    await ready(pg, first, False)
+    await expect(pg.locator("article:visible")).to_have_count(1)
+    await pg.set_viewport_size({"width": 1300, "height": 800})
+    await expect(pg.locator("article:visible")).to_have_count(2)
+    await pg.click("article.focused [data-part=closePane]")
+    await ready(pg, second, True)
+    await tabs.first.click()
+    await ready(pg, third, True)
+    await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
+    await ready(pg, first, True)
+    await expect(pg.locator("article:visible")).to_have_count(2)
+    await tabs.last.focus()
+    await pg.keyboard.press("Delete")
+    await ready(pg, third, True)
+    await expect(tabs).to_have_count(1)
+    await pg.click(f'#local button[data-session="{first}"]')
+    await ready(pg, first, False)
+    await pg.close()
+    print("Workspace tab migration, reorder, split focus, narrow switch and close OK")
 
 
 async def navigation(pg, first, second):
@@ -358,7 +519,7 @@ sys.exit(7)
 
 
 async def check_theme(pg):
-    await pg.click("#fit")
+    await pane_action(pg, "Fit to window")
     await until(pg, "active.owner==='self'")
     palette_changes = []
     call = Rex.call
@@ -374,7 +535,7 @@ async def check_theme(pg):
         await pg.uncheck("#syncTheme")
         await pg.select_option("#theme", "dark")
         await pg.click("#machineClose")
-        await pg.click("#fit")
+        await pane_action(pg, "Fit to window")
         await pg.click("#access")
         await until(pg, "active.reusable() && term.options.disableStdin")
         assert not palette_changes, palette_changes
@@ -384,7 +545,7 @@ async def check_theme(pg):
         await pg.click("#machineClose")
         await pg.click("#unlock")
         await until(pg, "active.reusable() && !term.options.disableStdin")
-        await pg.click("#fit")
+        await pane_action(pg, "Fit to window")
         async with asyncio.timeout(5):
             while not palette_changes:
                 await asyncio.sleep(0.02)
@@ -393,13 +554,13 @@ async def check_theme(pg):
 
 
 async def inspect(pg, other, first):
-    await pg.click("#fit")
+    await pane_action(pg, "Fit to window")
     await until(pg, "active.owner==='self'")
     await other.emulate_media(color_scheme="dark")
     await other.locator(f'#local button[data-session="{first}"]').click()
     await ready(other, first, False)
     await until(other, "active.owner==='other'")
-    await other.click(".paneGlyph")
+    await pane_action(other, "命令面板")
     await other.fill("#quickQuery", ">终端详情")
     await other.press("#quickQuery", "Enter")
     changes = []
@@ -568,7 +729,7 @@ async def network(pg, path, sid):
     await pg.evaluate("prefs.autoFit=false")
     notice = pg.locator("#pasteStatus")
     with patch.object(Rex, "stream", stream):
-        await pg.click("#retry")
+        await pane_action(pg, "Reconnect")
         await ready(pg, sid, True)
         await pg.click("#unlock")
         await ready(pg, sid, False)
@@ -796,6 +957,8 @@ async def main():
             errors = []
             browser = await p.chromium.launch(env=browser_env())
             try:
+                await workspaces(browser, errors, first, second)
+                await workspace_tabs(browser, errors, first, second)
                 pg = await login(browser, errors)
                 await navigation(pg, first, second)
                 await race_paths(pg)

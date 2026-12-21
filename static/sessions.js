@@ -1,16 +1,29 @@
-$("#search").oninput = filterSessions;
-function filterSessions() {
+$("#search").oninput = () => {
+  filterSessions();
+  renderWorkspaces();
+};
+function filterSessions(opened) {
   const q = $("#search").value.toLowerCase().trim();
+  if (q) opened ??= openPaneLabels();
   for (const section of document.querySelectorAll("#hosts section")) {
     const showAll = section
       .querySelector("h3")
       .textContent.toLowerCase()
       .includes(q);
-    for (const row of section.querySelectorAll(".paneRow,.ended"))
+    for (const row of section.querySelectorAll(".paneRow,.ended")) {
+      const target = {
+        host: section.id,
+        session_id: row.dataset.sessionId,
+        block_id: row.dataset.block,
+      };
+      const group = q && workspaceOf(target);
       row.hidden =
         !showAll &&
+        !group?.name?.toLowerCase().includes(q) &&
+        !opened?.get(paneKey(target))?.toLowerCase().includes(q) &&
         !row.textContent.toLowerCase().includes(q) &&
         !row.querySelector("button")?.dataset.cwd?.toLowerCase().includes(q);
+    }
   }
 }
 async function sessionRequest(host, data) {
@@ -34,6 +47,8 @@ function updateNewSession() {
   const h = machine(lastHost);
   const plus = $("#newSession");
   plus.title = tr("新建终端 · ") + (h?.label || lastHost);
+  $("#addTab").title = plus.title;
+  $("#addTab").setAttribute("aria-label", plus.title);
   plus.setAttribute("aria-label", plus.title);
   for (const btn of document.querySelectorAll('[data-part="start"]')) {
     const text = tr("新建终端 · ") + displayHost(lastHost);
@@ -69,13 +84,14 @@ function createHere(target, split) {
 }
 async function createSession(
   host = lastHost,
-  { target, cwd, split, key = crypto.randomUUID() } = {},
+  { target, cwd, split, newTab, key = crypto.randomUUID() } = {},
 ) {
   if (creating || !machine(host)?.available) return;
   creating = true;
   const pane = active,
     previous = pane.target,
     generation = pane.generation,
+    group = currentWorkspace,
     oldPage = page;
   const unchanged = () =>
     active === pane &&
@@ -87,7 +103,7 @@ async function createSession(
     !document.querySelector("dialog[open]") &&
     (!split || (!small.matches && panels.size < 4));
   const controls = document.querySelectorAll(
-    '#newSession,#hosts h3 button,[data-part="start"]',
+    '#newSession,#addTab,#hosts h3 button,[data-part="start"]',
   );
   for (const b of controls) b.disabled = true;
 
@@ -100,10 +116,16 @@ async function createSession(
       cwd,
     });
     if (!form.hidden || !machine(host)?.available) return;
+    if (workspaces.includes(group)) {
+      assignSession(group, { host, ...item });
+      saveLayout();
+    }
     if (unchanged()) {
       $("#search").value = "";
       if (split) splitPane(pane, split, false);
-      openPane({ host, ...item }, cwd_verified !== false);
+      // The tab bar + always starts a separate layout, even from an empty split.
+      const open = newTab && panels.size > 1 ? openNewTab : openPane;
+      open({ host, ...item }, cwd_verified !== false);
       if (cwd_verified === false)
         undoNotice(
           tr("新终端的工作目录未确认，请核对后再开启输入"),
@@ -128,7 +150,7 @@ async function createSession(
       title: tr("新建失败 · ") + displayHost(host),
       detail: e.message,
       accept: tr("重试"),
-      run: () => createSession(host, { target, cwd, split, key }),
+      run: () => createSession(host, { target, cwd, split, newTab, key }),
     });
   } finally {
     creating = false;
@@ -144,6 +166,7 @@ async function changeSession(host, session, label, destroy = false) {
     ...(destroy ? { confirm: session.label } : { label }),
   });
   const matches = (t) => t?.host === host && t.session_id === session_id;
+  if (destroy) assignSession(unassigned, { host, session_id });
   if (destroy) recent = recent.filter((t) => !matches(t));
   else for (const t of recent) if (matches(t)) t.label = label;
   for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
@@ -156,7 +179,7 @@ async function changeSession(host, session, label, destroy = false) {
         if (p === active) sessionStorage.pane = JSON.stringify(p.target);
       }
     }
-  saveLayout();
+  updateBackgroundTabs(matches, destroy ? null : label);
   drawRecent();
   if (destroy) {
     forgetTerminalDrafts(matches);
@@ -223,16 +246,16 @@ function clearDrop() {
   delete sessionDrag.marker.dataset.drop;
   sessionDrag.marker = null;
 }
-function bindSessionDrag(row) {
+function bindSessionDrag(row, target) {
   const section = row.parentElement;
   const button = row.querySelector("button");
-  button.draggable = true;
+  button.draggable = !small.matches;
   button.ondragstart = (e) => {
     if (section.hasAttribute("aria-busy")) return e.preventDefault();
     const id = row.dataset.sessionId;
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-rex-session", id);
-    sessionDrag = { section, id, ids: sessionOrder(section) };
+    e.dataTransfer.setData("application/x-rex-session", "1");
+    sessionDrag = { section, id, ids: sessionOrder(section), target };
     row.classList.add("dragging");
   };
   button.ondragend = () => {
@@ -294,9 +317,9 @@ function bindSessionDrag(row) {
   };
 }
 
-function sessionMenu(row, trigger, host, session, actions = () => [], target) {
+function sessionMenu(row, trigger, host, session, target) {
   row.dataset.sessionId = session.session_id;
-  bindSessionDrag(row);
+  bindSessionDrag(row, target);
   row.applyLabel = (label) => {
     session.label = label;
     if (target) {
@@ -309,59 +332,85 @@ function sessionMenu(row, trigger, host, session, actions = () => [], target) {
   };
   contextActions(
     row,
-    () => [
-      ...actions(),
-      ...orderActions(row),
-      [
-        tr("重命名"),
-        "pencil",
-        () => renameSession(row, trigger, host, session),
-      ],
-      [tr("新建会话"), "plus", () => createSession(host)],
-      null,
-      target && [
-        tr("关闭会话…"),
-        "x",
-        () => {
-          const request = {
-            session_id: session.session_id,
-            expected: session.label,
-          };
-          confirmAction(trigger, {
-            title: tr("关闭会话 · ") + displayHost(host),
-            detail:
-              request.expected +
-              " · " +
-              tr("关闭后程序会继续运行约一分钟，期间可撤销。"),
-            accept: tr("关闭会话"),
-            run: () => closeSession(host, request),
-          });
-        },
-      ],
-      [
-        tr("删除会话…"),
-        "x",
-        () => {
-          const selected = {
-            session_id: session.session_id,
-            label: session.label,
-          };
-          confirmAction(trigger, {
-            title: tr("删除会话 · ") + machine(host).label,
-            detail:
-              tr("将终止「") +
-              selected.label +
-              tr("」的所有窗口和程序。此操作无法撤销。"),
-            accept: tr("确认删除"),
-            danger: true,
-            run: () => changeSession(host, selected, null, true),
-          });
-        },
-        true,
-      ],
-    ],
+    () =>
+      sessionActions(row, trigger, {
+        host,
+        session,
+        target,
+        order: small.matches ? [] : orderActions(row),
+      }),
     trigger,
   );
+}
+
+// Session lifecycle actions are the same in both sidebar views. Only the
+// host list can change the order stored by Rex.
+function sessionActions(
+  row,
+  trigger,
+  { target, host = target.host, session = target, order = [] },
+) {
+  return [
+    target && [tr("打开终端"), "terminal", () => openPane(target, true)],
+    target && [tr("只读打开"), "eye", () => openPane(target, false)],
+    target && [
+      tr("在当前目录新建终端"),
+      "folderTerm",
+      () => createHere(target),
+    ],
+    null,
+    sessionPlacementAction(target),
+    !small.matches &&
+      target && [
+        tr("移至工作区"),
+        "folder",
+        () => workspaceDialog(null, target),
+      ],
+    ...order,
+    [tr("重命名"), "pencil", () => renameSession(row, trigger, host, session)],
+    [tr("新建会话"), "plus", () => createSession(host)],
+    null,
+    target && [
+      tr("关闭会话…"),
+      "x",
+      () => {
+        const request = {
+          session_id: session.session_id,
+          expected: session.label,
+        };
+        confirmAction(trigger, {
+          title: tr("关闭会话 · ") + displayHost(host),
+          detail:
+            request.expected +
+            " · " +
+            tr("关闭后程序会继续运行约一分钟，期间可撤销。"),
+          accept: tr("关闭会话"),
+          run: () => closeSession(host, request),
+        });
+      },
+    ],
+    [
+      tr("删除会话…"),
+      "x",
+      () => {
+        const selected = {
+          session_id: session.session_id,
+          label: session.label,
+        };
+        confirmAction(trigger, {
+          title: tr("删除会话 · ") + machine(host).label,
+          detail:
+            tr("将终止「") +
+            selected.label +
+            tr("」的所有窗口和程序。此操作无法撤销。"),
+          accept: tr("确认删除"),
+          danger: true,
+          run: () => changeSession(host, selected, null, true),
+        });
+      },
+      true,
+    ],
+  ];
 }
 function renameSession(row, trigger, host, session) {
   const original = { session_id: session.session_id, label: session.label };
@@ -412,6 +461,7 @@ function undoNotice(message, undo, ms, onDismiss) {
   return remove;
 }
 function rememberClosedView(pane) {
+  const originalTab = selectedTab;
   const target = { ...pane.target },
     group = pane.root.parentElement;
   const split = group.classList.contains("split");
@@ -435,9 +485,19 @@ function rememberClosedView(pane) {
     if (
       split &&
       !small.matches &&
+      workspaceOf(target) === currentWorkspace &&
+      terminalTabs.includes(originalTab) &&
+      !tabForTarget(target)
+    )
+      selectTab(originalTab);
+    if (
+      split &&
+      workspaceOf(target) === currentWorkspace &&
+      selectedTab === originalTab &&
+      !small.matches &&
       panels.size < 4 &&
       active.target &&
-      ![...panels].some((p) => samePane(p.target, target))
+      !tabForTarget(target)
     ) {
       const pane =
         [...panels].find((p) => samePane(p.target, sibling)) || active;
@@ -470,6 +530,7 @@ function closeSession(host, request) {
       phase = "closed";
       for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
       for (const p of panels) if (matches(p.target)) p.reset();
+      updateBackgroundTabs(matches);
       recent = recent.filter((t) => !matches(t));
       drawRecent();
       remove = undoNotice(

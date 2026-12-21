@@ -69,7 +69,16 @@ async def session_sidebar(pages, path, other):
                     "data-session", second
                 )
                 await mobile.locator(b).locator("..").locator(".more").click()
-                await mobile.get_by_role("menuitem", name="Move down").click()
+                await expect(
+                    mobile.get_by_role("menuitem", name="Move down")
+                ).to_have_count(0)
+                await expect(
+                    mobile.get_by_role("menuitem", name="Move to workspace")
+                ).to_have_count(0)
+                await expect(mobile.locator(b)).to_have_attribute("draggable", "false")
+                await mobile.keyboard.press("Escape")
+                await desktop.locator(b).locator("..").locator(".more").click()
+                await desktop.get_by_role("menuitem", name="Move down").click()
                 for pg in pages:
                     await expect(pg.locator(order).first).to_have_attribute(
                         "data-session", first
@@ -86,7 +95,7 @@ async def session_sidebar(pages, path, other):
                 await expect(desktop.locator(row + " b")).not_to_have_text(
                     "Review changes"
                 )
-            print("Live harness titles, search, drag ordering and mobile move OK")
+            print("Live titles, search, desktop ordering and phone updates OK")
         finally:
             cli(path, "kill", sid)
 

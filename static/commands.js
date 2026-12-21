@@ -19,6 +19,7 @@
 
   function sessions() {
     const all = [];
+    const opened = openPaneLabels();
     for (const host of activeHosts()) {
       const section = document.getElementById(host.id);
       for (const el of section?.querySelectorAll(".paneRow") || []) {
@@ -38,11 +39,15 @@
             ].filter(Boolean),
           ),
         ];
-        const title = info?.conversation || info?.work || t.label;
+        const name = info?.conversation || info?.work || t.label;
+        const title = terminalName(name, info);
+        const tab = opened.get(paneKey(t));
         const context = [
+          workspaceOf(t).name,
+          tab !== title && tab !== t.label && tab,
           host.label,
           btn.dataset.window,
-          title !== t.label && t.label,
+          name !== t.label && t.label,
           info?.cwd,
         ].filter(Boolean);
         const detail = [info?.conversation && info.program, ...context]
@@ -114,6 +119,9 @@
       reopen?.target.label,
     );
     add("下一个待处理", "next", waitingPanes().length && nextWaitingPane);
+    // Tab itself belongs to the foreground program while xterm has focus.
+    if (inside && !small.matches)
+      add("聚焦标签栏", "keyboard", () => selectedTab.button.focus());
     if (target) {
       const here = [displayHost(target.host), cwd]
         .filter(Boolean)
@@ -181,7 +189,7 @@
           "",
           shortcut + "F",
         );
-        add("适应窗口", "fit", writable && (() => part("fit").click()));
+        add("适应窗口", "fit", writable && (() => pane.setSizeControl("fit")));
         add(
           writable ? "关闭输入" : "开启输入",
           writable ? "eye" : "terminal",
@@ -189,12 +197,25 @@
             !part("access").disabled &&
             (() => part("access").click()),
         );
+        if (!small.matches && (panels.size > 1 || terminalTabs.length > 1)) {
+          add("移动窗格…", "split", () => arrangeView(paneSource(pane)));
+          if (panels.size > 1) {
+            add("移至新标签页", "external", () => detachPane(pane));
+            add(
+              $("#panes").classList.contains("zoomed")
+                ? "还原窗格"
+                : "最大化窗格",
+              "zoom",
+              () => $("#zoom").click(),
+            );
+          }
+        }
         add(
-          "最大化窗格",
-          "zoom",
-          !small.matches && (() => part("zoom").click()),
+          "重新连接",
+          "refresh",
+          () => pane.target === target && pane.open(target),
+          target.label,
         );
-        add("重新连接", "refresh", () => part("retry").click(), target.label);
       }
     }
     for (const h of activeHosts())
@@ -214,11 +235,15 @@
   function mode() {
     return /^[>@]/.test(input.value) ? input.value[0] : "";
   }
-  function choose(value) {
-    input.value = value + input.value.slice(mode().length).trimStart();
+  function focusQuery() {
     input.focus();
+    // Dialog autofocus can put the caret before the command prefix in WebKit.
     input.setSelectionRange(input.value.length, input.value.length);
     render();
+  }
+  function choose(value) {
+    input.value = value + input.value.slice(mode().length).trimStart();
+    focusQuery();
   }
   function select(index, scroll = true) {
     results.children[selection]?.setAttribute("aria-selected", "false");
@@ -322,8 +347,7 @@
     if (!form.hidden || $("main").hidden) return;
     input.value = prefix;
     if (!dialog.open) dialog.showModal();
-    input.focus();
-    render();
+    focusQuery();
   };
   function localize() {
     trigger.title = tr("快速切换") + " · " + keyHint;
@@ -382,10 +406,16 @@
         !e.shiftKey &&
         !e.metaKey &&
         !e.ctrlKey;
-      if (!back && !mod) return;
+      const cycle =
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        ["PageUp", "PageDown"].includes(e.key);
+      if (!cycle && !back && !mod) return;
       const key = e.key.toLowerCase();
       const paths = mod && e.code === "Period";
-      if (!back && !paths && !["p", "k"].includes(key)) return;
+      if (!cycle && !back && !paths && !["p", "k"].includes(key)) return;
       if (
         e.defaultPrevented ||
         e.isComposing ||
@@ -414,7 +444,10 @@
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (back) {
+      if (cycle) {
+        if (!dialog.open && page === "panes")
+          cycleTab(key === "pageup" ? -1 : 1);
+      } else if (back) {
         if (!dialog.open) previous()?.run(false);
       } else if (paths) pickPaths(active);
       else showQuick(key === "p" ? ">" : "");

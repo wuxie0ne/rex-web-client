@@ -22,15 +22,24 @@ mise run appearance-test
 mise run password-test
 mise run input-test
 mise run tools-test
+mise run arrange-test
 mise run workspace-local
 mise exec -- python -m tests.bootstrap_probe
 ```
 
-The last three commands require `rex` on PATH. They launch disposable daemons with private sockets, state and home directories. The browser checks also use ephemeral HTTP ports. They can run alongside a daily workspace. The private hosts share the local filesystem.
+The last four commands require `rex` on PATH. They launch disposable daemons with private sockets, state and home directories. The browser checks also use ephemeral HTTP ports. They can run alongside a daily workspace. The private hosts share the local filesystem.
 
-- `tools-test` covers quick switch and keyboard focus, delayed path checks, drag and drop, file staging and cancellation, detached drafts, small visual viewports, theme changes, size takeover, export and clipboard across multiple Unicode chunks, split and session undo, data and control interruptions, notifications, a loopback listener and exit codes. It simulates notification permission and tab visibility. Its data fault injector cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades.
-- `workspace-local` runs the desktop and touch workflows with two private Rex servers. The fixture maps IDs B and C to Unix sockets. Use the live checks below to exercise a real tunnel.
+- `tools-test` covers workspace membership and deletion on desktop, session navigation on phones, input restoration, layout migration, tab ordering, split focus and undo across tabs, quick switch and keyboard focus, delayed path checks, drag and drop, file staging and cancellation, detached drafts, small visual viewports, theme changes, size takeover, export and clipboard across multiple Unicode chunks, split and session undo, data and control interruptions, notifications, a loopback listener and exit codes. It simulates notification permission and tab visibility. Its data fault injector cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades.
+- `arrange-test` checks drag previews, pane moves, tab merges, keyboard placement, cancellation, cross-workspace moves, undo, limits and restoration. It covers overflowing tabs on resize, wheel scrolling and keyboard navigation. Disposable echo terminals verify that moves preserve live connections, drafts, locks and input isolation. One scenario switches a four-pane tab to the phone view, sends a reply to just one pane and restores the desktop layout. A native Rex split checks that two blocks travel together between workspaces while keeping separate tabs and locks.
+- `workspace-local` runs desktop and touch workflows with two private Rex servers. The phone checks cover progress, switching hosts with an unsent draft, explicit input, simulated IME events, portrait and landscape navigation, sizing and read-only recovery. A desktop-sized terminal checks the visible prompt, scrollback during new output and return to live output. The fixture maps IDs B and C to Unix sockets. Use the live checks below to exercise a real tunnel. Physical keyboards and phone input methods need separate device checks.
 - `tests.bootstrap_probe` compares attach plus data connect against bootstrap for the same terminal. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
+
+For layout changes, you can repeat the same scenarios with other installed Playwright engines. The title drag and keyboard merge cases catch differences in hit testing and Shift+F10 handling. The default local suite only requires Chromium.
+
+```sh
+mise exec -- python -m tests.arrange_e2e --browser firefox
+mise exec -- python -m tests.arrange_e2e --browser webkit
+```
 
 To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows xterm output before the client filters device replies.
 

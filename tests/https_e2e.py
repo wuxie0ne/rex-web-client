@@ -24,7 +24,7 @@ import server
 from doctor import check
 from machines import Machines
 from probe import cli
-from tests.e2e import pause_uploads, until
+from tests.e2e import pane_action, pause_uploads, until
 from tests.native_files_probe import fixture
 
 
@@ -117,7 +117,7 @@ async def pane_transfer(pg, root, native=True):
     bar = pg.locator(".transferBar").first
     name = "quick 中文.bin"
     data = secrets.token_bytes(825354)
-    await pg.click("#paneDownload")
+    await pane_action(pg, "Download from working directory")
     await expect(bar.locator(".transferLabel")).to_have_text(str(root))
     await bar.locator("input").fill("../escape")
     await bar.locator("input").press("Enter")
@@ -126,7 +126,7 @@ async def pane_transfer(pg, root, native=True):
 
     await pause_uploads(pg)
     async with pg.expect_file_chooser() as chooser:
-        await pg.click("#paneUpload")
+        await pane_action(pg, "Upload to working directory")
     await (await chooser.value).set_files(
         [
             {"name": n, "mimeType": "application/octet-stream", "buffer": data}
@@ -136,7 +136,11 @@ async def pane_transfer(pg, root, native=True):
     await until(pg, "paused.length===3")
     await expect(pg.locator("#filesButton")).to_have_attribute("data-tasks", "4")
     await expect(pg.locator("#route")).to_be_visible()
-    await expect(pg.locator("#paneDownload")).to_be_visible()
+    await pg.click("#paneMenu")
+    await expect(
+        pg.get_by_role("menuitem", name="Download from working directory")
+    ).to_be_enabled()
+    await pg.keyboard.press("Escape")
     await pg.click("#filesButton")
     rows = pg.locator("#transferList .transferItem")
     await expect(rows).to_have_count(4)
@@ -154,11 +158,7 @@ async def pane_transfer(pg, root, native=True):
     await pg.click("#filesClose")
     await pg.evaluate("resumeFiles()")
     await expect(rows.first).to_contain_text("Uploaded", timeout=15000)
-    await pg.set_viewport_size({"width": 390, "height": 844})
-    await pg.evaluate(
-        "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))"
-    )
-    await pg.click("#paneDownload")
+    await pane_action(pg, "Download from working directory")
     await expect(bar.locator("input")).to_be_visible()
     await expect(bar.locator("input")).to_have_value(name)
     assert await bar.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
@@ -177,16 +177,15 @@ async def pane_transfer(pg, root, native=True):
         await bar.locator("input").press("Enter")
         await until(pg, "!!window.canceledRead")
         await expect(bar).to_be_hidden()
-        await pg.click("#paneDownload")
+        await pane_action(pg, "Download from working directory")
         await expect(bar.locator("input")).to_be_enabled()
         await expect(bar.locator("input")).to_have_value(name)
     async with pg.expect_download() as handle:
         await bar.locator("input").press("Enter")
     assert (await (await handle.value).path()).read_bytes() == data
-    await pg.set_viewport_size({"width": 1366, "height": 840})
     await expect(rows.first).to_contain_text("Downloaded")
     print(
-        "Pane cwd, 3 concurrent plus 1 queued, independent cancel, background upload and mobile download OK"
+        "Pane cwd, 3 concurrent plus 1 queued, independent cancel, background upload and download OK"
     )
 
 
@@ -448,7 +447,12 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 assert await download() == data
                 await pg.click("#filesClose")
                 await pg.set_viewport_size({"width": 390, "height": 844})
-                await pg.click("#sidebar")
+                await pg.click("#paneMenu")
+                await expect(
+                    pg.get_by_role("menuitem", name="Download from working directory")
+                ).to_have_count(0)
+                await pg.keyboard.press("Escape")
+                await pg.click("article.focused .phoneBack")
                 await pg.click("#filesButton")
                 await expect(pg.locator("#nativeUpload")).to_be_visible()
                 await expect(pg.locator("#fileTree")).to_be_hidden()
@@ -457,6 +461,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 )
                 await pg.fill("#nativePath", root + "/" + name)
                 assert await download() == data
+                print("Phone file download through Files OK")
                 await pg.click("#filesClose")
                 await pg.set_viewport_size({"width": 1366, "height": 840})
                 await pg.click("#filesButton")

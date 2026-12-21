@@ -17,6 +17,7 @@ STANDALONE = (
     "file_e2e",
     "password_e2e",
     "tools_e2e",
+    "arrange_e2e",
     "isolated",
 )
 INTEGRATION = (

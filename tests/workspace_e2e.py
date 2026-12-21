@@ -353,7 +353,7 @@ async def test(browser, url, sockets=probe_sockets):
         assert not await pg.locator("[data-part=viewport]").first.evaluate(
             "e=>e.scrollWidth>e.clientWidth+2"
         )
-        await pg.click("article.focused [data-part=splitX]")
+        await pg.click("#splitX")
         await pg.click("#filesButton")
         await expect(pg.locator("#panes")).to_be_hidden()
         await pg.set_viewport_size({"width": 2200, "height": 920})
@@ -365,7 +365,7 @@ async def test(browser, url, sockets=probe_sockets):
         await pg.click("article.focused [data-part=closePane]")
         await pg.set_viewport_size({"width": 1410, "height": 880})
         print("Nested horizontal split protected from excessive editor width OK")
-        await pg.click("article.focused [data-part=splitY]")
+        await pg.click("#splitY")
         await expect(pg.locator("article")).to_have_count(3)
         await pg.click("article.focused [data-part=closePane]")
         await pg.evaluate("""()=>{

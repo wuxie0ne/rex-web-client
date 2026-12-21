@@ -195,7 +195,7 @@ function bindTerminalInput(term, send, accessEpoch) {
     userInput = false;
     if (!forward) return;
     track(data);
-    for (let i = 0; i < data.length; ) {
+    for (let i = 0; i < data.length;) {
       let end = Math.min(data.length, i + 8192);
       if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
       send({ type: "input", data: data.slice(i, end) });
@@ -285,10 +285,15 @@ function terminalDraft(pane, writableTerminal) {
   function update() {
     const busy = !!sending;
     const hasDraft = !!(text.value || attachments.length);
-    const hint = hasDraft ? "继续编辑草稿" : "打开输入框";
     for (const button of [open, mobile]) {
+      const hint = hasDraft
+        ? "继续编辑草稿"
+        : button === mobile
+          ? "写消息"
+          : "打开输入框";
       if (button.dataset.msgTitle === hint) continue;
       button.classList.toggle("hasDraft", hasDraft);
+      if (button === mobile) setMessage(button.querySelector("span"), hint);
       button.dataset.msgTitle = hint;
       button.title = tr(hint);
       button.setAttribute("aria-label", button.title);
@@ -332,7 +337,7 @@ function terminalDraft(pane, writableTerminal) {
     if (!writableTerminal()) return false;
     title.textContent = [
       displayHost(pane.target.host),
-      pane.target.label,
+      terminalName(pane.target.label, workInfo(pane.target)),
       workInfo(pane.target)?.conversation,
     ]
       .filter(Boolean)
@@ -456,7 +461,7 @@ function terminalDraft(pane, writableTerminal) {
   dialog.onclose = () => {
     if (dialog.open) return;
     cancelSend();
-    if (!open.hidden) writableTerminal()?.focus();
+    if (!small.matches && !open.hidden) writableTerminal()?.focus();
   };
   text.oninput = update;
   text.onkeydown = (e) => {

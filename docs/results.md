@@ -2,7 +2,33 @@
 
 [Home](../README.md) · [Reproduce the checks](testing.md) · [Protocol notes](protocol.md)
 
-These spot checks cover several builds using Chromium on Linux. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
+These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
+
+## Checking progress from a phone · 2026-12-21
+
+Two Chromium pages shared a disposable terminal on a private Rex daemon. The desktop controlled the 128 × 45 grid. In a 390 × 840 viewport, the last line initially fell 226 CSS pixels below the visible area when opening a writable session. After the change, the line was visible at open, after locking and unlocking input, and with the extra keys expanded. A short touch scroll held the same buffer line while two more lines arrived. The down arrow returned to live output. The desktop retained the same grid throughout.
+
+The touch workflow in `mise run workspace-local` also checked a draft across two hosts, explicit submission, sizing and read-only recovery. In `mise run arrange-test`, the phone view of a four-pane tab sent text to one echo terminal. Its three siblings received no input and the desktop layout returned intact. The simulated keyboard and touch events do not cover a physical phone's browser or native input method.
+
+Playwright WebKit 27.2 also ran a touch workflow at 390 × 844 and 844 × 390. Switching from an unsent draft to a task at 67% left the keyboard focus outside the terminal. Returning to the draft and submitting Chinese text reached the intended echo terminal. The other terminal received no input. Reloading restored the input lock.
+
+## Arranging terminals across browsers · 2026-12-21
+
+The [layout checks](testing.md#local-checks) also passed on Playwright Firefox 162.0.1 and WebKit 27.2. In WebKit, covering a pane title at drag start caused an immediate drag end. The drag now leaves the header exposed while keeping the terminal area stable during repaints.
+
+Both engines delivered Shift+F10 without opening the menu in the original test. The tab now handles the keystroke directly. In WebKit, opening the command palette initially placed the caret before the `>` prefix. The keyboard check types **Focus tab bar** from the terminal, verifies the prefix stays first, moves focus to a background tab, dismisses and reopens its menu, then merges into the original tab.
+
+## Switching between split tabs · 2026-12-21
+
+The comparison used the workspace and tab implementation before and after adding pane moves and the shared layout toolbar. Both versions ran against four disposable local Rex terminals with the same dependencies. Each of eight fresh Chromium runs used a 1340 × 840 viewport, the DOM renderer and two tabs with two 54 × 30 panes each. The run order was ABBA twice. After six warm-ups per run, each version contributed 160 switches.
+
+| Time from starting a switch, median / p95 in ms | Before | After |
+| --- | ---: | ---: |
+| Synchronous tab change | 11.85 / 17.9 | 10.3 / 14.8 |
+| Both visible panes writable and both hidden panes locked | 26.0 / 33.6 | 24.65 / 32.6 |
+| First character echoed into the active terminal buffer | 33.85 / 43.0 | 31.75 / 41.8 |
+
+The probe called `cycleTab(1)` once per iteration, waited for the four access states, then sent one character through xterm to a noncanonical `cat` session with PTY echo disabled. It polled for cursor movement and waited for the next animation frame before switching again. All four sockets stayed open. Median Chromium JavaScript heap after garbage collection was 5.54 MiB before and 5.52 MiB after. Small differences can reflect scheduling noise. These timings include polling overhead and exclude physical display latency, remote network delays and cold connections.
 
 ## Terminal connection setup · 2026-12-21
 

@@ -6,8 +6,55 @@ function terminalHistory(term, root) {
   const bar = root.querySelector(".terminalFind");
   const input = bar.querySelector("input");
   const status = bar.querySelector("output");
+  const viewport = root.querySelector('[data-part="viewport"]');
   const [prev, next, exit] = bar.querySelectorAll("button");
-  let addon, timer;
+  let addon, timer, frame;
+  // A phone can show only part of the grid owned by a desktop. Keep the
+  // live line visible until the user pans up or enters xterm scrollback.
+  let panned = false,
+    lastTop = 0,
+    panBase = 0;
+  function belowViewport() {
+    const grid = term.element.querySelector(".xterm-screen");
+    return (
+      grid.getBoundingClientRect().top +
+      (grid.clientHeight * (term.buffer.active.cursorY + 1)) / term.rows -
+      viewport.getBoundingClientRect().bottom
+    );
+  }
+  function revealCursor() {
+    if (frame || panned) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      const b = term.buffer.active;
+      if (
+        panned ||
+        b.viewportY !== b.baseY ||
+        !bar.hidden ||
+        !viewport.clientHeight
+      )
+        return;
+      const delta = belowViewport();
+      if (delta > 0) {
+        viewport.scrollTop += Math.ceil(delta) + 4;
+        lastTop = viewport.scrollTop;
+      }
+    });
+  }
+  function onPan() {
+    // Our own scroll event can arrive after the reply bar changes height.
+    const upward = viewport.scrollTop < lastTop;
+    lastTop = viewport.scrollTop;
+    if ((!upward && !panned) || !small.matches || !viewport.clientHeight)
+      return;
+    panned = belowViewport() > 1;
+    panBase = term.buffer.active.baseY;
+    sync();
+  }
+  viewport.addEventListener("scroll", onPan);
+  const cursor = term.onCursorMove(() => {
+    if (small.matches && term.buffer.active.type === "normal") revealCursor();
+  });
   function find(backward = false, incremental = false) {
     clearTimeout(timer);
     status.value = "";
@@ -41,7 +88,7 @@ function terminalHistory(term, root) {
   }
   function dismiss() {
     close();
-    if (!term.options.disableStdin) term.focus();
+    if (!small.matches && !term.options.disableStdin) term.focus();
   }
   function key(e) {
     if (e.isComposing || e.target.closest?.(".terminalDraft")) return;
@@ -82,25 +129,51 @@ function terminalHistory(term, root) {
   exit.onclick = dismiss;
   bottom.onclick = () => {
     close();
+    panned = false;
     term.scrollToBottom();
-    if (!term.options.disableStdin) term.focus();
+    sync();
+    if (small.matches) revealCursor();
+    if (!small.matches && !term.options.disableStdin) term.focus();
   };
   function sync() {
     const b = term.buffer.active;
-    const hide = b.type !== "normal" || b.viewportY === b.baseY;
+    const hide = b.type !== "normal" || (!panned && b.viewportY === b.baseY);
     if (bottom.hidden !== hide) bottom.hidden = hide;
   }
-  const scroll = term.onScroll(sync);
-  const change = term.buffer.onBufferChange(() => {
-    close();
+  const scroll = term.onScroll(() => {
+    // A newly opened grid may have no scrollback yet. Anchor the first
+    // lines that scroll off it while the user is reading higher up.
+    const b = term.buffer.active;
+    if (panned && b.baseY > panBase) {
+      const previous = panBase;
+      panBase = b.baseY;
+      if (b.viewportY === b.baseY) term.scrollToLine(previous);
+    }
     sync();
   });
-  const resize = term.onResize(sync);
+  function clearPan() {
+    panned = false;
+    sync();
+  }
+  small.addEventListener("change", clearPan);
+  const change = term.buffer.onBufferChange(() => {
+    close();
+    clearPan();
+  });
+  const resize = term.onResize(() => {
+    sync();
+    if (small.matches) revealCursor();
+  });
   const disposeTouch = touchHistory(term, root);
   return {
     open,
+    revealCursor,
     dispose() {
       close();
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("scroll", onPan);
+      small.removeEventListener("change", clearPan);
+      cursor.dispose();
       scroll.dispose();
       change.dispose();
       resize.dispose();
@@ -139,10 +212,13 @@ function touchHistory(term, root) {
     );
   }
   function move(delta) {
-    // A read-only pane may be taller than the phone. Pan it before
-    // crossing its top/bottom edge into the local line buffer.
+    // Scroll back inside xterm first so new lines keep the text under
+    // the finger still. Pan the taller grid once we reach the first line.
+    const earlier = term.buffer.active.viewportY * touch.cell;
+    const pan =
+      delta < 0 ? Math.min(0, delta + touch.remainder + earlier) : delta;
     const top = viewport.scrollTop;
-    viewport.scrollTop += delta;
+    if (pan) viewport.scrollTop += pan;
     touch.remainder += delta - (viewport.scrollTop - top);
     const lines = Math.trunc(touch.remainder / touch.cell);
     if (lines) {

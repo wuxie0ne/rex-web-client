@@ -1,5 +1,59 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  展开工作区: "Expand workspace",
+  折叠工作区: "Collapse workspace",
+  按主机: "Hosts",
+  按工作区: "Workspaces",
+  未分配: "Unassigned",
+  新建工作区: "New workspace",
+  "新建工作区…": "New workspace…",
+  重命名工作区: "Rename workspace",
+  管理工作区: "Manage workspace",
+  切换工作区: "Switch workspace",
+  工作区名称: "Workspace name",
+  工作区名称已存在: "Workspace name already exists",
+  移至工作区: "Move to workspace",
+  移动: "Move",
+  "删除工作区…": "Delete workspace…",
+  删除工作区: "Delete workspace",
+  "会话和打开的标签页将移至未分配，程序继续运行。":
+    "Sessions and open tabs will move to Unassigned. Programs will keep running.",
+  新建终端: "New terminal",
+  终端标签页: "Terminal tabs",
+  聚焦标签栏: "Focus tab bar",
+  标签页: "Tab",
+  还原窗格: "Restore panes",
+  窗格操作: "Pane actions",
+  空窗格: "Empty pane",
+  拖入会话或标签页: "Drop a session or tab here",
+  拖动以移动窗格: "Drag to move pane",
+  "移入当前标签页…": "Move into current tab…",
+  "合并到当前标签页…": "Merge into current tab…",
+  合并到当前标签页: "Merge into current tab",
+  移动窗格: "Move pane",
+  "移动窗格…": "Move pane…",
+  移至新标签页: "Move to new tab",
+  移入标签页: "Move into tab",
+  目标窗格: "Destination pane",
+  向左分屏: "Split left",
+  向右分屏: "Split right",
+  向上分屏: "Split above",
+  向下分屏: "Split below",
+  填入窗格: "Fill pane",
+  交换窗格: "Swap panes",
+  替换当前视图: "Replace view",
+  每个标签页最多四个窗格: "A tab can contain up to four panes",
+  "布局已更改，请重新选择": "The layout changed. Choose a destination again.",
+  "此会话的所有窗格将一起移入当前工作区。":
+    "All panes of this session will move to the current workspace.",
+  返回会话列表: "Back to sessions",
+  写消息: "Write a message",
+  标签页改名: "Rename tab",
+  恢复自动标题: "Use automatic title",
+  向前移动标签页: "Move tab earlier",
+  向后移动标签页: "Move tab later",
+  关闭标签页: "Close tab",
+  "关闭标签页，保留会话": "Close tab and keep sessions running",
   "新终端的工作目录未确认，请核对后再开启输入":
     "Check the new terminal's directory before enabling input. The requested path could not be verified.",
   "已新建会话 · ": "Session created · ",
@@ -278,8 +332,8 @@ const messages = {
   导航位置: "Navigation",
   左侧栏: "Left sidebar",
   右侧栏: "Right sidebar",
-  顶部标签: "Top tabs",
-  底部标签: "Bottom tabs",
+  顶部会话栏: "Top session bar",
+  底部会话栏: "Bottom session bar",
   窗格间距: "Pane spacing",
   舒适: "Comfortable",
   紧凑: "Compact",
@@ -572,7 +626,7 @@ const messages = {
     "Connection failed. Check SSH, the host key and remote Rex on the server.",
   "配置保存失败，原配置未更改": "Save failed. Original settings unchanged.",
   语言: "Language",
-  最近打开: "Recent",
+  最近关闭的视图: "Recently closed views",
   退格: "Backspace",
   "选择服务端已信任的 SSH 别名。文件读写使用该机器的登录账号权限。":
     "Choose a trusted SSH alias on the server. File access uses the permissions of the signed-in account on that host.",
@@ -643,7 +697,7 @@ function applyLanguage(value) {
   for (const select of document.querySelectorAll("[data-language]"))
     select.value = lang;
   localizeTemplate(document);
-  document.getElementById("recent").dataset.caption = tr("最近打开");
+  document.getElementById("recent").dataset.caption = tr("最近关闭的视图");
 }
 applyLanguage(localStorage.getItem(languageKey));
 for (const select of document.querySelectorAll("[data-language]")) {

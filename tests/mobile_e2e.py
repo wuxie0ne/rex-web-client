@@ -8,7 +8,7 @@ from playwright.async_api import async_playwright, expect
 
 import server
 from probe import cli
-from tests.e2e import probe_sockets, until, url
+from tests.e2e import pane_action, probe_sockets, until, url
 
 
 async def open_test(browser, sid):
@@ -32,6 +32,12 @@ async def open_test(browser, sid):
 async def check(pg):
     await expect(pg.locator("[data-part=latency]")).to_contain_text(" ms")
     cdp = await pg.context.new_cdp_session(pg)
+    await expect(pg.locator("#tabBar")).to_be_hidden()
+    await expect(pg.locator("#keybar")).to_be_hidden()
+    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await expect(pg.locator("#draftMobile")).to_have_text("写消息")
+    await pg.tap("#toggleKeys")
+    await expect(pg.locator("#toggleKeys")).to_have_attribute("aria-expanded", "true")
     await pg.tap("#ime")
     await cdp.send(
         "Input.imeSetComposition",
@@ -55,11 +61,76 @@ async def check(pg):
     assert await pg.evaluate("document.documentElement.scrollWidth<=innerWidth")
     await pg.locator("#keybar").get_by_text("↵", exact=True).tap()
     await until(pg, line.replace("getLine(0)", "getLine(1)") + "==='中文测试past'")
-    print("touch viewport IME composition, insert, paste, copy, backspace and Enter OK")
+    await pg.tap("#toggleKeys")
+    await expect(pg.locator("#keybar")).to_be_hidden()
+    await pg.tap("#draftMobile")
+    editor = pg.locator(".terminalDraft textarea")
+    await expect(editor).to_be_focused()
+    await editor.fill("收到")
+    await pg.tap(".terminalDraft header button")
+    await expect(pg.locator("#draftMobile")).to_have_text("继续编辑草稿")
+    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    print(
+        "Touch keyboard, IME composition, insert, paste, copy, backspace, Enter and draft OK"
+    )
+
+
+async def tall_grid(browser, desktop, sid):
+    # A phone should find the prompt on a tall desktop grid without taking
+    # size control. The PTY echoes each line and cat writes it back.
+    await desktop.set_viewport_size({"width": 1440, "height": 1200})
+    await pane_action(desktop, "适应窗口")
+    await until(desktop, "term.rows>42 && active.owner==='self'")
+    grid = await desktop.evaluate("[term.cols,term.rows]")
+    lines = "".join(f"log-{n:03d}\r" for n in range(120))
+    await desktop.evaluate("s=>term.input(s)", lines)
+    await until(desktop, "term.buffer.active.baseY+term.rows>240")
+    phone = await open_test(browser, sid)
+    await phone.emulate_media(reduced_motion="reduce")
+    latest = """()=>{
+        const v=document.querySelector('#viewport'), b=term.buffer.active;
+        return b.viewportY===b.baseY && v.scrollTop>0 &&
+            v.scrollTop+v.clientHeight>=v.scrollHeight-1
+    }"""
+    await until(phone, latest)
+    await phone.tap("#toggleKeys")
+    await until(phone, latest)
+    await phone.tap("#toggleKeys")
+    await until(phone, latest)
+    cdp = await phone.context.new_cdp_session(phone)
+    for y in [230, 265, 290, 330, 355]:
+        await cdp.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": "touchStart" if y == 230 else "touchMove",
+                "touchPoints": [{"x": 132, "y": y}],
+            },
+        )
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    await until(phone, "term.buffer.active.viewportY<term.buffer.active.baseY")
+    position = """[term.buffer.active.viewportY,document.querySelector('#viewport').scrollTop]"""
+    before = await phone.evaluate(position)
+    base = await phone.evaluate("term.buffer.active.baseY")
+    await desktop.evaluate(r"term.input('more\r')")
+    await until(phone, "base=>term.buffer.active.baseY>=base+2", base)
+    assert await phone.evaluate(position) == before
+    await phone.tap("#historyBottom")
+    await until(phone, latest)
+    assert await phone.evaluate("[term.cols,term.rows]") == grid
+    assert await desktop.evaluate("active.owner==='self'")
+    await phone.close()
+    print(
+        "Phone follows live desktop output, holds scrollback and returns to latest OK"
+    )
 
 
 async def dashboard(browser, pg, sid, reported):
-    await pg.tap("#sidebar")
+    await pg.tap(".phoneOverview")
+    await expect(pg.locator("#overview")).to_be_visible()
+    await pg.tap("#overviewClose")
+    await expect(pg.locator("#draftMobile")).to_be_visible()
+    await pg.tap("article.focused .phoneBack")
+    await expect(pg.locator("#sessionView")).to_be_hidden()
     await expect(
         pg.locator(f'#B button[data-session="{reported}"] .activity')
     ).to_have_text("待处理")
@@ -81,7 +152,18 @@ async def dashboard(browser, pg, sid, reported):
     await until(
         pg, "s=>current.session_id===s && term && term.options.disableStdin", reported
     )
-    await pg.tap("#sidebar")
+    await expect(pg.locator(".phoneBack")).to_contain_text("37%")
+    await expect(pg.locator("#keys")).to_be_hidden()
+    await pg.tap("article.focused .phoneBack")
+    await pg.tap("#machineOpen")
+    await pg.select_option("#language", "en")
+    await pg.tap("#machineClose")
+    await expect(
+        pg.locator(f'#B button[data-session="{reported}"] .activity')
+    ).to_have_text("Blocked")
+    await pg.tap("#machineOpen")
+    await pg.select_option("#language", "zh-CN")
+    await pg.tap("#machineClose")
     await pg.tap("#overviewOpen")
     await unknown.tap()
     await until(
@@ -89,24 +171,35 @@ async def dashboard(browser, pg, sid, reported):
     )
     await expect(pg.locator("#inputGuard")).to_be_visible()
     await pg.tap("#unlock")
-    await until(pg,"!term.options.disableStdin")
+    await until(pg, "!term.options.disableStdin")
     await expect(pg.locator("#inputGuard")).to_be_hidden()
-    await pg.tap("#fit")
+    await pg.tap("#draftMobile")
+    await expect(pg.locator(".terminalDraft textarea")).to_have_value("收到")
+    await pg.tap(".terminalDraft .primary")
+    await until(pg, "term.buffer.active.getLine(3).translateToString(true)==='收到'")
+    await expect(pg.locator("#draftMobile")).to_have_text("写消息")
+    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await pg.set_viewport_size({"width": 844, "height": 390})
+    await expect(pg.locator("#tabBar")).to_be_hidden()
+    await expect(pg.locator(".phoneBack")).to_be_visible()
+    await pg.set_viewport_size({"width": 390, "height": 844})
+    await pane_action(pg, "适应窗口")
     await until(pg, "term.cols<70")
     old = await pg.evaluate("term.cols")
     other = await open_test(browser, sid)
     await other.set_viewport_size({"width": 1250, "height": 900})
-    await other.click("#fit")
+    await pane_action(other, "适应窗口")
     await expect(other.locator("#pasteStatus")).to_contain_text("其他客户端")
     assert await other.evaluate("term.cols") == old
     await pg.tap("#access")
     await until(pg, "term.options.disableStdin")
     await expect(pg.locator("#access")).to_have_text("开启输入")
-    await other.click("#fit")
+    await pane_action(other, "适应窗口")
     await until(other, "previous=>term.cols>previous", old)
     new = await other.evaluate("term.cols")
     await until(pg, "expected=>term.cols===expected", new)
     print("C negotiated sizes", old, new)
+    await tall_grid(browser, other, sid)
     await other.close()
     await pg.reload()
     await until(

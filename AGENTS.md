@@ -38,7 +38,7 @@ Check `git status --short --branch` and `git worktree list` before editing. Pres
 
 Use [CONTRIBUTING.md](CONTRIBUTING.md) for the project map and pre-commit checks, [docs/setup.md](docs/setup.md) for the pinned mise environment and [docs/testing.md](docs/testing.md) for targeted tests. Use `mise run check-local` for a full local run against disposable Rex daemons. Keep these references current as the project evolves.
 
-- For UI changes, check desktop and narrow layouts, keyboard operation and focus. For terminal changes, verify input ownership, read-only reconnection and isolation between panes. Send test input only to disposable sessions and clean them up afterwards.
+- Design for full functionality in ordinary PC browsers and quick progress checks and replies on 6–7 inch phones. Check keyboard operation and focus on desktop and touch targets on phones. For terminal changes, verify input ownership, read-only reconnection and isolation between panes. Send test input only to disposable sessions and clean them up afterwards.
 - For input bugs, distinguish browser events, xterm output and what reaches the PTY. Reproduce the reported sequence before drawing conclusions. A simulated IME test verifies that sequence only. Be clear about what still needs real-device validation.
 - Keep credentials, personal configuration, terminal contents and private host details out of diagnostics and commits. Prefer event types, lengths and timing when tracing input.
 - Report what changed, what you verified and any remaining uncertainty. Explain how to try the change when useful. Distinguish local work from what has been committed, pushed or deployed.
