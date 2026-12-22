@@ -1514,7 +1514,7 @@
     const phone = small.matches;
     const visible =
       shown && (phone ? page === "filesDialog" : page === "panes");
-    const tabKey = phone ? "files" : activeInspector;
+    const tabKey = phone && activeInspector === "details" ? "files" : activeInspector;
     for (const btn of inspectorTabs)
       btn.setAttribute("aria-selected", String(btn.dataset.tab === tabKey));
     filesPane.hidden = tabKey !== "files";
@@ -1568,7 +1568,10 @@
   function closeFiles() {
     shown = false;
     full = false;
-    if (small.matches) goBack();
+    if (small.matches) {
+      if (activeInspector === "changes" && window.current) navigate("panes");
+      else goBack();
+    }
     syncFiles();
   }
   function openFiles() {

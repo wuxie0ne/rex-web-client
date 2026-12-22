@@ -860,6 +860,12 @@
     });
   };
 
+  window.reviewTaskChanges = (target) => {
+    if (!samePane(current, target)) return;
+    scope = "pane";
+    window.openInspector("changes");
+  };
+
   for (const btn of scopeButtons) {
     btn.onclick = () => {
       scope = btn.dataset.scope;

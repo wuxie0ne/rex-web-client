@@ -2,6 +2,19 @@
 
 [Home](../README.md) · [Setup](setup.md) · [Workspaces](#organize-sessions-in-workspaces) · [Phone](#check-progress-and-reply-on-a-phone) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
 
+## Manage development tasks
+
+Open **Tasks** in the sidebar or use the command palette. A task has a goal and can link to one primary terminal and additional terminals such as tests or logs, even on other hosts. Use **New task** to plan without a terminal, link existing ones, or start a shell or agent. You can also choose **Link to a new task** from the terminal menu.
+
+1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Rex Web does not change the agent's approval settings. Only a shell can use a blank directory.
+2. To isolate local work, enable **Create a local Git worktree** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
+3. Choose **Create and start**. Inspect the result in the task details. If the outcome is uncertain, check the directory and look for the named session in Hosts. Use **Edit** to link it. A retry can start another process. Closing the dialog does not cancel a launch already submitted.
+4. **Open terminal** on a new view starts read-only. **Reply** enables input in the selected terminal and opens a draft. **Goal** on the primary terminal appends the goal to the draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
+5. Press **Alt+I** for the inbox. It includes questions, permissions and errors even from unlinked terminals, plus tasks ready for review. A preview reads a snapshot without enabling input. Snoozing hides an item from this browser tab's inbox for 15 minutes or until the interruption changes. Other devices and the underlying terminal status stay unchanged.
+6. Use **For review** to flag work or let a completion signal from the primary terminal bring it to your attention. Only you mark a task **Completed**. **Archive** hides it and releases its terminal associations. It keeps every session, branch and file. Restore it under **Archived**. To remove a worktree later, first check the path with `git worktree list`, review its changes and stop its programs. Use `git worktree remove <path>` from another checkout.
+
+Tasks and goals are stored on this Rex Web instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
+
 ## Open a terminal
 
 On desktop, click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. The menu appears on hover, focus or selection. [Phones](#check-progress-and-reply-on-a-phone) keep the menu visible.

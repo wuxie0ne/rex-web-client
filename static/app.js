@@ -14,6 +14,7 @@ function login(keepDrafts = true) {
   passwordForm.reset();
   layoutReady = false;
   layoutSync.stop();
+  window.ade?.stop();
   resumeInput = new WeakSet();
   transfers.reset();
   clearParked();
@@ -143,6 +144,7 @@ async function resumeLogin(res) {
     if (target && machine(target.host)?.available) panel.open(target, false);
   layoutReady = true;
   layoutSync.watch();
+  window.ade.watch();
   saveLayout();
   window.syncFiles?.();
   await window.revalidateDrafts?.();
@@ -331,6 +333,7 @@ async function list(host, rows) {
 }
 function highlight() {
   window.updateNewSession?.();
+  window.ade?.context();
   for (const el of document.querySelectorAll(".paneRow"))
     el.classList.toggle(
       "active",
@@ -552,6 +555,10 @@ function makePane(root) {
         !panel.busy()
       );
     },
+    reply() {
+      if (panel.reusable() && !term.options.disableStdin) draft.show();
+      else openDraftOnUnlock = true;
+    },
     permission(writable) {
       if (writable === term.options.disableStdin) $("#access").click();
     },
@@ -758,6 +765,7 @@ function makePane(root) {
       route.click();
     }
   };
+  root.querySelector(".welcomeTask").onclick = () => window.taskForm.open();
   $("#start").onclick = () => createSession();
   $("#choose").onclick = () => showQuick();
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
@@ -826,6 +834,11 @@ function makePane(root) {
           () => terminal === term && terminal.selectAll(),
         ],
         historyTools && [tr("搜索终端"), "search", historyTools.open],
+        target && [
+          tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"),
+          "tasks",
+          () => valid() && window.ade.forPane(target),
+        ],
         terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
         writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
         screen &&
@@ -1437,7 +1450,7 @@ function makePane(root) {
         if (ready) queueFit();
         status(ready ? "可输入" : "只读");
         renderQuickChips();
-        if (ready && openDraftOnUnlock) {
+        if (ready && openDraftOnUnlock && active === panel && page === "panes") {
           openDraftOnUnlock = false;
           draft.show();
         } else {
@@ -1620,6 +1633,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (!form.hidden) return;
   const restored = restoreLayout(layout);
   layoutSync.watch();
+  window.ade.watch();
   layoutReady = true;
   if (restored) {
     saveLayout();

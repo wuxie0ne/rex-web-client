@@ -17,6 +17,7 @@
     href="/style.css"
   />
   <link rel="stylesheet" href="/tools.css" />
+  <link rel="stylesheet" href="/tasks.css" />
   <body>
     <form id="login" hidden>
       <div class="mark" data-icon="terminal"></div>
@@ -41,9 +42,14 @@
       <aside id="sessionSidebar">
         <div class="brand">
           <div class="mark" data-icon="terminal"></div>
-          <strong>Rex</strong>
+          <strong>Rex <small>ADE</small></strong>
           <button id="refresh" data-icon="refresh" title="刷新会话"></button
           ><button id="newSession" data-icon="plus" title="新建会话"></button>
+        </div>
+        <div id="taskNav">
+          <button id="tasksOpen" data-icon="tasks">任务</button>
+          <button id="inboxOpen" data-icon="inbox" title="任务收件箱">收件箱<b hidden></b></button>
+          <button id="taskAdd" data-icon="plus" title="新建任务"></button>
         </div>
         <div class="search" data-icon="search">
           <input
@@ -90,6 +96,12 @@
               <button id="splitY" data-icon="rows" title="上下分屏"></button>
               <button id="zoom" data-icon="zoom" title="最大化窗格"></button>
             </div>
+          </div>
+          <div id="taskContext" hidden>
+            <button id="contextTask" data-icon="tasks"><bdi></bdi></button>
+            <span></span>
+            <button id="contextGoal" data-icon="pencil" title="将任务目标加入草稿">目标</button>
+            <button id="contextReview" data-icon="code" title="审阅变更">变更</button>
           </div>
           <div id="terminalPanel" role="tabpanel">
             <article>
@@ -216,11 +228,12 @@
               <div id="viewport">
                 <div id="welcome">
                   <div class="emblem"><span data-icon="terminal"></span></div>
-                  <h1>终端工作台</h1>
+                  <h1>开发工作台</h1>
                   <strong class="emptySplit" data-icon="split">拖入会话或标签页</strong>
-                  <p>选择已有窗格，或在远端启动新的 Shell</p>
+                  <p>创建任务，或从现有终端继续工作</p>
                   <div>
-                    <button class="primary" id="start" data-icon="plus">
+                    <button class="primary welcomeTask" data-icon="tasks">新建任务</button>
+                    <button id="start" data-icon="plus">
                       新建会话</button
                     ><button id="choose" data-icon="search">查找会话</button>
                   </div>
@@ -317,6 +330,26 @@
                 </div>
               </div>
             </article>
+          </div>
+        </div>
+        <div id="taskBoard" class="page" hidden>
+          <header class="taskHeader">
+            <h1>任务</h1>
+            <label data-icon="search"><input type="search" id="taskSearch" placeholder="搜索任务、目录或主机" aria-label="搜索任务、目录或主机" /></label>
+            <button id="taskNew" class="primary" data-icon="plus">新建任务</button>
+            <button id="taskClose" data-icon="x" title="返回"></button>
+          </header>
+          <div id="taskFilters" role="group" aria-label="筛选任务">
+            <button data-filter="all">进行中的任务<b></b></button>
+            <button data-filter="inbox">收件箱<b></b></button>
+            <button data-filter="review">待审阅<b></b></button>
+            <button data-filter="done">已完成<b></b></button>
+            <button data-filter="archive">已归档<b></b></button>
+          </div>
+          <p id="taskWarning" role="status" hidden></p>
+          <div id="taskBody">
+            <div id="taskList" aria-label="任务列表"></div>
+            <div id="taskDetail" tabindex="-1" aria-label="任务详情"></div>
           </div>
         </div>
         <div id="overview" class="page" hidden>
@@ -922,6 +955,54 @@
           <button id="quickWrite"><kbd>Shift Enter</kbd>开启输入</button>
         </footer>
       </dialog>
+      <dialog id="taskDialog" aria-labelledby="taskHeading">
+        <form id="taskForm">
+          <header><h2 id="taskHeading"></h2>
+            <button type="button" id="taskCancel" data-icon="x" title="取消"></button>
+          </header>
+          <fieldset>
+            <label>任务名称<input id="taskTitle" required maxlength="128" placeholder="例如，修复断线后的草稿恢复" autocomplete="off" /></label>
+            <label>任务目标<textarea id="taskGoal" rows="3" maxlength="8000" placeholder="描述预期结果和验证方式"></textarea></label>
+            <small>目标在设备间同步。加入草稿后，由你确认发送。</small>
+            <label id="taskModeLabel">工作方式<select id="taskMode">
+              <option value="link">关联已有终端</option>
+              <option value="launch">启动新终端或 Agent</option>
+              <option value="plan">仅记录任务</option>
+            </select></label>
+            <div id="taskLinkFields">
+              <label>主终端<select id="taskPrimary"></select></label>
+              <details id="taskMore">
+                <summary>关联更多终端</summary>
+                <div id="taskOthers"></div>
+              </details>
+            </div>
+            <div id="taskLaunchFields" hidden>
+              <div class="launchPair">
+                <label>主机<select id="taskHost"></select></label>
+                <label>启动程序<select id="taskProgram">
+                  <option value="shell">Shell</option>
+                  <option value="codex">Codex</option>
+                  <option value="claude">Claude Code</option>
+                  <option value="pi">Pi</option>
+                  <option value="omp">omp</option>
+                  <option value="gemini">Gemini CLI</option>
+                </select></label>
+              </div>
+              <label>工作目录<input id="taskCwd" placeholder="绝对路径，Shell 可留空" spellcheck="false" autocomplete="off" /></label>
+              <label id="isolateLabel"><input type="checkbox" id="taskIsolate" />在本机新建 Git 工作树</label>
+              <div id="taskCheckout" hidden>
+                <label>新分支<input id="taskBranch" maxlength="128" spellcheck="false" autocomplete="off" /></label>
+                <button type="button" id="taskInspect" data-icon="refresh">检查仓库</button>
+              </div>
+              <small id="taskEffect"></small>
+            </div>
+          </fieldset>
+          <footer>
+            <output id="taskError" role="status"></output>
+            <button type="submit" id="taskSave" class="primary">保存</button>
+          </footer>
+        </form>
+      </dialog>
     </main>
     <script src="/i18n.js"></script>
     <script src="/xterm.js"></script>
@@ -950,6 +1031,9 @@
     <script src="/machines.js"></script>
     <script src="/triage.js"></script>
     <script src="/overview.js"></script>
+    <script src="/task-store.js"></script>
+    <script src="/tasks.js"></script>
+    <script src="/task-form.js"></script>
     <script src="/commands.js"></script>
     <script src="/terminal-tools.js"></script>
   </body>

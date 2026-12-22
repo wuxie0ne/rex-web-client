@@ -734,6 +734,13 @@ function terminalDraft(pane, writableTerminal) {
       attachments = saved.items;
       draw();
     },
+    append(value) {
+      if (sending || !show()) return false;
+      const end = text.value.length;
+      text.setRangeText((end ? "\n" : "") + value, end, end, "end");
+      update();
+      return true;
+    },
     insert(value) {
       if (sending || !show()) return;
       text.setRangeText(value, text.selectionStart, text.selectionEnd, "end");

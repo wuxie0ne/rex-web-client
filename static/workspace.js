@@ -1,5 +1,8 @@
 const $ = (s) => document.querySelector(s);
 const icons = {
+  tasks: "M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3M2 12l1.5 1.5L6 10M2 19h4",
+  inbox: "M3 12l3-8h12l3 8v7H3zM3 12h5l2 3h4l2-3h5",
+  branch: "M6 3v12M18 9a6 6 0 0 1-6 6H6M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
   keyboard:
     "M2 5h20v14H2zM6 9h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M6 12h.4m3.5 0h.4m3.5 0h.4m3.5 0h.4M8 15h8",
   command:
@@ -231,6 +234,7 @@ function toggleSidebar(show) {
   $("#sidebar").setAttribute("aria-expanded", show);
   if (!small.matches) localStorage.showSessions = String(show);
   if (small.matches && show) {
+    if (page === "taskBoard") window.ade?.leave();
     page = "home";
     document
       .querySelectorAll("#sideActions button")
@@ -252,6 +256,7 @@ function canAutoFocusTerminal() {
 }
 function navigate(id) {
   if (id !== "machines") $("#passwordSettings").open = false;
+  if (page === "taskBoard" && id !== page) window.ade?.leave();
   page = id;
   document.body.dataset.page = id;
   $("#work").hidden = false;

@@ -161,9 +161,12 @@
       ...(cache.get(id)?.values() || []),
     ]);
   }
+  window.allActivity = allActivity;
+  window.activityLabel = recordLabel;
   window.waitingPanes = () =>
     allActivity()
       .filter((item) => item.state === "blocked")
+      .sort((a, b) => a.waitSince - b.waitSince)
       .map(targetOf);
   const notify = $("#notifyToggle"),
     note = $("#notificationStatus");
@@ -514,6 +517,7 @@
       tr("总览") + (count ? " · " + tr("待处理") + " " + count : ""),
     );
     window.triage?.render(items, count);
+    window.ade?.refresh();
     const title = (count ? "(" + count + ") " : "") + tr("Rex · 工作台");
     if (document.title !== title) document.title = title;
     window.updateQuick?.();
@@ -642,6 +646,17 @@
         const name = item.block === "shell" ? "" : item.block;
         item.blockTag = ["#" + (i + 1), name].filter(Boolean).join(" ");
       });
+    }
+    for (const [id, item] of items) {
+      const before = cache.get(host)?.get(id);
+      if (["blocked", "error"].includes(item.state)) {
+        const stamp = Date.parse(item.records[0]?.updated_at);
+        item.waitSince =
+          before?.state === item.state && before.session_id === item.session_id &&
+          before.records[0]?.id === item.records[0]?.id
+            ? before.waitSince
+            : Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now();
+      }
     }
     transitions(cache.get(host), items);
     meta.set(host, {

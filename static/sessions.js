@@ -20,6 +20,7 @@ function filterSessions(opened) {
       row.hidden =
         !showAll &&
         !group?.name?.toLowerCase().includes(q) &&
+        !window.ade?.find(target)?.title.toLowerCase().includes(q) &&
         !opened?.get(paneKey(target))?.toLowerCase().includes(q) &&
         !row.textContent.toLowerCase().includes(q) &&
         !row.querySelector("button")?.dataset.cwd?.toLowerCase().includes(q);

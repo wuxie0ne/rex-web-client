@@ -12,6 +12,8 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
 | `files.py`, `file_worker.py`, `native_files.py`, `attachments.py` | Local file worker, native Rex transfers and screenshots |
 | `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
+| `tasks.py`, `shared_state.py`, `static/task-store.js` | Task records, isolated launches and shared document notifications |
+| `static/tasks.js`, `task-form.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
 | `workspaces.py`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |
 | `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
 | `static/commands.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, remote paths, terminal details, attention triage and activity |

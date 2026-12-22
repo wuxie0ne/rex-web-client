@@ -18,6 +18,7 @@
         ["命令面板", commandModifier + "P"],
         ["查找会话", keyHint],
         ["下一个待处理", altKey + "N"],
+        ["任务收件箱", altKey + "I"],
         ["上一个会话", previousHint],
         ["切换标签页", altKey + "PageUp", altKey + "PageDown"],
         ["切换分屏焦点", altKey + "Shift+←↑↓→", altKey + "1–4"],
@@ -129,6 +130,7 @@
         const title = terminalName(name, info);
         const tab = opened.get(paneKey(t));
         const context = [
+          window.ade.find(t)?.title,
           workspaceOf(t).name,
           tab !== title && tab !== t.label && tab,
           host.label,
@@ -210,6 +212,11 @@
       last?.title,
       previousHint,
     );
+    add("任务", "tasks", () => window.ade.open());
+    add("任务收件箱", "inbox", () => window.ade.open("inbox"), "", altKey + "I");
+    add("新建任务", "plus", () => window.taskForm.open());
+    if (window.ade.find(target))
+      add("任务详情", "tasks", () => window.ade.forPane(target), window.ade.find(target).title);
     const reopen = lastClosedView();
     add(
       "重新打开关闭的视图",
@@ -542,6 +549,7 @@
         !e.ctrlKey &&
         !e.shiftKey &&
         ["PageUp", "PageDown"].includes(e.key);
+      const inbox = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === "KeyI";
       const nextWait =
         e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN";
       const zoomKey =
@@ -566,6 +574,7 @@
         !cycle &&
         !back &&
         !nextWait &&
+        !inbox &&
         !zoomKey &&
         !paneDigit &&
         !paneArrow &&
@@ -580,6 +589,7 @@
         !cycle &&
         !back &&
         !nextWait &&
+        !inbox &&
         !zoomKey &&
         !paneDigit &&
         !paneArrow &&
@@ -641,6 +651,8 @@
         else active.focus();
       } else if (composer) {
         active.draft.toggle();
+      } else if (inbox) {
+        if (!dialog.open) window.ade.open("inbox");
       } else if (nextWait) {
         if (!dialog.open) nextWaitingPane(e.shiftKey ? -1 : 1);
       } else if (zoomKey) {

@@ -2443,6 +2443,29 @@ mark.diffWord {
   background: var(--hover);
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  #filesDialog[data-inspector="changes"] #inspectorHead {
+    display: flex !important;
+  }
+  #filesDialog[data-inspector="changes"] #inspectorTabs [data-tab="details"] {
+    display: none;
+  }
+  #filesDialog[data-inspector="changes"] :is(#inspectorClose, #inspectorTabs button, #changesScope button, .diffHead button, #reviewBar button, .diffCommentForm button, .diffCommentItem button, .diffHunk button) {
+    min-width: 40px;
+    min-height: 44px;
+  }
+  #changesPane .diffLine { min-height: 40px; align-items: center; }
+  #changesPane .diffCommentBtn {
+    opacity: 1;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 16px;
+    right: 0;
+  }
+  #changesPane .diffHead button { font-size: 0; gap: 0; }
+  #changesPane .diffCommentForm { flex-wrap: wrap; }
+  #changesPane .diffCommentForm input { min-height: 42px; font-size: 16px; }
+  #changesPane .diffCommentForm input[type=text] { flex-basis: 55%; }
+  #changesPane #reviewBar { flex-wrap: wrap; }
   #filesDialog {
     flex: 1;
     padding-top: env(safe-area-inset-top);

@@ -67,7 +67,7 @@
     head.className = "attentionHead";
     head.setAttribute("aria-expanded", String(!attentionCollapsed));
     icon(head, attentionCollapsed ? "right" : "down");
-    element("b", tr("待处理"), head);
+    element("b", tr("需要关注"), head);
     element("span", String(urgent.length), head).className = "attentionCount";
     head.onclick = () => {
       attentionCollapsed = !attentionCollapsed;
@@ -85,7 +85,7 @@
         const badge = element("i", "", row);
         hostBadge(badge, machine(item.host));
         const body = element("div", "", row);
-        const title = item.conversation || item.work || item.session;
+        const title = window.ade?.find(item)?.title || item.conversation || item.work || item.session;
         element("b", terminalName(title, item), body);
         element(
           "small",
