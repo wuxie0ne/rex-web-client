@@ -1,0 +1,265 @@
+"""Read local Git changes against HEAD, a task's starting commit or reviewed text."""
+
+import asyncio
+import os
+import re
+import stat
+from itertools import chain
+
+from aiohttp import web
+
+import file_worker
+import files
+
+COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+DIFF_LIMIT = 256 * 1024
+DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
+MAX_FILES = 500
+
+
+async def run_git(*args, timeout=5, data=None, limit=4 << 20):
+    # Disable implicit index refreshes and pathspec magic for literal filenames
+    # such as "[v1]" or ":(glob)*". Keep a large diff off the service heap.
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "--no-optional-locks",
+            "--literal-pathspecs",
+            "-c",
+            "core.fsmonitor=false",
+            *args,
+            stdin=asyncio.subprocess.PIPE
+            if data is not None
+            else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"},
+        )
+    except FileNotFoundError:
+        return None, b""
+    try:
+        async with asyncio.timeout(timeout):
+            if data is not None:
+                proc.stdin.write(data)
+                proc.stdin.close()
+            buf = bytearray()
+            while chunk := await proc.stdout.read(65536):
+                buf.extend(chunk)
+                if len(buf) > limit:
+                    # The prefix is useful for display, never as a complete diff.
+                    return 0, bytes(buf[: limit + 1])
+            return await proc.wait(), bytes(buf)
+    except TimeoutError:
+        return None, b""
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            await proc.communicate()
+
+
+def directory(path):
+    file_worker.validate(path)
+    target = os.path.realpath(os.path.expanduser(path or "~"))
+    if target.split("/")[1] in ("proc", "sys", "dev"):
+        raise web.HTTPForbidden()
+    if not os.path.exists(target):
+        raise web.HTTPNotFound()
+    return os.path.dirname(target) if os.path.isfile(target) else target
+
+
+def safe_path(root, rel):
+    file_worker.validate(rel)
+    if not rel or rel.startswith("/") or rel.split("/")[0] == ".git":
+        raise web.HTTPBadRequest()
+    full = os.path.join(root, rel)
+    if os.path.realpath(full) != full:
+        raise web.HTTPForbidden()
+    try:
+        if not stat.S_ISREG(os.lstat(full).st_mode):
+            raise web.HTTPForbidden()
+    except FileNotFoundError:
+        pass
+    return full
+
+
+def stamp(path):
+    try:
+        return file_worker.identity(os.lstat(path))
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return None
+
+
+def review_text(full):
+    # A checkout can change while the review is open. Pin the inode using
+    # the same boundaries as the file preview before reading any content.
+    try:
+        root = os.open("/", os.O_PATH | os.O_DIRECTORY)
+        try:
+            fd = file_worker.confined(
+                root,
+                full.lstrip("/"),
+                os.O_PATH,
+                file_worker.RESOLVE_BENEATH | file_worker.RESOLVE_NO_SYMLINKS,
+            )
+        finally:
+            os.close(root)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > file_worker.LIMIT:
+                return None
+            with open("/proc/self/fd/" + str(fd), "rb") as source:
+                preview = file_worker.preview_data(source.read(file_worker.LIMIT + 1))
+                return None if preview["truncated"] else preview["text"]
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def entries(root, tracked, others):
+    result = []
+    seen = set()
+    for xy, path in chain(tracked, others):
+        rel = path.decode("utf-8", "replace")
+        if not rel or rel in seen:
+            continue
+        if len(result) == MAX_FILES:
+            return result, True
+        seen.add(rel)
+        result.append(
+            {
+                "path": rel,
+                "status": xy,
+                "staged": len(xy) == 2 and xy[0] not in (" ", "?"),
+                "unstaged": len(xy) == 1 or xy[1] != " ",
+                "stamp": stamp(os.path.join(root, rel)),
+            }
+        )
+    return result, False
+
+
+async def status(root, base):
+    async def read(*args):
+        code, result = await run_git("-C", root, *args)
+        if code != 0:
+            raise web.HTTPServiceUnavailable()
+        return result
+
+    branch = (await read("branch", "--show-current")).decode("utf-8", "replace").strip()
+    if base:
+        # Compare the working tree directly with the previewed commit. A
+        # completed agent may already have committed every tracked file.
+        raw = (await read(*DIFF, "--name-status", "-z", base, "--")).split(b"\0")
+        tracked = ((xy.decode("ascii"), name) for xy, name in zip(raw[::2], raw[1::2]))
+        extra = await read("ls-files", "--others", "--exclude-standard", "-z")
+        others = (("??", name) for name in extra.split(b"\0"))
+    else:
+        raw = await read("status", "--no-renames", "--porcelain=v1", "-z", "-uall")
+        tracked = (
+            (row[:2].decode("ascii"), row[3:])
+            for row in raw.split(b"\0")
+            if len(row) >= 4
+        )
+        others = ()
+    items, truncated = await asyncio.to_thread(entries, root, tracked, others)
+    return {"branch": branch, "items": items, "truncated": truncated}
+
+
+async def diff(root, rel, base, previous):
+    full = safe_path(root, rel)
+    before = stamp(full)
+
+    async def read(*args, data=None):
+        code, text = await run_git(
+            "-C", root, *DIFF, *args, data=data, limit=DIFF_LIMIT
+        )
+        if code not in ((0, 1) if "--no-index" in args else (0,)):
+            raise web.HTTPServiceUnavailable()
+        return text
+
+    if previous is not None:
+        path = os.devnull if before == "missing" else "./" + rel
+        text = await read("--no-index", "--", "-", path, data=previous)
+    else:
+        ref = base or "HEAD"
+        if not base:
+            code, _ = await run_git("-C", root, "rev-parse", "--verify", "HEAD")
+            if code != 0:
+                # An unborn branch has no HEAD. Use the empty tree for added files.
+                code, empty = await run_git(
+                    "-C", root, "hash-object", "-t", "tree", "--stdin", data=b""
+                )
+                if code != 0:
+                    raise web.HTTPServiceUnavailable()
+                ref = empty.decode("ascii").strip()
+        text = await read(ref, "--", rel)
+        if not text and before != "missing":
+            code, extra = await run_git(
+                "-C",
+                root,
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                rel,
+            )
+            if code == 0 and extra:
+                text = await read("--no-index", "--", os.devnull, "./" + rel)
+    snapshot = (
+        await asyncio.to_thread(review_text, full)
+        if text or previous is not None
+        else None
+    )
+    if stamp(full) != before:
+        raise web.HTTPConflict()
+    return {
+        "file": rel,
+        "diff": text[:DIFF_LIMIT].decode("utf-8", "replace"),
+        "truncated": len(text) > DIFF_LIMIT,
+        "stamp": before,
+        "snapshot": snapshot,
+    }
+
+
+async def git_request(request):
+    files.command(request)
+    action = request.match_info["action"]
+    base = request.query.get("base")
+    if base is not None and not COMMIT.fullmatch(base):
+        raise web.HTTPBadRequest()
+    previous = None
+    if request.method == "POST":
+        previous = await request.clone(client_max_size=file_worker.LIMIT).read()
+        if b"\0" in previous:
+            raise web.HTTPBadRequest()
+    if files.slots.locked():
+        raise web.HTTPTooManyRequests()
+    async with files.slots:
+        try:
+            cwd = directory(request.query.get("path", ""))
+            code, top = await run_git("-C", cwd, "rev-parse", "--show-toplevel")
+            if code != 0 or not top:
+                return web.json_response({"repo": False, "items": []})
+            root = os.path.realpath(top.decode().removesuffix("\n"))
+            if action == "git-status":
+                result = await status(root, base)
+            else:
+                result = await diff(root, request.query.get("file", ""), base, previous)
+        except ValueError:
+            raise web.HTTPBadRequest()
+        return web.json_response({"repo": True, "root": root, **result})
+
+
+def register(app):
+    app.router.add_get(
+        "/api/{host}/files/{action:git-status|git-diff}", git_request, allow_head=False
+    )
+    app.router.add_post("/api/{host}/files/{action:git-diff}", git_request)

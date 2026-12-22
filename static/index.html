@@ -583,10 +583,15 @@
             <div class="changesHead">
               <span id="changesBranch"></span>
               <div id="changesScope" role="group" aria-label="变更范围">
+                <button type="button" data-scope="task" hidden>任务起点</button>
                 <button type="button" data-scope="pane" aria-pressed="true">当前窗格</button>
                 <button type="button" data-scope="workspace" aria-pressed="false">当前工作区</button>
               </div>
               <button id="changesRefresh" data-icon="refresh" title="刷新变更"></button>
+            </div>
+            <div id="reviewContext" hidden>
+              <bdi></bdi>
+              <small></small>
             </div>
             <p id="changesNotice" hidden></p>
             <div id="changesList"></div>
@@ -597,10 +602,12 @@
                 <button id="diffOpenFile" data-icon="document" title="打开文件">打开</button>
                 <button id="diffQuoteFile" data-icon="pencil" title="引用到草稿">引用</button>
               </div>
+              <button id="sinceViewed" hidden aria-pressed="false" data-icon="previous">仅看上次审阅后的修改</button>
               <div id="diffLines"></div>
             </div>
+            <div id="reviewQueue" hidden></div>
             <div id="reviewBar" hidden>
-              <span id="reviewCount"></span>
+              <button id="reviewCount" type="button" aria-expanded="false"></button>
               <button id="reviewClear" type="button">清空</button>
               <button id="reviewSend" type="button" class="primary" data-icon="pencil">汇总到草稿</button>
             </div>

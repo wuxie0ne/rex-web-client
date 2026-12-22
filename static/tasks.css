@@ -619,3 +619,45 @@
     min-width: 44px;
   }
 }
+
+#reviewContext {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text);
+  border-bottom: 1px solid var(--rule);
+}
+#reviewContext bdi { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#reviewContext small, #reviewQueue small { color: var(--sub); font-size: 11px; }
+#changesList button.revised::after {
+  content: "";
+  margin-left: auto;
+  flex: none;
+  background: var(--amber);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+#sinceViewed {
+  flex: none;
+  margin: 6px;
+  padding: 6px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+}
+#sinceViewed[aria-pressed=true] { color: var(--card); background: var(--accent); }
+#reviewQueue { flex: none; max-height: 26%; overflow: auto; border-top: 1px solid var(--rule); }
+#reviewQueue small { display: block; margin: 7px 12px; overflow-wrap: anywhere; }
+#reviewCount { justify-content: start; white-space: normal; text-align: left; }
+#reviewCount[aria-expanded=true] { background: var(--tint); }
+#inspectorBody { container: inspector / inline-size; }
+@container inspector (max-width: 490px) {
+  .changesHead { flex-wrap: wrap; padding: 6px 9px; gap: 4px; }
+  #changesBranch { flex-basis: 100%; }
+  #changesScope { flex-wrap: wrap; flex: 1; }
+  .diffHead button { font-size: 0; gap: 0; padding-inline: 6px; }
+  #reviewBar { gap: 4px; flex-wrap: wrap; }
+  #reviewBar button { padding-inline: 6px; }
+}

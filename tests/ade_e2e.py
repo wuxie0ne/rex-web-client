@@ -1,8 +1,6 @@
 """ADE workflows on private Rex sessions, a temporary Git repository and fake agents."""
 
 import asyncio
-import os
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,35 +8,10 @@ from playwright.async_api import expect
 
 import tasks
 from probe import cli
+from tests.git_fixture import git, repository
 from tests.isolated import run_scenarios
 from tests.local_checks import ADE, scenarios
 from tests.ui import draft, part, ready, select_session, sign_in, terminal_page, until
-
-
-def git(root, *args):
-    return (
-        subprocess.check_output(
-            ["git", "-C", root, *args],
-            env={
-                **os.environ,
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_SYSTEM": os.devnull,
-            },
-        )
-        .decode()
-        .strip()
-    )
-
-
-def repository(root):
-    root.mkdir()
-    git(root, "init", "-q", "-b", "main")
-    git(root, "config", "user.name", "Fixture")
-    git(root, "config", "user.email", "fixture@example.com")
-    (root / "app.py").write_text("value = 1\n")
-    git(root, "add", "app.py")
-    git(root, "commit", "-qm", "Sample")
-    (root / "app.py").write_text("value = 2\n")
 
 
 async def link(pg, title, goal):
@@ -194,7 +167,75 @@ async def launch(pg, base):
     await ready(pg, record["targets"][0]["session_id"], False)
     await pg.click("#contextGoal")
     await expect(draft(pg).locator("textarea")).to_have_value(record["goal"])
-    print("Local Git checkout and agent in exact directory, goal goes only to draft OK")
+    await pg.keyboard.press("Escape")
+    app = checkout / "app.py"
+    app.write_text("value = 42\n")
+    git(checkout, "add", "app.py")
+    git(checkout, "commit", "-qm", "Fixture change")
+    await pg.click("#contextReview")
+    await expect(pg.locator("#changesScope [data-scope=task]")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    await pg.click("#changesList [data-file='app.py']")
+    await expect(pg.locator("#diffLines")).to_contain_text("value = 42")
+    await pg.click("#changesScope [data-scope=pane]")
+    await expect(pg.locator("#changesList [data-file='app.py']")).to_have_count(0)
+    print("Local checkout, explicit goal draft and post-commit task review OK")
+
+
+async def review(pg, path, base):
+    repo = base / "review"
+    await asyncio.to_thread(repository, repo)
+
+    def session(name):
+        return cli(path, "new", name, "--cwd", str(repo), "--shell=none", "--", "cat")
+
+    first, second = session("one"), session("two")
+    await select_session(pg, first)
+    await until(pg, "()=>workInfo(current)?.session==='one'")
+    await link(pg, "Review A", "First")
+    await pg.click(".taskReview")
+    file = pg.locator("#changesList [data-file='app.py']")
+    await file.click()
+    await pg.click("#diffViewed")
+    await expect(file).to_have_class("active viewed")
+    (repo / "app.py").write_text("value = 3\n")
+    await pg.click("#changesRefresh")
+    await expect(file).to_have_class("revised")
+    await file.click()
+    await pg.click("#sinceViewed")
+    await expect(pg.locator("#diffLines .del")).to_contain_text("value = 2")
+    await expect(pg.locator("#diffLines .add")).to_contain_text("value = 3")
+    await pg.click("#sinceViewed")
+    await expect(pg.locator("#diffLines .del")).to_contain_text("value = 1")
+    row = pg.locator("#diffLines .diffLine.add")
+    await row.hover()
+    await row.locator(".diffCommentBtn").click()
+    await pg.fill(".diffCommentForm input[type=text]", "Please test this")
+    await pg.keyboard.press("Enter")
+    await expect(pg.locator("#reviewCount")).to_contain_text("1")
+    await pg.click("#reviewCount")
+    await expect(pg.locator("#reviewQueue")).to_contain_text("Please test this")
+    await select_session(pg, second)
+    await until(pg, "()=>workInfo(current)?.session==='two'")
+    await link(pg, "Review B", "Second")
+    await pg.click(".taskReview")
+    await file.click()
+    await expect(pg.locator("#diffLines .add")).to_contain_text("value = 3")
+    await expect(pg.locator(".diffCommentItem")).to_have_count(0)
+    await expect(pg.locator("#reviewBar")).to_be_hidden()
+    await select_session(pg, first)
+    await file.click()
+    await expect(pg.locator("#diffLines .diffCommentItem")).to_have_count(1)
+    await pg.click("#reviewSend")
+    await expect(draft(pg).locator("textarea")).to_be_visible()
+    assert "Please test this" in await draft(pg).locator("textarea").input_value()
+    await pg.keyboard.press("Escape")
+    await select_session(pg, second)
+    await expect(pg.locator("article.focused .terminalDraft textarea")).to_have_value(
+        ""
+    )
+    print("Previous-version diff and review isolation in the same working directory OK")
 
 
 async def run(case, browser, root, path):
@@ -206,6 +247,8 @@ async def run(case, browser, root, path):
         await until(pg, "() => !!workInfo(current)")
         if case == "tasks":
             await triage(pg, browser, path, base, first)
+        elif case == "review":
+            await review(pg, path, base)
         elif case == "launch":
             await launch(pg, base)
         else:

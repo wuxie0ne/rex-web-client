@@ -11,6 +11,7 @@ import files
 import server
 from file_worker import LIMIT
 from machines import HttpsTargets, Machines
+from tests.git_fixture import git, repository
 from tests.web_client import signed_in_client
 
 
@@ -318,8 +319,6 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(path.parent.iterdir()), [path])
 
     async def test_git_status_and_diff(self):
-        import subprocess
-
         non_repo = await self.client.get(
             "/api/local/files/git-status",
             params={"path": str(self.root)},
@@ -328,47 +327,9 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(non_repo.status, 200)
         self.assertEqual((await non_repo.json())["repo"], False)
 
-        def init_repo():
-            repo.mkdir()
-            git_env = {
-                **os.environ,
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_SYSTEM": os.devnull,
-            }
-            subprocess.run(
-                ["git", "init"],
-                cwd=repo,
-                env=git_env,
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
-            subprocess.run(
-                ["git", "config", "user.email", "test@example.com"],
-                cwd=repo,
-                env=git_env,
-                check=True,
-            )
-            subprocess.run(
-                ["git", "config", "user.name", "Test"],
-                cwd=repo,
-                env=git_env,
-                check=True,
-            )
-            tracked = repo / "app.py"
-            tracked.write_text("print('old')\n")
-            subprocess.run(["git", "add", "app.py"], cwd=repo, env=git_env, check=True)
-            subprocess.run(
-                ["git", "commit", "-m", "init"],
-                cwd=repo,
-                env=git_env,
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
-            tracked.write_text("print('new')\n")
-            (repo / "notes.txt").write_text("hello\n")
-
         repo = self.root / "repo"
-        await asyncio.to_thread(init_repo)
+        await asyncio.to_thread(repository, repo)
+        (repo / "notes.txt").write_text("hello\n")
 
         status = await self.client.get(
             "/api/local/files/git-status",
@@ -389,8 +350,8 @@ class Files(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(diff_mod.status, 200)
         diff_text = (await diff_mod.json())["diff"]
-        self.assertIn("-print('old')", diff_text)
-        self.assertIn("+print('new')", diff_text)
+        self.assertIn("-value = 1", diff_text)
+        self.assertIn("+value = 2", diff_text)
 
         diff_new = await self.client.get(
             "/api/local/files/git-diff",
@@ -432,3 +393,49 @@ class Files(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(binary.status, 200)
         self.assertTrue((await binary.json())["repo"])
+
+    async def test_review_base_literal_paths_and_limits(self):
+        repo = self.root / "project"
+        await asyncio.to_thread(repository, repo)
+        base = git(repo, "rev-parse", "HEAD")
+        git(repo, "commit", "-qam", "Sample update")
+        path = repo / ":(glob)*"
+        path.write_text("literal path\n")
+        (repo / "extra").write_text("separate\n")
+
+        async def diff(name, previous=None, ref=base):
+            return await self.client.request(
+                "POST" if previous is not None else "GET",
+                "/api/local/files/git-diff",
+                headers=self.headers,
+                params={"path": str(repo), "file": name, "base": ref},
+                data=previous,
+            )
+
+        response = await self.client.get(
+            "/api/local/files/git-status",
+            headers=self.headers,
+            params={"path": str(repo), "base": base},
+        )
+        changes = (await response.json())["items"]
+        self.assertEqual(
+            {item["path"] for item in changes}, {"app.py", path.name, "extra"}
+        )
+        text = await (await diff(path.name)).json()
+        self.assertIn("+literal path", text["diff"])
+        self.assertNotIn("separate", text["diff"])
+        self.assertEqual(text["snapshot"], "literal path\n")
+        previous = await (await diff("app.py", b"value = 42\n")).json()
+        self.assertIn("-value = 42", previous["diff"])
+        self.assertIn("+value = 2", previous["diff"])
+        self.assertEqual((await diff("app.py", ref="--help")).status, 400)
+        self.assertEqual((await diff("app.py", b"\0")).status, 400)
+        self.assertEqual((await diff("app.py", b"x" * (LIMIT + 1))).status, 413)
+        self.assertEqual((await diff(".git/config")).status, 400)
+        (repo / "link").symlink_to(repo / "app.py")
+        self.assertEqual((await diff("link", b"old")).status, 403)
+        path.write_bytes(b"change\n" * 40000)
+        large = await (await diff(path.name)).json()
+        self.assertIsNone(large["snapshot"])
+        self.assertTrue(large["truncated"])
+        self.assertLessEqual(len(large["diff"]), 256 * 1024)

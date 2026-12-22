@@ -15,6 +15,7 @@ function login(keepDrafts = true) {
   layoutReady = false;
   layoutSync.stop();
   window.ade?.stop();
+  window.stopReview?.();
   resumeInput = new WeakSet();
   transfers.reset();
   clearParked();
@@ -1442,6 +1443,7 @@ function makePane(root) {
           $("#ime").value = "";
         }
         term.options.disableStdin = !ready;
+        if (active === panel) window.updateReviewPermission?.();
         if (ready) syncTheme();
         window.refreshTerminalSize?.(panel);
         $("#access").disabled = false;

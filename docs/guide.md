@@ -15,6 +15,14 @@ Open **Tasks** in the sidebar or use the command palette. A task has a goal and 
 
 Tasks and goals are stored on this Rex Web instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
 
+### Review a task
+
+Select **Review changes** on a local terminal. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
+
+- Mark a file **Viewed**. Refresh after another edit. An amber dot indicates a newer version. **Compare with last review** compares the current file with the text you marked. **Show full diff** returns to the selected Git base. A tab remembers the latest 32 viewed UTF-8 text files up to 128 KiB each, in memory until reload or sign-out. A refresh of the page retains only the markers. Diffs stop at 256 KiB.
+- Click **+** on a line, enter a comment and press Enter. Click the comment count to see the queue, including comments outside the current hunk. A deletion uses the previous version’s line numbers. The queue stays with the original task, host, terminal block and repository in this browser tab.
+- Enable input in the intended terminal and choose **Send review to draft**. Review the draft before submitting it. If the terminal has moved to a different directory, return to the repository first. No comment is submitted automatically.
+
 ## Open a terminal
 
 On desktop, click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. The menu appears on hover, focus or selection. [Phones](#check-progress-and-reply-on-a-phone) keep the menu visible.
@@ -224,7 +232,7 @@ With input enabled on a local or HTTPS host, paste a PNG directly into the termi
 - **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
 - **agy** — Confirm insertion and check for the media attachment indicator.
 
-Rex Web never starts or restarts these tools or stores model credentials. Attachments are limited to 12 MiB and 32 million pixels. Local pastes use `/run/user/<uid>/rex-web-attachments`. A later local paste removes files older than 24 hours. On HTTPS hosts the native transfer creates `/var/tmp/rex-clip-<random>.png` with owner-only permissions. Rex Web cannot remove remote files, including files uploaded before a paste was canceled. Remove them on that host when finished. Copies managed by other programs have their own lifecycle.
+Pasting an image never starts or restarts these tools. Rex Web does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Local pastes use `/run/user/<uid>/rex-web-attachments`. A later local paste removes files older than 24 hours. On HTTPS hosts the native transfer creates `/var/tmp/rex-clip-<random>.png` with owner-only permissions. Rex Web cannot remove remote files, including files uploaded before a paste was canceled. Remove them on that host when finished. Copies managed by other programs have their own lifecycle.
 
 ### Inline images
 

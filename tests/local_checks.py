@@ -25,7 +25,7 @@ TOOLS = (
     "ports",
     "history",
 )
-ADE = ("tasks", "launch")
+ADE = ("tasks", "launch", "review")
 ARRANGE = ("drag", "keyboard", "transfer", "move", "overflow", "blocks", "phone-layout")
 DESKTOP = ("cursor", "clipboard", "dock", "restore")
 MOBILE = ("keys", "overview", "reply", "resize")

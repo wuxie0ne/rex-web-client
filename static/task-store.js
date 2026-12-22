@@ -16,6 +16,7 @@ const taskStore = (() => {
       if (!task.archived)
         for (const target of task.targets) owners.set(paneKey(target), task);
     window.ade.refresh();
+    window.syncReviewTarget?.();
     window.updateQuick?.();
   }
 

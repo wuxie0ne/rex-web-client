@@ -1525,6 +1525,7 @@
     panel.hidden = !visible;
     panel.classList.toggle("showReader", tabKey === "files" && reading);
     panel.dataset.inspector = tabKey;
+    if (visible && tabKey === "changes") window.syncReviewTarget?.();
     $("#openTabs").hidden = !tab || reading;
     $("#openTabs").textContent =
       tr("已打开 · ") + countLabel(tabs.length, " 个文件");

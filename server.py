@@ -13,6 +13,7 @@ from aiohttp import ClientError, WSMessageTypeError, web
 import activity
 import attachments
 import files
+import git_review
 import local_login
 import native_files
 import passwords
@@ -978,6 +979,7 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_get("/api/machines", machines.api)
     app.router.add_post("/api/machines", machines.api)
     files.register(app)
+    git_review.register(app)
     app.router.add_get("/api/auth", auth)
     app.router.add_post("/api/idle", idle_activity)
     app.router.add_post("/api/login", login)

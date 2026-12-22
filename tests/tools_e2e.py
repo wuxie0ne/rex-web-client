@@ -8,6 +8,7 @@ from playwright.async_api import expect
 from probe import cli
 from rexapi import TERM, Rex, attach
 from tests import draft_checks, idle_checks, tab_checks
+from tests.git_fixture import git
 from tests.isolated import run_scenarios
 from tests.local_checks import TOOLS, scenarios
 from tests.ui import (
@@ -80,36 +81,14 @@ sys.exit(7)
             "Not a Git repository"
         )
         await pg.click("#inspectorClose")
-        import os
-        import subprocess
 
         def init_git():
-            env = {
-                **os.environ,
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_SYSTEM": os.devnull,
-            }
-            subprocess.run(
-                ["git", "init"], cwd=base, env=env, check=True, stdout=subprocess.DEVNULL
-            )
-            subprocess.run(
-                ["git", "config", "user.email", "t@example.com"],
-                cwd=base,
-                env=env,
-                check=True,
-            )
-            subprocess.run(
-                ["git", "config", "user.name", "T"], cwd=base, env=env, check=True
-            )
+            git(base, "init", "-q", "-b", "main")
+            git(base, "config", "user.email", "t@example.com")
+            git(base, "config", "user.name", "T")
             (base / "hello.py").write_text("a = 1\n")
-            subprocess.run(["git", "add", "hello.py"], cwd=base, env=env, check=True)
-            subprocess.run(
-                ["git", "commit", "-m", "init"],
-                cwd=base,
-                env=env,
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
+            git(base, "add", "hello.py")
+            git(base, "commit", "-qm", "init")
             (base / "hello.py").write_text("a = 2\n")
 
         await asyncio.to_thread(init_git)

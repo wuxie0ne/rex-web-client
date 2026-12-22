@@ -9,6 +9,7 @@ from pathlib import Path
 from aiohttp import ClientError, web
 
 import files
+import git_review
 import session_ops
 from file_worker import validate
 from machines import HOST_ID, REGISTRY
@@ -16,7 +17,6 @@ from rexapi import Rex
 from shared_state import SharedState
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 PROGRAMS = ("shell", "codex", "claude", "pi", "omp", "gemini")
 FIELDS = {"id", "version", "title", "goal", "stage", "archived", "targets"}
 
@@ -61,20 +61,20 @@ def check_task(data):
 
 
 async def repository(directory):
-    code, out = await files.run_git(
+    code, out = await git_review.run_git(
         "-C", directory, "rev-parse", "--show-toplevel", "HEAD"
     )
     if code != 0:
         raise web.HTTPBadRequest(text="请选择有提交记录的本机 Git 仓库")
     path, _, base = out.decode("utf-8", "replace").rstrip("\n").rpartition("\n")
-    require(path.startswith("/") and COMMIT.fullmatch(base))
+    require(path.startswith("/") and git_review.COMMIT.fullmatch(base))
     return {"root": path, "base": base}
 
 
 async def repo_info(request):
     files.command(request)
     try:
-        directory = files._git_dir_from_query(request.query.get("path", ""))
+        directory = git_review.directory(request.query.get("path", ""))
     except ValueError:
         raise web.HTTPBadRequest()
     return web.json_response(await repository(directory))
@@ -105,7 +105,7 @@ async def prepare(registry, key, options):
         require(
             not branch.startswith("-") and "@{" not in branch and "\0" not in branch
         )
-        code, _ = await files.run_git("check-ref-format", "--branch", branch)
+        code, _ = await git_review.run_git("check-ref-format", "--branch", branch)
         if code != 0:
             raise web.HTTPBadRequest(text="分支名称无效")
         repo = await repository(cwd)
@@ -133,7 +133,7 @@ async def start(request, task):
     if "branch" in launch:
         # Never check out files in the user's current tree, reset an existing
         # branch, carry uncommitted changes across, or remove partial results.
-        code, _ = await files.run_git(
+        code, _ = await git_review.run_git(
             "-C",
             launch["source"],
             "-c",
