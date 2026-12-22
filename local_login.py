@@ -1,5 +1,6 @@
 """Issue one-use codes to the same local Linux UID without logging them."""
 
+import argparse
 import asyncio
 import os
 import secrets
@@ -8,6 +9,7 @@ import struct
 import time
 
 ADDRESS = "\0rex-web-code-" + str(os.getuid())
+ADE_ADDRESS = ADDRESS + "-ade"
 
 
 def same_uid(sock):
@@ -35,9 +37,17 @@ async def listen(codes):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ade", action="store_true")
+    args = parser.parse_args()
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(3)
-        client.connect(ADDRESS)
+        try:
+            client.connect(ADE_ADDRESS if args.ade else ADDRESS)
+        except ConnectionRefusedError:
+            if args.ade:
+                raise SystemExit("Start ADE with 'mise run ade' first.") from None
+            raise
         if not same_uid(client):
             raise SystemExit("Unexpected server UID")
         print(client.makefile().readline().strip())

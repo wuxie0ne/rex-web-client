@@ -1,6 +1,8 @@
-# Rex Web
+# Rex Web ADE
 
 Open existing [Rex](https://www.superlogical.com/rex/docs/reference/api) terminals across multiple hosts in one browser. Close the tab, leave a build running, and pick up the same pane from your phone.
+
+The **Agentic Development Environment** preview on `feature/ade` adds [tasks and an inbox](docs/guide.md#manage-development-tasks). Link shells, coding agents and logs to a task, [run checks on several hosts](docs/guide.md#verify-a-task-on-one-or-more-hosts) and [review local Git changes](docs/guide.md#review-a-task) across successive edits. Any interactive CLI can use the terminal.
 
 [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Test results](docs/results.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
@@ -28,9 +30,11 @@ mise trust ./mise.toml
 mise install
 mise run setup
 mise run doctor
-mise run serve
+mise run ade
 ```
 
-Open [Rex Web](http://127.0.0.1:17832) and enter a one-time code from the terminal. In Settings you can add hosts, set a login password, or switch between English and Simplified Chinese.
+In a second terminal in the same checkout, run `mise run ade-login`. Enter the one-use code at [Rex Web ADE](http://127.0.0.1:17834) within five minutes. Open **Tasks → New task**, link an existing terminal, then select **Run check**. A first command such as `pwd` lets you confirm the directory. Press **Alt+I** to open the inbox.
+
+The [preview profile](docs/setup.md#ade-preview) keeps separate Web state. It still operates on the configured Rex sessions and files. In Settings you can add hosts, set a login password, or switch between English and Simplified Chinese.
 
 **For private, single-user access only.** Anyone signed in can run commands and permanently delete files. Set up a [private HTTPS endpoint](docs/setup.md#private-https-access) before connecting from another device. Keep the service off the public internet.

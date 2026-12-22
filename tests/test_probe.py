@@ -1,7 +1,12 @@
 import asyncio
 import json
+import os
+import runpy
+import tempfile
 import time
 import unittest
+from contextlib import chdir
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -31,6 +36,37 @@ class Protocol(unittest.TestCase):
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
+    def test_ade_preview_isolation(self):
+        script = Path(server.__file__).resolve()
+        daily = {
+            "origin": "https://daily.test",
+            "port": 17832,
+            "local_socket": "/test.sock",
+        }
+        with (
+            tempfile.TemporaryDirectory() as root,
+            chdir(root),
+            patch.dict(os.environ, HOME=root, REX_WEB_STATE_DIR=root + "/daily"),
+            patch.object(server.local_login, "ADDRESS", "\0daily"),
+            patch("sys.argv", ["server.py", "--ade", "--service"]),
+            patch("builtins.print"),
+            patch.object(web, "run_app") as listen,
+        ):
+            Path("config.json").write_text(json.dumps(daily))
+            preview = runpy.run_path(str(script), run_name="__main__")
+            app = listen.call_args.args[0]
+            registry = app[server.REGISTRY]
+            self.assertEqual(
+                registry.state, Path(root) / ".local/state/rex-web-ade/machines.json"
+            )
+            self.assertEqual(registry.socket, "/test.sock")
+            self.assertEqual(preview["origin"], "http://127.0.0.1:17834")
+            self.assertEqual(preview["cookie"], "rwp-17834")
+            self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
+            self.assertEqual(listen.call_args.kwargs["port"], 17834)
+            self.assertTrue(app[preview["SERVICE"]])
+            self.assertEqual(server.local_login.ADDRESS, server.local_login.ADE_ADDRESS)
+
     async def test_input_batches_keep_boundaries_and_limit(self):
         inbox = asyncio.Queue(1)
         ws = AsyncMock()

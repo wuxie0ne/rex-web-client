@@ -27,6 +27,14 @@ run = "python -m tests.latency"
 [tasks.serve]
 run = "python server.py"
 
+[tasks.ade]
+description = "Start the ADE preview on 127.0.0.1:17834 with separate Web state"
+run = "python server.py --ade --service"
+
+[tasks.ade-login]
+description = "Get a one-use login code for the running ADE preview"
+run = "python local_login.py --ade"
+
 [tasks.files-test]
 run = "python -m tests.file_e2e"
 

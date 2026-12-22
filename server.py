@@ -1026,8 +1026,26 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--temporary", nargs="+", default=[])
     p.add_argument("--service", action="store_true")
+    p.add_argument(
+        "--ade", action="store_true", help="Use the local ADE preview profile"
+    )
     args = p.parse_args()
-    app = make_app(args.temporary, args.service)
+    registry = None
+    if args.ade:
+        # Keep the configured Rex endpoints but isolate all Web state, even
+        # when the parent shell sets REX_WEB_STATE_DIR for a daily instance.
+        config["port"] = 17834
+        origin = config["origin"] = f"http://127.0.0.1:{config['port']}"
+        secure, cookie = login_cookie(origin)
+        registry = Machines(
+            config, Path.home() / ".local/state/rex-web-ade/machines.json"
+        )
+        local_login.ADDRESS = local_login.ADE_ADDRESS
+        if args.service:
+            print(
+                "Get a one-use login code in another terminal with: mise run ade-login"
+            )
+    app = make_app(args.temporary, args.service, registry)
     web.run_app(
         app, host="127.0.0.1", port=config["port"], access_log=None, shutdown_timeout=2
     )

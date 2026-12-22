@@ -4,6 +4,8 @@
 
 ## Start locally
 
+For the ADE branch, follow the setup steps below through `mise run doctor` and use the [ADE preview](#ade-preview) command for the last step.
+
 Use a Linux host with [mise](https://mise.jdx.dev/) and the official Rex Server running under your account. Rex Web requires API revision 31. Check out the project, review [mise.toml](../mise.toml) and run these commands from its root as the same user.
 
 ```sh
@@ -17,6 +19,14 @@ mise run serve
 Open [http://127.0.0.1:17832](http://127.0.0.1:17832) and enter a one-time code printed by the server. The first launch connects only to the local Rex Server. The host name comes from the OS and the default socket is `/run/user/<uid>/rex/server.sock`.
 
 **Use a single trusted account.** A signed-in user can run commands, terminate sessions and access files available to the connected OS accounts, including sensitive configuration. Read-only mode prevents accidental terminal input. It does not restrict file access. Never share login codes or expose the service directly to the internet.
+
+### ADE preview
+
+From the `feature/ade` checkout, start `mise run ade` and keep it running. In another terminal in this checkout, run `mise run ade-login` for a one-use code valid for five minutes. Sign in at [http://127.0.0.1:17834](http://127.0.0.1:17834). Press Ctrl+C in the first terminal to stop the foreground preview. Restarting it requires a fresh code.
+
+This profile fixes the loopback address and port, uses a separate local login socket and stores hosts, layouts, tasks and the optional password under `~/.local/state/rex-web-ade`. It ignores the configured Web origin, port and `REX_WEB_STATE_DIR`. The local Rex socket and HTTPS allowlist still come from this checkout's configuration. Add remote hosts in **Settings → Hosts**. Each host needs its own checkout and tools.
+
+Both profiles can see the same Rex sessions and files. Commands, terminal closures and edits have real effects. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for an experiment. The preview is for local use. The ordinary `serve` and user service commands use the standard configuration described below.
 
 ## Configuration
 
