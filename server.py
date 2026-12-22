@@ -849,6 +849,7 @@ async def assets(request):
     if name in (
         "index.html",
         "app.js",
+        "links.js",
         "terminal.js",
         "feedback.js",
         "paint.js",
@@ -866,8 +867,10 @@ async def assets(request):
         "paths.js",
         "tools.css",
         "files.js",
+        "changes.js",
         "transfers.js",
         "editor.bundle.js",
+        "triage.js",
         "overview.js",
         "machines.js",
         "style.css",

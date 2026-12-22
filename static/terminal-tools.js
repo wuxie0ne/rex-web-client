@@ -2,10 +2,29 @@
   const dialog = $("#terminalDetails"),
     facts = $("#terminalFacts"),
     ports = $("#terminalPorts"),
+    portsHost = $("#detailsPortsHost"),
+    portsPopover = $("#portsPopover"),
+    portsPopoverBody = $("#portsPopoverBody"),
+    portHint = $("#portHint"),
     message = $("#detailsMessage");
   let shown, request;
+  function mountPorts(intoPopover) {
+    if (intoPopover) {
+      if (ports.parentElement !== portsPopoverBody)
+        portsPopoverBody.append(ports);
+    } else if (ports.parentElement !== portsHost) {
+      portsHost.append(ports);
+    }
+  }
+  function isDetailsOpen() {
+    return (
+      dialog.open ||
+      portsPopover.matches(":popover-open") ||
+      (window.inspectorTab?.() === "details" && !$("#filesDialog").hidden)
+    );
+  }
   function report(pane, text, tone = "info") {
-    if (dialog.open && shown?.pane === pane) renderNotice(message, text, tone);
+    if (isDetailsOpen() && shown?.pane === pane) renderNotice(message, text, tone);
     else if (pane === active) pane.notice(text, tone, 3000);
   }
   function screenText(term) {
@@ -82,6 +101,12 @@
     }
     field("会话名称", pane.target.label);
     if (item?.cwd) field("工作目录", item.cwd);
+    const git = window.gitSummary?.(pane.target.host, item?.cwd);
+    if (git)
+      field(
+        "Git 分支",
+        git.branch + (git.count ? " · " + git.count : ""),
+      );
     if (item?.program)
       field(
         "前台程序",
@@ -112,12 +137,12 @@
     }
   }
   window.refreshTerminalSize = (pane) => {
-    if (dialog.open && pane === shown?.pane && pane.term)
+    if (isDetailsOpen() && pane === shown?.pane && pane.term)
       drawFacts(pane, shown.info);
   };
   function drawPorts(pane, info) {
     ports.replaceChildren();
-    $("#portHint").hidden = !info.ports?.length;
+    portHint.hidden = !info.ports?.length;
     if (!info.ports)
       return element("p", tr("需要支持此功能的 Rex 版本"), ports);
     if (info.partial) element("p", tr("部分进程不可见"), ports);
@@ -151,7 +176,7 @@
     }
   }
   async function refresh(background = false) {
-    if (!shown || !dialog.open) return;
+    if (!shown || !isDetailsOpen()) return;
     const { pane, target } = shown;
     request?.abort();
     request = new AbortController();
@@ -162,7 +187,7 @@
       if (res.status === 401) return login();
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (signal.aborted || !dialog.open || pane.target !== target) return;
+      if (signal.aborted || !isDetailsOpen() || pane.target !== target) return;
       shown.info = data;
       pane.showPorts(data.ports?.length);
       drawFacts(pane, data);
@@ -172,31 +197,70 @@
     }
   }
   window.refreshTerminalDetails = (target) => {
-    if (dialog.open && samePane(shown?.target, target)) refresh(true);
+    if (isDetailsOpen() && samePane(shown?.target, target)) refresh(true);
+  };
+  window.showPortsPopover = (pane, anchor) => {
+    if (!pane.term || !pane.target) return;
+    if (portsPopover.matches(":popover-open")) {
+      portsPopover.hidePopover();
+      return;
+    }
+    const target = pane.target;
+    shown = { pane, target };
+    mountPorts(true);
+    showPopup(portsPopover, anchor);
+    refresh();
+  };
+  portsPopover.ontoggle = () => {
+    if (!portsPopover.matches(":popover-open")) {
+      mountPorts(false);
+      if (!dialog.open && window.inspectorTab?.() !== "details") {
+        request?.abort();
+      }
+    }
+  };
+  $("#portsRefresh").onclick = () => refresh();
+  $("#portsOpenDetails").onclick = () => {
+    const targetPane = shown?.pane || active;
+    if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
+    if (targetPane) showTerminalDetails(targetPane);
   };
   window.showTerminalDetails = (pane, capture = false) => {
     if (!pane.term || !pane.target || pane !== active) return;
+    if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
+    mountPorts(false);
     const target = pane.target;
     shown = { pane, target };
     message.replaceChildren();
     hostBadge(dialog.querySelector("header i"), machine(target.host));
     dialog.querySelector("header small").textContent = displayHost(target.host);
-    $("#portHint").hidden = true;
-    for (const button of dialog.querySelectorAll(
+    portHint.hidden = true;
+    const detailsContent = $("#detailsContent");
+    for (const button of detailsContent.querySelectorAll(
       "[data-capture]:not([data-capture=screen])",
     ))
       button.hidden = !supportsTerminal(target.host, "format");
     drawFacts(pane);
-    dialog.showModal();
+    const detailsPane = $("#detailsPane");
+    if (!small.matches && detailsPane && window.openInspector) {
+      if (detailsContent.parentElement !== detailsPane)
+        detailsPane.append(detailsContent);
+      window.openInspector("details");
+    } else {
+      if (detailsContent.parentElement !== dialog)
+        dialog.append(detailsContent);
+      dialog.showModal();
+    }
     refresh();
     if (capture) $("#captureActions [data-capture=text]").focus();
   };
-  for (const btn of dialog.querySelectorAll("[data-capture]"))
+  for (const btn of $("#detailsContent").querySelectorAll("[data-capture]"))
     btn.onclick = () => captureTerminal(shown.pane, btn.dataset.capture);
   $("#detailsRefresh").onclick = () => refresh();
   dialog.querySelector(".closeTool").onclick = () => dialog.close();
   dialog.onclose = () => {
     if (dialog.open) return;
+    if (window.inspectorTab?.() === "details") return;
     request?.abort();
     shown?.pane.exporting?.abort();
     shown = null;
@@ -204,7 +268,10 @@
     ports.replaceChildren();
   };
   window.closeTerminalDetails = (pane) => {
-    if (shown?.pane === pane) dialog.close();
+    if (shown?.pane === pane) {
+      if (dialog.open) dialog.close();
+      if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
+    }
     pane.exporting?.abort();
     pane.exporting = null;
   };

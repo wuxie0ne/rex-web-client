@@ -58,6 +58,7 @@ sys.exit(7)
     button = part(pg, "panePorts")
     await expect(button).to_have_attribute("data-count", "1")
     await button.click()
+    await expect(pg.locator("#portsPopover")).to_be_visible()
     await expect(pg.locator("#terminalPorts")).to_contain_text(address)
     await expect(pg.locator("#terminalPorts button")).to_have_count(1)
     await pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
@@ -69,9 +70,101 @@ sys.exit(7)
         await expect(button).to_be_hidden(timeout=10000)
         await expect(pg.locator("#terminalPorts")).to_contain_text("No listening ports")
         await pg.keyboard.press("Escape")
+        await expect(pg.locator("#portsPopover")).to_be_hidden()
+        await palette(pg, ">Terminal details")
+        await expect(pg.locator("#detailsPane")).to_be_visible()
+        await expect(pg.locator("#terminalDetails")).to_be_hidden()
+        await pg.click('#inspectorTabs [data-tab="changes"]')
+        await expect(pg.locator("#changesPane")).to_be_visible()
+        await expect(pg.locator("#changesNotice")).to_contain_text(
+            "Not a Git repository"
+        )
+        await pg.click("#inspectorClose")
+        import os
+        import subprocess
+
+        def init_git():
+            env = {
+                **os.environ,
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_SYSTEM": os.devnull,
+            }
+            subprocess.run(
+                ["git", "init"], cwd=base, env=env, check=True, stdout=subprocess.DEVNULL
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "t@example.com"],
+                cwd=base,
+                env=env,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "T"], cwd=base, env=env, check=True
+            )
+            (base / "hello.py").write_text("a = 1\n")
+            subprocess.run(["git", "add", "hello.py"], cwd=base, env=env, check=True)
+            subprocess.run(
+                ["git", "commit", "-m", "init"],
+                cwd=base,
+                env=env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            (base / "hello.py").write_text("a = 2\n")
+
+        await asyncio.to_thread(init_git)
+        await pg.evaluate("window.openInspector('changes')")
+        await expect(
+            pg.locator('#inspectorTabs [data-tab="changes"]')
+        ).to_have_attribute("data-count", "2")
+        await pg.locator('#changesList button[data-file="hello.py"]').click()
+        await expect(pg.locator("#diffView")).to_be_visible()
+        await pg.click("#diffViewed")
+        await expect(pg.locator("#diffViewed")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        await expect(
+            pg.locator('#changesList button[data-file="hello.py"]')
+        ).to_have_class("active viewed")
+        row = pg.locator("#diffLines .diffLine.add").first
+        await row.hover()
+        await row.locator(".diffCommentBtn").click()
+        await pg.locator(".diffCommentForm .diffEndLine").fill("3")
+        await pg.locator(".diffCommentForm input[type=text]").fill("Rename variable")
+        await pg.locator(".diffCommentForm input[type=text]").press("Enter")
+        await expect(pg.locator("#reviewBar")).to_be_visible()
+        await expect(pg.locator("#reviewCount")).to_contain_text("1")
+        await pg.locator(".diffCommentItem button[title='Edit']").click()
+        await pg.locator(".diffCommentItem input").fill("Use clear name")
+        await pg.locator(".diffCommentItem input").press("Enter")
+        assert await pg.evaluate(
+            "JSON.parse(sessionStorage.rexReviewComments || '[]').some(c=>c.endLine===3 && c.text==='Use clear name')"
+        )
+        await pg.click("#changesScope [data-scope='workspace']")
+        await expect(pg.locator("#changesList .changesRepoHead")).to_be_visible()
+        await pg.click("#changesScope [data-scope='pane']")
+        await pg.locator('#changesList button[data-file="hello.py"]').click()
+        await pg.click("#reviewSend")
+        await expect(pg.locator(".terminalDraft[open] textarea")).to_have_value(
+            "Please address these review comments:\n- @hello.py#L1-L3: Use clear name\n"
+        )
+        await pg.keyboard.press("Escape")
+        await pg.locator("#diffLines .diffLine.add .diffNum").nth(1).click()
+        await expect(pg.locator("#filesPane")).to_be_visible()
+        await expect(pg.locator("#fileName")).to_contain_text("hello.py")
+        await pg.click("#inspectorClose")
+        await palette(pg, ">Workspace layout presets")
+        await expect(pg.locator("#presetDialog")).to_be_visible()
+        await pg.fill("#presetName", "Dev pair")
+        await pg.click("#presetSave")
+        await expect(pg.locator("#presetList .presetRow")).to_have_count(1)
+        await expect(pg.locator("#presetList")).to_contain_text("Dev pair")
+        await pg.locator("#presetList .presetRow button[title='Delete']").click()
+        await expect(pg.locator("#presetEmpty")).to_be_visible()
+        await pg.keyboard.press("Escape")
         await r.call(TERM + ".write", **ref, args={"data": "\n"})
     await expect(part(pg, "status")).to_contain_text("Exit code 7")
-    print("Listening port discovery, loopback copy, live removal and exit code OK")
+    print("Listening port popover, inspector tabs, loopback copy and exit code OK")
     await pg.evaluate(
         "() => createSession('local',{cwd:'/tmp/missing-'+crypto.randomUUID()})"
     )
@@ -306,16 +399,38 @@ read end"""
         await advance()
         await expect(badge).to_have_text("Blocked")
         await expect(pg.locator("#overviewOpen")).to_have_attribute("data-tasks", "1")
+        await expect(pg.locator("#triageWaiting")).not_to_have_js_property(
+            "hidden", True
+        )
+        await expect(pg.locator("#attentionBox")).to_be_visible()
+        await pg.locator("#attentionBox .attentionPeek").first.click()
+        await expect(pg.locator("#attentionBox .attentionSnippet")).to_be_visible()
+        await pg.locator("#attentionBox .attentionPeek").first.click()
+        await expect(pg.locator("#attentionBox .attentionSnippet")).to_have_count(0)
         assert await pg.title() == "(1) Rex · Workspace"
         await pg.click("#activityFilters [data-state=blocked]")
         await expect(
             pg.locator("#overviewGrid button[data-session]:visible")
         ).to_have_count(1)
         await expect(pg.locator("#overviewGrid")).to_contain_text("Question")
+        await pg.click('#activityGroup [data-group="workspace"]')
+        await expect(pg.locator("#overviewGrid")).to_contain_text("Unassigned")
+        await pg.click('#activityGroup [data-group="priority"]')
+        await expect(pg.locator("#overviewGrid")).to_contain_text("By priority")
+        await pg.click("#overviewGrid .overviewPreview")
+        await expect(pg.locator("#overviewDetail")).to_be_visible()
+        await pg.click('#activityGroup [data-group="host"]')
         await advance()
         await expect(pg.locator("#overviewGrid")).to_contain_text("48%")
         assert await pg.evaluate("reports.length===1")
         await pg.click("#nextWaiting")
+        await ready(pg, sid, True)
+        await expect(pg.locator("#triageWaiting")).to_be_visible()
+        await pg.keyboard.press("Control+Shift+k")
+        await pg.fill("#quickQuery", "!")
+        await expect(pg.locator("#quickResults [role=option]")).to_have_count(1)
+        await pg.keyboard.press("Escape")
+        await pg.keyboard.press("Alt+n")
         await ready(pg, sid, True)
         await advance()
         await expect(badge).to_have_text("Done")

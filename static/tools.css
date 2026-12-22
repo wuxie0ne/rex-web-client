@@ -377,6 +377,295 @@ kbd {
 #nextWaiting svg {
   order: 1;
 }
+#triageWaiting {
+  flex: none;
+  gap: 5px;
+  padding: 4px 10px;
+  min-height: 28px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  margin-left: 4px;
+}
+#triageWaiting:hover {
+  background: color-mix(in srgb, var(--amber) 24%, transparent);
+}
+#triageWaiting svg {
+  order: 1;
+  width: 14px;
+  height: 14px;
+}
+.phoneNextWaiting {
+  display: none;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  .phoneNextWaiting {
+    display: inline-flex;
+    position: relative;
+    color: var(--amber);
+  }
+  .phoneNextWaiting[data-tasks]::after {
+    content: attr(data-tasks);
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 700;
+    background: var(--amber);
+    color: var(--card);
+  }
+}
+#attentionBox {
+  flex: none;
+  min-width: 0;
+  margin: 2px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--rule));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--amber) 8%, var(--card));
+  overflow: hidden;
+}
+.attentionHead {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--amber);
+  border-radius: 0;
+  justify-content: flex-start;
+}
+.attentionHead svg {
+  width: 14px;
+  height: 14px;
+}
+.attentionCount {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+}
+.attentionList {
+  display: flex;
+  flex-direction: column;
+  max-height: 190px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.attentionWrap {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: stretch;
+  border-top: 1px solid color-mix(in srgb, var(--amber) 18%, var(--rule));
+}
+.attentionWrap .attentionRow {
+  border-top: 0;
+}
+.attentionPeek {
+  padding: 4px 6px;
+  min-width: 28px;
+  border-radius: 0;
+  color: var(--amber);
+}
+.attentionPeek:hover {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.attentionPeek svg {
+  width: 14px;
+  height: 14px;
+}
+.attentionSnippet {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 11px/1.35 "JetBrains Mono", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 110px;
+  overflow: auto;
+  border-top: 1px solid color-mix(in srgb, var(--amber) 18%, var(--rule));
+}
+.attentionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--amber) 18%, var(--rule));
+  border-radius: 0;
+  text-align: left;
+  justify-content: flex-start;
+}
+.attentionRow:hover {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+.attentionRow > div {
+  flex: 1;
+  min-width: 0;
+}
+.attentionRow b,
+.attentionRow small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attentionRow b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.attentionRow small {
+  font-size: 11px;
+  color: var(--sub);
+}
+.attentionRow[data-state="error"] small {
+  color: var(--red);
+}
+#activityGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+  flex: none;
+}
+#activityGroup button {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+}
+#activityGroup button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: var(--shade);
+}
+#overviewBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  padding: 0 var(--gutter) var(--gutter);
+  overflow: hidden;
+}
+#overviewBody #overviewGrid {
+  padding: 0;
+}
+#overviewDetail {
+  flex: 0 0 min(42%, 520px);
+  min-width: 300px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.overviewDetailHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.overviewDetailHead > div {
+  flex: 1;
+  min-width: 0;
+}
+.overviewDetailHead b,
+.overviewDetailHead small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overviewDetailHead small {
+  font-size: 12px;
+  color: var(--sub);
+}
+.overviewDetailRecords {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
+}
+.overviewDetailActions {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.overviewSnapshot {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.45 "JetBrains Mono", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#overviewGrid .overviewItem {
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--rule);
+}
+#overviewGrid .overviewItem > button.overviewMain {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+}
+#overviewGrid .overviewActions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px;
+  border-left: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+}
+#overviewGrid .overviewActions button {
+  width: 30px;
+  min-height: 30px;
+  padding: 4px;
+  border-top: 0;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--sub);
+}
+#overviewGrid .overviewActions button:hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  #overviewBody {
+    padding: 0 var(--gutter) var(--gutter);
+  }
+  #overviewDetail,
+  #overviewGrid .overviewActions {
+    display: none;
+  }
+  #activityBar {
+    flex-wrap: wrap;
+  }
+}
 #overviewGrid {
   flex: 1;
   display: grid;
@@ -850,7 +1139,88 @@ article.dropPath {
   outline: 2px dashed var(--accent);
   outline-offset: -3px;
 }
+#portsPopover {
+  width: min(360px, calc(100vw - 16px));
+  max-height: min(360px, 60dvh);
+  padding: 10px 12px;
+  overflow: auto;
+}
+#portsPopover header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#portsPopover header strong {
+  flex: 1;
+  font-size: 13px;
+}
+#portsPopover header button {
+  min-height: 28px;
+  padding: 4px;
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  .lockedReply {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    padding: 4px 10px;
+    color: var(--accent);
+    background: var(--card);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--rule));
+    border-radius: 6px;
+    font-weight: 600;
+  }
+  .quickChips {
+    display: flex;
+    gap: 6px;
+    padding: 6px 8px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .quickChips[hidden] {
+    display: none;
+  }
+  .quickChips button {
+    flex: none;
+    min-width: 40px;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--rule));
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .draftGrip {
+    display: none;
+  }
+  .terminalDraft {
+    --draft-height: var(--visible-height, 100dvh);
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: calc(100dvh - var(--draft-height));
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: min(62dvh, calc(var(--draft-height) - 16px));
+    border: 1px solid var(--rule);
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+    box-shadow: 0 -10px 32px #0000002e;
+    z-index: 15;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .terminalDraft textarea {
+    font-size: 16px;
+    min-height: 52px;
+    margin: 6px 0;
+  }
   .toolHead,
   .toolBody {
     padding: 8px 12px;

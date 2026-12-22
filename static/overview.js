@@ -131,7 +131,11 @@
     refreshTimer;
   const meta = new Map();
   let filter = "all";
+  let groupBy = "host";
+  let previewTarget = null;
+  let previewController = null;
   const filters = new Map();
+  const groupButtons = new Map();
   const priorities = ["blocked", "error", "working", "done", "idle", "unknown"];
   const kinds = {
     permission: "等待授权",
@@ -161,11 +165,6 @@
     allActivity()
       .filter((item) => item.state === "blocked")
       .map(targetOf);
-  window.nextWaitingPane = () => {
-    const pending = waitingPanes();
-    const index = pending.findIndex((t) => samePane(t, current));
-    if (pending.length) visitPane(pending[(index + 1) % pending.length]);
-  };
   const notify = $("#notifyToggle"),
     note = $("#notificationStatus");
   function enabled() {
@@ -243,14 +242,16 @@
         if (changedSignal("desktop_notification"))
           alertPane(item, tr("终端通知"));
       }
-      if (!document.hidden || !enabled()) continue;
       const states = new Map(before.records.map((r) => [r.id, r.state]));
       const changed = item.records.find(
         (r) =>
           ["blocked", "error", "done"].includes(r.state) &&
           r.state !== states.get(r.id),
       );
-      if (changed) alertPane(item, recordLabel(changed));
+      if (changed) {
+        window.notifyWorkChanged?.(item.host, item.cwd);
+        if (document.hidden && enabled()) alertPane(item, recordLabel(changed));
+      }
     }
   }
   function renderRecord(record, parent) {
@@ -298,6 +299,134 @@
       }
     }
   }
+  function closePreview() {
+    previewController?.abort();
+    previewController = null;
+    previewTarget = null;
+    const detail = $("#overviewDetail");
+    if (detail) {
+      detail.hidden = true;
+      detail.replaceChildren();
+    }
+  }
+  async function openPreview(item) {
+    const detail = $("#overviewDetail");
+    if (!detail || small.matches) return;
+    const target = targetOf(item);
+    previewController?.abort();
+    previewController = new AbortController();
+    const { signal } = previewController;
+    previewTarget = target;
+    detail.hidden = false;
+    const frag = document.createDocumentFragment();
+    const head = element("div", "", frag);
+    head.className = "overviewDetailHead";
+    const titleWrap = element("div", "", head);
+    const title = item.conversation || item.work || item.session;
+    element("b", terminalName(title, item), titleWrap);
+    element(
+      "small",
+      [displayHost(item.host), item.session, item.cwd]
+        .filter(Boolean)
+        .join(" · "),
+      titleWrap,
+    );
+    const closeBtn = element("button", "", head);
+    closeBtn.title = tr("关闭");
+    icon(closeBtn, "x");
+    closeBtn.onclick = closePreview;
+    const metaRow = element("div", "", frag);
+    metaRow.className = "overviewDetailRecords";
+    for (const record of item.records.length ? item.records : [{}])
+      renderRecord(record, metaRow);
+    const actions = element("div", "", frag);
+    actions.className = "overviewDetailActions";
+    const viewBtn = element("button", tr("只读查看"), actions);
+    icon(viewBtn, "eye");
+    viewBtn.onclick = () => visitPane(target, false);
+    const writeBtn = element("button", tr("开启输入"), actions);
+    writeBtn.className = "primary";
+    icon(writeBtn, "terminal");
+    writeBtn.onclick = () => openPane(target, true);
+    const pre = element("pre", tr("加载中…"), frag);
+    pre.className = "overviewSnapshot";
+    detail.replaceChildren(frag);
+    if (!supportsTerminal(item.host, "format")) {
+      pre.textContent = tr("需要支持此功能的 Rex 版本");
+      return;
+    }
+    try {
+      const res = await fetch(
+        terminalURL(target, "terminal/capture", { format: "text" }),
+        { signal },
+      );
+      if (res.status === 401) return login();
+      if (!res.ok) throw Error();
+      const text = await res.text();
+      if (signal.aborted || !samePane(previewTarget, target)) return;
+      const lines = text.split("\n");
+      pre.textContent =
+        lines.length > 80
+          ? "…\n" + lines.slice(-80).join("\n")
+          : text || tr("无输出");
+      pre.scrollTop = pre.scrollHeight;
+    } catch {
+      if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
+    }
+  }
+  function renderItemRow(item, content) {
+    const wrap = element("div", "", content);
+    wrap.className = "overviewItem";
+    const button = element("button", "", wrap);
+    button.className = "overviewMain";
+    button.dataset.session = item.session_id;
+    button.dataset.block = item.block_id;
+    const title =
+      item.conversation || (!small.matches && item.work) || item.session;
+    const caption = element("div", "", button);
+    caption.className = "overviewName";
+    if (groupBy !== "host") {
+      const badge = element("i", "", caption);
+      hostBadge(badge, machine(item.host));
+    }
+    element("b", terminalName(title, item), caption);
+    const details = [
+      groupBy !== "host" && displayHost(item.host),
+      title !== item.session && item.session,
+      item.window,
+      item.cwd,
+    ].filter(Boolean);
+    const subtitle = small.matches
+      ? title !== item.session && item.session
+      : details.join("  /  ");
+    if (subtitle) element("small", subtitle, button);
+    button.title = [title, ...details, item.block, item.block_id.slice(-6)]
+      .filter(Boolean)
+      .join(" · ");
+    for (const record of item.records.length ? item.records : [{}])
+      renderRecord(record, button);
+    button.onclick = () => visitPane(targetOf(item));
+    if (!small.matches) {
+      const side = element("div", "", wrap);
+      side.className = "overviewActions";
+      const prevBtn = element("button", "", side);
+      prevBtn.className = "overviewPreview";
+      prevBtn.title = tr("预览");
+      icon(prevBtn, "eye");
+      prevBtn.onclick = (e) => {
+        e.stopPropagation();
+        openPreview(item);
+      };
+      const writeBtn = element("button", "", side);
+      writeBtn.className = "overviewWrite";
+      writeBtn.title = tr("开启输入");
+      icon(writeBtn, "terminal");
+      writeBtn.onclick = (e) => {
+        e.stopPropagation();
+        openPane(targetOf(item), true);
+      };
+    }
+  }
   function renderHost(box, host, items) {
     const data = meta.get(host);
     const content = document.createDocumentFragment();
@@ -321,39 +450,56 @@
       );
       if (!items.length) element("p", tr("暂无会话"), content);
     }
-    for (const item of items) {
-      const button = element("button", "", content);
-      button.dataset.session = item.session_id;
-      button.dataset.block = item.block_id;
-      const title =
-        item.conversation || (!small.matches && item.work) || item.session;
-      const caption = element("div", "", button);
-      caption.className = "overviewName";
-      element("b", terminalName(title, item), caption);
-      const details = [
-        title !== item.session && item.session,
-        item.window,
-        item.cwd,
-      ].filter(Boolean);
-      const subtitle = small.matches
-        ? title !== item.session && item.session
-        : details.join("  /  ");
-      if (subtitle) element("small", subtitle, button);
-      button.title = [title, ...details, item.block, item.block_id.slice(-6)]
-        .filter(Boolean)
-        .join(" · ");
-      for (const record of item.records.length ? item.records : [{}])
-        renderRecord(record, button);
-      button.onclick = () => visitPane(targetOf(item));
-    }
+    for (const item of items) renderItemRow(item, content);
     const focused =
       box.contains(document.activeElement) &&
       document.activeElement.dataset.block;
     box.replaceChildren(content);
     if (focused)
-      Array.from(box.querySelectorAll("button"))
+      Array.from(box.querySelectorAll("button[data-block]"))
         .find((b) => b.dataset.block === focused)
         ?.focus({ preventScroll: true });
+  }
+  function renderGroupedCards(items) {
+    const grid = $("#overviewGrid");
+    const filtered = items
+      .filter((t) => filter === "all" || t.state === filter)
+      .sort(
+        (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
+      );
+    const frag = document.createDocumentFragment();
+    if (groupBy === "priority") {
+      if (filtered.length) {
+        const box = element("div", "", frag);
+        const heading = element("h3", "", box);
+        element("b", tr("按优先级"), heading);
+        element("small", String(filtered.length), heading);
+        for (const item of filtered) renderItemRow(item, box);
+      }
+    } else {
+      const buckets = new Map();
+      for (const item of filtered) {
+        const group = workspaceOf(targetOf(item));
+        if (!buckets.has(group)) buckets.set(group, []);
+        buckets.get(group).push(item);
+      }
+      const ordered = [...buckets.entries()].sort(
+        (a, b) =>
+          priorities.indexOf(a[1][0].state) - priorities.indexOf(b[1][0].state),
+      );
+      for (const [group, rows] of ordered) {
+        const box = element("div", "", frag);
+        const heading = element("h3", "", box);
+        icon(heading, "folder");
+        element("b", workspaceLabel(group), heading);
+        element("small", String(rows.length), heading);
+        for (const item of rows) renderItemRow(item, box);
+      }
+    }
+    grid.replaceChildren(frag);
+    const empty = !filtered.length;
+    grid.hidden = empty;
+    $("#activityEmpty").hidden = !empty;
   }
   function renderView(changed) {
     const items = allActivity();
@@ -367,6 +513,7 @@
       "aria-label",
       tr("总览") + (count ? " · " + tr("待处理") + " " + count : ""),
     );
+    window.triage?.render(items, count);
     const title = (count ? "(" + count + ") " : "") + tr("Rex · 工作台");
     if (document.title !== title) document.title = title;
     window.updateQuick?.();
@@ -379,6 +526,19 @@
       button.querySelector("span").textContent = tr(
         key === "all" ? "全部" : labels[key],
       );
+    }
+    const groupLabels = {
+      host: "按主机",
+      workspace: "按工作区",
+      priority: "优先级",
+    };
+    for (const [key, button] of groupButtons) {
+      button.setAttribute("aria-pressed", String(key === groupBy));
+      button.textContent = tr(groupLabels[key]);
+    }
+    if (groupBy !== "host") {
+      renderGroupedCards(items);
+      return;
     }
     const grid = $("#overviewGrid");
     const cards = activeHosts()
@@ -425,7 +585,17 @@
       renderView();
     };
   }
-  $("#nextWaiting").onclick = nextWaitingPane;
+  for (const key of ["host", "workspace", "priority"]) {
+    const btn = element("button", "", $("#activityGroup"));
+    groupButtons.set(key, btn);
+    btn.dataset.group = key;
+    btn.onclick = () => {
+      groupBy = key;
+      $("#overviewGrid").replaceChildren();
+      renderView();
+    };
+  }
+  $("#nextWaiting").onclick = () => window.nextWaitingPane?.(1);
   window.addEventListener("rex-language", () => renderView());
   small.addEventListener("change", () => renderView());
   window.addEventListener("storage", (e) => {
@@ -566,6 +736,8 @@
     pending.clear();
     cycle++;
     clearTimeout(refreshTimer);
+    closePreview();
+    window.triage?.clear();
     cache.clear();
     meta.clear();
     filter = "all";
@@ -614,6 +786,7 @@
   $("#overviewOpen").onclick = () => {
     returnToTerminal = small.matches && page === "panes";
     filter = "all";
+    closePreview();
     navigate("overview");
     updateActivity();
   };

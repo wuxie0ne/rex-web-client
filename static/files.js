@@ -13,8 +13,10 @@
     shown = false,
     reading = false,
     full = false,
+    activeInspector = "files",
     tab,
-    lastPane;
+    lastPane,
+    lastSyncAt = 0;
   const dirty = (t) =>
     t.cm &&
     t.cm.view.state.doc !== t.initial &&
@@ -31,18 +33,20 @@
           !!document.getElementById(id)?.querySelector(".paneRow")))
     );
   }
-  function canDrop(t) {
-    return (
-      !t.saving &&
-      (!dirty(t) ||
-        confirm(
-          tr("放弃 ") +
-            displayHost(t.host) +
-            " · " +
-            t.path +
-            tr(" 的未保存修改？"),
-        ))
-    );
+  async function canDrop(t) {
+    if (t.saving) return false;
+    if (!dirty(t)) return true;
+    return askConfirm(t.label || $("#filesDialog"), {
+      title: tr("关闭标签"),
+      detail:
+        tr("放弃 ") +
+        displayHost(t.host) +
+        " · " +
+        t.path +
+        tr(" 的未保存修改？"),
+      accept: tr("放弃修改"),
+      danger: true,
+    });
   }
   const edited = () => tabs.some((t) => dirty(t) || t.saving);
   window.hasFileWork = () => edited() || !!active || transfers.busy;
@@ -104,9 +108,58 @@
       notifyFile(tr("无法写入剪贴板，请检查浏览器权限"));
     }
   }
+  function quoteFileToDraft(fileHost, filePath, startLine, endLine) {
+    const pane = window.activePane?.();
+    if (!pane?.target || pane.target.host !== fileHost) {
+      notifyFile(tr("请先在目标机器上打开终端"));
+      return;
+    }
+    if (!acceptsPaths(pane)) {
+      pane.notice(tr("请先开启当前终端输入后再引用"), "lock", 2600);
+      return;
+    }
+    const cwd = workInfo(pane.target)?.cwd;
+    const base = cwd && filePath.startsWith("/") ? relativePath(cwd, filePath) : filePath;
+    const safe = quotePath(base);
+    const range =
+      Number.isInteger(startLine) && startLine > 0
+        ? endLine && endLine > startLine
+          ? `#L${startLine}-L${endLine}`
+          : `#L${startLine}`
+        : "";
+    if (page !== "panes") navigate("panes");
+    window.revealTerminal?.();
+    pane.draft.insert("@" + safe + range + " ");
+  }
+  window.quoteFileToDraft = quoteFileToDraft;
+  window.openFilePaths = (hostId, cwd) => {
+    const seen = new Set();
+    const out = [];
+    for (const t of tabs) {
+      if (t.host !== hostId) continue;
+      const name =
+        cwd && t.path.startsWith("/") ? relativePath(cwd, t.path) : t.path;
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      out.push(name);
+    }
+    return out;
+  };
+  function currentSelectionRange(t) {
+    if (!t?.cm || t.rendered) return [];
+    const { from, to } = t.cm.view.state.selection.main;
+    if (from === to) return [];
+    const doc = t.cm.view.state.doc;
+    return [doc.lineAt(from).number, doc.lineAt(Math.max(from, to - 1)).number];
+  }
   function fileActions(t) {
     return [
       [tr("复制路径"), "copy", () => copyText(t.path)],
+      [
+        tr("引用到草稿"),
+        "pencil",
+        () => quoteFileToDraft(t.host, t.path, ...currentSelectionRange(t)),
+      ],
       ...pathActions(t.host, t.path),
       [tr("下载文件"), "download", () => downloadFile(t)],
     ];
@@ -212,9 +265,10 @@
     if (t.imageURL) URL.revokeObjectURL(t.imageURL);
     t.cm?.destroy();
   }
-  function remove(t) {
-    if (!canDrop(t)) return;
+  async function remove(t) {
+    if (!(await canDrop(t))) return;
     const idx = tabs.indexOf(t);
+    if (idx < 0) return;
     tabs.splice(idx, 1);
     release(t);
     if (tab === t) activate(tabs[Math.min(idx, tabs.length - 1)]);
@@ -267,6 +321,7 @@
     $("#save").disabled = !writable || !!t.saving;
     $("#discard").disabled = !!t.saving;
     $("#mdToggle").hidden = !md;
+    $("#quoteToDraft").hidden = !t.loaded;
     $("#sourceMode").classList.toggle("selected", !t.rendered);
     $("#renderMode").classList.toggle("selected", !!t.rendered);
     $("#conflict").hidden = !t.conflict;
@@ -393,10 +448,24 @@
     }
     show(t);
   }
-  function select(path, hostId = host, source = treeSource) {
+  function jumpToLine(t, lineNumber) {
+    if (!t?.cm || !Number.isInteger(lineNumber) || lineNumber < 1) return;
+    const doc = t.cm.view.state.doc;
+    const clamped = Math.min(doc.lines, Math.max(1, lineNumber));
+    const line = doc.line(clamped);
+    t.rendered = false;
+    show(t);
+    t.cm.view.dispatch({
+      selection: { anchor: line.from },
+      scrollIntoView: true,
+    });
+    t.cm.view.focus();
+  }
+  async function select(path, hostId = host, source = treeSource, lineNumber) {
     const existing = tabs.find((t) => t.host === hostId && t.path === path);
     if (existing) {
       activate(existing);
+      if (lineNumber && existing.cm) jumpToLine(existing, lineNumber);
       // A new session may offer a different read path. Never discard edits
       // when switching between local and native Rex previews.
       if (
@@ -414,7 +483,7 @@
         notifyFile(tr("请先关闭一个文件标签"));
         return;
       }
-      remove(spare);
+      await remove(spare);
     }
     const t = {
       host: hostId,
@@ -425,10 +494,34 @@
     };
     tabs.push(t);
     activate(t);
-    load(t);
+    await load(t);
+    if (lineNumber && tab === t && t.cm) jumpToLine(t, lineNumber);
   }
-  function reloadFile() {
-    if (!canDrop(tab)) return;
+  window.openFileAt = async (hostId, filePath, lineNumber) => {
+    if (!machine(hostId)?.available) return;
+    shown = true;
+    activeInspector = "files";
+    if (small.matches) {
+      navigate("filesDialog");
+    } else {
+      navigate("panes");
+    }
+    host = hostId;
+    if (picker.value !== hostId) picker.value = hostId;
+    let source;
+    try {
+      source = terminalSource(hostId);
+    } catch (e) {
+      const pane = window.activePane?.();
+      if (pane?.notice) pane.notice(e.message, "error", 3000);
+      else notifyFile(e.message);
+      return;
+    }
+    syncFiles();
+    await select(filePath, hostId, source, lineNumber);
+  };
+  async function reloadFile() {
+    if (!(await canDrop(tab))) return;
     const { host, path } = tab;
     let source;
     try {
@@ -473,6 +566,54 @@
       show(t);
     }
   };
+  window.checkExternalChanges = async () => {
+    if (document.hidden || !form.hidden || !tabs.length) return;
+    const now = Date.now();
+    if (now - lastSyncAt < 2000) return;
+    lastSyncAt = now;
+    for (const t of [...tabs]) {
+      if (
+        !t.loaded ||
+        t.saving ||
+        !canEdit(t) ||
+        dirty(t) ||
+        t.editing ||
+        !t.cm
+      )
+        continue;
+      try {
+        const disk = await read("preview", t.path, undefined, t.host);
+        if (
+          !tabs.includes(t) ||
+          t.saving ||
+          t.editing ||
+          dirty(t) ||
+          !disk.version ||
+          disk.version === t.version ||
+          disk.text == null
+        )
+          continue;
+        t.cm.view.dispatch({
+          changes: {
+            from: 0,
+            to: t.cm.view.state.doc.length,
+            insert: disk.text,
+          },
+        });
+        t.initial = t.cm.view.state.doc;
+        t.version = disk.version;
+        t.note = "已同步磁盘更新";
+        if (t.md && t.rendered) t.renderDoc = null;
+        show(t);
+      } catch {
+        // Ignore transient read errors during passive background sync.
+      }
+    }
+    await window.revalidateDrafts();
+  };
+  window.addEventListener("focus", () => {
+    if (!panel.hidden && tab) window.checkExternalChanges();
+  });
   async function saveFile(t) {
     if (!t?.editing || !canEdit(t) || t.saving) return;
     const text = t.cm.text().replaceAll("\n", t.eol);
@@ -1292,25 +1433,52 @@
     drawTabs();
     if (tab) show(tab);
   };
-  // Preserve the user's split ratios. A file view gets only the width left
-  // over after accounting for the narrowest terminal in each horizontal split.
   const work = $("#work"),
     panes = $("#panes");
   function neededWidth(node) {
-    if (!node?.classList.contains("split")) return 285;
+    if (!node?.classList.contains("split")) return 290;
     const left = node.firstElementChild,
       right = node.lastElementChild;
     const a = neededWidth(left),
       b = neededWidth(right);
     if (node.classList.contains("vertical")) return Math.max(a, b);
     const ratio = (Number(left.style.flexGrow) || 1) / 2;
-    return Math.max(a / ratio, b / (1 - ratio)) + 8;
+    return Math.max(a / ratio, b / (1 - ratio)) + 22;
   }
-  const pairGrip = document.createElement("div");
-  pairGrip.id = "pairGrip";
-  pairGrip.className = "fileGrip";
-  pairGrip.title = tr("拖动调整目录和编辑区宽度，双击均分");
-  panel.insertBefore(pairGrip, $(".reader"));
+  const pairGrip = $("#pairGrip");
+  const inspectorTabs = [...document.querySelectorAll("#inspectorTabs [role=tab]")];
+  const filesPane = $("#filesPane"),
+    changesPane = $("#changesPane"),
+    detailsPane = $("#detailsPane");
+  window.inspectorTab = () => activeInspector;
+  window.openInspector = (tabName = "files") => {
+    activeInspector = tabName;
+    shown = true;
+    if (small.matches) {
+      reading = false;
+      navigate("filesDialog");
+    } else {
+      navigate("panes");
+    }
+    syncFiles();
+    if (tabName === "files") followFiles(true);
+    else if (tabName === "changes") window.refreshChanges?.();
+  };
+  for (const btn of inspectorTabs) {
+    btn.onclick = () => {
+      const next = btn.dataset.tab;
+      const pane = window.activePane?.();
+      if (next === "details" && pane?.target && pane?.term && window.showTerminalDetails) {
+        window.showTerminalDetails(pane);
+      } else {
+        window.openInspector(next);
+      }
+    };
+  }
+  $("#inspectorClose").onclick = closeFiles;
+  $("#quoteToDraft").onclick = () => {
+    if (tab) quoteFileToDraft(tab.host, tab.path, ...currentSelectionRange(tab));
+  };
   window.addEventListener("rex-language", () => {
     pairGrip.title = tr("拖动调整目录和编辑区宽度，双击均分");
     for (const t of tabs) t.cm?.localize();
@@ -1325,16 +1493,15 @@
     const side = !small.matches && !panel.hidden;
     if (side) {
       const minimum = panes.classList.contains("zoomed")
-        ? 360
-        : Math.max(360, neededWidth($("#terminalPanel").firstElementChild));
+        ? 320
+        : Math.max(320, neededWidth($("#terminalPanel").firstElementChild));
       const available = Math.floor(work.clientWidth - minimum);
-      panel.style.setProperty("--available", Math.max(0, available) + "px");
-      const minimumFiles = panel.classList.contains("paired")
-        ? 600
-        : reading
-          ? 320
-          : 260;
-      work.classList.toggle("filesOnly", available < minimumFiles);
+      const cap =
+        available >= 260
+          ? available
+          : Math.max(260, Math.floor(work.clientWidth - 320));
+      panel.style.setProperty("--available", Math.max(0, cap) + "px");
+      work.classList.toggle("filesOnly", work.clientWidth < 580);
     } else work.classList.remove("filesOnly");
   };
   new ResizeObserver(fitFiles).observe(work);
@@ -1347,21 +1514,24 @@
     const phone = small.matches;
     const visible =
       shown && (phone ? page === "filesDialog" : page === "panes");
-    const inSidebar = !phone && ["left", "right"].includes(prefs.placement);
-    const parent = inSidebar ? $("aside") : panel;
-    if (dock.parentNode !== parent)
-      parent.insertBefore(dock, inSidebar ? $("#sideActions") : pairGrip);
-    dock.hidden = !visible || (phone && reading);
-    panel.classList.toggle("paired", !phone && !inSidebar && reading);
-    panel.hidden = !visible || (inSidebar && !reading);
-    panel.classList.toggle("showReader", reading);
+    const tabKey = phone ? "files" : activeInspector;
+    for (const btn of inspectorTabs)
+      btn.setAttribute("aria-selected", String(btn.dataset.tab === tabKey));
+    filesPane.hidden = tabKey !== "files";
+    changesPane.hidden = tabKey !== "changes";
+    detailsPane.hidden = tabKey !== "details";
+    dock.hidden = !visible || tabKey !== "files" || (phone && reading);
+    panel.classList.toggle("paired", !phone && tabKey === "files" && reading);
+    panel.hidden = !visible;
+    panel.classList.toggle("showReader", tabKey === "files" && reading);
+    panel.dataset.inspector = tabKey;
     $("#openTabs").hidden = !tab || reading;
     $("#openTabs").textContent =
       tr("已打开 · ") + countLabel(tabs.length, " 个文件");
     document.body.classList.toggle("filesOpen", visible);
     document.body.classList.toggle(
       "fullReader",
-      visible && full && !phone && reading,
+      visible && full && !phone && tabKey === "files" && reading,
     );
     $("#filesButton").classList.toggle("selected", visible);
     const dark = document.documentElement.dataset.theme === "dark";
@@ -1373,7 +1543,19 @@
     highlightFile();
   };
   window.followFiles = (force = false) => {
-    if (!shown || active || (!force && lastPane === window.current)) return;
+    if (!shown) return;
+    const pane = window.activePane?.();
+    if (!small.matches && page === "panes") {
+      if (activeInspector === "changes") {
+        window.refreshChanges?.(true);
+        return;
+      }
+      if (activeInspector === "details") {
+        if (pane?.target && pane?.term) window.showTerminalDetails?.(pane);
+        return;
+      }
+    }
+    if (active || (!force && lastPane === window.current)) return;
     lastPane = window.current;
     const id = machine(lastPane?.host)?.available
       ? lastPane.host
@@ -1390,16 +1572,16 @@
     syncFiles();
   }
   function openFiles() {
-    if (shown && !small.matches && page === "panes") {
+    if (shown && !small.matches && page === "panes" && activeInspector === "files") {
       closeFiles();
       return;
     }
+    activeInspector = "files";
     shown = true;
     if (small.matches) {
       reading = false;
       navigate("filesDialog");
     } else {
-      toggleSidebar(true);
       navigate("panes");
     }
     followFiles(true);
@@ -1459,19 +1641,6 @@
     },
     24,
     75,
-  );
-  drag(
-    $("#treeGrip"),
-    "treeHeight",
-    (e) => {
-      const r = $("aside").getBoundingClientRect();
-      return (
-        (100 * ($("#sideActions").getBoundingClientRect().top - e.clientY)) /
-        r.height
-      );
-    },
-    20,
-    65,
   );
   small.addEventListener("change", () => {
     if (small.matches && shown && page === "panes") navigate("filesDialog");

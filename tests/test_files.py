@@ -316,3 +316,119 @@ class Files(unittest.IsolatedAsyncioTestCase):
         await self.change("save", "dir/text", base=base, text="no", status=403)
         self.assertEqual((self.root.parent / "outside").read_text(), "outside")
         self.assertEqual(list(path.parent.iterdir()), [path])
+
+    async def test_git_status_and_diff(self):
+        import subprocess
+
+        non_repo = await self.client.get(
+            "/api/local/files/git-status",
+            params={"path": str(self.root)},
+            headers=self.headers,
+        )
+        self.assertEqual(non_repo.status, 200)
+        self.assertEqual((await non_repo.json())["repo"], False)
+
+        def init_repo():
+            repo.mkdir()
+            git_env = {
+                **os.environ,
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_SYSTEM": os.devnull,
+            }
+            subprocess.run(
+                ["git", "init"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "test@example.com"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.name", "Test"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            tracked = repo / "app.py"
+            tracked.write_text("print('old')\n")
+            subprocess.run(["git", "add", "app.py"], cwd=repo, env=git_env, check=True)
+            subprocess.run(
+                ["git", "commit", "-m", "init"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            tracked.write_text("print('new')\n")
+            (repo / "notes.txt").write_text("hello\n")
+
+        repo = self.root / "repo"
+        await asyncio.to_thread(init_repo)
+
+        status = await self.client.get(
+            "/api/local/files/git-status",
+            params={"path": str(repo)},
+            headers=self.headers,
+        )
+        self.assertEqual(status.status, 200)
+        payload = await status.json()
+        self.assertTrue(payload["repo"])
+        by_path = {item["path"]: item["status"] for item in payload["items"]}
+        self.assertEqual(by_path.get("app.py"), " M")
+        self.assertEqual(by_path.get("notes.txt"), "??")
+
+        diff_mod = await self.client.get(
+            "/api/local/files/git-diff",
+            params={"path": str(repo), "file": "app.py"},
+            headers=self.headers,
+        )
+        self.assertEqual(diff_mod.status, 200)
+        diff_text = (await diff_mod.json())["diff"]
+        self.assertIn("-print('old')", diff_text)
+        self.assertIn("+print('new')", diff_text)
+
+        diff_new = await self.client.get(
+            "/api/local/files/git-diff",
+            params={"path": str(repo), "file": "notes.txt"},
+            headers=self.headers,
+        )
+        self.assertEqual(diff_new.status, 200)
+        self.assertIn("+hello", (await diff_new.json())["diff"])
+
+        for bad in ("../outside", "/etc/passwd", "a/../app.py"):
+            res = await self.client.get(
+                "/api/local/files/git-diff",
+                params={"path": str(repo), "file": bad},
+                headers=self.headers,
+            )
+            self.assertEqual(res.status, 400, bad)
+
+        (repo / "escape_link").symlink_to(self.root.parent / "outside")
+        escaped = await self.client.get(
+            "/api/local/files/git-diff",
+            params={"path": str(repo), "file": "escape_link"},
+            headers=self.headers,
+        )
+        self.assertEqual(escaped.status, 403)
+
+        missing = await self.client.get(
+            "/api/local/files/git-diff",
+            params={"path": str(repo), "file": "does-not-exist.py"},
+            headers=self.headers,
+        )
+        self.assertEqual(missing.status, 200)
+        self.assertEqual((await missing.json())["diff"], "")
+
+        (repo / "blob.bin").write_bytes(b"\x00\x01\x02binary")
+        binary = await self.client.get(
+            "/api/local/files/git-diff",
+            params={"path": str(repo), "file": "blob.bin"},
+            headers=self.headers,
+        )
+        self.assertEqual(binary.status, 200)
+        self.assertTrue((await binary.json())["repo"])

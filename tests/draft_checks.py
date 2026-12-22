@@ -110,6 +110,14 @@ async def path_input(pg, base):
     dialog = draft(pg)
     text = dialog.locator("textarea")
     await text.fill("Review ")
+    assert await pg.evaluate(
+        "document.querySelector('article.focused [data-part=viewport]').getBoundingClientRect().height > 100"
+    )
+    await text.type("@hello")
+    await expect(dialog.locator(".draftAtMenu")).to_be_visible()
+    await text.press("Enter")
+    await expect(text).to_have_value("Review 'hello world.txt' ")
+    await text.fill("Review ")
     await dialog.locator(".draftPaths").click()
     picker = pg.locator("#pathPicker")
     await picker.get_by_text("hello world.txt", exact=True).click()
@@ -125,6 +133,23 @@ async def path_input(pg, base):
     file = pg.locator("#fileTree button[data-kind=file]").filter(
         has_text="hello world.txt"
     )
+    await file.click()
+    await expect(pg.locator("#quoteToDraft")).to_be_visible()
+    (base / "hello world.txt").write_text("updated-on-disk")
+    await pg.evaluate("window.dispatchEvent(new Event('focus'))")
+    await expect(pg.locator("#fileInfo")).to_contain_text("Synced with disk update")
+    (base / "hello world.txt").write_text("sample")
+    await pg.click("#quoteToDraft")
+    await expect(dialog).to_be_visible()
+    await expect(text).to_have_value(
+        "Review 'hello world.txt' 'folder/it'\\''s 中文.js'@'hello world.txt' "
+    )
+    await text.fill("")
+    await pg.keyboard.press("Control+Shift+m")
+    await expect(dialog).to_be_hidden()
+    await pg.keyboard.press("Control+Shift+m")
+    await expect(dialog).to_be_visible()
+    await pg.keyboard.press("Escape")
     await file.drag_to(part(pg, "draftOpen"))
     await expect(dialog).to_be_visible()
     assert str(base) in await text.input_value()

@@ -33,7 +33,12 @@ const logout = $("#logout");
 logout.onclick = async () => {
   if (
     window.hasFileWork?.() &&
-    !confirm(tr("退出将放弃未保存的修改或中断文件传输，继续吗？"))
+    !(await askConfirm(logout, {
+      title: tr("退出登录"),
+      detail: tr("退出将放弃未保存的修改或中断文件传输，继续吗？"),
+      accept: tr("退出登录"),
+      danger: true,
+    }))
   )
     return;
   logout.disabled = true;
@@ -414,6 +419,8 @@ function makePane(root) {
   phoneBack.onclick = () => toggleSidebar(true);
   root.querySelector(".phoneOverview").onclick = () =>
     document.getElementById("overviewOpen").click();
+  root.querySelector(".phoneNextWaiting").onclick = () =>
+    window.nextWaitingPane?.(1);
   function showKeys(show) {
     extraKeys.hidden = !show;
     $("#toggleKeys").setAttribute("aria-expanded", show);
@@ -573,7 +580,19 @@ function makePane(root) {
     title() {
       const info = current && window.workInfo?.(current);
       const name = current ? terminalName(current.label, info) : tr("终端");
+      root.dataset.state = info?.state || "";
       if (small.matches) {
+        renderQuickChips();
+        const nextBtn = root.querySelector(".phoneNextWaiting");
+        if (nextBtn) {
+          const count = window.waitingPanes?.().length || 0;
+          nextBtn.hidden = !count;
+          if (count) {
+            nextBtn.dataset.tasks = count;
+            nextBtn.title = tr("下一个待处理") + " · " + count;
+            nextBtn.setAttribute("aria-label", nextBtn.title);
+          } else delete nextBtn.dataset.tasks;
+        }
         const host = current ? displayHost(current.host) : tr("返回会话列表");
         const progress = info?.progressLabel || "";
         hostBadge(phoneBadge, current && machine(current.host));
@@ -662,7 +681,7 @@ function makePane(root) {
   ));
   panel.notice = showNotice;
   const ports = $("#panePorts");
-  ports.onclick = () => showTerminalDetails(panel);
+  ports.onclick = () => showPortsPopover(panel, ports);
   panel.showPorts = (count) => {
     if (count == null) return;
     ports.hidden = !count;
@@ -887,6 +906,7 @@ function makePane(root) {
     root.classList.toggle("inputLocked", locked);
     $("#inputGuard").hidden = !locked;
     if (locked || small.matches) historyTools?.revealCursor();
+    renderQuickChips();
     if (!locked) {
       root.classList.remove("inputAttempt");
       if ($("#pasteStatus").dataset.tone === "lock") {
@@ -895,6 +915,44 @@ function makePane(root) {
       }
     }
   }
+  let openDraftOnUnlock = false;
+  const lockedReply = root.querySelector(".lockedReply");
+  const quickChips = root.querySelector(".quickChips");
+  function renderQuickChips() {
+    if (!quickChips) return;
+    const show =
+      small.matches &&
+      term &&
+      !term.options.disableStdin &&
+      current &&
+      workInfo(current)?.state === "blocked";
+    quickChips.hidden = !show;
+    if (!show || quickChips.childElementCount) return;
+    const chips = [
+      ["↵", "\r"],
+      ["y", "y"],
+      ["n", "n"],
+      ["1", "1"],
+      ["2", "2"],
+      ["Esc", "\x1b"],
+      ["Ctrl+C", "\x03"],
+    ];
+    for (const [label, seq] of chips) {
+      const btn = element("button", label, quickChips);
+      btn.type = "button";
+      btn.onpointerdown = (e) => e.preventDefault();
+      btn.onclick = () => {
+        if (socket?.readyState === 1 && term && !term.options.disableStdin)
+          socket.send(JSON.stringify({ type: "input", data: seq }));
+      };
+    }
+  }
+  if (lockedReply)
+    lockedReply.onclick = () => {
+      if (!root.classList.contains("inputLocked")) return;
+      openDraftOnUnlock = true;
+      $("#access").click();
+    };
   $("#unlock").onclick = () => {
     if (root.classList.contains("inputLocked")) $("#access").click();
   };
@@ -940,8 +998,10 @@ function makePane(root) {
   for (const type of guardEvents)
     document.addEventListener(type, warnLocked, true);
   function resetControls(keepDraft = false) {
+    openDraftOnUnlock = false;
     showKeys(false);
     ports.hidden = true;
+    if (quickChips) quickChips.hidden = true;
     window.closeTerminalDetails?.(panel);
     if (keepDraft) draft.enable(false);
     else draft.reset();
@@ -1062,14 +1122,17 @@ function makePane(root) {
       ws.readyState === 1 &&
       document.hasFocus() &&
       !document.hidden;
-    function pasteText(text) {
+    async function pasteText(text) {
       if (!text || !paneActive()) return;
-      if (
-        !term.modes.bracketedPasteMode &&
-        /[\r\n]/.test(text) &&
-        !confirm(tr("多行文本可能执行命令，确认粘贴？"))
-      )
-        return;
+      if (!term.modes.bracketedPasteMode && /[\r\n]/.test(text)) {
+        const grant = epoch;
+        const ok = await askConfirm(root.querySelector("nav") || root, {
+          title: tr("确认多行粘贴"),
+          detail: tr("多行文本可能执行命令，确认粘贴？"),
+          accept: tr("粘贴"),
+        });
+        if (!ok || grant !== epoch || !paneActive()) return;
+      }
       if (paneActive()) term.paste(text);
     }
     async function pasteImage(image) {
@@ -1288,6 +1351,7 @@ function makePane(root) {
             true,
           );
           bindTerminalInput(term, send, () => epoch);
+          window.bindTerminalLinks?.(term, () => current, () => $("#screen"));
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
         const count = workInfo(target)?.signal?.ports;
@@ -1372,7 +1436,14 @@ function makePane(root) {
         lastFit = "";
         if (ready) queueFit();
         status(ready ? "可输入" : "只读");
-        if (active === panel && canAutoFocusTerminal()) term.focus();
+        renderQuickChips();
+        if (ready && openDraftOnUnlock) {
+          openDraftOnUnlock = false;
+          draft.show();
+        } else {
+          openDraftOnUnlock = false;
+          if (active === panel && canAutoFocusTerminal()) term.focus();
+        }
       } else if (m.type === "ports") {
         panel.showPorts(m.count);
       } else if (m.type === "themeUnavailable") {
@@ -1402,25 +1473,36 @@ function makePane(root) {
         note(tr("其他客户端正在管理尺寸，未调整"));
       } else if (m.type === "staged") {
         if (ready && pasting) {
-          if (
-            !paneActive() ||
-            (m.app !== "codex" &&
-              !confirm(
-                tr("将临时图片路径粘贴到 ") +
-                  displayHost(host) +
-                  " / " +
-                  label +
-                  " / " +
-                  block_id.slice(-6) +
-                  tr(" 的 ") +
-                  m.app +
-                  tr("？不会自动发送。"),
-              ))
-          ) {
+          if (!paneActive()) {
             send({ type: "cancelPaste" });
             pasting = false;
             note(tr("已取消"), "info", 1600);
             return;
+          }
+          if (m.app !== "codex") {
+            const grant = epoch;
+            const ok = await askConfirm(root.querySelector("nav") || root, {
+              title: tr("确认粘贴图片"),
+              detail:
+                tr("将临时图片路径粘贴到 ") +
+                displayHost(host) +
+                " / " +
+                label +
+                " / " +
+                block_id.slice(-6) +
+                tr(" 的 ") +
+                m.app +
+                tr("？不会自动发送。"),
+              accept: tr("粘贴"),
+            });
+            if (id !== generation || !ready || !pasting || grant !== epoch)
+              return;
+            if (!ok || !paneActive()) {
+              send({ type: "cancelPaste" });
+              pasting = false;
+              note(tr("已取消"), "info", 1600);
+              return;
+            }
           }
           send({ type: "paste" });
         }

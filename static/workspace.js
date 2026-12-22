@@ -525,6 +525,7 @@ for (const key of ["term", "current", "generation", "socket"]) {
     get: () => active?.[key === "current" ? "target" : key],
   });
 }
+window.activePane = () => active;
 
 // Keep touch controls above the software keyboard without resizing the PTY.
 function viewportHeight() {
@@ -605,6 +606,100 @@ function confirmAction(anchor, { title, detail, accept, danger = false, run }) {
   };
   showPopup(box, anchor);
   cancel.focus({ preventScroll: true });
+}
+function askConfirm(anchor, { title, detail, accept, danger = false }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const target = anchor?.isConnected ? anchor : document.body;
+    const box = element("div", "", document.body);
+    box.className = "floating confirmation";
+    box.popover = "auto";
+    box.setAttribute("role", "alertdialog");
+    box.setAttribute("aria-label", title);
+    element("strong", title, box);
+    if (detail) element("p", detail, box);
+    const controls = element("div", "", box);
+    const cancel = element("button", tr("取消"), controls);
+    const ok = element("button", accept, controls);
+    ok.className = danger ? "primary danger" : "primary";
+    cancel.onclick = () => {
+      finish(false);
+      if (box.matches(":popover-open")) box.hidePopover();
+    };
+    ok.onclick = () => {
+      finish(true);
+      if (box.matches(":popover-open")) box.hidePopover();
+    };
+    box.ontoggle = () => {
+      if (!box.matches(":popover-open")) {
+        finish(false);
+        box.remove();
+      }
+    };
+    if (target === document.body) {
+      box.showPopover();
+      positionPopup(
+        box,
+        Math.max(6, (innerWidth - box.offsetWidth) / 2),
+        Math.max(6, (innerHeight - box.offsetHeight) / 3),
+      );
+    } else showPopup(box, target);
+    cancel.focus({ preventScroll: true });
+  });
+}
+function focusPaneIndex(index) {
+  if (small.matches || page !== "panes" || panels.size < 2) return;
+  const order = [...document.querySelectorAll("#terminalPanel article")];
+  const target = order[index];
+  if (!target) return;
+  const p = [...panels].find((item) => item.root === target);
+  if (p) {
+    focusPane(p);
+    p.focus();
+  }
+}
+function focusPaneDirection(direction) {
+  if (small.matches || page !== "panes" || panels.size < 2 || !active) return;
+  const origin = active.root.getBoundingClientRect();
+  const ox = origin.left + origin.width / 2;
+  const oy = origin.top + origin.height / 2;
+  let best = null,
+    bestScore = Infinity;
+  for (const p of panels) {
+    if (p === active) continue;
+    const r = p.root.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const dx = r.left + r.width / 2 - ox;
+    const dy = r.top + r.height / 2 - oy;
+    const matches =
+      (direction === "left" && dx < -10) ||
+      (direction === "right" && dx > 10) ||
+      (direction === "up" && dy < -10) ||
+      (direction === "down" && dy > 10);
+    if (!matches) continue;
+    const primary =
+      direction === "left" || direction === "right"
+        ? Math.abs(dx)
+        : Math.abs(dy);
+    const cross =
+      direction === "left" || direction === "right"
+        ? Math.abs(dy)
+        : Math.abs(dx);
+    const score = primary + cross * 1.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+  if (best) {
+    focusPane(best);
+    best.focus();
+  }
 }
 
 // Resolve actions at open time, so each menu belongs to the clicked pane or file.

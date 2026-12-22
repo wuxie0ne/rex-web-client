@@ -79,8 +79,11 @@ async def draft_input(pg):
     await part(pg, "draftOpen").click()
     await expect(text).to_have_value("测试输入。\n第二行")
     # No bracketed paste in this pane. Dismissing the warning keeps the draft.
-    pg.once("dialog", lambda prompt: prompt.dismiss())
     await dialog.locator(".primary").click()
+    warn = pg.get_by_role("alertdialog")
+    await expect(warn).to_be_visible()
+    await warn.get_by_role("button", name="Cancel").click()
+    await expect(warn).to_be_hidden()
     await expect(text).to_have_value("测试输入。\n第二行")
     assert await pg.evaluate("draftWrites") == []
     await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004h", done))')

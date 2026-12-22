@@ -38,7 +38,11 @@ Click the shortcut at the right end of the session search field. To open the com
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Shift+K | Find a session by name, workspace, tab name, host, conversation title, folder or program |
+| Alt+N / Alt+Shift+N | Jump to the next or previous waiting pane |
+| Alt+Shift+Arrows / Alt+1–4 | Move focus between split panes in the current tab |
+| Alt+Z | Maximize or restore the focused pane |
 | Ctrl+Shift+Enter | Enable input in the focused pane. Pressing it again keeps input enabled and sends no newline. |
+| Ctrl+Shift+M | Open or close the docked message composer for a writable pane |
 | Ctrl+Shift+P | Run a command in the current workspace |
 | Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
 | Alt+Backquote | Return to the previous session |
@@ -58,7 +62,7 @@ A workspace groups sessions for a project, including sessions on different hosts
 2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. A previously closed view opens read-only. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
 3. Click a workspace name or use the picker beside the tabs to switch projects. The arrow beside a name collapses its session list. Search also matches workspace and tab names. Opening a session jumps to its workspace unless you are filling an empty split. New shells join the current workspace.
 4. In **Workspaces**, the line below a session shows its host and, for named or split tabs, its tab. Use **…** on the session to rename, close or delete it.
-5. Use **…** on a workspace to rename or delete it. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
+5. Use **…** on a workspace to rename it, manage browser-local **Layout presets…** (saved host, working directory, and split arrangement without storing credentials or running commands), or delete it. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
 
 All browsers signed in to the same Rex Web instance share workspace names, session membership, tabs, tab order and splits. Closing a view removes it from the shared layout and leaves the Rex session running. Each browser tab keeps its own selection, focus and collapsed groups. If another device removes the selected tab, you may see a different terminal. Check the target before typing.
 

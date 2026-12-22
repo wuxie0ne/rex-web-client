@@ -182,6 +182,12 @@ async def reply(pg, sid, reported):
     await pg.locator(f'#overviewB button[data-session="{reported}"]').tap()
     await ready(pg, reported, True)
     await expect(phone_back(pg)).to_contain_text("37%")
+    await expect(pg.locator("article.focused .phoneNextWaiting")).to_be_visible()
+    await pg.locator("article.focused .lockedReply").tap()
+    await ready(pg, reported, False)
+    await expect(draft(pg)).to_be_visible()
+    await expect(pg.locator("article.focused .quickChips")).to_be_visible()
+    await draft(pg).locator("header button").tap()
     await pg.tap(".phoneOverview")
     await pg.locator(f'#overviewC button[data-session="{sid}"]').tap()
     await ready(pg, sid, True)
@@ -226,7 +232,7 @@ async def resize(browser, pg, sid, errors):
         "s=>current && current.session_id===s && term && term.options.disableStdin",
         sid,
     )
-    assert await pg.locator("aside").is_hidden()
+    assert await pg.locator("#sessionSidebar").is_hidden()
     print("Multi-client size ownership and read-only recovery OK")
 
 

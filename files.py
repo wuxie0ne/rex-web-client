@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -294,11 +295,168 @@ async def transfer(ws, cmd, header, authorized):
         await proc.communicate()
 
 
+async def run_git(*args, cwd=None, timeout=5):
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            *args,
+            cwd=cwd,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except FileNotFoundError:
+        return None, b""
+    try:
+        async with asyncio.timeout(timeout):
+            out, _ = await proc.communicate()
+    except TimeoutError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.communicate()
+        return None, b""
+    return proc.returncode, out
+
+
+def _git_dir_from_query(path):
+    validate(path)
+    target = os.path.realpath(os.path.expanduser(path or "~"))
+    if target in ("/proc", "/sys", "/dev") or target.startswith(
+        ("/proc/", "/sys/", "/dev/")
+    ):
+        raise web.HTTPForbidden()
+    if not os.path.exists(target):
+        raise web.HTTPNotFound()
+    return os.path.dirname(target) if os.path.isfile(target) else target
+
+
+def _safe_git_rel(root, rel):
+    if (
+        not rel
+        or "\0" in rel
+        or "\\" in rel
+        or rel.startswith("/")
+        or any(part in ("..", "") for part in rel.split("/"))
+    ):
+        raise web.HTTPBadRequest()
+    full = os.path.realpath(os.path.join(root, rel))
+    prefix = root if root.endswith("/") else root + "/"
+    if not full.startswith(prefix):
+        raise web.HTTPForbidden()
+    return rel, full
+
+
+async def git_request(request):
+    action = request.match_info["action"]
+    command(request)
+    raw_path = request.query.get("path", "")
+    try:
+        directory = _git_dir_from_query(raw_path)
+    except ValueError:
+        raise web.HTTPBadRequest()
+    if slots.locked():
+        raise web.HTTPTooManyRequests()
+    async with slots:
+        code, top = await run_git("-C", directory, "rev-parse", "--show-toplevel")
+        if code != 0 or not top:
+            return web.json_response({"repo": False, "items": []})
+        root = os.path.realpath(top.decode("utf-8", "surrogateescape").strip())
+        if action == "git-status":
+            bcode, bout = await run_git("-C", root, "branch", "--show-current")
+            branch = (
+                bout.decode("utf-8", "replace").strip() if bcode == 0 else ""
+            )
+            scode, sout = await run_git(
+                "-C", root, "status", "--porcelain=v1", "-z", "-uall"
+            )
+            if scode != 0:
+                return web.json_response({"repo": False, "items": []})
+            parts = sout.split(b"\0")
+            items = []
+            i = 0
+            truncated = False
+            while i < len(parts):
+                entry = parts[i]
+                i += 1
+                if not entry or len(entry) < 4:
+                    continue
+                xy = entry[:2].decode("ascii", "replace")
+                rel = entry[3:].decode("utf-8", "replace")
+                if xy[0] in ("R", "C") and i < len(parts):
+                    i += 1
+                if len(items) >= 500:
+                    truncated = True
+                    break
+                items.append(
+                    {
+                        "path": rel,
+                        "status": xy,
+                        "staged": xy[0] not in (" ", "?"),
+                        "unstaged": xy[1] != " ",
+                    }
+                )
+            return web.json_response(
+                {
+                    "repo": True,
+                    "root": root,
+                    "branch": branch,
+                    "items": items,
+                    "truncated": truncated,
+                }
+            )
+        rel, full = _safe_git_rel(root, request.query.get("file", ""))
+        dcode, dout = await run_git(
+            "-C",
+            root,
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "HEAD",
+            "--",
+            rel,
+        )
+        if dcode is None:
+            raise web.HTTPServiceUnavailable()
+        if not dout and dcode != 0:
+            _, dout = await run_git(
+                "-C", root, "diff", "--no-ext-diff", "--no-textconv", "--", rel
+            )
+        if not dout:
+            ucode, uout = await run_git(
+                "-C", root, "ls-files", "--others", "--exclude-standard", "--", rel
+            )
+            if ucode == 0 and uout and os.path.isfile(full):
+                _, dout = await run_git(
+                    "-C",
+                    root,
+                    "diff",
+                    "--no-index",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--",
+                    "/dev/null",
+                    rel,
+                )
+        limit = 262144
+        truncated = len(dout) > limit
+        text = dout[:limit].decode("utf-8", "replace")
+        return web.json_response(
+            {"repo": True, "root": root, "file": rel, "diff": text, "truncated": truncated}
+        )
+
+
 def register(app):
     app.router.add_post("/api/{host}/native/download", native_download)
     app.router.add_get("/api/{host}/native/write", upload, allow_head=False)
     app.router.add_post("/api/{host}/files/{action:save|rename|delete}", file_request)
     app.router.add_get("/api/{host}/files/write", upload, allow_head=False)
+    app.router.add_get(
+        "/api/{host}/files/{action:git-status|git-diff}",
+        git_request,
+        allow_head=False,
+    )
     app.router.add_get(
         "/api/{host}/files/{action:tree|preview|download}",
         file_request,

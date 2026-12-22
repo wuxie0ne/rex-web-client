@@ -217,7 +217,7 @@ async function moveSession(section, id, before) {
     // The shared event feed publishes the new order to all clients.
     window.refreshSessionOrder(section.id);
   } catch (error) {
-    alert(error.message);
+    undoNotice(error.message, null, 4500);
   } finally {
     section.removeAttribute("aria-busy");
   }

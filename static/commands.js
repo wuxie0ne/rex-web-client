@@ -17,9 +17,13 @@
         ["开启输入", unlockShortcut],
         ["命令面板", commandModifier + "P"],
         ["查找会话", keyHint],
+        ["下一个待处理", altKey + "N"],
         ["上一个会话", previousHint],
         ["切换标签页", altKey + "PageUp", altKey + "PageDown"],
+        ["切换分屏焦点", altKey + "Shift+←↑↓→", altKey + "1–4"],
+        ["最大化或还原窗格", altKey + "Z"],
         ["搜索终端", commandModifier + "F"],
+        ["打开或收起输入框", commandModifier + "M"],
         ["插入远程路径", commandModifier + "."],
         ["插入换行", "Shift+Enter", "Ctrl+Enter"],
         [
@@ -144,6 +148,16 @@
           .filter(Boolean)
           .join("  /  ");
         const index = recent.findIndex((other) => samePane(other, t));
+        const isCurrent = samePane(t, current);
+        const rank = isCurrent
+          ? 100
+          : info?.state === "blocked"
+            ? -2
+            : info?.state === "error"
+              ? -1
+              : index === -1
+                ? 9
+                : index;
         all.push({
           target: t,
           title,
@@ -153,7 +167,8 @@
           state: info?.state,
           hint: info?.status,
           text: [title, detail, host.id, ...programs, btn.dataset.detail],
-          rank: samePane(t, current) ? 10 : index === -1 ? 9 : index,
+          recentIndex: isCurrent ? -1 : index,
+          rank,
           run: (enable) => visitPane(t, enable),
         });
       }
@@ -161,7 +176,9 @@
     return all.sort((a, b) => a.rank - b.rank);
   }
   function previous() {
-    return sessions().find((r) => r.rank < 9);
+    return sessions()
+      .filter((r) => r.recentIndex >= 0)
+      .sort((a, b) => a.recentIndex - b.recentIndex)[0];
   }
   function commands() {
     const pane = active,
@@ -200,7 +217,13 @@
       reopen && (() => reopen.restore()),
       reopen?.target.label,
     );
-    add("下一个待处理", "next", waitingPanes().length && nextWaitingPane);
+    add(
+      "下一个待处理",
+      "next",
+      waitingPanes().length && (() => nextWaitingPane(1)),
+      "",
+      altKey + "N",
+    );
     // Tab itself belongs to the foreground program while xterm has focus.
     if (inside && !small.matches)
       add("聚焦标签栏", "keyboard", () => selectedTab.button.focus());
@@ -228,6 +251,8 @@
           "打开输入框",
           "pencil",
           writable && (() => part("draftOpen").click()),
+          "",
+          commandModifier + "M",
         );
         add(
           "插入远程路径",
@@ -305,6 +330,8 @@
     for (const h of activeHosts())
       add("新建会话", "plus", () => createSession(h.id), h.label);
     add("项目文件", "folder", () => $("#filesButton").click());
+    if (!small.matches)
+      add("工作区布局预设", "split", () => window.openPresetDialog?.());
     add("活动总览", "activity", () => $("#overviewOpen").click());
     add("刷新会话", "refresh", () => refresh());
     add("切换明暗主题", "theme", () => {
@@ -331,7 +358,7 @@
     return items;
   }
   function mode() {
-    return /^[>@]/.test(input.value) ? input.value[0] : "";
+    return /^[>@!]/.test(input.value) ? input.value[0] : "";
   }
   function focusQuery() {
     input.focus();
@@ -365,6 +392,7 @@
     const prefix = mode();
     const actions = prefix === ">";
     const apps = prefix === "@";
+    const attention = prefix === "!";
     const selected = retain && rows[selection];
     const terms = searchable(input.value.slice(prefix.length))
       .trim()
@@ -374,7 +402,9 @@
         ? "搜索命令…"
         : apps
           ? "搜索前台程序或应用…"
-          : "搜索会话、机器、标题或路径…",
+          : attention
+            ? "筛选待处理或错误会话…"
+            : "搜索会话、机器、标题或路径…",
     );
     $("#quickPrompt").textContent =
       prefix && input.value === prefix ? input.placeholder : "";
@@ -382,6 +412,7 @@
       el.setAttribute("aria-pressed", String(el.dataset.mode === prefix));
     rows = (actions ? commands() : sessions()).filter((row) => {
       if (apps && !row.programs.length) return false;
+      if (attention && !["blocked", "error"].includes(row.state)) return false;
       const value = searchable((apps ? row.programs : row.text).join(" "));
       return terms.every((term) => value.includes(term));
     });
@@ -511,11 +542,52 @@
         !e.ctrlKey &&
         !e.shiftKey &&
         ["PageUp", "PageDown"].includes(e.key);
-      if (!cycle && !back && !mod) return;
+      const nextWait =
+        e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN";
+      const zoomKey =
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        e.code === "KeyZ";
+      const paneDigit =
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.shiftKey &&
+        /^Digit[1-4]$/.test(e.code);
+      const paneArrow =
+        e.altKey &&
+        e.shiftKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key);
+      if (
+        !cycle &&
+        !back &&
+        !nextWait &&
+        !zoomKey &&
+        !paneDigit &&
+        !paneArrow &&
+        !mod
+      )
+        return;
       const key = e.key.toLowerCase();
       const paths = mod && e.code === "Period";
+      const composer = mod && key === "m";
       const unlock = mod && key === "enter" && e.ctrlKey !== e.metaKey;
-      if (!cycle && !back && !paths && !unlock && !["p", "k"].includes(key))
+      if (
+        !cycle &&
+        !back &&
+        !nextWait &&
+        !zoomKey &&
+        !paneDigit &&
+        !paneArrow &&
+        !paths &&
+        !composer &&
+        !unlock &&
+        !["p", "k"].includes(key)
+      )
         return;
       if (
         e.defaultPrevented ||
@@ -523,7 +595,7 @@
         e.keyCode === 229 ||
         !form.hidden ||
         $("main").hidden ||
-        document.querySelector("dialog[open]:not(#quick),:popover-open") ||
+        document.querySelector("dialog[open]:not(#quick):not(.terminalDraft),:popover-open") ||
         !$("#contextActions").hidden
       )
         return;
@@ -538,6 +610,11 @@
       )
         return;
       if (
+        composer &&
+        (dialog.open || page !== "panes" || !acceptsPaths(active))
+      )
+        return;
+      if (
         paths &&
         (dialog.open ||
           page !== "panes" ||
@@ -546,6 +623,7 @@
       )
         return;
       if (
+        !composer &&
         !dialog.open &&
         e.target.closest?.(
           "input, select, textarea:not(.xterm-helper-textarea), [contenteditable=true]",
@@ -561,6 +639,18 @@
         if (e.target === selectedTab.button) e.target.blur();
         if (active.term.options.disableStdin) active.permission(true);
         else active.focus();
+      } else if (composer) {
+        active.draft.toggle();
+      } else if (nextWait) {
+        if (!dialog.open) nextWaitingPane(e.shiftKey ? -1 : 1);
+      } else if (zoomKey) {
+        if (!dialog.open && page === "panes" && !small.matches && panels.size >= 2)
+          $("#zoom").click();
+      } else if (paneDigit) {
+        if (!dialog.open) focusPaneIndex(Number(e.code[5]) - 1);
+      } else if (paneArrow) {
+        if (!dialog.open)
+          focusPaneDirection(e.key.replace("Arrow", "").toLowerCase());
       } else if (cycle) {
         if (!dialog.open && page === "panes")
           cycleTab(key === "pageup" ? -1 : 1);

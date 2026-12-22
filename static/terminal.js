@@ -287,6 +287,8 @@ function terminalDraft(pane, writableTerminal) {
   const open = root.querySelector('[data-part="draftOpen"]');
   const mobile = root.querySelector('[data-part="draftMobile"]');
   const dialog = root.querySelector(".terminalDraft");
+  const grip = dialog.querySelector(".draftGrip");
+  const atMenu = dialog.querySelector(".draftAtMenu");
   const text = dialog.querySelector("textarea");
   const insert = dialog.querySelector(".draftInsert");
   const send = dialog.querySelector(".primary");
@@ -298,8 +300,177 @@ function terminalDraft(pane, writableTerminal) {
   const note = dialog.querySelector(".draftMessage");
   const cancel = dialog.querySelector(".draftCancel");
   let attachments = [],
-    sending;
+    sending,
+    atState = null,
+    atTimer = null,
+    atAbort = null;
   bindPathDrop(pane);
+  function closeAtMenu() {
+    clearTimeout(atTimer);
+    atAbort?.abort();
+    atAbort = null;
+    atState = null;
+    atMenu.hidden = true;
+    atMenu.replaceChildren();
+  }
+  function renderAtMenu() {
+    atMenu.replaceChildren();
+    if (!atState?.items?.length) {
+      atMenu.hidden = true;
+      return;
+    }
+    atState.items.forEach((entry, index) => {
+      const btn = element("button", "", atMenu);
+      btn.type = "button";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(index === atState.index));
+      icon(btn, entry.kind === "dir" ? "folder" : "document");
+      element("span", entry.name, btn);
+      if (entry.tag)
+        element("small", entry.tag, btn).className =
+          "atTag " + (entry.source || "");
+      btn.onmousedown = (e) => e.preventDefault();
+      btn.onclick = () => acceptAtItem(index);
+    });
+    atMenu.hidden = false;
+  }
+  function acceptAtItem(index) {
+    if (!atState?.items?.[index]) return;
+    const entry = atState.items[index];
+    const value = entry.name + (entry.kind === "dir" ? "/" : "");
+    let token;
+    try {
+      token = quotePath(value);
+    } catch {
+      closeAtMenu();
+      return;
+    }
+    const { start, end } = atState;
+    text.setRangeText(token + " ", start, end, "end");
+    closeAtMenu();
+    update();
+    text.focus();
+  }
+  function buildInstantAtItems(query) {
+    const cwd = workInfo(pane.target)?.cwd;
+    const hostId = pane.target.host;
+    const q = query.toLowerCase();
+    const seen = new Set();
+    const items = [];
+    for (const ch of window.recentChanges?.(hostId, cwd) || []) {
+      if (!ch.name || seen.has(ch.name)) continue;
+      if (q && !ch.name.toLowerCase().includes(q)) continue;
+      seen.add(ch.name);
+      items.push({
+        name: ch.name,
+        kind: "file",
+        tag: ch.status,
+        source: "git",
+      });
+    }
+    for (const name of window.openFilePaths?.(hostId, cwd) || []) {
+      if (!name || seen.has(name)) continue;
+      if (q && !name.toLowerCase().includes(q)) continue;
+      seen.add(name);
+      items.push({
+        name,
+        kind: "file",
+        tag: tr("已打开"),
+        source: "open",
+      });
+    }
+    return items.slice(0, 12);
+  }
+  function detectAtToken() {
+    if (
+      !dialog.open ||
+      !pane.target ||
+      text.selectionStart !== text.selectionEnd
+    )
+      return closeAtMenu();
+    const caret = text.selectionStart;
+    const before = text.value.slice(0, caret);
+    const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+    if (!match) return closeAtMenu();
+    const query = match[1];
+    const start = caret - query.length - 1;
+    clearTimeout(atTimer);
+    atAbort?.abort();
+    const instant = buildInstantAtItems(query);
+    atState = { start, end: caret, query, items: instant, index: 0 };
+    if (instant.length) renderAtMenu();
+    else {
+      atMenu.hidden = true;
+      atMenu.replaceChildren();
+    }
+    if (!supportsTerminal(pane.target.host, "list_dir")) return;
+    atTimer = setTimeout(async () => {
+      const target = pane.target;
+      const gen = pane.generation;
+      const currentAt = atState;
+      if (!currentAt || !dialog.open || !writableTerminal()) return;
+      const slash = query.lastIndexOf("/");
+      const subDir = slash >= 0 ? query.slice(0, slash) : "";
+      const prefix = slash >= 0 ? query.slice(slash + 1) : query;
+      const ctrl = (atAbort = new AbortController());
+      try {
+        const res = await fetch(
+          terminalURL(target, "terminal/tree", {
+            path: subDir,
+            prefix,
+          }),
+          { signal: ctrl.signal },
+        );
+        if (!res.ok || ctrl.signal.aborted || gen !== pane.generation) return;
+        const data = await res.json();
+        if (atState !== currentAt || !Array.isArray(data.items)) return;
+        const q = prefix.toLowerCase();
+        const seen = new Set(instant.map((item) => item.name));
+        const merged = [...instant];
+        for (const item of data.items) {
+          if (!item.name.toLowerCase().includes(q)) continue;
+          const full = subDir
+            ? subDir.replace(/\/$/, "") + "/" + item.name
+            : item.name;
+          if (seen.has(full)) continue;
+          seen.add(full);
+          merged.push({ ...item, name: full });
+          if (merged.length >= 12) break;
+        }
+        currentAt.items = merged.slice(0, 12);
+        currentAt.index = 0;
+        renderAtMenu();
+      } catch {
+        if (!ctrl.signal.aborted && !instant.length) closeAtMenu();
+      }
+    }, 150);
+  }
+  if (localStorage.rexDraftHeight)
+    dialog.style.setProperty(
+      "--draft-height-desktop",
+      localStorage.rexDraftHeight,
+    );
+  if (grip) {
+    grip.onpointerdown = (e) => {
+      grip.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    grip.onpointermove = (e) => {
+      if (!grip.hasPointerCapture(e.pointerId)) return;
+      const rect = root.getBoundingClientRect();
+      const maxH = Math.max(120, Math.floor(rect.height * 0.55));
+      const h = Math.max(110, Math.min(maxH, rect.bottom - e.clientY));
+      dialog.style.setProperty("--draft-height-desktop", h + "px");
+    };
+    grip.onlostpointercapture = () => {
+      const value = dialog.style.getPropertyValue("--draft-height-desktop");
+      if (value) localStorage.rexDraftHeight = value;
+    };
+    grip.ondblclick = () => {
+      dialog.style.removeProperty("--draft-height-desktop");
+      localStorage.removeItem("rexDraftHeight");
+    };
+  }
   function update() {
     const busy = !!sending;
     const hasDraft = !!(text.value || attachments.length);
@@ -363,7 +534,7 @@ function terminalDraft(pane, writableTerminal) {
     picker.hidden = !supportsTerminal(pane.target.host, "list_dir");
     title.title = title.textContent;
     update();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) dialog.show();
     text.focus();
     return true;
   }
@@ -412,12 +583,14 @@ function terminalDraft(pane, writableTerminal) {
     const term = writableTerminal();
     if (sending || !dialog.open || !term || (enter ? send : insert).disabled)
       return;
-    if (
-      !term.modes.bracketedPasteMode &&
-      text.value.includes("\n") &&
-      !confirm(tr("多行文本可能执行命令，确认粘贴？"))
-    )
-      return;
+    if (!term.modes.bracketedPasteMode && text.value.includes("\n")) {
+      const ok = await askConfirm(enter ? send : insert, {
+        title: tr("确认多行粘贴"),
+        detail: tr("多行文本可能执行命令，确认粘贴？"),
+        accept: tr(enter ? "发送并回车" : "仅插入"),
+      });
+      if (!ok || sending || !dialog.open || term !== writableTerminal()) return;
+    }
     const work = (sending = {});
     update();
     try {
@@ -478,12 +651,55 @@ function terminalDraft(pane, writableTerminal) {
   cancel.onclick = cancelSend;
   dialog.onclose = () => {
     if (dialog.open) return;
+    closeAtMenu();
     cancelSend();
     if (!small.matches && !open.hidden) writableTerminal()?.focus();
   };
-  text.oninput = update;
+  dialog.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") {
+      if (!atMenu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAtMenu();
+        return;
+      }
+      if (
+        $("#pathPicker").open ||
+        document.querySelector(":popover-open")
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      dialog.close();
+    }
+  });
+  text.oninput = () => {
+    update();
+    detectAtToken();
+  };
   text.onkeydown = (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (!atMenu.hidden && atState?.items?.length) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        atState.index = (atState.index + 1) % atState.items.length;
+        renderAtMenu();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        atState.index =
+          (atState.index - 1 + atState.items.length) % atState.items.length;
+        renderAtMenu();
+        return;
+      }
+      if ((e.key === "Enter" && !e.ctrlKey && !e.metaKey) || e.key === "Tab") {
+        e.preventDefault();
+        acceptAtItem(atState.index);
+        return;
+      }
+    }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) submit(true);
@@ -501,6 +717,11 @@ function terminalDraft(pane, writableTerminal) {
   }
   return {
     enable,
+    show,
+    toggle() {
+      if (dialog.open) dialog.close();
+      else show();
+    },
     attach: addFiles,
     restore() {
       const index = detachedDrafts.findIndex(({ target }) =>

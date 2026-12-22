@@ -175,7 +175,10 @@ function groupSection(group) {
   open.className = "workspaceOpen";
 
   const label = element("b", "", open),
+    gitBadge = element("small", "", open),
     count = element("span", "", open);
+  gitBadge.className = "workspaceGit";
+  gitBadge.hidden = true;
   open.onclick = () => {
     if (small.matches) return toggle.click();
     group.collapsed = false;
@@ -190,6 +193,11 @@ function groupSection(group) {
       heading,
       () => [
         [tr("重命名工作区"), "pencil", () => workspaceDialog(group)],
+        !small.matches && [
+          tr("布局预设…"),
+          "split",
+          () => window.openPresetDialog?.(group),
+        ],
         [
           tr("删除工作区…"),
           "trash",
@@ -225,7 +233,7 @@ function groupSection(group) {
     section.classList.remove("dropHere");
     moveToWorkspace(target, group);
   };
-  return { section, open, label, count, toggle };
+  return { section, open, label, gitBadge, count, toggle };
 }
 function workspaceRow(target) {
   const row = document.createElement("div");
@@ -305,6 +313,15 @@ function renderWorkspaces() {
     }
     ui.label.textContent = workspaceLabel(group);
     ui.open.title = workspaceLabel(group);
+    const git = window.workspaceGitSummary?.(group);
+    if (git) {
+      ui.gitBadge.hidden = false;
+      ui.gitBadge.textContent =
+        git.branch + (git.count ? " · " + git.count : "");
+      ui.gitBadge.title = ui.gitBadge.textContent;
+    } else {
+      ui.gitBadge.hidden = true;
+    }
     if (group !== unassigned) {
       const more = ui.open.nextElementSibling;
       more.title = tr("管理工作区");
@@ -369,4 +386,97 @@ function renderWorkspaces() {
       groupedRows.delete(key);
     }
   for (const ui of groups.values()) ui.count.textContent = ui.ids.size;
+  if (!small.matches) window.primeWorkspaceGit?.(currentWorkspace);
 }
+
+(() => {
+  const dialog = $("#presetDialog"),
+    nameInput = $("#presetName"),
+    saveBtn = $("#presetSave"),
+    list = $("#presetList"),
+    empty = $("#presetEmpty");
+  function loadPresets() {
+    try {
+      const value = JSON.parse(localStorage.rexWorkspacePresets || "[]");
+      return Array.isArray(value) ? value : [];
+    } catch {
+      return [];
+    }
+  }
+  function savePresets(items) {
+    localStorage.rexWorkspacePresets = JSON.stringify(items);
+  }
+  function currentSlots() {
+    const order = [...document.querySelectorAll("#terminalPanel article")];
+    const mounted = order
+      .map((el) => [...panels].find((p) => p.root === el))
+      .filter((p) => p?.target);
+    return mounted.map((p, i) => ({
+      host: p.target.host,
+      cwd: workInfo(p.target)?.cwd || "",
+      split: i === 0 ? undefined : i % 2 === 1 ? "horizontal" : "vertical",
+    }));
+  }
+  async function applyPreset(preset) {
+    dialog.close();
+    if (!preset?.slots?.length) return;
+    for (const [index, slot] of preset.slots.entries()) {
+      if (!machine(slot.host)?.available) continue;
+      await createSession(slot.host, {
+        cwd: slot.cwd || undefined,
+        split: index === 0 ? undefined : slot.split || "horizontal",
+        newTab: index === 0,
+      });
+    }
+  }
+  function render() {
+    const items = loadPresets();
+    list.replaceChildren();
+    empty.hidden = items.length > 0;
+    for (const preset of items) {
+      const row = element("div", "", list);
+      row.className = "presetRow";
+      const meta = element("div", "", row);
+      element("b", preset.name, meta);
+      element(
+        "small",
+        preset.slots
+          .map((s) => displayHost(s.host) + (s.cwd ? " · " + s.cwd : ""))
+          .join("  /  "),
+        meta,
+      );
+      const apply = element("button", tr("应用"), row);
+      apply.type = "button";
+      apply.className = "primary";
+      apply.onclick = () => applyPreset(preset);
+      const del = element("button", "", row);
+      del.type = "button";
+      del.title = tr("删除");
+      del.setAttribute("aria-label", del.title);
+      icon(del, "trash");
+      del.onclick = () => {
+        savePresets(loadPresets().filter((p) => p.id !== preset.id));
+        render();
+      };
+    }
+  }
+  saveBtn.onclick = () => {
+    const name = nameInput.value.trim();
+    const slots = currentSlots();
+    if (!name || !slots.length) return;
+    const items = loadPresets();
+    items.unshift({ id: crypto.randomUUID(), name, slots });
+    savePresets(items.slice(0, 20));
+    nameInput.value = "";
+    render();
+  };
+  dialog.querySelector(".closeTool").onclick = () => dialog.close();
+  window.openPresetDialog = (group) => {
+    if (group && workspaces.includes(group)) switchWorkspace(group);
+    render();
+    nameInput.value = "";
+    saveBtn.disabled = !currentSlots().length;
+    dialog.showModal();
+    nameInput.focus();
+  };
+})();

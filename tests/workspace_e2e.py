@@ -129,8 +129,13 @@ async def clipboard(pg, row):
         term.focus();
     }""")
     await pg.evaluate('navigator.clipboard.writeText("clip-line\\nnext")')
-    await pg.keyboard.press("Control+v")  # Playwright dismisses the confirmation.
+    await pg.keyboard.press("Control+v")
+    paste_confirm = pg.get_by_role("alertdialog")
+    await expect(paste_confirm).to_be_visible()
+    await paste_confirm.get_by_role("button", name="取消").click()
+    await expect(paste_confirm).to_be_hidden()
     assert await pg.evaluate("pasteCount") == 0
+    await pg.evaluate("term.focus()")
     await pg.evaluate(r"""() => new Promise(resolve =>
         term.write("\x1b[?2004h\x1b[?1000h\x1b[?1006h",resolve))""")
     await pg.keyboard.press("Control+v")
@@ -238,10 +243,12 @@ async def dock(pg):
     await actions.get_by_text("打开文件").click()
     await pg.wait_for_selector("#preview.markdown h1")
     assert await pg.evaluate("""()=>{
+      const side=document.querySelector('aside').getBoundingClientRect();
       const tree=document.querySelector('#fileDock').getBoundingClientRect();
       const p=document.querySelector('#panes').getBoundingClientRect();
       const r=document.querySelector('.reader').getBoundingClientRect();
-      return tree.right<p.left && p.right<=r.left && tree.top>200 && p.width>300
+      const dialog=document.querySelector('#filesDialog').getBoundingClientRect();
+      return side.right<=p.left && p.right<=dialog.left && tree.left>=dialog.left && tree.right<=r.left && p.width>300
     }""")
     await expect(pg.locator("#edit")).to_be_visible()
     await pg.click("#expandReader")
@@ -260,11 +267,12 @@ async def dock(pg):
         assert await pg.evaluate(
             """place=>{
            const rect=s=>document.querySelector(s).getBoundingClientRect();
-           const side=rect('aside'),p=rect('#panes'),r=rect('.reader'),d=rect('#fileDock');
-           if (p.width<575 || r.width<300 || !p.height || document.body.scrollWidth>innerWidth)return false;
-           if(place==='left')return d.right<=p.left && p.right<=r.left;
-           if(place==='right')return r.right<=p.left && p.right<=d.left;
-           return d.width>=250 && p.right<=d.left && d.right<=r.left && Math.abs(d.width-r.width)<10 && (place==='top'?side.bottom<=p.top:p.bottom<=side.top)
+           const side=rect('aside'),p=rect('#panes'),r=rect('.reader'),d=rect('#fileDock'),dlg=rect('#filesDialog');
+           if (p.width<315 || r.width<280 || !p.height || document.body.scrollWidth>innerWidth)return false;
+           if (d.left<dlg.left-1 || r.right>dlg.right+1 || d.right>r.left+10) return false;
+           if(place==='left')return side.right<=p.left && p.right<=dlg.left;
+           if(place==='right')return dlg.right<=p.left && p.right<=side.left;
+           return p.right<=dlg.left && (place==='top'?side.bottom<=p.top:p.bottom<=side.top)
         }""",
             place,
         ), place
@@ -280,9 +288,9 @@ async def dock(pg):
             x, y = grip["x"] + 3, grip["y"] + 40
             await pg.mouse.move(x, y)
             await pg.mouse.down()
-            await pg.mouse.move(x - 40, y, steps=4)
+            await pg.mouse.move(x + 40, y, steps=4)
             await pg.mouse.up()
-            assert (await pg.locator("#pairGrip").bounding_box())["x"] < x - 20
+            assert (await pg.locator("#pairGrip").bounding_box())["x"] > x + 20
             await pg.locator("#pairGrip").dblclick()
             await pg.click("#expandReader")
             await expect(tree).to_be_visible()
@@ -293,17 +301,15 @@ async def dock(pg):
             )
         await expect(pg.locator(".fileTab")).to_have_count(2)
     await pg.set_viewport_size({"width": 980, "height": 730})
-    await expect(pg.locator("#panes")).to_be_hidden()
-    await pg.click("#terminalHome")
     await expect(pg.locator("#panes")).to_be_visible()
+    await expect(pg.locator("#filesDialog")).to_be_visible()
     await pg.set_viewport_size({"width": 1410, "height": 880})
-    await pg.click("#filesButton")
     await expect(pg.locator(".fileTab")).to_have_count(2)
-    print("Files follow four placements, narrow fallback restores terminal and tabs OK")
+    print("Three-column inspector follows four placements and keeps terminal visible OK")
     await pg.click("#filesClose")
     assert await pg.evaluate("testSocket===socket && socket.readyState===1")
     print(
-        "Lazy editor, B file dock, project Markdown link, zoom and terminal continuity OK"
+        "Lazy editor, B inspector, project Markdown link, zoom and terminal continuity OK"
     )
     await pg.wait_for_selector(".horizontal>.divider")
     await until(pg, "[...panels].every(p=>p.term.cols<85)")
@@ -313,7 +319,7 @@ async def dock(pg):
     )
     await pg.click("#splitX")
     await pg.click("#filesButton")
-    await expect(pg.locator("#panes")).to_be_hidden()
+    await expect(pg.locator("#panes")).to_be_visible()
     await pg.set_viewport_size({"width": 2200, "height": 920})
     await expect(pg.locator("#panes")).to_be_visible()
     assert await pg.evaluate(
@@ -322,7 +328,7 @@ async def dock(pg):
     await pg.click("#filesClose")
     await part(pg, "closePane").click()
     await pg.set_viewport_size({"width": 1410, "height": 880})
-    print("Nested horizontal split protected from excessive editor width OK")
+    print("Nested horizontal split keeps terminals and inspector accessible OK")
 
 
 async def restore(pg, second, errors, created, sockets):

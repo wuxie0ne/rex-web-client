@@ -65,6 +65,7 @@
           <button id="byHost">按主机</button>
           <button id="byWorkspace">按工作区</button>
         </div>
+        <section id="attentionBox" hidden aria-label="待处理"></section>
         <div id="workspaceList" hidden></div>
         <button id="createWorkspace" data-icon="newDir" hidden>新建工作区</button>
         <div id="hosts"></div>
@@ -83,6 +84,7 @@
             <select id="workspacePicker" aria-label="切换工作区" hidden></select>
             <div id="terminalTabs" role="tablist" aria-label="终端标签页"></div>
             <button id="addTab" data-icon="plus" title="新建终端"></button>
+            <button id="triageWaiting" hidden data-icon="next" title="下一个待处理"></button>
             <div class="layoutActions">
               <button id="splitX" data-icon="split" title="左右分屏"></button>
               <button id="splitY" data-icon="rows" title="上下分屏"></button>
@@ -158,6 +160,12 @@
                   data-icon="activity"
                   title="活动总览"
                 ></button>
+                <button
+                  class="phoneNextWaiting"
+                  data-icon="next"
+                  title="下一个待处理"
+                  hidden
+                ></button>
                 <button id="access" hidden></button>
                 <button
                   id="copy"
@@ -191,39 +199,6 @@
                   title="关闭视图，保留会话"
                 ></button>
               </nav>
-              <dialog class="terminalDraft" aria-label="终端输入">
-                <header>
-                  <h2>终端输入</h2>
-                  <span></span>
-                  <button data-icon="x" title="关闭并保留草稿"></button>
-                </header>
-                <textarea
-                  rows="7"
-                  aria-label="终端输入"
-                  placeholder="输入、粘贴或语音输入，按 Enter 换行"
-                  autocomplete="off"
-                  autofocus
-                ></textarea>
-                <div class="draftItems"></div>
-                <output class="draftMessage" role="status"></output>
-                <input type="file" multiple class="draftFiles" hidden />
-                <footer>
-                  <button
-                    class="draftAttach"
-                    data-icon="paperclip"
-                    title="添加本机附件"
-                  ></button>
-                  <button
-                    class="draftPaths"
-                    data-icon="folder"
-                    title="插入远程路径"
-                  ></button>
-                  <small class="desktop">Ctrl / ⌘ + Enter</small>
-                  <button class="draftCancel" hidden>取消</button>
-                  <button class="draftInsert" disabled>仅插入</button>
-                  <button class="primary" disabled>发送并回车</button>
-                </footer>
-              </dialog>
               <div class="terminalFind" role="search" hidden>
                 <input
                   type="search"
@@ -261,13 +236,54 @@
                   title="搜索终端"
                 ></button>
                 <button
+                  class="lockedReply"
+                  type="button"
+                  data-icon="pencil"
+                >写消息</button>
+                <button
                   id="unlock"
                   type="button"
                   aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
                 >开启输入</button>
               </div>
               <span id="pasteStatus" role="status"></span>
+              <dialog class="terminalDraft" aria-label="终端输入">
+                <div class="draftGrip" title="拖动调整输入框高度"></div>
+                <header>
+                  <h2>终端输入</h2>
+                  <span></span>
+                  <button data-icon="x" title="关闭并保留草稿"></button>
+                </header>
+                <div class="draftAtMenu" role="listbox" aria-label="路径建议" hidden></div>
+                <textarea
+                  rows="4"
+                  aria-label="终端输入"
+                  placeholder="输入、粘贴或语音输入，输入 @ 引用路径，按 Enter 换行"
+                  autocomplete="off"
+                  autofocus
+                ></textarea>
+                <div class="draftItems"></div>
+                <output class="draftMessage" role="status"></output>
+                <input type="file" multiple class="draftFiles" hidden />
+                <footer>
+                  <button
+                    class="draftAttach"
+                    data-icon="paperclip"
+                    title="添加本机附件"
+                  ></button>
+                  <button
+                    class="draftPaths"
+                    data-icon="folder"
+                    title="插入远程路径"
+                  ></button>
+                  <small class="desktop">Ctrl / ⌘ + Enter</small>
+                  <button class="draftCancel" hidden>取消</button>
+                  <button class="draftInsert" disabled>仅插入</button>
+                  <button class="primary" disabled>发送并回车</button>
+                </footer>
+              </dialog>
               <div id="keys" hidden>
+                <div class="quickChips" role="group" aria-label="快捷按键" hidden></div>
                 <div class="replyBar">
                   <button
                     id="toggleKeys"
@@ -321,6 +337,7 @@
           </div>
           <div id="activityBar">
             <div id="activityFilters" role="group" aria-label="筛选活动"></div>
+            <div id="activityGroup" role="group" aria-label="分组方式"></div>
             <button
               id="nextWaiting"
               data-icon="next"
@@ -331,16 +348,29 @@
             </button>
           </div>
           <p id="notificationStatus" role="status" hidden></p>
-          <div id="overviewGrid"></div>
+          <div id="overviewBody">
+            <div id="overviewGrid"></div>
+            <aside id="overviewDetail" hidden aria-label="终端预览"></aside>
+          </div>
           <p id="activityEmpty" hidden>没有符合条件的活动</p>
         </div>
         <div id="filesDialog" hidden>
-          <div id="fileDock">
-            <div
-              id="treeGrip"
-              class="fileGrip"
-              title="拖动调整文件树高度"
-            ></div>
+          <div
+            id="readerGrip"
+            class="fileGrip"
+            title="拖动调整编辑区宽度"
+          ></div>
+          <div id="inspectorBody">
+            <div id="inspectorHead" class="desktop">
+              <div id="inspectorTabs" role="tablist" aria-label="检查器">
+                <button role="tab" data-tab="files" aria-selected="true">文件</button>
+                <button role="tab" data-tab="changes" aria-selected="false">变更</button>
+                <button role="tab" data-tab="details" aria-selected="false">详情</button>
+              </div>
+              <button id="inspectorClose" data-icon="x" title="收起面板"></button>
+            </div>
+            <div id="filesPane">
+              <div id="fileDock">
             <div class="dockHead">
               <b>文件</b>
               <select id="fileHost" aria-label="文件主机"></select>
@@ -442,9 +472,9 @@
             </div>
           </div>
           <div
-            id="readerGrip"
+            id="pairGrip"
             class="fileGrip"
-            title="拖动调整编辑区宽度"
+            title="拖动调整目录和编辑区宽度，双击均分"
           ></div>
           <div class="reader">
             <div class="tabBar">
@@ -494,6 +524,7 @@
                 <button id="sourceMode">源码</button
                 ><button id="renderMode">预览</button>
               </div>
+              <button hidden id="quoteToDraft" data-icon="pencil" title="引用到草稿"></button>
               <a
                 hidden
                 id="download"
@@ -513,6 +544,35 @@
               <span id="fileInfo" aria-live="polite"></span
               ><span id="cursorInfo"></span>
             </div>
+          </div>
+          </div>
+          <div id="changesPane" hidden>
+            <div class="changesHead">
+              <span id="changesBranch"></span>
+              <div id="changesScope" role="group" aria-label="变更范围">
+                <button type="button" data-scope="pane" aria-pressed="true">当前窗格</button>
+                <button type="button" data-scope="workspace" aria-pressed="false">当前工作区</button>
+              </div>
+              <button id="changesRefresh" data-icon="refresh" title="刷新变更"></button>
+            </div>
+            <p id="changesNotice" hidden></p>
+            <div id="changesList"></div>
+            <div id="diffView" hidden>
+              <div class="diffHead">
+                <bdi id="diffFile"></bdi>
+                <button id="diffViewed" type="button" aria-pressed="false" data-icon="check" title="标记为已审阅">已审阅</button>
+                <button id="diffOpenFile" data-icon="document" title="打开文件">打开</button>
+                <button id="diffQuoteFile" data-icon="pencil" title="引用到草稿">引用</button>
+              </div>
+              <div id="diffLines"></div>
+            </div>
+            <div id="reviewBar" hidden>
+              <span id="reviewCount"></span>
+              <button id="reviewClear" type="button">清空</button>
+              <button id="reviewSend" type="button" class="primary" data-icon="pencil">汇总到草稿</button>
+            </div>
+          </div>
+          <div id="detailsPane" hidden></div>
           </div>
         </div>
         <div id="machines" class="page" hidden>
@@ -700,6 +760,27 @@
       </div>
       <div id="undoNotices" aria-live="polite"></div>
       <div id="paneDropPreview" hidden></div>
+      <dialog id="presetDialog" class="toolDialog" aria-label="布局预设">
+        <header class="toolHead">
+          <h2>布局预设</h2>
+          <small></small>
+          <button class="closeTool" data-icon="x" title="关闭"></button>
+        </header>
+        <div class="toolBody">
+          <div class="presetSaveRow">
+            <input
+              id="presetName"
+              type="text"
+              maxlength="64"
+              placeholder="输入预设名称以保存当前标签页布局"
+              aria-label="预设名称"
+            />
+            <button id="presetSave" type="button" class="primary">保存当前布局</button>
+          </div>
+          <p id="presetEmpty" hidden>暂无保存的布局预设</p>
+          <div id="presetList"></div>
+        </div>
+      </dialog>
       <dialog id="arrangeDialog" aria-labelledby="arrangeTitle">
         <strong id="arrangeTitle"></strong>
         <p id="arrangeSource"></p>
@@ -753,6 +834,14 @@
           <button id="pickApply" class="primary" disabled>插入</button>
         </footer>
       </dialog>
+      <div id="portsPopover" class="floating" popover="auto" role="dialog" aria-label="监听端口">
+        <header>
+          <strong>监听端口</strong>
+          <button id="portsRefresh" data-icon="refresh" title="刷新"></button>
+          <button id="portsOpenDetails" data-icon="info" title="终端详情"></button>
+        </header>
+        <div id="portsPopoverBody"></div>
+      </div>
       <dialog id="terminalDetails" class="toolDialog" aria-label="终端详情">
         <header class="toolHead">
           <i></i>
@@ -761,10 +850,12 @@
           <button id="detailsRefresh" data-icon="refresh" title="刷新"></button>
           <button class="closeTool" data-icon="x" title="关闭"></button>
         </header>
-        <div class="toolBody">
+        <div id="detailsContent" class="toolBody">
           <div id="terminalFacts"></div>
-          <h3>监听端口<small id="portHint" hidden>目标机器上的地址</small></h3>
-          <div id="terminalPorts"></div>
+          <div id="detailsPortsHost">
+            <h3>监听端口<small id="portHint" hidden>目标机器上的地址</small></h3>
+            <div id="terminalPorts"></div>
+          </div>
           <h3>终端输出</h3>
           <div id="captureActions">
             <button data-capture="screen" data-icon="copy">复制当前屏幕</button>
@@ -815,6 +906,7 @@
         </div>
         <div id="quickModes" role="group" aria-label="搜索范围">
           <button data-mode="" aria-pressed="true">会话</button>
+          <button data-mode="!"><kbd>!</kbd>待处理</button>
           <button data-mode="@"><kbd>@</kbd>程序</button>
           <button data-mode=">"><kbd>&gt;</kbd>命令</button>
           <small role="status"></small>
@@ -848,12 +940,15 @@
     <script src="/tabs.js"></script>
     <script src="/layout-sync.js"></script>
     <script src="/idle.js"></script>
+    <script src="/links.js"></script>
     <script src="/app.js"></script>
     <script src="/sessions.js"></script>
     <script src="/workspaces.js"></script>
     <script src="/arrange.js"></script>
     <script src="/files.js"></script>
+    <script src="/changes.js"></script>
     <script src="/machines.js"></script>
+    <script src="/triage.js"></script>
     <script src="/overview.js"></script>
     <script src="/commands.js"></script>
     <script src="/terminal-tools.js"></script>
