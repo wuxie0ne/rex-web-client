@@ -7,11 +7,11 @@ The **Agentic Development Environment** preview on `feature/ade` adds [tasks and
 [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Test results](docs/results.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workspace-dark.png">
-  <img src="docs/assets/workspace.png" alt="Rex Web showing a frontend build and live API logs side by side on separate hosts">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ade-dark.png">
+  <img src="docs/assets/ade.png" alt="A task with two linked terminals and an independent check result for each host">
 </picture>
 
-*The desktop workspace with sample hosts and terminal output.*
+*In this example the draft recovery check passed on Studio and failed on Build. Open the failed run to inspect its output or rerun it on that host.*
 
 - **Switch sessions** by name, host, conversation title, directory or program. Use **Ctrl+Shift+K** to search and **Ctrl+Shift+P** for commands. On macOS, use Command in place of Ctrl.
 - **Organize sessions by project** in [workspaces](docs/guide.md#organize-sessions-in-workspaces). Each workspace remembers its own tabs and splits. Switch tabs with **Alt+PageUp/PageDown**. Closing a tab leaves its sessions running.
@@ -29,7 +29,6 @@ Use Linux with [mise](https://mise.jdx.dev/) and the official Rex Server running
 mise trust ./mise.toml
 mise install
 mise run setup
-mise run doctor
 mise run ade
 ```
 
@@ -37,4 +36,4 @@ In a second terminal in the same checkout, run `mise run ade-login`. Enter the o
 
 The [preview profile](docs/setup.md#ade-preview) keeps separate Web state. It still operates on the configured Rex sessions and files. In Settings you can add hosts, set a login password, or switch between English and Simplified Chinese.
 
-**For private, single-user access only.** Anyone signed in can run commands and permanently delete files. Set up a [private HTTPS endpoint](docs/setup.md#private-https-access) before connecting from another device. Keep the service off the public internet.
+**For private, single-user access only.** Anyone signed in can run commands and permanently delete files. Keep the preview on loopback. The standard profile supports a [private HTTPS endpoint](docs/setup.md#private-https-access) for other devices.

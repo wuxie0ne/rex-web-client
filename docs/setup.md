@@ -4,7 +4,7 @@
 
 ## Start locally
 
-For the ADE branch, follow the setup steps below through `mise run doctor` and use the [ADE preview](#ade-preview) command for the last step.
+For the ADE branch, follow the steps below through `mise run setup` and continue with the [ADE preview](#ade-preview). The ordinary `doctor` command checks the standard profile's hosts.
 
 Use a Linux host with [mise](https://mise.jdx.dev/) and the official Rex Server running under your account. Rex Web requires API revision 31. Check out the project, review [mise.toml](../mise.toml) and run these commands from its root as the same user.
 
@@ -27,6 +27,8 @@ From the `feature/ade` checkout, start `mise run ade` and keep it running. In an
 This profile fixes the loopback address and port, uses a separate local login socket and stores hosts, layouts, tasks and the optional password under `~/.local/state/rex-web-ade`. It ignores the configured Web origin, port and `REX_WEB_STATE_DIR`. The local Rex socket and HTTPS allowlist still come from this checkout's configuration. Add remote hosts in **Settings → Hosts**. Each host needs its own checkout and tools.
 
 Both profiles can see the same Rex sessions and files. Commands, terminal closures and edits have real effects. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for an experiment. The preview is for local use. The ordinary `serve` and user service commands use the standard configuration described below.
+
+If the checkout is on a development server, you can forward this loopback port over an existing SSH connection. For example, run `ssh -N -L 127.0.0.1:17834:127.0.0.1:17834 user@host` on your computer, substituting your SSH destination. Open the same preview URL on your computer and get the code in the server checkout.
 
 ## Configuration
 

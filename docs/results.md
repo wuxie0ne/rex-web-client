@@ -4,6 +4,16 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
+## ADE preview · 2026-12-22
+
+The [ADE checks](testing.md#local-checks) used two disposable Rex servers, one over a Unix socket and the other through loopback HTTPS. A single task launched programs on both hosts. Opening them together kept the input, drafts and terminal sizes separate. A phone reply reached only its intended terminal. The local Git checks covered review of a commit made after worktree creation and comparison of an edit with the last viewed text.
+
+Two verification commands printed the same success message but returned 0 and 17. The task reported one pass and one failure. A phone reran only the failed destination. A separate command returned 23 after the browser left the page and the result was recovered on reconnect. These checks used fixture programs and a shared local filesystem. They do not measure a WAN or a live model.
+
+`mise run latency` measured 40 keystrokes per build after three warm-ups in a 1500 × 900 Chromium viewport. Each sample waited for a new PTY-generated pattern in the captured pixels. At the terminal UI baseline (`9bea289`), p50 and p95 were 33.4 and 50.1 ms. With tasks and checks available (`a707842`), they were 33.1 and 46.3 ms. These short runs include screenshot overhead and give no clear evidence of a change in typing latency.
+
+`mise run check rendering` also sampled 12 keystrokes during continuous 20-row redraws. Automatic rendering chose xterm.js DOM (p50 48.5 ms, p95 52.3 ms). Forced WebGL measured 214.3 and 402.1 ms. The 10,000-line mixed-language log took 0.38 and 1.19 seconds respectively. Keep automatic rendering for this preview. Retest on a hardware-accelerated desktop before drawing conclusions about other GPUs. The checks did not measure memory use.
+
 ## Checking progress from a phone · 2026-12-21
 
 Two Chromium pages shared a disposable terminal on a private Rex daemon. The desktop controlled the 128 × 45 grid. In a 390 × 840 viewport, the last line initially fell 226 CSS pixels below the visible area when opening a writable session. After the change, the line was visible at open, after locking and unlocking input, and with the extra keys expanded. A short touch scroll held the same buffer line while two more lines arrived. The down arrow returned to live output. The desktop retained the same grid throughout.
