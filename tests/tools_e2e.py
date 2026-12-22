@@ -11,6 +11,7 @@ from tests import draft_checks, tab_checks
 from tests.isolated import run_scenarios
 from tests.local_checks import TOOLS, scenarios
 from tests.ui import (
+    enable_restored,
     palette,
     pane_action,
     part,
@@ -118,7 +119,7 @@ async def inspect(pg, other, first):
     await pane_action(pg, "Fit to window")
     await until(pg, "active.owner==='self'")
     await other.emulate_media(color_scheme="dark")
-    await select_session(other, first)
+    await enable_restored(other, first)
     await until(other, "active.owner==='other'")
     await pane_action(other, "命令面板")
     await other.fill("#quickQuery", ">终端详情")
@@ -407,6 +408,8 @@ async def run(case, browser, root, path):
     if case in ("workspaces", "tabs", "navigation", "drafts"):
         second = create("fixture-b", "sh", "-c", "read line")
     async with terminal_page(browser) as pg:
+        if case == "sync":
+            return await tab_checks.sync(browser, pg, first)
         await select_session(pg, first)
         if case == "workspaces":
             await tab_checks.workspaces(pg, first, second)
@@ -417,7 +420,7 @@ async def run(case, browser, root, path):
         elif case == "drafts":
             await draft_checks.drafts(pg, first, second)
             async with terminal_page(browser, 375, "zh-CN") as other:
-                await select_session(other, first)
+                await enable_restored(other, first)
                 await draft_checks.narrow_draft(other)
         elif case == "paths":
             await draft_checks.paths(pg, base)

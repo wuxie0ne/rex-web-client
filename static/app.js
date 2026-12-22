@@ -10,6 +10,7 @@ function login(keepDrafts = true) {
   passwordSettings.open = false;
   passwordForm.reset();
   layoutReady = false;
+  layoutSync.stop();
   resumeInput = new WeakSet();
   transfers.reset();
   clearParked();
@@ -92,6 +93,7 @@ form.onsubmit = async (e) => {
   for (const [panel, target] of previous)
     if (target && machine(target.host)?.available) panel.open(target, false);
   layoutReady = true;
+  layoutSync.watch();
   saveLayout();
   window.syncFiles?.();
   await window.revalidateDrafts?.();
@@ -1447,14 +1449,16 @@ focusPane(makePane(template));
 window.addEventListener("DOMContentLoaded", async () => {
   if ((await fetch("/api/auth")).status === 401) return login();
   $("main").hidden = false;
-  await Promise.all([
+  const [layout] = await Promise.all([
+    layoutSync.load(),
     refresh(false),
     document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
     document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
   ]);
   const saved = storedJSON(sessionStorage.pane);
   if (!form.hidden) return;
-  const restored = restoreLayout();
+  const restored = restoreLayout(layout);
+  layoutSync.watch();
   layoutReady = true;
   if (restored) {
     saveLayout();

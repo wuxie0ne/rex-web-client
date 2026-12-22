@@ -4,7 +4,12 @@ let layoutReady = false;
 let selectedTab = { layout: {} };
 let terminalTabs = [selectedTab];
 const tabStrip = $("#terminalTabs");
-const unassigned = { tabs: terminalTabs, selected: selectedTab, members: [] };
+const unassigned = {
+  id: "unassigned",
+  tabs: terminalTabs,
+  selected: selectedTab,
+  members: [],
+};
 const workspaces = [unassigned];
 let currentWorkspace = unassigned;
 // Only live JS objects remember input intent. No grant survives authentication,
@@ -114,7 +119,15 @@ function saveLayout() {
   function read(el) {
     if (el.matches("article")) {
       const p = [...panels].find((p) => p.root === el);
-      if (!p.leaf || p.leaf.target !== p.target) p.leaf = { target: p.target };
+      if (!p.leaf || p.leaf.target !== p.target) {
+        if (
+          !p.target &&
+          p.leaf?.target &&
+          !machine(p.leaf.target.host)?.available
+        )
+          return p.leaf;
+        p.leaf = { target: p.target };
+      }
       p.leaf.active = p === active;
       return p.leaf;
     }
@@ -126,19 +139,26 @@ function saveLayout() {
   }
   selectedTab.layout = read($("#terminalPanel").firstElementChild);
   currentWorkspace.selected = selectedTab;
-  const value = JSON.stringify({
+  const snapshot = {
     workspaces: workspaces.map((group) => ({
+      id: (group.id ??= crypto.randomUUID()),
       name: group.name,
       members: group.members,
       collapsed: !!group.collapsed,
-      tabs: group.tabs.map(({ layout, name }) => ({ layout, name })),
+      tabs: group.tabs.map((tab) => ({
+        id: (tab.id ??= crypto.randomUUID()),
+        layout: tab.layout,
+        name: tab.name,
+      })),
       selected: group.tabs.indexOf(group.selected),
     })),
     current: workspaces.indexOf(currentWorkspace),
-  });
+  };
+  const value = JSON.stringify(snapshot);
   if (sessionStorage.layout !== value) sessionStorage.layout = value;
   if (localStorage.rexLayout !== value) localStorage.rexLayout = value;
   renderTabs();
+  layoutSync.save(snapshot);
 }
 function validLayout(layout) {
   let leaves = 0;
@@ -159,9 +179,7 @@ function validLayout(layout) {
   }
   return valid(layout);
 }
-function restoreLayout() {
-  const saved =
-    storedJSON(sessionStorage.layout) ?? storedJSON(localStorage.rexLayout);
+function restoreLayout(saved, live = false) {
   if (!saved) return false;
   const entries = Array.isArray(saved.workspaces)
     ? saved.workspaces
@@ -176,13 +194,16 @@ function restoreLayout() {
       continue;
     const tabs = entry.tabs
       .filter((tab) => validLayout(tab?.layout))
-      .map(({ layout, name }) => ({
+      .map(({ id, layout, name }) => ({
+        id,
         layout,
         name: typeof name === "string" ? name : undefined,
       }));
     if (!tabs.length) continue;
     restored = true;
-    const group = index ? { name: entry.name, members: [] } : unassigned;
+    const group = index
+      ? { id: entry.id, name: entry.name, members: [] }
+      : unassigned;
     if (index) workspaces.push(group);
     group.collapsed = entry.collapsed === true;
     group.tabs = tabs;
@@ -194,6 +215,23 @@ function restoreLayout() {
     if (index === saved.current) initial = group;
   }
   if (!restored) return false;
+  if (!live) normalizeLegacyLayout();
+  currentWorkspace = initial;
+  terminalTabs = initial.tabs;
+  const previous = selectedTab;
+  selectedTab = initial.selected;
+  if (!live) navigate("panes");
+  if (live && previous.layout === selectedTab.layout) return true;
+  // A remote layout update is never a local request to resume input.
+  if (live)
+    for (const leaf of tabLeaves(selectedTab.layout))
+      resumeInput.delete(leaf.target);
+  unzoom();
+  mountTab(selectedTab);
+  return true;
+}
+
+function normalizeLegacyLayout() {
   // Keep one location per Rex block even when an older layout contains
   // repeated views. Retain the selected tab in preference to hidden copies.
   const seen = new Set();
@@ -217,12 +255,6 @@ function restoreLayout() {
     }
     ensureSelection(group);
   }
-  terminalTabs = unassigned.tabs;
-  useWorkspace(initial);
-  selectedTab = currentWorkspace.selected;
-  navigate("panes");
-  mountTab(selectedTab);
-  return true;
 }
 
 // Keep the live terminal, draft and input grant together when moving a pane.
@@ -261,6 +293,10 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     }
     const target = item.target;
     let p = mounted.get(item);
+    if (p?.target && target && p.target.label !== target.label) {
+      p.target.label = target.label;
+      p.title();
+    }
     if (!p) {
       const cached = [...parked.keys()].find((q) => samePane(q.target, target));
       if (cached && cached.socket?.readyState !== 1) resumeInput.delete(target);

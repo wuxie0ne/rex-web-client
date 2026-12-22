@@ -161,14 +161,18 @@ async def main():
                     from tests import workspace_e2e
 
                     cli(remote, "new", "existing", "--shell=none", "--", "cat")
-                    async with workspace(registry) as url:
-                        await workspace_e2e.test(browser, url, sockets, desktop)
+                    for case in desktop:
+                        registry.state = root / case / "machines.json"
+                        async with workspace(registry) as url:
+                            await workspace_e2e.test(browser, url, sockets, [case])
                 mobile = [case for case in cases if case in MOBILE]
                 if mobile:
                     from tests import mobile_e2e
 
-                    async with workspace(registry):
-                        await mobile_e2e.test(browser, sockets, mobile)
+                    for case in mobile:
+                        registry.state = root / case / "machines.json"
+                        async with workspace(registry):
+                            await mobile_e2e.test(browser, sockets, [case])
             finally:
                 await browser.close()
 

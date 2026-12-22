@@ -32,6 +32,9 @@ async def exercise(browser, state):
             await request.fulfill(json=data)
         elif path == "/api/auth":
             await request.fulfill(json={})
+        elif path == "/api/workspaces":
+            revision = int(request.request.method == "POST")
+            await request.fulfill(json={"revision": revision, "workspaces": None})
         elif path.endswith("/sessions"):
             lists.append(path)
             await request.fulfill(status=503)
@@ -45,7 +48,9 @@ async def exercise(browser, state):
             await request.fulfill(path=response._path)
 
     async def socket(ws):
-        if ws.url.endswith("/events"):
+        if ws.url.endswith("/sync/workspaces/events"):
+            ws.send("0")
+        elif ws.url.endswith("/events"):
             ws.send(
                 json.dumps(
                     {

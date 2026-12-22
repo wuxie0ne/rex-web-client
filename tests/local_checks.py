@@ -12,6 +12,7 @@ from pathlib import Path
 # to them. Desktop and mobile run on the same two disposable daemons.
 TOOLS = (
     "workspaces",
+    "sync",
     "tabs",
     "navigation",
     "paths",

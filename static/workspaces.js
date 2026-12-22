@@ -45,15 +45,14 @@ function transferSession(target, destination) {
 function moveToWorkspace(target, destination) {
   const source = transferSession(target, destination);
   if (!source) return;
-  const home = page === "home";
-  if (
-    currentWorkspace.selected !== selectedTab ||
-    (currentWorkspace === source &&
-      [...panels].some((p) => sameSession(p.target, target)))
-  )
-    selectTab(currentWorkspace.selected, { rebuild: true });
-  else saveLayout();
-  if (home) toggleSidebar(true);
+  // Follow the moved block even when the source tab was split or closed.
+  let tab = tabForTarget(target, destination);
+  if (!tab && validTarget(target)) {
+    tab = { layout: { target: { ...target } } };
+    appendWorkspaceTab(destination, tab);
+  }
+  useWorkspace(destination);
+  selectTab(tab || destination.selected, { rebuild: true, target });
 }
 function deleteWorkspace(group) {
   if (group === unassigned || !workspaces.includes(group)) return;

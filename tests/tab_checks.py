@@ -12,6 +12,7 @@ from tests.ui import (
     select_session,
     session_button,
     tab_buttons,
+    terminal_page,
     until,
 )
 
@@ -31,6 +32,8 @@ async def workspaces(pg, first, second):
     )
     await row.locator("button").first.drag_to(groups.first.locator(".workspaceOpen"))
     await expect(groups.first).to_contain_text("fixture-a")
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text("Frontend")
+    await ready(pg, first, False)
     await expect(groups.last).to_contain_text("fixture-b")
     await groups.first.locator(".workspaceToggle").click()
     await expect(row).to_be_hidden()
@@ -67,6 +70,10 @@ async def workspaces(pg, first, second):
     await pg.select_option("#moveDestination", label="Infrastructure")
     await pg.click("#workspaceSubmit")
     await expect(groups.nth(1)).to_contain_text("fixture-a")
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+        "Infrastructure"
+    )
+    await ready(pg, first, True)
     await row.locator("button").first.click()
     await ready(pg, first, False)
     await expect(tabs).to_have_count(1)
@@ -216,3 +223,85 @@ async def sessions(pg, path, first, base):
     await ready(pg, session_id, False)
     await expect(pg.locator(".terminalDraft textarea")).to_have_value("undo-draft")
     print("Rex close lease and restore with original ID and order OK")
+
+
+async def sync(browser, pg, first):
+    # A blank device must not prevent an older browser from importing its layout.
+    await pg.evaluate("""()=>{
+        sessionStorage.layout=JSON.stringify({workspaces:[
+          {tabs:[{layout:{}}]},
+          {name:"Imported",members:[],tabs:[{layout:{},name:"Saved"}]}
+        ],current:1});
+    }""")
+    await pg.reload()
+    await expect(tab_buttons(pg)).to_have_text("Saved")
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text("Imported")
+    await pg.select_option("#workspacePicker", index=0)
+    await select_session(pg, first)
+    async with terminal_page(browser) as other:
+        await ready(other, first, True)
+        await expect(other.locator("#workspacePicker option")).to_have_count(2)
+        await pg.click("#byWorkspace")
+        await create_workspace(pg, "Shared")
+        await expect(other.locator("#workspacePicker option")).to_have_count(3)
+        await ready(other, first, True)
+        await expect(other.locator("#workspacePicker option:checked")).to_have_text(
+            "Unassigned"
+        )
+        await other.select_option("#workspacePicker", label="Shared")
+        await tab_buttons(other).first.press("F2")
+        await other.locator("#tabBar input").fill("Shared tab")
+        await other.keyboard.press("Enter")
+        await expect(tab_buttons(pg)).to_have_text("Shared tab")
+        await pg.click("#splitX")
+        await expect(other.locator("article")).to_have_count(2)
+        await other.select_option("#workspacePicker", index=0)
+        await ready(other, first, True)
+        await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+            "Shared"
+        )
+
+        # Drop one write, then let another client commit before the retry.
+        await other.route("**/api/workspaces", lambda r: r.abort(), times=1)
+        await tab_buttons(other).first.press("F2")
+        await other.locator("#tabBar input").fill("Offline edit")
+        await other.keyboard.press("Enter")
+        await expect(
+            other.get_by_text("Workspaces are out of sync.", exact=False)
+        ).to_be_visible()
+        await create_workspace(pg, "Winner")
+        await expect(other.locator("#workspacePicker option")).to_have_count(4)
+        await expect(
+            other.get_by_text("Workspace conflict.", exact=False)
+        ).to_be_visible()
+        assert await other.evaluate(
+            'sessionStorage.rexLayoutConflict.includes("Offline edit")'
+        )
+        await expect(tab_buttons(other).first).not_to_have_text("Offline edit")
+        await ready(other, first, True)
+
+        # Retry a failed move without changing the other browser's selection.
+        await pg.route("**/api/workspaces", lambda r: r.abort(), times=1)
+        row = pg.locator(".workspaceSession").filter(has_text="fixture-a")
+        await row.locator("button").first.drag_to(
+            pg.locator(".workspaceOpen").filter(has_text="Imported")
+        )
+        await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+            "Imported"
+        )
+        await ready(pg, first, False)
+        await other.click("#byWorkspace")
+        await expect(other.locator("#workspaceList section").first).to_contain_text(
+            "fixture-a", timeout=8000
+        )
+        await expect(other.locator("#workspacePicker option:checked")).to_have_text(
+            "Unassigned"
+        )
+        await other.select_option("#workspacePicker", label="Imported")
+        await expect(tab_buttons(other)).to_have_count(2)
+        await tab_buttons(other).last.click()
+        await ready(other, first, True)
+        await ready(pg, first, False)
+    print(
+        "Legacy import, independent selection, read-only restore, live sync and conflict recovery OK"
+    )

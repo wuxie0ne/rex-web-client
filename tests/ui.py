@@ -95,7 +95,7 @@ async def terminal_page(browser, width=1340, lang="en"):
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(7500)
         await sign_in(pg, lang)
-        await pg.wait_for_selector("#local .paneRow")
+        await pg.wait_for_selector("#local .paneRow", state="attached")
         yield pg
     assert not errors, errors
 
@@ -116,3 +116,10 @@ async def ready(pg, sid, read_only):
            term.options.disableStdin===locked""",
         arg=[sid, read_only],
     )
+
+
+async def enable_restored(pg, sid):
+    await pg.wait_for_selector("article.inputLocked")
+    await ready(pg, sid, True)
+    await part(pg, "unlock").click()
+    await ready(pg, sid, False)

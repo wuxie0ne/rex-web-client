@@ -18,6 +18,7 @@ import native_files
 import passwords
 import session_ops
 import terminal_tools
+import workspaces
 from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
@@ -784,6 +785,7 @@ async def assets(request):
         "workspace.js",
         "tabs.js",
         "workspaces.js",
+        "layout-sync.js",
         "arrange.js",
         "i18n.js",
         "sessions.js",
@@ -881,6 +883,11 @@ def make_app(hosts, service=False, registry=None):
     app.cleanup_ctx.append(setup)
     machines = registry or Machines(config)
     app[REGISTRY] = machines
+    layouts = workspaces.Workspaces(machines.state.with_name("workspaces.json"))
+    app.router.add_get("/api/workspaces", layouts.api, allow_head=False)
+    app.router.add_post("/api/workspaces", layouts.api)
+    app.router.add_get("/api/sync/workspaces/events", layouts.events)
+    app.on_shutdown.append(layouts.shutdown)
     app[PASSWORD] = passwords.Password(machines.state.with_name("password.json"))
     app[activity.WATCHERS] = {}
     app.router.add_get("/api/{host}/events", events)

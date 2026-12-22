@@ -7,6 +7,7 @@ from playwright.async_api import expect
 from probe import cli
 from tests.ui import (
     draft,
+    enable_restored,
     pane_action,
     part,
     phone_back,
@@ -17,7 +18,7 @@ from tests.ui import (
 )
 
 
-async def open_test(browser, sid, errors):
+async def open_test(browser, sid, errors, *, restored=False):
     pg = await browser.new_page(
         viewport={"width": 390, "height": 844},
         is_mobile=True,
@@ -27,8 +28,11 @@ async def open_test(browser, sid, errors):
     pg.set_default_timeout(8000)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     await sign_in(pg, "zh-CN")
-    await session_button(pg, sid, "C").tap()
-    await ready(pg, sid, False)
+    if restored:
+        await enable_restored(pg, sid)
+    else:
+        await session_button(pg, sid, "C").tap()
+        await ready(pg, sid, False)
     return pg
 
 
@@ -79,7 +83,7 @@ async def tall_grid(browser, desktop, sid, errors):
     lines = "".join(f"log-{n:03d}\r" for n in range(120))
     await desktop.evaluate("s=>term.input(s)", lines)
     await until(desktop, "term.buffer.active.baseY+term.rows>240")
-    phone = await open_test(browser, sid, errors)
+    phone = await open_test(browser, sid, errors, restored=True)
     await phone.emulate_media(reduced_motion="reduce")
     latest = """()=>{
         const v=document.querySelector('#viewport'), b=term.buffer.active;
@@ -201,7 +205,7 @@ async def resize(browser, pg, sid, errors):
     await pane_action(pg, "适应窗口")
     await until(pg, "term.cols<70")
     old = await pg.evaluate("term.cols")
-    other = await open_test(browser, sid, errors)
+    other = await open_test(browser, sid, errors, restored=True)
     await other.set_viewport_size({"width": 1250, "height": 900})
     await pane_action(other, "适应窗口")
     await expect(other.locator("#pasteStatus")).to_contain_text("其他客户端")

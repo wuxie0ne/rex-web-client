@@ -1,5 +1,9 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  "工作区尚未同步，将自动重试":
+    "Workspaces are out of sync. Retrying automatically.",
+  "工作区有冲突，已加载服务端布局，本地副本保留在此标签页":
+    "Workspace conflict. Loaded the server layout and kept a local copy in this browser tab.",
   展开工作区: "Expand workspace",
   折叠工作区: "Collapse workspace",
   按主机: "Hosts",

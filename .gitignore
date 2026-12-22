@@ -10,6 +10,7 @@ static/editor.bundle.js
 .env.*
 !.env.example
 /machines.json
+/workspaces.json
 /password.json
 /config.local.json
 /mise.local.toml

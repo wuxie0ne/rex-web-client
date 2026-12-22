@@ -39,12 +39,18 @@ A workspace groups sessions for a project, including sessions on different hosts
 ![Rex Web with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
 
 1. In the desktop sidebar, select **Workspaces → New workspace** and enter a name. You can also keep using **Unassigned** without creating any workspaces. **Hosts** shows the original list and its host-specific ordering.
-2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
+2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. A previously closed view opens read-only. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
 3. Click a workspace name or use the picker beside the tabs to switch projects. The arrow beside a name collapses its session list. Search also matches workspace and tab names. Opening a session jumps to its workspace unless you are filling an empty split. New shells join the current workspace.
 4. In **Workspaces**, the line below a session shows its host and, for named or split tabs, its tab. Use **…** on the session to rename, close or delete it.
 5. Use **…** on a workspace to rename or delete it. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
 
-Membership and layouts are local to this browser. A new browser tab starts with the most recently saved snapshot. Existing browser tabs keep their own layouts. Top and bottom session bars show hosts. Use side navigation for the grouped list.
+All browsers signed in to the same Rex Web instance share workspace names, session membership, tabs, tab order and splits. Closing a view removes it from the shared layout and leaves the Rex session running. Each browser tab keeps its own selection, focus and collapsed groups. If another device removes the selected tab, you may see a different terminal. Check the target before typing.
+
+On upgrade, open your preferred existing browser first. The first nonempty layout saved initializes the service. Other devices load it and keep their previous layout in local storage under `rexLayoutBeforeSync`. An empty new browser does not initialize the service until you start organizing or opening terminals.
+
+Changes sync automatically. If a save fails, keep the tab open while it retries. If another device saved a conflicting layout, the service copy wins. To inspect the previous local layout before closing the tab, look for `rexLayoutConflict` in the browser developer tools under Session Storage. Reapply any missing changes in the UI.
+
+ Top and bottom session bars show hosts. Use side navigation for the grouped list.
 
 ### Arrange tabs and panes
 
@@ -75,7 +81,7 @@ Each pane has its own input lock and **…** menu for terminal details, fitting,
 - **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
 - **Close a tab** with **×** to release its views and discard its arrangement. Closing its last pane also closes the tab. Its sessions stay in their workspace.
 
-The browser remembers tabs, names, split ratios and focus per site. Older layouts open in **Unassigned**. Clearing site data removes these preferences. The browser loads other tabs on demand and can keep up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Visible splits retain their input settings.
+Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand and can keep up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Visible splits retain their input settings.
 
 ## Check progress and reply on a phone
 
@@ -93,7 +99,7 @@ When the desktop terminal is taller than the screen, the phone follows the live 
 
 The keyboard icon reveals terminal keys, arrows, Esc, Ctrl combinations, **Insert** and **Paste**.
 
-Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. The session list can also show workspaces already saved in this browser. Other devices share the running Rex sessions and keep their own layouts.
+Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. Choose **Workspaces** in the session list to browse groups created on another device. Opening a different pane in an existing split leaves the desktop selection alone.
 
 ## Terminal input and display
 
