@@ -172,6 +172,9 @@ class Tasks(SharedState):
         super().__init__(path, {"revision": 0, "tasks": {}})
         # A restart can interrupt a checkout or session.create. Leave enough
         # information for manual reconciliation. Never issue another command.
+        for run in self.snapshot.setdefault("checks", {}).values():
+            if run["state"] == "starting":
+                run["state"] = "unknown"
         for task in self.snapshot["tasks"].values():
             if task.get("launch", {}).get("state") == "starting":
                 task["launch"]["state"] = "unknown"
@@ -184,6 +187,7 @@ class Tasks(SharedState):
         }
         await self.replace(
             {
+                **self.snapshot,
                 "revision": self.snapshot["revision"] + 1,
                 "tasks": {**self.snapshot["tasks"], record["id"]: record},
             }
@@ -253,3 +257,4 @@ def register(app, path):
     app.router.add_get("/api/sync/tasks/events", store.events)
     app.router.add_get("/api/{host}/files/task-repo", repo_info, allow_head=False)
     app.on_shutdown.append(store.shutdown)
+    return store

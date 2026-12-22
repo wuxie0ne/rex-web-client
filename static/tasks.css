@@ -14,8 +14,8 @@
 .taskTerminalHead,
 .taskSignal,
 .taskOrigin,
-#taskForm header,
-#taskForm footer {
+:is(#taskForm, #checkForm) header,
+:is(#taskForm, #checkForm) footer {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -242,16 +242,20 @@
   background: var(--task-color, var(--sub));
   border-radius: 50%;
 }
+#taskBoard [data-state="unconfirmed"],
 #taskBoard [data-state="blocked"] {
   --task-color: var(--amber);
 }
+#taskBoard [data-state="failed"],
 #taskBoard [data-state="error"] {
   --task-color: var(--danger);
 }
+#taskBoard [data-state="checking"],
 #taskBoard [data-state="review"],
 #taskBoard [data-state="working"] {
   --task-color: var(--accent);
 }
+#taskBoard [data-state="passed"],
 #taskBoard [data-state="done"] {
   --task-color: var(--green);
 }
@@ -351,6 +355,18 @@
 #taskInspect {
   box-shadow: inset 0 0 0 1px var(--rule);
 }
+.taskOutput {
+  margin-top: 8px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.taskOutput .checkActions {
+  padding-inline: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.taskOutput .taskExport {
+  margin-left: auto;
+}
 .taskPreview {
   overflow: auto;
   font:
@@ -360,7 +376,7 @@
   padding: 12px;
   color: var(--fg);
   background: var(--bg);
-  margin-bottom: 0;
+  margin: 0;
   border-radius: 8px;
 }
 .taskUpdated {
@@ -368,7 +384,7 @@
   color: var(--sub);
   margin-top: 20px;
 }
-#taskDialog {
+:is(#taskDialog, #checkDialog) {
   color: var(--fg);
   background: var(--card);
   border: 1px solid var(--rule);
@@ -378,29 +394,29 @@
   border-radius: 16px;
   box-shadow: 0 16px 64px #10142533;
 }
-#taskDialog::backdrop {
+:is(#taskDialog, #checkDialog)::backdrop {
   background: #15192466;
 }
-#taskForm {
+:is(#taskForm, #checkForm) {
   display: flex;
   flex-direction: column;
   max-height: calc(100dvh - 34px);
 }
-#taskForm header,
-#taskForm footer {
+:is(#taskForm, #checkForm) header,
+:is(#taskForm, #checkForm) footer {
   padding: 14px 22px;
   flex: none;
 }
-#taskForm header {
+:is(#taskForm, #checkForm) header {
   border-bottom: 1px solid var(--rule);
 }
-#taskForm footer {
+:is(#taskForm, #checkForm) footer {
   border-top: 1px solid var(--rule);
 }
-#taskForm button {
+:is(#taskForm, #checkForm) button {
   margin-left: auto;
 }
-#taskForm fieldset,
+:is(#taskForm, #checkForm) fieldset,
 #taskLinkFields,
 #taskLaunchFields {
   display: grid;
@@ -410,16 +426,16 @@
   border: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-#taskForm fieldset {
+:is(#taskForm, #checkForm) fieldset {
   padding: 20px 22px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
-#taskForm label {
+:is(#taskForm, #checkForm) label {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-#taskForm :is(input:not([type="checkbox"]), select, textarea) {
+:is(#taskForm, #checkForm) :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
 }
 #taskGoal {
@@ -427,17 +443,17 @@
   min-height: 76px;
   max-height: 32dvh;
 }
-#taskForm small {
+:is(#taskForm, #checkForm) small {
   color: var(--sub);
   font-size: 12px;
   margin-top: -7px;
 }
-#taskForm summary {
+:is(#taskForm, #checkForm) summary {
   font-size: 13px;
   color: var(--accent);
   cursor: pointer;
 }
-#taskForm #isolateLabel,
+:is(#taskForm, #checkForm) #isolateLabel,
 #taskOthers label {
   display: flex;
   align-items: center;
@@ -452,7 +468,7 @@
 #taskOthers label {
   padding: 5px 0;
 }
-#taskForm input[type="checkbox"] {
+:is(#taskForm, #checkForm) input[type="checkbox"] {
   accent-color: var(--accent);
   width: 16px;
   height: 16px;
@@ -475,7 +491,8 @@
   border-radius: 8px;
   padding: 10px;
 }
-#taskError {
+#taskError,
+#checkError {
   font-size: 12px;
   color: var(--amber);
 }
@@ -562,6 +579,21 @@
     margin-top: 14px;
   }
 }
+@container board (max-width: 490px) {
+  #taskFilters {
+    justify-content: space-between;
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  #taskFilters button {
+    font-size: 12px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #taskFilters button:not([aria-pressed="true"]) b {
+    display: none;
+  }
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   #taskBoard {
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
@@ -575,28 +607,28 @@
   }
   .taskHeader button,
   #taskNew,
-  #taskForm button,
+  :is(#taskForm, #checkForm) button,
   .taskTools button,
-  #taskForm select,
-  #taskForm input:not([type="checkbox"]),
+  :is(#taskForm, #checkForm) select,
+  :is(#taskForm, #checkForm) input:not([type="checkbox"]),
   #taskOthers label,
   #isolateLabel,
-  #taskForm summary,
+  :is(#taskForm, #checkForm) summary,
   .taskTools select {
     min-height: 44px;
   }
-  #taskForm summary {
+  :is(#taskForm, #checkForm) summary {
     line-height: 44px;
   }
-  #taskForm fieldset {
+  :is(#taskForm, #checkForm) fieldset {
     padding: 14px;
     gap: 12px;
   }
-  #taskForm header,
-  #taskForm footer {
+  :is(#taskForm, #checkForm) header,
+  :is(#taskForm, #checkForm) footer {
     padding: 8px 14px;
   }
-  #taskForm :is(select, input, textarea) {
+  :is(#taskForm, #checkForm) :is(select, input, textarea) {
     font-size: 16px;
   }
   #taskContext {
@@ -612,6 +644,7 @@
   #contextTask {
     margin-right: auto;
   }
+  #contextCheck,
   #contextGoal,
   #contextReview {
     font-size: 0 !important;
@@ -628,8 +661,16 @@
   color: var(--text);
   border-bottom: 1px solid var(--rule);
 }
-#reviewContext bdi { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-#reviewContext small, #reviewQueue small { color: var(--sub); font-size: 11px; }
+#reviewContext bdi {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#reviewContext small,
+#reviewQueue small {
+  color: var(--sub);
+  font-size: 11px;
+}
 #changesList button.revised::after {
   content: "";
   margin-left: auto;
@@ -647,17 +688,174 @@
   color: var(--accent);
   font-size: 12px;
 }
-#sinceViewed[aria-pressed=true] { color: var(--card); background: var(--accent); }
-#reviewQueue { flex: none; max-height: 26%; overflow: auto; border-top: 1px solid var(--rule); }
-#reviewQueue small { display: block; margin: 7px 12px; overflow-wrap: anywhere; }
-#reviewCount { justify-content: start; white-space: normal; text-align: left; }
-#reviewCount[aria-expanded=true] { background: var(--tint); }
-#inspectorBody { container: inspector / inline-size; }
+#sinceViewed[aria-pressed="true"] {
+  color: var(--card);
+  background: var(--accent);
+}
+#reviewQueue {
+  flex: none;
+  max-height: 26%;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+}
+#reviewQueue small {
+  display: block;
+  margin: 7px 12px;
+  overflow-wrap: anywhere;
+}
+#reviewCount {
+  justify-content: start;
+  white-space: normal;
+  text-align: left;
+}
+#reviewCount[aria-expanded="true"] {
+  background: var(--tint);
+}
+#inspectorBody {
+  container: inspector / inline-size;
+}
 @container inspector (max-width: 490px) {
-  .changesHead { flex-wrap: wrap; padding: 6px 9px; gap: 4px; }
-  #changesBranch { flex-basis: 100%; }
-  #changesScope { flex-wrap: wrap; flex: 1; }
-  .diffHead button { font-size: 0; gap: 0; padding-inline: 6px; }
-  #reviewBar { gap: 4px; flex-wrap: wrap; }
-  #reviewBar button { padding-inline: 6px; }
+  .changesHead {
+    flex-wrap: wrap;
+    padding: 6px 9px;
+    gap: 4px;
+  }
+  #changesBranch {
+    flex-basis: 100%;
+  }
+  #changesScope {
+    flex-wrap: wrap;
+    flex: 1;
+  }
+  .diffHead button {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 6px;
+  }
+  #reviewBar {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  #reviewBar button {
+    padding-inline: 6px;
+  }
+}
+
+#contextCheck[data-state="failed"] {
+  color: var(--danger);
+}
+#contextCheck[data-state="running"] {
+  color: var(--accent);
+}
+#checkTask {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#checkCommand {
+  font-family: "JetBrains Mono", monospace;
+  resize: vertical;
+  min-height: 65px;
+  max-height: 30dvh;
+}
+#checkTargets {
+  display: grid;
+  gap: 8px;
+}
+#checkTargets > div {
+  background: var(--bg);
+  border-radius: 10px;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  min-width: 0;
+}
+#checkTargets label,
+#checkForm #checkRememberLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+#checkTargets input:disabled {
+  opacity: 0.6;
+}
+#checkError {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: 20dvh;
+  overflow-y: auto;
+}
+.taskChecks {
+  padding: 6px 0 0;
+  margin-block: 10px;
+  border-top: 1px solid var(--rule);
+}
+.checkBar,
+.checkActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.checkBar {
+  justify-content: space-between;
+}
+.checkBar h3 {
+  font-size: 14px;
+  font-weight: 620;
+}
+.newCheck {
+  color: var(--accent);
+}
+.checkResult {
+  --task-color: var(--sub);
+  padding: 12px 0 6px;
+  font-size: 13px;
+}
+.checkResult + .checkResult {
+  border-top: 1px solid var(--rule);
+}
+.checkResult bdi {
+  font-weight: 600;
+}
+.checkResult strong {
+  font-size: 12px;
+  color: var(--task-color);
+  font-weight: 600;
+}
+.checkResult p,
+.checkResult small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+  margin-block: 4px;
+}
+.checkActions {
+  gap: 0 4px;
+}
+.checkActions button {
+  padding-inline: 6px;
+  font-size: 12px;
+  min-height: 32px;
+}
+.checkActions button svg {
+  width: 14px;
+}
+.taskChecks summary {
+  color: var(--sub);
+  cursor: pointer;
+  font-size: 12px;
+  padding-block: 6px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  #checkForm #checkRememberLabel,
+  #checkTargets label,
+  .checkActions button,
+  .newCheck,
+  .taskChecks summary {
+    min-height: 44px;
+  }
+  .taskChecks summary {
+    line-height: 32px;
+  }
 }

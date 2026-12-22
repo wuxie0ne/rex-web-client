@@ -173,6 +173,14 @@ async def main():
                         registry.state = root / case / "machines.json"
                         async with workspace(registry):
                             await mobile_e2e.test(browser, sockets, [case])
+                if "verification" in cases:
+                    from tests import verification_e2e
+
+                    registry.state = root / "verification" / "machines.json"
+                    async with workspace(registry):
+                        await verification_e2e.test(
+                            browser, sockets, registry.state.parent
+                        )
             finally:
                 await browser.close()
 

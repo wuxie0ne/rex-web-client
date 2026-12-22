@@ -109,6 +109,7 @@ window.taskForm = (() => {
     for (const t of [...entry.targets, ...allActivity()]) {
       const owner = taskStore.find(t);
       if (owner && owner.id !== entry.id) continue;
+      if (!owner && taskStore.checkFor(t)) continue;
       const key = paneKey(t);
       if (choices.has(key)) continue;
       const { host, session_id, block_id } = t;

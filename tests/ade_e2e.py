@@ -74,6 +74,7 @@ read end"""
         phone.on("pageerror", errors.append)
         phone.set_default_timeout(8000)
         await sign_in(phone, "zh-CN")
+        await expect(phone.locator("#inboxOpen b")).to_have_text("1")
         if not await phone.locator("#inboxOpen").is_visible():
             await phone.locator("article.focused .phoneBack").tap()
         await phone.tap("#inboxOpen")

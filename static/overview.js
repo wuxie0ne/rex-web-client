@@ -107,6 +107,15 @@
         : state === "working" && Number.isInteger(progress)
           ? progress + "%"
           : tr(labels[state]);
+      const check = window.ade?.checkFor(item);
+      if (check) {
+        btn.querySelector("b").textContent = check.name;
+        btn.querySelector("small").textContent = label;
+        activity.className = "activity " + ({passed:"done",failed:"error",running:"working"}[check.state] || "unknown");
+        activity.hidden = false;
+        activity.textContent = window.ade.checkStatus(check);
+        btn.title = [check.name,check.cwd,label,activity.textContent].join(" · ");
+      }
       activity.title = [
         item?.status,
         ...records.map((r) => r.title || r.msg || r.app),

@@ -1,3 +1,13 @@
+function downloadCapture(data, target, format) {
+  const link = document.createElement("a");
+  link.download =
+    (target.label || "terminal").replace(/[\\/:\x00-\x1f*?"<>|]/g, "_") +
+    "." +
+    (format === "text" ? "txt" : format);
+  link.href = URL.createObjectURL(data);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
 (() => {
   const dialog = $("#terminalDetails"),
     facts = $("#terminalFacts"),
@@ -73,14 +83,7 @@
         const value = await data.text();
         if (current()) await copy(pane, value);
       } else {
-        const link = document.createElement("a");
-        link.download =
-          (target.label || "terminal").replace(/[\\/:\x00-\x1f*?"<>|]/g, "_") +
-          "." +
-          (mode === "text" ? "txt" : mode);
-        link.href = URL.createObjectURL(data);
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        downloadCapture(data, target, format);
         report(pane, tr("已交给浏览器"), "check");
       }
     } catch (e) {

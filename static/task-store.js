@@ -2,12 +2,16 @@
 // response, including both steps of a launch. Never regress a newer record.
 const taskStore = (() => {
   const tasks = new Map(),
-    owners = new Map();
+    owners = new Map(),
+    checks = new Map(),
+    byPane = new Map();
   let revision = -1,
     socket,
     retry,
     pending,
-    lifetime;
+    lifetime,
+    loading,
+    reread;
   const warning = $("#taskWarning");
 
   function publish() {
@@ -20,10 +24,27 @@ const taskStore = (() => {
     window.updateQuick?.();
   }
 
-  async function load() {
+  // A fan-out launch can produce several revisions in one round trip. Keep
+  // one read in flight and fetch again if a notification arrived during it.
+  function load() {
     const current = lifetime;
     if (!current) return;
     clearTimeout(pending);
+    if (loading) {
+      reread = true;
+      return loading;
+    }
+    loading = (async () => {
+      do {
+        reread = false;
+        await read(current);
+      } while (current === lifetime && reread);
+      if (current === lifetime) loading = null;
+    })();
+    return loading;
+  }
+
+  async function read(current) {
     try {
       const response = await fetch("/api/tasks", {
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(10000)]),
@@ -33,12 +54,31 @@ const taskStore = (() => {
       if (!response.ok) throw Error();
       const snapshot = await response.json();
       if (current.signal.aborted || snapshot.revision < revision) return;
+      warning.hidden = socket?.readyState === WebSocket.OPEN;
+      if (snapshot.revision === revision) return;
       revision = snapshot.revision;
       for (const record of Object.values(snapshot.tasks)) {
         if ((tasks.get(record.id)?.version || 0) < record.version)
           tasks.set(record.id, record);
       }
-      warning.hidden = socket?.readyState === WebSocket.OPEN;
+      const changed = new Set();
+      const previous = new Map(byPane);
+      checks.clear();
+      byPane.clear();
+      for (const run of Object.values(snapshot.checks || {}).sort(
+        (a, b) => b.order - a.order,
+      )) {
+        if (!checks.has(run.task_id)) checks.set(run.task_id, []);
+        checks.get(run.task_id).push(run);
+        if (!run.target || run.closed) continue;
+        const key = paneKey(run.target);
+        byPane.set(key, run);
+        if (previous.get(key)?.state !== run.state)
+          changed.add(run.target.host);
+        previous.delete(key);
+      }
+      for (const run of previous.values()) changed.add(run.target.host);
+      for (const host of changed) window.paintActivity?.(host);
       publish();
     } catch {
       if (!current.signal.aborted) {
@@ -49,25 +89,16 @@ const taskStore = (() => {
     }
   }
 
-  async function save(task, launch) {
-    const { id, version, title, goal, stage, archived, targets } = task;
+  async function post(url, body, fallback) {
     const current = lifetime;
+    if (!current) return;
     let record;
     try {
-      const response = await fetch("/api/tasks", {
+      const response = await fetch(url, {
         method: "POST",
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(95000)]),
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id,
-          version,
-          title,
-          goal,
-          stage,
-          archived,
-          targets,
-          launch,
-        }),
+        body: JSON.stringify(body),
       });
       if (current.signal.aborted) return;
       if (response.status === 401) return login();
@@ -84,9 +115,30 @@ const taskStore = (() => {
       if (current.signal.aborted) return;
       if (error instanceof RangeError) throw error;
       load();
-      throw Error(tr("保存结果未确认，请先检查任务与会话列表"));
+      throw Error(tr(fallback));
     }
     if (current.signal.aborted) return;
+    return record;
+  }
+
+  async function check(id, body) {
+    const run = await post(
+      "/api/tasks/" + id + "/checks",
+      body,
+      "验证结果未确认，请先检查运行记录和会话列表",
+    );
+    if (run) await load();
+    return run;
+  }
+
+  async function save(task, launch) {
+    const { id, version, title, goal, stage, archived, targets } = task;
+    const record = await post(
+      "/api/tasks",
+      { id, version, title, goal, stage, archived, targets, launch },
+      "保存结果未确认，请先检查任务与会话列表",
+    );
+    if (!record) return;
     if ((tasks.get(id)?.version || 0) < record.version) {
       tasks.set(id, record);
       publish();
@@ -121,7 +173,7 @@ const taskStore = (() => {
 
   function stop() {
     lifetime?.abort();
-    lifetime = null;
+    lifetime = loading = null;
     retry?.();
     clearTimeout(pending);
     socket?.close();
@@ -129,12 +181,17 @@ const taskStore = (() => {
     revision = -1;
     tasks.clear();
     owners.clear();
+    checks.clear();
+    byPane.clear();
   }
 
   return {
     watch,
     stop,
     save,
+    check,
+    checkFor: (target) => target && byPane.get(paneKey(target)),
+    checks: (id) => checks.get(id) || [],
     load,
     all: () => [...tasks.values()],
     get: (id) => tasks.get(id),

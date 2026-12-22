@@ -15,6 +15,16 @@ Open **Tasks** in the sidebar or use the command palette. A task has a goal and 
 
 Tasks and goals are stored on this Rex Web instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
 
+### Verify a task on one or more hosts
+
+1. Link the task to a terminal on each host with **Edit → Link more terminals**. Choose **Run check** in the task or **Checks** above a linked terminal. Enter a short name and the command you want to run. For example, use `mise run test` if the project defines that task and mise is on the server's PATH.
+2. Select the destinations and inspect each absolute directory. The initial path comes from the linked terminal's current process. You can change it without moving that terminal. Each checked row runs once with the target account's permissions, in a separate non-login `/bin/sh`. This can modify files in the selected checkout. No files or environment variables are copied between hosts.
+3. Choose **Run check**. Rex Web creates a separate terminal per destination and records the exit code on completion. Zero means the command passed. A program that prints success and exits nonzero still fails. An invalid working directory prevents the command from running. Closing the dialog or browser leaves the checks running. Reopen the task to pick up results after a disconnect.
+4. **View output** shows the last 60 lines of a snapshot. Refresh it or download the available history. **Open terminal** follows a running check. **Stop check** terminates its terminal and discards that output. After completion, **Close output** removes the retained terminal while preserving the result. These actions ask for confirmation and leave sibling blocks alone.
+5. The latest run for each name, host and directory appears first. Expand **History** for earlier runs. Failed and uncertain checks enter the inbox. Choose **Mark as read** to acknowledge one, or fix the issue and open **Run again…** for that destination. For an unconfirmed launch, inspect the named session before retrying. A new request can execute the command again.
+
+Keep secrets out of commands and output. Commands may be visible to other processes. By default Rex Web stores the name, directory, destination, times and result. To reuse a command across devices, explicitly save it on submission. **Rerun…** opens an editable form. **Forget command** removes that run's saved command from the shared record. Rex keeps its own output until you close the terminal. Results describe past runs, with no guarantee that files have remained unchanged.
+
 ### Review a task
 
 Select **Review changes** on a local terminal. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.

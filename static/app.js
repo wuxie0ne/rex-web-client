@@ -316,7 +316,9 @@ async function list(host, rows) {
         menu.className = "more";
         icon(menu, "more");
 
-        btn.onclick = () => chooseSession(target);
+        btn.onclick = () => {
+          if (!window.ade?.openResult(target)) chooseSession(target);
+        };
         sessionMenu(row, menu, host, s, target);
       }
     }

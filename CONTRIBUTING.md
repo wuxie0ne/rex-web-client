@@ -14,6 +14,7 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
 | `git_review.py`, `static/changes.js` | Local Git status, task comparisons, per-terminal review comments and file checkpoints |
 | `tasks.py`, `shared_state.py`, `static/task-store.js` | Task records, isolated launches and shared document notifications |
+| `task_checks.py`, `static/task-checks.js` | Explicit commands, retained Rex blocks and multi-host verification |
 | `static/tasks.js`, `task-form.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
 | `workspaces.py`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |
 | `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |

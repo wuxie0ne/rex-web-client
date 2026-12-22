@@ -12,6 +12,9 @@ window.ade = (() => {
   const labels = {
     blocked: "需要关注",
     error: "出现错误",
+    failed: "验证失败",
+    unconfirmed: "验证需核对",
+    checking: "验证中",
     review: "待审阅",
     working: "运行中",
     active: "已关联",
@@ -47,6 +50,12 @@ window.ade = (() => {
     $("#taskContext span").textContent = tr(stages[task.stage]);
     $("#contextGoal").hidden =
       !task.goal || !samePane(task.targets[0], current);
+    const checks = taskChecks.summary(task);
+    $("#contextCheck").dataset.state = checks.alert
+      ? "failed"
+      : checks.running
+        ? "running"
+        : "";
     $("#contextReview").hidden = !machine(current.host)?.files;
   }
 
@@ -71,6 +80,10 @@ window.ade = (() => {
       return active.notice(tr("请先开启当前终端输入后再引用"), "lock", 3000);
     active.draft.append(task.goal);
   };
+  $("#contextCheck").onclick = () => {
+    const task = find(current);
+    if (task) taskChecks.open(task, current);
+  };
   $("#contextReview").onclick = () => review(current);
 
   function classify(task, targets) {
@@ -84,9 +97,13 @@ window.ade = (() => {
       );
     const first =
       urgent[0] || items.find((item) => item?.state === "working") || items[0];
+    const runs = taskChecks.summary(task);
     let state;
     if (task?.archived) state = "archive";
     else if (urgent.length) state = first.state;
+    else if (runs.alert)
+      state = runs.alert.state === "failed" ? "failed" : "unconfirmed";
+    else if (runs.running) state = "checking";
     else if (task.stage === "done") state = "done";
     else if (task.stage === "review" || items[0]?.state === "done")
       state = "review";
@@ -105,11 +122,18 @@ window.ade = (() => {
     ]
       .filter(Boolean)
       .join(" · ");
-    const attention = ["blocked", "error", "review"].includes(state);
+    const attention = [
+      "blocked",
+      "error",
+      "failed",
+      "unconfirmed",
+      "review",
+    ].includes(state);
     const incident = JSON.stringify([
       id,
       task?.version,
       state,
+      runs.alert?.id,
       urgent.map((i) => [paneKey(i), i.waitSince]),
     ]);
     const muted = attention && snoozed.get(incident) > Date.now();
@@ -120,6 +144,7 @@ window.ade = (() => {
       targets,
       caption,
       first,
+      runs,
       state,
       incident,
       muted,
@@ -162,20 +187,28 @@ window.ade = (() => {
     preview = null;
   }
 
-  async function capture(target, parent) {
-    if (preview?.node.parentElement === parent) {
+  async function capture(target, parent, refresh = false) {
+    if (!refresh && preview?.node.parentElement === parent) {
       preview.node.remove();
       cancelPreview();
       return;
     }
     preview?.node.remove();
     cancelPreview();
-    const node = element("pre", tr("加载中…"), parent);
-    node.className = "taskPreview";
-    node.tabIndex = 0;
+    const node = element("div", "", parent);
+    node.className = "taskOutput";
+    const tools = element("div", "", node);
+    tools.className = "checkActions";
+    const output = element("pre", tr("加载中…"), node);
+    output.className = "taskPreview";
+    output.tabIndex = 0;
     const controller = new AbortController(),
       { signal } = controller;
     preview = { key: paneKey(target), node, controller };
+    action(tools, "刷新", "refresh", () =>
+      capture(target, node.parentElement, true),
+    );
+    action(tools, "关闭", "x", () => capture(target, node.parentElement));
     try {
       const response = await fetch(
         terminalURL(target, "terminal/capture", { format: "text" }),
@@ -183,13 +216,22 @@ window.ade = (() => {
       );
       if (response.status === 401) return login();
       if (!response.ok) throw Error();
-      const text = await response.text();
+      const data = await response.blob();
+      const text = (await data.text()).trimEnd();
       if (signal.aborted) return;
-      node.textContent =
-        text.trimEnd().split("\n").slice(-60).join("\n") || tr("无输出");
-      node.scrollTop = node.scrollHeight;
+      const lines = text.split("\n");
+      output.textContent = lines.slice(-60).join("\n") || tr("无输出");
+      output.scrollTop = output.scrollHeight;
+      if (lines.length > 60) element("small", tr("最近 60 行"), tools);
+      action(
+        tools,
+        "下载输出",
+        "download",
+        () => downloadCapture(data, target, "text"),
+        "taskExport",
+      );
     } catch {
-      if (!signal.aborted) node.textContent = tr("读取失败，请重试");
+      if (!signal.aborted) output.textContent = tr("读取失败，请重试");
     }
   }
 
@@ -269,7 +311,7 @@ window.ade = (() => {
     }
   }
 
-  function renderDetail(row) {
+  function renderDetail(row, expanded) {
     const { task, title, targets, state } = row;
     const top = element("div", "", detail);
     top.className = "taskTools";
@@ -363,6 +405,13 @@ window.ade = (() => {
         "taskLink",
       );
     }
+    if (task)
+      taskChecks.render(task, row.runs, detail, {
+        action,
+        capture,
+        preview,
+        expanded,
+      });
     targets.forEach((target, index) =>
       terminal(target, index, detail, task?.archived),
     );
@@ -413,7 +462,10 @@ window.ade = (() => {
       ? tr("已暂缓")
       : row.state === "archive"
         ? ""
-        : record?.msg || record?.title || row.task?.goal;
+        : row.runs.alert?.name ||
+          record?.msg ||
+          record?.title ||
+          row.task?.goal;
     if (hint) element("small", hint, status);
     btn.onclick = () => {
       selected = row.id;
@@ -471,6 +523,11 @@ window.ade = (() => {
         row.caption,
         row.task?.goal,
         row.task?.launch?.cwd,
+        ...row.runs.latest.flatMap((r) => [
+          r.name,
+          r.cwd,
+          displayHost(r.source.host),
+        ]),
         ...row.targets.flatMap((t) => [
           t.label,
           workInfo(t)?.cwd,
@@ -496,10 +553,15 @@ window.ade = (() => {
     }
     const focus = document.activeElement;
     const focused = list.contains(focus) ? focus.dataset.id : null;
-    const actions = "button, select";
-    const index = detail.contains(focus)
-      ? [...detail.querySelectorAll(actions)].indexOf(focus)
-      : -1;
+    const identity = (el) =>
+      JSON.stringify([
+        el.closest("[data-run]")?.dataset.run,
+        el.closest("[data-block]")?.dataset.block,
+        el.tagName,
+        el.className,
+        el.getAttribute("aria-label"),
+      ]);
+    const restore = detail.contains(focus) && identity(focus);
     const previous = list.scrollTop;
     const key =
       row &&
@@ -508,6 +570,14 @@ window.ade = (() => {
         row.task?.version,
         row.incident,
         row.muted,
+        row.runs.all.map((r) => [
+          r.id,
+          r.state,
+          r.closed,
+          r.acknowledged,
+          !!r.command,
+          !!(r.target && workInfo(r.target)),
+        ]),
         row.targets.map((t) => [displayHost(t.host), workInfo(t)]),
       ]);
     if (signature !== key || force) {
@@ -518,11 +588,17 @@ window.ade = (() => {
       }
       signature = key;
       const position = detail.scrollTop;
+      const expanded =
+        old === selected && !!detail.querySelector(".taskChecks details[open]");
       detail.replaceChildren();
-      if (row) renderDetail(row);
+      if (row) renderDetail(row, expanded);
       detail.scrollTop = position;
-      if (index >= 0 && old === selected)
-        detail.querySelectorAll(actions)[index]?.focus({ preventScroll: true });
+      if (restore && old === selected) {
+        const next = [
+          ...detail.querySelectorAll("button,select,summary,pre"),
+        ].find((el) => identity(el) === restore);
+        (next || detail).focus({ preventScroll: true });
+      }
     }
     detail.hidden = !row;
     const frag = document.createDocumentFragment();
@@ -560,6 +636,29 @@ window.ade = (() => {
   function show(task) {
     const row = classify(task, task.targets);
     open(["done", "archive"].includes(row.state) ? row.state : "all", task.id);
+  }
+
+  function openResult(target) {
+    const run = taskStore.checkFor(target);
+    const task = run && taskStore.get(run.task_id);
+    if (!task) return false;
+    if (run.state === "running") {
+      visitPane(target);
+      return true;
+    }
+    show(task);
+    const box = detail.querySelector('[data-run="' + run.id + '"]');
+    if (box) {
+      const history = box.closest("details");
+      if (history) history.open = true;
+      box.scrollIntoView({ block: "nearest" });
+      const peek = box.querySelector(".checkPeek");
+      if (peek) {
+        peek.focus();
+        capture(target, box);
+      }
+    }
+    return true;
   }
 
   function leave() {
@@ -640,5 +739,18 @@ window.ade = (() => {
   $("#taskNew").onclick = $("#taskAdd").onclick = () => window.taskForm.open();
   $("#taskClose").onclick = back;
   window.addEventListener("rex-language", () => refresh(true));
-  return { watch, stop, refresh, context, leave, show, open, forPane, find };
+  return {
+    watch,
+    stop,
+    refresh,
+    context,
+    leave,
+    show,
+    open,
+    forPane,
+    find,
+    openResult,
+    checkFor: taskStore.checkFor,
+    checkStatus: taskChecks.status,
+  };
 })();

@@ -5,6 +5,7 @@ import logging
 import secrets
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ import local_login
 import native_files
 import passwords
 import session_ops
+import task_checks
 import tasks
 import terminal_tools
 import workspaces
@@ -384,6 +386,8 @@ async def work_context(r, ref, *, abbreviate=True, records=None):
         if tool in HARNESSES:
             program = tool
     result = {"cwd": cwd, "program": program}
+    if (code := task_checks.exit_code(process)) is not None:
+        result["exit_code"] = code
     if records is not None and foreground and program.lower() in HARNESSES:
         result["harness_title"] = await harness_title(
             r, ref, foreground, program.lower(), records
@@ -474,8 +478,17 @@ async def snapshot(r, version, previous=None, dirty=None, scope="all"):
     }
 
 
+async def host_snapshot(checks, h, r, version, previous=None, dirty=None, scope="all"):
+    tracked = checks.tracked(h)
+    data = await snapshot(r, version, previous, dirty, scope)
+    await checks.observe(tracked, data["blocks"], full=dirty is None)
+    return data
+
+
 async def events(request):
-    return await activity.subscribe(request, host(request), snapshot, REX_ERRORS)
+    h = host(request)
+    read = partial(host_snapshot, request.app[task_checks.CHECKS], h)
+    return await activity.subscribe(request, h, read, REX_ERRORS)
 
 
 async def overview(request):
@@ -484,7 +497,9 @@ async def overview(request):
     try:
         async with asyncio.timeout(15), Rex(await request.app[REGISTRY].path(h)) as r:
             version = await r.call("server.version")
-            data = await snapshot(r, version, scope="session")
+            data = await host_snapshot(
+                request.app[task_checks.CHECKS], h, r, version, scope="session"
+            )
             del data["tree"]
             return web.json_response({"label": label, **data})
     except RevisionError:
@@ -874,6 +889,7 @@ async def assets(request):
         "transfers.js",
         "editor.bundle.js",
         "task-store.js",
+        "task-checks.js",
         "tasks.js",
         "task-form.js",
         "tasks.css",
@@ -970,7 +986,9 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_post("/api/workspaces", layouts.api)
     app.router.add_get("/api/sync/workspaces/events", layouts.events)
     app.on_shutdown.append(layouts.shutdown)
-    tasks.register(app, machines.state.with_name("tasks.json"))
+    task_checks.register(
+        app, tasks.register(app, machines.state.with_name("tasks.json"))
+    )
     app[PASSWORD] = passwords.Password(machines.state.with_name("password.json"))
     app[activity.WATCHERS] = {}
     app.router.add_get("/api/{host}/events", events)
