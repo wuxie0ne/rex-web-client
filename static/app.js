@@ -1,8 +1,11 @@
 const wasm = WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
 const form = $("#login");
-let suspended;
+let suspended, resumeWithBrowser;
 function login(keepDrafts = true) {
   if (!form.hidden) return;
+  window.idleLock?.stop();
+  resumeWithBrowser = keepDrafts && !window.rexSigningOut;
+  $("#idleMessage").hidden = true;
   if (!$("main").hidden && !window.rexSigningOut)
     suspended = [...panels].map((p) => [p, p.target]);
   form.querySelector("input").value = "";
@@ -16,6 +19,9 @@ function login(keepDrafts = true) {
   clearParked();
   window.stopActivity?.();
   window.clearUndo?.();
+  $("#contextActions").hidden = true;
+  for (const popup of document.querySelectorAll(":popover-open"))
+    popup.hidePopover();
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   for (const p of panels) p.reset();
@@ -50,7 +56,10 @@ logout.onclick = async () => {
 window.addEventListener("storage", (e) => {
   if (e.key !== "rexLogout") return;
   if (form.hidden) login(false);
-  else forgetTerminalDrafts(() => true);
+  else {
+    resumeWithBrowser = false;
+    forgetTerminalDrafts(() => true);
+  }
 });
 form.onsubmit = async (e) => {
   e.preventDefault();
@@ -58,8 +67,10 @@ form.onsubmit = async (e) => {
     message = form.querySelector("p");
   if (submit.disabled) return;
   submit.disabled = true;
+  let res;
   try {
-    const res = await fetch("/api/login", {
+    res = await fetch("/api/login", {
+      headers: { "X-Rex-Lock-Minutes": window.idleLock?.minutes() ?? 60 },
       method: "POST",
       body: form.querySelector("input").value,
     });
@@ -77,10 +88,43 @@ form.onsubmit = async (e) => {
   } finally {
     submit.disabled = false;
   }
+  const tag = res.headers.get("X-Rex-Login");
+  if (tag) localStorage.rexSignedIn = tag;
   if (!suspended) return location.reload();
+  await resumeLogin(res);
+};
+
+// A sibling tab can reauthenticate this browser. Verify the new cookie
+// with the service before revealing suspended terminals or drafts.
+window.addEventListener("storage", async (e) => {
+  if (
+    e.key !== "rexSignedIn" ||
+    form.hidden ||
+    !suspended ||
+    !resumeWithBrowser
+  )
+    return;
+  try {
+    const res = await fetch("/api/auth");
+    if (
+      res.ok &&
+      res.headers.get("X-Rex-Login") === e.newValue &&
+      !form.hidden &&
+      resumeWithBrowser &&
+      suspended
+    )
+      await resumeLogin(res);
+  } catch {
+    // Leave the local sign-in form available if the service is unreachable.
+  }
+});
+
+async function resumeLogin(res) {
   const previous = suspended;
   suspended = null;
   form.hidden = true;
+  window.idleLock?.start(res);
+  if (!form.hidden) return;
   form.querySelector("input").value = "";
   $("main").hidden = false;
   try {
@@ -97,7 +141,7 @@ form.onsubmit = async (e) => {
   saveLayout();
   window.syncFiles?.();
   await window.revalidateDrafts?.();
-};
+}
 const passwordSettings = $("#passwordSettings"),
   passwordForm = $("#passwordForm"),
   passwordSubmit = passwordForm.querySelector("button"),
@@ -961,6 +1005,19 @@ function makePane(root) {
       failed = false,
       ended = false,
       chain = Promise.resolve();
+    let idleExpired = false;
+    panel.lockInput = () => {
+      if (id !== generation || ended || failed) return;
+      idleExpired = true;
+      enableInput = false;
+      if (!ready) return;
+      epoch++;
+      $("#access").click();
+      term.options.disableStdin = true;
+      inputGuard(true);
+      draft.enable(false);
+      $("#keys").hidden = true;
+    };
     panel.busy = () => panel.transfer.busy || pasting || !$("#rename").hidden;
     function send(msg) {
       if (id === generation && ready && ws.readyState === 1) {
@@ -1252,6 +1309,7 @@ function makePane(root) {
         showAccess(false);
         access.onclick = () => {
           if (id !== generation || ws.readyState !== 1) return;
+          if (!ready) idleExpired = false;
           access.disabled = true;
           ws.send(
             JSON.stringify({
@@ -1290,6 +1348,12 @@ function makePane(root) {
       } else if (m.type === "access") {
         epoch++;
         ready = m.writable;
+        // An input request can have been in flight at the idle deadline.
+        if (ready && idleExpired) {
+          $("#access").disabled = false;
+          panel.lockInput();
+          return;
+        }
         if (!ready && !parked.has(panel)) resumeInput.delete(target);
         if (!ready) sentInput = false;
         inputGuard(!ready);
@@ -1459,7 +1523,10 @@ function makePane(root) {
 }
 focusPane(makePane(template));
 window.addEventListener("DOMContentLoaded", async () => {
-  if ((await fetch("/api/auth")).status === 401) return login();
+  const auth = await fetch("/api/auth");
+  if (!auth.ok) return login();
+  window.idleLock?.start(auth);
+  if (!form.hidden) return;
   $("main").hidden = false;
   const [layout] = await Promise.all([
     layoutSync.load(),

@@ -13,6 +13,7 @@ from pathlib import Path
 TOOLS = (
     "workspaces",
     "sync",
+    "idle",
     "tabs",
     "navigation",
     "paths",

@@ -2714,37 +2714,44 @@ article.inputAttempt [data-part="pasteStatus"] {
   }
 }
 #shortcutHelp,
+#securitySettings,
 #passwordSettings {
   max-width: 920px;
   margin: 0 auto 24px;
 }
+#idleForm,
 #passwordForm {
   display: grid;
   gap: 14px;
   margin-top: 14px;
   max-width: 540px;
 }
+#idleForm p,
 #passwordForm p {
   color: var(--sub);
   font-size: 13px;
 }
+#idleForm label,
 #passwordForm label {
   display: grid;
   gap: 5px;
   font-size: 13px;
   min-width: 0;
 }
+#idleForm input,
 #passwordForm input {
   min-width: 0;
   width: 100%;
   height: 38px;
 }
+#idleForm > div,
 #passwordForm > div {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
+#idleForm output,
 #passwordForm output {
   min-height: 0;
 }
@@ -3415,4 +3422,14 @@ aside:has(#workspaceList:not([hidden])) #recent {
 #shortcutGroups kbd {
   font-size: 12px;
   white-space: nowrap;
+}
+
+#idleForm label {
+  grid-template-columns: minmax(0, 1fr) 82px;
+  align-items: center;
+  gap: 12px;
+}
+#idleMessage {
+  font-size: 14px;
+  color: var(--sub);
 }

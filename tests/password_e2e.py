@@ -73,6 +73,18 @@ async def exercise(browser, root):
         await pg.select_option("#loginLanguage", "zh-CN")
         await sign_in(pg, first)
         await pg.click("#machineOpen")
+        await pg.click("#securitySettings summary")
+        await expect(pg.locator("#securitySettings summary")).to_have_text("安全")
+        await pg.fill("#idleScreen", "481")
+        assert not await pg.evaluate("idleForm.checkValidity()")
+        await pg.fill("#idleScreen", "0")
+        await pg.fill("#idleInput", "3")
+        await pg.click("#idleForm button")
+        await expect(pg.locator("#idleForm output")).to_have_text("配置已保存")
+        assert await pg.locator(".settingsBody").evaluate(
+            "el=>el.scrollWidth<=el.clientWidth+1"
+        )
+        await pg.click("#securitySettings summary")
         await pg.click("#passwordSettings summary")
         await expect(pg.locator("#passwordForm button")).to_have_text("修改密码")
         assert await pg.locator("#machines").evaluate(
@@ -100,6 +112,11 @@ async def exercise(browser, root):
             "密码或登录码无效", timeout=15000
         )
         await sign_in(pg, second)
+        await expect(pg.locator("#idleScreen")).to_have_value("0")
+        await expect(pg.locator("#idleInput")).to_have_value("3")
+        assert await pg.evaluate(
+            """async()=> (await fetch('/api/auth')).headers.get('X-Rex-Lock-Minutes')==="0" """
+        )
         await pg.close()
     assert not errors, errors
     print(

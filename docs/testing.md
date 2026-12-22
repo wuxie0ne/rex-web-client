@@ -14,7 +14,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
 | Paths, attachments and drafts, export, port discovery, notifications | `paths`, `drafts`, `history`, `ports`, `notifications` |
 | Terminal input, connection recovery, output across reloads, theme sync, session events | `input`, `reconnect`, `sequence`, `theme`, `activity` |
-| Appearance, password, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `files`, `write`, `native-files`, `https` |
+| Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
 
 For Python changes, select a module or method directly. Use `mise run test` without arguments for all unit tests.
@@ -34,6 +34,7 @@ Both `mise run check` and `mise run check-local` ignore remote test overrides an
 
 - Use `mise run check-local` for a broad integration change or a release. It includes the editor build, Ruff, all unit tests and all local scenarios. The optional `tui` check requires both `vi` backed by Vim and `tmux`.
 - For engine-specific layout issues, run the affected cases in an installed engine, for example `mise exec -- python -m tests.arrange_e2e --browser firefox drag keyboard`. WebKit uses `--browser webkit`.
+- The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, read-only splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 

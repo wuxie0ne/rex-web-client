@@ -54,6 +54,7 @@ config = json.loads(
 origin = config["origin"]
 secure, cookie = login_cookie(origin)
 sessions = {}
+idle_locks = {}
 streams = {}
 reconnects = {}
 codes = {}
@@ -61,6 +62,42 @@ temporary = set()
 SERVICE = web.AppKey("service", bool)
 TEMPORARY_HOSTS = web.AppKey("temporary_hosts", list)
 REX_ERRORS = (OSError, ClientError, ValueError, TypeError, RuntimeError, KeyError)
+
+
+class IdleLock:
+    """Only explicit browser activity can postpone the idle deadline."""
+
+    def __init__(self, key, minutes):
+        self.key = key
+        # A public generation marker keeps delayed updates from a previous
+        # login from changing a new login that shares the browser cookie.
+        self.tag = secrets.token_hex(12)
+        self.last = time.monotonic()
+        self.timer = None
+        self.update(minutes, 0)
+
+    def update(self, minutes, age):
+        if self.timer:
+            self.timer.cancel()
+        self.minutes = minutes
+        self.last = max(self.last, time.monotonic() - age)
+        deadline = sessions[self.key]
+        if minutes:
+            deadline = min(deadline, self.last + minutes * 60)
+        self.timer = asyncio.get_running_loop().call_at(deadline, revoke, self.key)
+
+    def headers(self):
+        return {
+            "X-Rex-Login": self.tag,
+            "X-Rex-Idle-Ms": str(int((time.monotonic() - self.last) * 1000)),
+            "X-Rex-Lock-Minutes": str(self.minutes),
+        }
+
+
+def authorized(key):
+    idle = idle_locks.get(key)
+    now = time.monotonic()
+    return sessions.get(key, 0) > now and (not idle or idle.timer.when() > now)
 
 
 @web.middleware
@@ -73,10 +110,7 @@ async def guard(request, handler):
             or request.path.endswith(("/terminal", "/write", "/events"))
         ) and request.headers.get("Origin") != origin:
             raise web.HTTPForbidden()
-        if (
-            request.path != "/api/login"
-            and sessions.get(request.cookies.get(cookie), 0) <= time.monotonic()
-        ):
+        if request.path != "/api/login" and not authorized(request.cookies.get(cookie)):
             raise web.HTTPUnauthorized()
     # Track long-lived transports by browser login, not by Rex host.
     if request.path.startswith("/api/") and request.path.endswith(
@@ -88,7 +122,7 @@ async def guard(request, handler):
         connections.add(task)
         deadline = sessions[key]
         request[files.AUTHORIZED] = lambda: (
-            sessions.get(key) == deadline and time.monotonic() < deadline
+            sessions.get(key) == deadline and authorized(key)
         )
         try:
             async with asyncio.timeout_at(deadline) as lease:
@@ -112,6 +146,34 @@ async def guard(request, handler):
 
 
 async def auth(request):
+    idle = idle_locks.get(request.cookies[cookie])
+    return web.Response(status=204, headers=idle.headers() if idle else None)
+
+
+async def idle_activity(request):
+    key = request.cookies[cookie]
+    try:
+        body = await request.json()
+    except (ValueError, LookupError):
+        raise web.HTTPBadRequest() from None
+    idle = idle_locks.get(key)
+    if not idle or not authorized(key):
+        raise web.HTTPUnauthorized()
+    if not isinstance(body, dict) or body.get("login") != idle.tag:
+        raise web.HTTPConflict()
+    if body.get("lock") is True:
+        revoke(key)
+    else:
+        minutes = body.get("minutes", idle.minutes)
+        age = body.get("age", 0)
+        if not (
+            type(minutes) is int
+            and 0 <= minutes <= 480
+            and type(age) is int
+            and 0 <= age <= 28800000
+        ):
+            raise web.HTTPBadRequest()
+        idle.update(minutes, age / 1000)
     return web.Response(status=204)
 
 
@@ -120,6 +182,12 @@ def consume_code(value):
 
 
 async def login(request):
+    try:
+        minutes = int(request.headers.get("X-Rex-Lock-Minutes", "60"))
+        if not 0 <= minutes <= 480:
+            raise web.HTTPBadRequest()
+    except ValueError:
+        raise web.HTTPBadRequest() from None
     try:
         secret = (await request.read()).decode()
     except UnicodeError:
@@ -132,10 +200,11 @@ async def login(request):
             await store.verify(secret)
     for old, expiry in list(sessions.items()):
         if expiry <= time.monotonic():
-            sessions.pop(old)
+            revoke(old)
     key = secrets.token_urlsafe()
     sessions[key] = time.monotonic() + 8 * 3600
-    resp = web.json_response(True)
+    idle = idle_locks[key] = IdleLock(key, minutes)
+    resp = web.json_response(True, headers=idle.headers())
     resp.set_cookie(
         cookie, key, secure=secure, httponly=True, samesite="Strict", max_age=28800
     )
@@ -144,6 +213,8 @@ async def login(request):
 
 def revoke(key):
     sessions.pop(key, None)
+    if idle := idle_locks.pop(key, None):
+        idle.timer.cancel()
     for route in list(reconnects):
         if route[0] == key:
             reconnects.pop(route)
@@ -173,7 +244,7 @@ async def password_settings(request):
         salt = secrets.token_bytes(16)
         digest = await asyncio.to_thread(passwords.derive, data["password"], salt)
         # The browser may have logged out while scrypt ran in a worker.
-        if sessions.get(key, 0) <= time.monotonic():
+        if not authorized(key):
             raise web.HTTPUnauthorized()
         try:
             store.save(salt, digest)
@@ -786,6 +857,7 @@ async def assets(request):
         "tabs.js",
         "workspaces.js",
         "layout-sync.js",
+        "idle.js",
         "arrange.js",
         "i18n.js",
         "sessions.js",
@@ -897,6 +969,7 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_post("/api/machines", machines.api)
     files.register(app)
     app.router.add_get("/api/auth", auth)
+    app.router.add_post("/api/idle", idle_activity)
     app.router.add_post("/api/login", login)
     app.router.add_post("/api/logout", logout)
     app.router.add_get("/api/password", password_settings, allow_head=False)

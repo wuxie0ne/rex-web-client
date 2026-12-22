@@ -7,7 +7,7 @@ from playwright.async_api import expect
 
 from probe import cli
 from rexapi import TERM, Rex, attach
-from tests import draft_checks, tab_checks
+from tests import draft_checks, idle_checks, tab_checks
 from tests.isolated import run_scenarios
 from tests.local_checks import TOOLS, scenarios
 from tests.ui import (
@@ -405,13 +405,15 @@ async def run(case, browser, root, path):
         )
 
     first = create("fixture-a", "cat")
-    if case in ("workspaces", "tabs", "navigation", "drafts"):
+    if case in ("workspaces", "idle", "tabs", "navigation", "drafts"):
         second = create("fixture-b", "sh", "-c", "read line")
     async with terminal_page(browser) as pg:
         if case == "sync":
             return await tab_checks.sync(browser, pg, first)
         await select_session(pg, first)
-        if case == "workspaces":
+        if case == "idle":
+            await idle_checks.exercise(browser, pg, first, second)
+        elif case == "workspaces":
             await tab_checks.workspaces(pg, first, second)
         elif case == "tabs":
             await tab_checks.workspace_tabs(pg, first, second)

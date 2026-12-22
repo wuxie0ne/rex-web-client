@@ -6,7 +6,7 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 
 | Location | Responsibility |
 | --- | --- |
-| `server.py`, `passwords.py` | HTTP, WebSockets, sign-in and session permissions |
+| `server.py`, `passwords.py`, `static/idle.js` | HTTP, WebSockets, sign-in, idle locking and session permissions |
 | `machines.py`, `rexapi.py`, `session_ops.py` | Host registry, Rex control and data connections, session management |
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |

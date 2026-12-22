@@ -64,6 +64,8 @@ To change the password, enter the current password or an unused code. If you are
 
 The state directory's `password.json` contains a salt and a scrypt verifier. Saving a password invalidates other logins and unused codes while keeping the current login. Five failed password checks in 60 seconds temporarily limit further password attempts. One-time codes remain available.
 
+By default, terminals become read-only after 15 minutes of inactivity and the service revokes the browser login after 60 minutes. Adjust [automatic locking](guide.md#automatic-locking) under **Settings → Security**. Restart Rex Web and refresh open pages after upgrading so the service and browsers use the same timeout protocol.
+
 **Settings → Sign out** disconnects terminals and uploads sharing that browser login. Other independent logins and Rex jobs continue. Save drafts before signing out. If a login expires, signing in again on the same page can recover in-memory drafts and check for conflicts. Reloading, closing the page or explicitly signing out discards drafts. After an interrupted transfer, refresh to check whether the host had already committed it.
 
 ## Add a host

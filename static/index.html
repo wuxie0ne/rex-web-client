@@ -21,6 +21,7 @@
     <form id="login" hidden>
       <div class="mark" data-icon="terminal"></div>
       <h1>连接到 Rex</h1>
+      <span id="idleMessage" hidden>因长时间未操作，工作台已锁定。请重新登录。</span>
       <label
         >密码或一次性登录码<input
           type="password"
@@ -526,6 +527,23 @@
               <div id="shortcutGroups"></div>
               <p>部分快捷键可能被浏览器或系统占用。</p>
             </details>
+            <details id="securitySettings" hidden>
+              <summary>安全</summary>
+              <form id="idleForm">
+                <p>同一浏览器的标签页共用计时。终端输出不会延长时间。设为 0 可关闭对应功能。</p>
+                <label>空闲后关闭所有终端输入（分钟）<input
+                  id="idleInput" type="number" min="0" max="480" required
+                  inputmode="numeric" /></label>
+                <label>空闲后锁屏并要求重新登录（分钟）<input
+                  id="idleScreen" type="number" min="0" max="480" required
+                  inputmode="numeric" /></label>
+                <p>锁屏不停止远程任务，传输可能中断。登录最长有效 8 小时。</p>
+                <div>
+                  <button class="primary">保存</button>
+                  <output role="status"></output>
+                </div>
+              </form>
+            </details>
             <details id="passwordSettings">
               <summary>登录密码</summary>
               <form id="passwordForm" method="post">
@@ -829,6 +847,7 @@
     <script src="/paths.js"></script>
     <script src="/tabs.js"></script>
     <script src="/layout-sync.js"></script>
+    <script src="/idle.js"></script>
     <script src="/app.js"></script>
     <script src="/sessions.js"></script>
     <script src="/workspaces.js"></script>

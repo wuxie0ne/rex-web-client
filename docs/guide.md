@@ -16,6 +16,19 @@ Each connection starts read-only. Only the host, session and block you choose re
 - **Close session…** asks for confirmation and briefly keeps the programs available for undo. Choose **Undo** in the message within about 49 seconds. Keep the page and connection open. If the connection fails before confirmation, refresh the list to check the result.
 - **Delete session…** permanently terminates every window and program in the session after confirmation.
 
+### Automatic locking
+
+Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. All tabs using the same login share activity, while other browsers and devices keep their own timers.
+
+| Default idle time | Effect | How to resume |
+| --- | --- | --- |
+| 15 minutes | All terminal panes become read-only. Output remains visible. | Select **Enable input** or press Ctrl+Shift+Enter (Command+Shift+Enter on macOS) in the intended pane. |
+| 60 minutes | Rex Web hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Terminals reopen read-only. |
+
+Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
+
+Leave the page open to recover unsent drafts after sign-in. Remote programs keep running. A transfer can stop during locking, so check the destination before retrying. If you use one-time codes, make sure you can obtain another one or [set a password](setup.md#sign-in-and-recovery) before leaving the device.
+
 ### Switch sessions and run commands
 
 Open **Settings → Keyboard shortcuts** for the full list. You can also press Ctrl+Shift+P (Command+Shift+P on macOS), search for **Keyboard shortcuts** and press Enter.

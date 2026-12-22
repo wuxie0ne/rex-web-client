@@ -27,6 +27,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
                 secure=True,
                 cookie="__Host-rwp",
                 sessions={},
+                idle_locks={},
                 codes={},
                 streams={},
             )
@@ -166,3 +167,45 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(await self.change(SECOND, "reset"), 401)
         self.assertEqual(self.store.path.read_bytes(), original)
+
+    async def test_idle_deadline(self):
+        key = self.auth["Cookie"].split("=", 1)[1]
+        idle = server.idle_locks[key]
+        deadline = idle.timer.when()
+        self.assertEqual(idle.minutes, 60)
+        self.assertLess(deadline, server.sessions[key])
+        other = await self.sign_in(next(iter(server.codes)))
+
+        async def update(**data):
+            res = await self.client.post(
+                "/api/idle", headers=self.auth, json={"login": idle.tag, **data}
+            )
+            return res.status
+
+        self.assertEqual(
+            (await self.client.get("/api/auth", headers=self.auth)).status, 204
+        )
+        self.assertEqual(await update(minutes=-1), 400)
+        self.assertEqual(await update(minutes=True), 400)
+        self.assertEqual(await update(login="stale", lock=True), 409)
+        self.assertEqual(idle.timer.when(), deadline)
+        self.assertEqual(await update(minutes=0), 204)
+        self.assertEqual(idle.timer.when(), server.sessions[key])
+        self.assertEqual(await update(minutes=1), 204)
+        self.assertLess(idle.timer.when(), deadline)
+        self.assertEqual(await update(), 204)
+        self.assertEqual(idle.minutes, 1)
+        # Expire with an open stream, without waiting a minute or sending
+        # another HTTP request to cause lazy expiration.
+        held = asyncio.create_task(asyncio.sleep(30))
+        server.streams[key] = {held}
+        idle.last -= 61
+        idle.update(1, 61)
+        await asyncio.wait({held}, timeout=1)
+        self.assertTrue(held.cancelled())
+        self.assertNotIn(key, server.sessions)
+        self.assertNotIn(key, server.idle_locks)
+        self.assertEqual(await update(), 401)
+        self.assertEqual(
+            (await self.client.get("/api/auth", headers=other)).status, 204
+        )

@@ -1,5 +1,16 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  安全: "Security",
+  "因长时间未操作，工作台已锁定。请重新登录。":
+    "Locked due to inactivity. Sign in again to continue.",
+  "同一浏览器的标签页共用计时。终端输出不会延长时间。设为 0 可关闭对应功能。":
+    "Tabs in this browser share the timer. Terminal output does not reset it. Set either value to 0 to turn it off.",
+  "空闲后关闭所有终端输入（分钟）":
+    "Disable input in all terminals after inactivity (minutes)",
+  "空闲后锁屏并要求重新登录（分钟）":
+    "Lock and require sign-in after inactivity (minutes)",
+  "锁屏不停止远程任务，传输可能中断。登录最长有效 8 小时。":
+    "Remote jobs keep running while locked. Transfers may stop. Sign-in lasts up to 8 hours.",
   键盘快捷键: "Keyboard shortcuts",
   "部分快捷键可能被浏览器或系统占用。":
     "Your browser or operating system may reserve some shortcuts.",
