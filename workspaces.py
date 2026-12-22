@@ -1,14 +1,9 @@
 """One versioned layout for the signed-in users of this Rex Web instance."""
 
-import asyncio
-import json
-import os
-from tempfile import NamedTemporaryFile
-
 from aiohttp import web
 
-import files
 from machines import HOST_ID
+from shared_state import SharedState
 
 
 def validate(groups):
@@ -74,13 +69,10 @@ def validate(groups):
             require(leaves(tab.get("layout"), index) <= 4)
 
 
-class Workspaces:
+class Workspaces(SharedState):
     def __init__(self, path):
-        self.path = path
-        self.clients = set()
-        self.snapshot = {"revision": 0, "workspaces": None}
-        if path.exists():
-            self.snapshot = json.loads(path.read_text())
+        super().__init__(path, {"revision": 0, "workspaces": None})
+        if self.snapshot["workspaces"] is not None:
             validate(self.snapshot["workspaces"])
 
     async def api(self, request):
@@ -100,31 +92,5 @@ class Workspaces:
         validate(groups)
         revision = body["revision"] + 1
         snapshot = {"revision": revision, "workspaces": groups}
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with NamedTemporaryFile(
-            dir=self.path.parent, mode="w", delete_on_close=False
-        ) as f:
-            json.dump(snapshot, f)
-            f.close()
-            os.replace(f.name, self.path)
-        self.snapshot = snapshot
-        await asyncio.gather(
-            *(ws.send_json(revision) for ws in self.clients), return_exceptions=True
-        )
+        await self.replace(snapshot)
         return web.json_response({"revision": revision})
-
-    async def events(self, request):
-        ws = web.WebSocketResponse(heartbeat=30)
-        request[files.STREAM] = ws
-        await ws.prepare(request)
-        self.clients.add(ws)
-        try:
-            await ws.send_json(self.snapshot["revision"])
-            async for _ in ws:
-                break
-        finally:
-            self.clients.discard(ws)
-        return ws
-
-    async def shutdown(self, app):
-        await asyncio.gather(*(ws.close() for ws in self.clients))

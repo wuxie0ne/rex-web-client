@@ -17,6 +17,7 @@ import local_login
 import native_files
 import passwords
 import session_ops
+import tasks
 import terminal_tools
 import workspaces
 from machines import REGISTRY, Machines
@@ -110,20 +111,21 @@ async def guard(request, handler):
             or request.path.endswith(("/terminal", "/write", "/events"))
         ) and request.headers.get("Origin") != origin:
             raise web.HTTPForbidden()
-        if request.path != "/api/login" and not authorized(request.cookies.get(cookie)):
-            raise web.HTTPUnauthorized()
+        if request.path != "/api/login":
+            key = request.cookies.get(cookie)
+            if not authorized(key):
+                raise web.HTTPUnauthorized()
+            deadline = sessions[key]
+            request[files.AUTHORIZED] = lambda: (
+                sessions.get(key) == deadline and authorized(key)
+            )
     # Track long-lived transports by browser login, not by Rex host.
     if request.path.startswith("/api/") and request.path.endswith(
         ("/terminal", "/write", "/events")
     ):
-        key = request.cookies[cookie]
         task = asyncio.current_task()
         connections = streams.setdefault(key, set())
         connections.add(task)
-        deadline = sessions[key]
-        request[files.AUTHORIZED] = lambda: (
-            sessions.get(key) == deadline and authorized(key)
-        )
         try:
             async with asyncio.timeout_at(deadline) as lease:
                 response = await handler(request)
@@ -963,6 +965,7 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_post("/api/workspaces", layouts.api)
     app.router.add_get("/api/sync/workspaces/events", layouts.events)
     app.on_shutdown.append(layouts.shutdown)
+    tasks.register(app, machines.state.with_name("tasks.json"))
     app[PASSWORD] = passwords.Password(machines.state.with_name("password.json"))
     app[activity.WATCHERS] = {}
     app.router.add_get("/api/{host}/events", events)

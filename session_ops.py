@@ -22,7 +22,7 @@ def name(value):
     return value.strip()
 
 
-async def change(r, data):
+async def change(r, data, *, agent=None):
     if not isinstance(data, dict):
         raise web.HTTPBadRequest()
     action = data.get("action")
@@ -41,9 +41,19 @@ async def change(r, data):
                 or len(cwd.encode()) > 4095
             ):
                 raise web.HTTPBadRequest(text="无法获取当前目录")
-            # Only the directory is configurable. Never pass shell text or
-            # user-provided block options through to Rex.
             block["options"] = {"cwd": cwd}
+        if agent:
+            # Only the task launcher supplies a validated program. Rex may
+            # fall back to HOME, so require a successful cd before exec. The
+            # directory is an argument, never part of the script or PTY input.
+            block["options"]["command"] = [
+                "/bin/sh",
+                "-c",
+                'CDPATH= cd "$1" || exit 1; exec "$2"',
+                "rex-ade",
+                cwd,
+                agent,
+            ]
         res = await r.call(
             "session.create",
             **({"label": label} if label else {}),
