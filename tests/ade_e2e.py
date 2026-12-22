@@ -1,12 +1,11 @@
 """ADE workflows on private Rex sessions, a temporary Git repository and fake agents."""
 
 import asyncio
+import shlex
 from pathlib import Path
-from unittest.mock import patch
 
 from playwright.async_api import expect
 
-import tasks
 from probe import cli
 from tests.git_fixture import git, repository
 from tests.isolated import run_scenarios
@@ -135,30 +134,30 @@ async def launch(pg, base):
     root = base / "repo $ data"
     await asyncio.to_thread(repository, root)
     # A unique, temporary program exercises Rex command argv without contacting a model.
-    stub = base / "fixture-agent"
-    stub.write_text("#!/bin/sh\npwd >started\ncat\n")
+    stub = base / "fixture program"
+    stub.write_text("#!/bin/sh\npwd >started\nprintf '%s' \"$1\" >arg\ncat\n")
     stub.chmod(0o700)
     await pg.click("#taskAdd")
     await pg.fill("#taskTitle", "Separate checkout")
     await pg.fill("#taskGoal", "Never send this automatically")
     await pg.select_option("#taskMode", "launch")
-    await pg.eval_on_selector(
-        "#taskProgram", "(s,p)=>s.add(new Option('Fixture',p))", str(stub)
-    )
-    await pg.select_option("#taskProgram", str(stub))
+    await pg.select_option("#taskProgram", "custom")
+    argument = "$(touch unrequested) | $HOME"
+    await pg.fill("#taskCommand", shlex.join([str(stub), argument]))
     await pg.fill("#taskCwd", str(root))
     await pg.check("#taskIsolate")
     await pg.fill("#taskBranch", "work/test")
     await pg.click("#taskInspect")
     await expect(pg.locator("#taskEffect")).to_contain_text(str(root) + "-ade-")
-    with patch.object(tasks, "PROGRAMS", (*tasks.PROGRAMS, str(stub))):
-        await pg.click("#taskSave")
-        await expect(pg.locator("#taskDetail h2")).to_have_text("Separate checkout")
+    await pg.click("#taskSave")
+    await expect(pg.locator("#taskDetail h2")).to_have_text("Separate checkout")
     await expect(pg.locator(".taskTerminal .primary")).to_be_visible()
     record = await pg.evaluate("taskStore.all()[0]")
-    assert record["launch"]["state"] == "ready", record["launch"]["state"]
-    checkout = Path(record["launch"]["cwd"])
+    assert record["launches"][0]["state"] == "ready", record["launches"][0]["state"]
+    checkout = Path(record["launches"][0]["cwd"])
     assert (checkout / "started").read_text().strip() == str(checkout)
+    assert (checkout / "arg").read_text() == argument
+    assert argument not in str(record) and not (checkout / "unrequested").exists()
     assert git(checkout, "branch", "--show-current") == "work/test"
     assert (checkout / "app.py").read_text() == "value = 1\n"
     assert (root / "app.py").read_text() == "value = 2\n"

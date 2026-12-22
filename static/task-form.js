@@ -11,6 +11,7 @@ window.taskForm = (() => {
     others = $("#taskOthers"),
     host = $("#taskHost"),
     program = $("#taskProgram"),
+    command = $("#taskCommand"),
     cwd = $("#taskCwd"),
     isolate = $("#taskIsolate"),
     branch = $("#taskBranch"),
@@ -28,6 +29,9 @@ window.taskForm = (() => {
   function update() {
     const launching = mode.value === "launch";
     const linked = mode.value === "link";
+    const custom = launching && program.value === "custom";
+    $("#programFields").hidden = !custom;
+    command.required = custom;
     $("#taskLinkFields").hidden = !linked;
     $("#taskLaunchFields").hidden = !launching;
     $("#isolateLabel").hidden = !machine(host.value)?.files;
@@ -39,7 +43,13 @@ window.taskForm = (() => {
     submit.disabled = saving || (checkout && !repo);
     setMessage(
       submit,
-      launching ? "创建并启动" : entry.version ? "保存" : "创建任务",
+      launching
+        ? entry.version
+          ? "启动并关联"
+          : "创建并启动"
+        : entry.version
+          ? "保存"
+          : "创建任务",
     );
     if (!launching) return;
     const lines = [
@@ -48,12 +58,18 @@ window.taskForm = (() => {
     if (checkout) {
       if (repo) {
         lines.push("HEAD " + repo.base.slice(0, 10) + " → " + branch.value);
-        lines.push(repo.root + "-ade-" + entry.id.slice(0, 8));
+        lines.push(repo.root + "-" + launchLabel());
       }
       lines.push(tr("从当前提交创建工作树，不复制未提交的修改。"));
     }
     lines.push(tr("程序使用目标主机上的默认权限和配置。"));
     effect.textContent = lines.join("\n");
+  }
+
+  function launchLabel(task = entry) {
+    return (
+      "ade-" + task.id.slice(0, 8) + (task.version ? "-" + task.version : "")
+    );
   }
 
   function resetRepo() {
@@ -127,7 +143,7 @@ window.taskForm = (() => {
       const box = element("input", "", row);
       box.type = "checkbox";
       box.value = key;
-      box.checked = entry.targets.slice(1).some((other) => samePane(other, t));
+      box.checked = entry.targets.some((other) => samePane(other, t));
       element("span", name, row);
     }
     if (preferred && choices.has(paneKey(preferred)))
@@ -136,7 +152,7 @@ window.taskForm = (() => {
     updateLinks();
   }
 
-  function open(task, target = current) {
+  function open(task, target = current, adding = false) {
     if (dialog.open || !form.hidden || !layoutReady) return;
     if (saving)
       return undoNotice(
@@ -153,22 +169,31 @@ window.taskForm = (() => {
       archived: false,
       targets: [],
     };
-    setMessage(heading, task ? "编辑任务" : "新建任务");
+    setMessage(
+      heading,
+      adding ? "启动新终端或 Agent" : task ? "编辑任务" : "新建任务",
+    );
+    $("#taskStarting").hidden = !adding;
+    $("#taskStarting").textContent = adding ? task.title : "";
+    title.parentElement.hidden =
+      goal.parentElement.hidden =
+      $("#taskGoalHint").hidden =
+        adding;
     title.value = task?.title || "";
     goal.value = task?.goal || "";
     $("#taskModeLabel").hidden = !!task;
     loadChoices(task ? task.targets[0] : target);
-    mode.value = task || choices.size ? "link" : "launch";
+    mode.value = !adding && (task || choices.size) ? "link" : "launch";
     host.replaceChildren(
       ...activeHosts().map((h) => new Option(displayHost(h.id), h.id)),
     );
     if (machine(target?.host)?.available) host.value = target.host;
-    branch.value = "ade/" + entry.id.slice(0, 8);
+    branch.value = launchLabel().replace("ade-", "ade/");
     cwd.value = "";
     resetRepo();
     dialog.showModal();
-    if (!small.matches) title.focus();
-    if (target && !task && target.host === host.value) {
+    if (!small.matches) (adding ? host : title).focus();
+    if (target && (adding || !task) && target.host === host.value) {
       directory = new AbortController();
       const { signal } = directory;
       terminalDirectory(target, signal)
@@ -198,6 +223,7 @@ window.taskForm = (() => {
     directory?.abort();
     inspection?.abort();
     entry = null;
+    $("#taskStarting").textContent = "";
     editor.reset();
   };
 
@@ -213,7 +239,9 @@ window.taskForm = (() => {
     if (!item.title) return title.focus();
     let launch;
     if (mode.value === "launch") {
+      item.targets = entry.targets;
       launch = { host: host.value, cwd: cwd.value, program: program.value };
+      if (program.value === "custom") launch.command = command.value;
       if (isolate.checked)
         Object.assign(launch, { branch: branch.value, base: repo.base });
     } else if (mode.value === "link" && primary.value) {
@@ -222,7 +250,10 @@ window.taskForm = (() => {
         item.targets.push(choices.get(box.value));
     }
     const original = entry,
-      group = currentWorkspace;
+      group =
+        launch && entry.targets.length
+          ? workspaceOf(entry.targets[0])
+          : currentWorkspace;
     saving = editor.querySelector("fieldset").disabled = submit.disabled = true;
     error.textContent = tr(
       launch ? "正在启动，关闭窗口后可在任务列表查看进度" : "保存中…",
@@ -230,14 +261,16 @@ window.taskForm = (() => {
     try {
       const saved = await taskStore.save(item, launch);
       if (!saved) return;
-      if (
+      const started =
         launch &&
-        saved.targets.length &&
+        saved.launches?.find((l) => l.label === launchLabel(original))?.target;
+      if (
+        started &&
         workspaces.includes(group) &&
-        workspaceOf(saved.targets[0]) === unassigned &&
-        !tabForTarget(saved.targets[0], unassigned)
+        workspaceOf(started) === unassigned &&
+        !tabForTarget(started, unassigned)
       ) {
-        assignSession(group, saved.targets[0]);
+        assignSession(group, started);
         saveLayout();
       }
       if (!dialog.open || original !== entry) return;

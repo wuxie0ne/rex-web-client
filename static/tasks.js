@@ -45,6 +45,7 @@ window.ade = (() => {
     const task = find(current);
     strip.hidden = !task;
     if (!task) return;
+    taskPanes.update(task);
     $("#contextTask bdi").textContent = task.title;
     $("#contextTask").title = task.title;
     $("#taskContext span").textContent = tr(stages[task.stage]);
@@ -118,7 +119,8 @@ window.ade = (() => {
     const caption = [
       ...new Set(targets.map((t) => displayHost(t.host))),
       targets.length && workspaceOf(targets[0]).name,
-      task?.launch?.branch || first?.program,
+      task?.launches?.find((l) => samePane(l.target, targets[0]))?.branch ||
+        first?.program,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -316,7 +318,7 @@ window.ade = (() => {
     const top = element("div", "", detail);
     top.className = "taskTools";
     action(top, "任务列表", "left", back, "taskBack");
-    const busy = task?.launch?.state === "starting";
+    const busy = task?.launches?.at(-1)?.state === "starting";
     if (task) {
       if (!task.archived) {
         const stage = element("select", "", top);
@@ -372,8 +374,8 @@ window.ade = (() => {
       );
     }
     if (task?.goal) element("p", task.goal, detail).className = "taskGoal";
-    const launch = task?.launch;
-    if (launch) {
+    for (const launch of task?.launches || []) {
+      if (!launch.base && launch.state === "ready") continue;
       const where = element("div", "", detail);
       where.className = "taskOrigin";
       icon(where, launch.branch ? "branch" : "terminal");
@@ -381,7 +383,7 @@ window.ade = (() => {
         "bdi",
         [
           displayHost(launch.host),
-          launch.program,
+          launch.program === "custom" ? tr("自定义程序") : launch.program,
           launch.cwd,
           launch.branch,
           launch.base?.slice(0, 10),
@@ -391,19 +393,36 @@ window.ade = (() => {
         where,
       );
       if (operations[launch.state]) {
-        const message =
-          tr(operations[launch.state]) + " · ade-" + task.id.slice(0, 8);
+        const message = tr(operations[launch.state]) + " · " + launch.label;
         element("p", message, detail).className = "taskOperation";
       }
     }
-    if (!targets.length && !task.archived && !busy) {
+    if (task && !task.archived && !busy && targets.length < 32) {
+      const buttons = element("div", "", detail);
+      buttons.className = "taskLaunchActions";
       action(
-        detail,
-        "关联已有终端",
+        buttons,
+        targets.length ? "添加终端" : "启动新终端或 Agent",
         "plus",
-        () => window.taskForm.open(task),
-        "taskLink",
+        () => window.taskForm.open(task, task.targets[0] || current, true),
+        "taskStart",
       );
+      if (taskPanes.groupOf(task))
+        action(
+          buttons,
+          "并排打开",
+          "split",
+          (e) => taskPanes.together(task, e.currentTarget),
+          "taskTogether",
+        );
+      if (!targets.length)
+        action(
+          buttons,
+          "关联已有终端",
+          "plus",
+          () => window.taskForm.open(task),
+          "taskLink",
+        );
     }
     if (task)
       taskChecks.render(task, row.runs, detail, {
@@ -522,7 +541,7 @@ window.ade = (() => {
         row.title,
         row.caption,
         row.task?.goal,
-        row.task?.launch?.cwd,
+        ...(row.task?.launches || []).map((l) => l.cwd),
         ...row.runs.latest.flatMap((r) => [
           r.name,
           r.cwd,
@@ -568,6 +587,7 @@ window.ade = (() => {
       JSON.stringify([
         row.id,
         row.task?.version,
+        row.task && !!taskPanes.groupOf(row.task),
         row.incident,
         row.muted,
         row.runs.all.map((r) => [
@@ -738,6 +758,7 @@ window.ade = (() => {
   $("#inboxOpen").onclick = () => open("inbox");
   $("#taskNew").onclick = $("#taskAdd").onclick = () => window.taskForm.open();
   $("#taskClose").onclick = back;
+  small.addEventListener("change", () => refresh(true));
   window.addEventListener("rex-language", () => refresh(true));
   return {
     watch,

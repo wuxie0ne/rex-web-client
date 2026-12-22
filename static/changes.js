@@ -68,7 +68,7 @@
   const viewed = (key, stamp) => !!stamp && viewedFiles.get(key) === stamp;
   function taskLaunch(target) {
     const task = window.ade.find(target);
-    return task?.launch?.base && samePane(task.targets[0], target) ? task.launch : null;
+    return task?.launches?.find((launch) => launch.base && samePane(launch.target, target));
   }
 
   function activeTarget() {

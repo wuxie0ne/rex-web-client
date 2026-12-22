@@ -124,7 +124,7 @@ async def display_workspace():
 
 async def main():
     from tests.https_e2e import tls_fixture
-    from tests.local_checks import DESKTOP, MOBILE, PAIR, scenarios
+    from tests.local_checks import CROSS_HOST, DESKTOP, MOBILE, PAIR, scenarios
 
     cases = scenarios(PAIR).cases
 
@@ -173,12 +173,14 @@ async def main():
                         registry.state = root / case / "machines.json"
                         async with workspace(registry):
                             await mobile_e2e.test(browser, sockets, [case])
-                if "verification" in cases:
+                for case in CROSS_HOST:
+                    if case not in cases:
+                        continue
                     from tests import verification_e2e
 
-                    registry.state = root / "verification" / "machines.json"
+                    registry.state = root / case / "machines.json"
                     async with workspace(registry):
-                        await verification_e2e.test(
+                        await getattr(verification_e2e, case)(
                             browser, sockets, registry.state.parent
                         )
             finally:

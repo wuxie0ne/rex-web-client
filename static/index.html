@@ -100,6 +100,7 @@
           <div id="taskContext" hidden>
             <button id="contextTask" data-icon="tasks"><bdi></bdi></button>
             <span></span>
+            <button id="contextTargets" data-icon="network" title="关联终端与任务操作"><b></b></button>
             <button id="contextGoal" data-icon="pencil" title="将任务目标加入草稿">目标</button>
             <button id="contextCheck" data-icon="check" title="运行验证">验证</button>
             <button id="contextReview" data-icon="code" title="审阅变更">变更</button>
@@ -989,9 +990,10 @@
             <button type="button" id="taskCancel" data-icon="x" title="取消"></button>
           </header>
           <fieldset>
+            <bdi id="taskStarting" hidden></bdi>
             <label>任务名称<input id="taskTitle" required maxlength="128" placeholder="例如，修复断线后的草稿恢复" autocomplete="off" /></label>
             <label>任务目标<textarea id="taskGoal" rows="3" maxlength="8000" placeholder="描述预期结果和验证方式"></textarea></label>
-            <small>目标在设备间同步。加入草稿后，由你确认发送。</small>
+            <small id="taskGoalHint">目标在设备间同步。加入草稿后，由你确认发送。</small>
             <label id="taskModeLabel">工作方式<select id="taskMode">
               <option value="link">关联已有终端</option>
               <option value="launch">启动新终端或 Agent</option>
@@ -1014,7 +1016,12 @@
                   <option value="pi">Pi</option>
                   <option value="omp">omp</option>
                   <option value="gemini">Gemini CLI</option>
+                  <option value="custom">其他程序…</option>
                 </select></label>
+              </div>
+              <div id="programFields" hidden>
+                <label>程序和参数<input id="taskCommand" maxlength="4096" placeholder="例如，opencode --port 8080" spellcheck="false" autocapitalize="off" autocomplete="off" /></label>
+                <small>空格分隔参数，带空格的参数请加引号。不展开变量或管道。参数不会保存在任务中。</small>
               </div>
               <label>工作目录<input id="taskCwd" placeholder="绝对路径，Shell 可留空" spellcheck="false" autocomplete="off" /></label>
               <label id="isolateLabel"><input type="checkbox" id="taskIsolate" />在本机新建 Git 工作树</label>
@@ -1061,6 +1068,7 @@
     <script src="/overview.js"></script>
     <script src="/task-store.js"></script>
     <script src="/task-checks.js"></script>
+    <script src="/task-panes.js"></script>
     <script src="/tasks.js"></script>
     <script src="/task-form.js"></script>
     <script src="/commands.js"></script>

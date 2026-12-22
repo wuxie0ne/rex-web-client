@@ -29,7 +29,8 @@ ADE = ("tasks", "launch", "review")
 ARRANGE = ("drag", "keyboard", "transfer", "move", "overflow", "blocks", "phone-layout")
 DESKTOP = ("cursor", "clipboard", "dock", "restore")
 MOBILE = ("keys", "overview", "reply", "resize")
-PAIR = (*DESKTOP, *MOBILE, "verification")
+CROSS_HOST = ("collaboration", "verification")
+PAIR = (*DESKTOP, *MOBILE, *CROSS_HOST)
 CASES = {"ade_e2e": ADE, "tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated": PAIR}
 STANDALONE = {
     "input": "terminal_input_e2e",
@@ -51,7 +52,7 @@ INTEGRATION = {
     "tui": "tui_e2e",
 }
 GROUPS = {
-    "ade": (*ADE, "verification"),
+    "ade": (*ADE, *CROSS_HOST),
     "tools": TOOLS,
     "arrange": ARRANGE,
     "desktop": DESKTOP,

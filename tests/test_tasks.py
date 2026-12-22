@@ -1,4 +1,5 @@
 import asyncio
+import json
 import tempfile
 import unittest
 import uuid
@@ -100,6 +101,10 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             task(launch=dict(launch, branch="--force", base="abcd")),
             task(launch=dict(launch, command=["pi"])),
             task(launch=dict(launch, host="missing")),
+            task(launch=dict(launch, program="custom", command="-argument")),
+            task(launch=dict(launch, program="custom", command="'unterminated")),
+            task(launch=dict(launch, program="custom", command="")),
+            task(launch=dict(launch, program="custom", command="echo\nrun")),
         ]:
             self.assertEqual((await self.save(data)).status, 400)
         self.assertFalse(self.path.exists())
@@ -108,7 +113,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         started = asyncio.Event()
         finish = asyncio.Event()
 
-        async def slow_start(request, entry):
+        async def slow_start(request, entry, argv):
             started.set()
             await finish.wait()
             raise ConnectionError()
@@ -119,13 +124,53 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(started.wait(), 2)
             self.assertEqual((await self.save(data)).status, 409)
             self.assertEqual(
-                Tasks(self.path).snapshot["tasks"][data["id"]]["launch"]["state"],
+                Tasks(self.path).snapshot["tasks"][data["id"]]["launches"][0]["state"],
                 "unknown",
             )
             finish.set()
             self.assertEqual(
-                (await (await pending).json())["launch"]["state"], "unknown"
+                (await (await pending).json())["launches"][0]["state"], "unknown"
             )
+            start.assert_awaited_once()
+
+    async def test_legacy_launch_infers_only_matching_terminal(self):
+        entry = task(version=2, targets=[target(), target()])
+        entry["launch"] = {
+            "host": "local",
+            "program": "shell",
+            "state": "ready",
+            "cwd": "/work",
+        }
+        entry["targets"][1]["label"] = "ade-" + entry["id"][:8]
+        self.path.write_text(json.dumps({"revision": 2, "tasks": {entry["id"]: entry}}))
+        read = Tasks(self.path).snapshot["tasks"][entry["id"]]
+        self.assertNotIn("launch", read)
+        self.assertEqual(read["launches"][0]["target"], entry["targets"][1])
+
+    async def test_add_terminal_reserves_new_version_and_keeps_existing_views(self):
+        data = task(targets=[target()])
+        self.assertEqual((await self.save(data)).status, 200)
+        launch = {
+            "host": "local",
+            "program": "custom",
+            "command": "test-tool --flag 'one two'",
+            "cwd": "/",
+        }
+        addition = dict(data, version=1, launch=launch)
+        attached = target()
+
+        async def start(request, entry, argv):
+            self.assertEqual(argv, ["test-tool", "--flag", "one two"])
+            entry["targets"].append(attached)
+            return "ready"
+
+        with patch("tasks.start", side_effect=start) as start:
+            self.assertEqual((await self.save(dict(addition, targets=[]))).status, 409)
+            result = await (await self.save(addition)).json()
+            self.assertEqual(result["targets"], data["targets"] + [attached])
+            self.assertEqual(result["version"], 3)
+            self.assertNotIn("--flag", self.path.read_text())
+            self.assertEqual((await self.save(addition)).status, 409)
             start.assert_awaited_once()
 
     async def test_directory_and_program_are_arguments(self):
@@ -138,7 +183,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         await change(
             r,
             {"action": "create", "key": "x" * 16, "label": "demo", "cwd": cwd},
-            agent="pi",
+            argv=["pi"],
         )
         options = r.call.await_args_list[0].kwargs["initial_windows"][0]["layout"][
             "block"

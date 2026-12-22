@@ -7,7 +7,7 @@ import shlex
 from playwright.async_api import expect
 
 from probe import cli
-from tests.ui import ready, select_session, sign_in, until
+from tests.ui import draft, part, ready, select_session, sign_in, until
 
 
 async def close_check(pg, row):
@@ -16,7 +16,7 @@ async def close_check(pg, row):
     await expect(row.locator(".checkClose")).to_have_count(0)
 
 
-async def test(browser, sockets, root):
+async def verification(browser, sockets, root):
     print("Checking verification", flush=True)
     homes = {h: root / ("work " + h + " ' $(literal)") for h in sockets}
     ids = {}
@@ -155,6 +155,13 @@ async def test(browser, sockets, root):
             await close_check(pg, results.nth(i))
         await pg.locator(".taskTerminal .primary").first.click()
         await ready(pg, ids["B"], True)
+        await part(pg, "unlock").click()
+        await ready(pg, ids["B"], False)
+        await pg.click("#contextTargets")
+        await pg.get_by_role("menuitem", name="Add check results to draft").click()
+        report = await draft(pg).locator("textarea").input_value()
+        assert report.count("Passed (0)") == 2 and "echo checked" not in report
+        await pg.keyboard.press("Escape")
         await pg.click("#contextCheck")
         await pg.fill("#checkName", "Long running")
         await pg.fill("#checkCommand", "sleep 60")
@@ -199,5 +206,113 @@ async def test(browser, sockets, root):
         assert not errors, errors
     print(
         "Cross-host exit codes, phone rerun, retained output and single-block stop OK",
+        flush=True,
+    )
+
+
+async def collaboration(browser, sockets, root):
+    print("Checking collaboration", flush=True)
+    errors = []
+    async with await browser.new_page(viewport={"width": 1310, "height": 850}) as pg:
+        pg.on("pageerror", errors.append)
+        pg.set_default_timeout(8000)
+        await sign_in(pg, "en")
+        await pg.wait_for_selector("#B .online")
+        await pg.wait_for_selector("#C .online")
+        await pg.click("#taskAdd")
+        await pg.fill("#taskTitle", "Service integration")
+        await pg.fill("#taskGoal", "Keep this draft on Studio")
+        await pg.select_option("#taskMode", "plan")
+        await pg.click("#taskSave")
+        await expect(pg.locator(".taskStart")).to_contain_text("Start a terminal")
+        for index, host in enumerate(sockets):
+            directory = root / host
+            directory.mkdir()
+            await pg.click(".taskStart")
+            await expect(pg.locator("#taskHost")).to_be_focused()
+            await pg.select_option("#taskHost", host)
+            await pg.select_option("#taskProgram", "custom")
+            await pg.fill("#taskCwd", str(directory))
+            await pg.fill(
+                "#taskCommand",
+                shlex.join(["/bin/sh", "-c", 'read line; echo "$line" >answer; cat']),
+            )
+            await pg.click("#taskSave")
+            await expect(pg.locator(".taskTerminal .primary")).to_have_count(index + 1)
+        data = await pg.evaluate("taskStore.all()[0]")
+        assert len(data["launches"]) == 2
+        assert all(x["state"] == "ready" for x in data["launches"])
+        first, second = data["targets"]
+        assert first["host"] == "B" and second["host"] == "C"
+        assert first["label"] != second["label"]
+        await pg.locator(".taskTerminal .primary").first.click()
+        await ready(pg, first["session_id"], True)
+        await part(pg, "unlock").click()
+        await ready(pg, first["session_id"], False)
+        await pg.click("#contextGoal")
+        await expect(draft(pg).locator("textarea")).to_have_value(data["goal"])
+        await pg.keyboard.press("Escape")
+        await pg.click("#contextTask")
+        await pg.click(".taskTogether")
+        await pg.locator(".confirmation button").first.click()
+        assert await pg.evaluate("panels.size===1")
+        await pg.click(".taskTogether")
+        await pg.click(".confirmation .primary")
+        await ready(pg, first["session_id"], False)
+        await until(pg, "()=>panels.size===2&&[...panels].every(p=>p.reusable())")
+        assert await pg.evaluate("[...panels].map(p=>p.term.options.disableStdin)") == [
+            False,
+            True,
+        ]
+        await pg.click("#contextTargets")
+        await pg.keyboard.press("ArrowDown")
+        await pg.keyboard.press("ArrowDown")
+        await pg.keyboard.press("Enter")
+        await ready(pg, second["session_id"], True)
+        await expect(pg.locator("#contextGoal")).to_be_hidden()
+        async with await browser.new_page(
+            viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
+        ) as phone:
+            phone.on("pageerror", errors.append)
+            phone.set_default_timeout(7500)
+            await sign_in(phone, "zh-CN")
+            await expect(phone.locator("#contextTargets b")).to_have_text("2")
+            await until(phone, "()=>taskStore.all()[0].targets.every(t=>workInfo(t))")
+            await phone.tap("#contextTargets")
+            await phone.get_by_role("menuitem", name="Build / " + second["label"]).tap()
+            await ready(phone, second["session_id"], True)
+            await phone.tap("#contextTask")
+            await expect(phone.locator(".taskTogether")).to_have_count(0)
+            await phone.locator(".taskReply").last.tap()
+            await ready(phone, second["session_id"], False)
+            await draft(phone).locator("textarea").fill("only-build")
+            await draft(phone).locator("button.primary").tap()
+            async with asyncio.timeout(5):
+                while not (root / "C" / "answer").exists():
+                    await asyncio.sleep(0.05)
+            assert (root / "C" / "answer").read_text().strip() == "only-build"
+            assert not (root / "B" / "answer").exists()
+            await phone.reload()
+            await ready(phone, second["session_id"], True)
+            await phone.tap("#contextTargets")
+            await phone.get_by_role("menuitem", name="Studio / " + first["label"]).tap()
+            await ready(phone, first["session_id"], True)
+            assert await phone.evaluate(
+                "()=>$('#taskContext').scrollWidth <= $('#taskContext').clientWidth+1"
+            )
+        await pg.click("#contextTargets")
+        await pg.get_by_role("menuitem", name="Studio / " + first["label"]).click()
+        await ready(pg, first["session_id"], False)
+        await pg.keyboard.press("Control+Shift+m")
+        await expect(draft(pg).locator("textarea")).to_have_value(data["goal"])
+        await pg.reload()
+        await ready(pg, first["session_id"], True)
+        await until(
+            pg,
+            "()=>panels.size===2&&[...panels].every(p=>p.reusable()&&p.term.options.disableStdin)",
+        )
+        assert not errors, errors
+    print(
+        "Plan to CLI on two hosts, shared splits, phone input isolation and reconnect OK",
         flush=True,
     )

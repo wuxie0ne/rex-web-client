@@ -22,7 +22,7 @@ def name(value):
     return value.strip()
 
 
-async def change(r, data, *, agent=None):
+async def change(r, data, *, argv=None):
     if not isinstance(data, dict):
         raise web.HTTPBadRequest()
     action = data.get("action")
@@ -42,17 +42,17 @@ async def change(r, data, *, agent=None):
             ):
                 raise web.HTTPBadRequest(text="无法获取当前目录")
             block["options"] = {"cwd": cwd}
-        if agent:
-            # Only the task launcher supplies a validated program. Rex may
+        if argv:
+            # Only the task launcher supplies user-selected argv. Rex may
             # fall back to HOME, so require a successful cd before exec. The
             # directory is an argument, never part of the script or PTY input.
             block["options"]["command"] = [
                 "/bin/sh",
                 "-c",
-                'CDPATH= cd "$1" || exit 1; exec "$2"',
+                'CDPATH= cd "$1" || exit 1; shift; exec "$@"',
                 "rex-ade",
                 cwd,
-                agent,
+                *argv,
             ]
         res = await r.call(
             "session.create",

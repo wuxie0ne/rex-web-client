@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 
@@ -80,15 +81,28 @@ async def repo_info(request):
     return web.json_response(await repository(directory))
 
 
-async def prepare(registry, key, options):
+async def prepare(registry, task, options):
+    require(isinstance(options, dict))
+    command = options.pop("command", None)
     require(
-        isinstance(options, dict)
-        and options.keys()
+        options.keys()
         in ({"host", "program", "cwd"}, {"host", "program", "cwd", "branch", "base"})
     )
     host, program, cwd = options["host"], options["program"], options["cwd"]
     host_id(host)
-    require(registry.available(host) and program in PROGRAMS)
+    require(registry.available(host))
+    if program == "custom":
+        require(
+            isinstance(command, str) and command.isprintable() and len(command) <= 4096
+        )
+        try:
+            argv = shlex.split(command)
+        except ValueError:
+            raise web.HTTPBadRequest(text="请检查程序名和参数的引号")
+        require(argv and argv[0] and not argv[0].startswith("-") and len(argv) <= 128)
+    else:
+        require(command is None and program in PROGRAMS)
+        argv = None if program == "shell" else [program]
     require(isinstance(cwd, str))
     try:
         validate(cwd)
@@ -97,7 +111,11 @@ async def prepare(registry, key, options):
     require(cwd.startswith("/") or (program == "shell" and not cwd))
     if cwd and host == registry.local and not os.path.isdir(cwd):
         raise web.HTTPBadRequest(text="无法获取当前目录")
-    launch = {**options, "state": "starting"}
+    # One task version can reserve exactly one start. Keep arguments out of
+    # shared task state and give each checkout a predictable distinct label.
+    suffix = "-" + str(task["version"]) if task["version"] else ""
+    label = "ade-" + task["id"][:8] + suffix
+    launch = {**options, "state": "starting", "label": label}
     if "branch" in options:
         require(host == registry.local and cwd)
         branch = options["branch"]
@@ -113,15 +131,15 @@ async def prepare(registry, key, options):
             raise web.HTTPConflict(text="仓库已变化，请重新检查")
         root = Path(cwd)
         require(root.name)
-        dest = root.with_name(root.name + "-ade-" + key[:8])
+        dest = root.with_name(root.name + "-" + label)
         if os.path.lexists(dest):
             raise web.HTTPConflict(text="工作树目录已存在")
         launch.update(source=cwd, cwd=str(dest))
-    return launch
+    return launch, argv
 
 
-async def start(request, task):
-    launch = task["launch"]
+async def start(request, task, argv):
+    launch = task["launches"][-1]
     host, cwd = launch["host"], launch["cwd"]
     registry = request.app[REGISTRY]
 
@@ -156,14 +174,15 @@ async def start(request, task):
             r,
             {
                 "action": "create",
-                "key": task["id"],
-                "label": "ade-" + task["id"][:8],
+                "key": task["id"] + "-" + str(task["version"]),
+                "label": launch["label"],
                 **({"cwd": cwd} if cwd else {}),
             },
-            agent=None if launch["program"] == "shell" else launch["program"],
+            argv=argv,
         )
     verified = result.pop("cwd_verified", True)
-    task["targets"] = [{"host": host, **result}]
+    launch["target"] = {"host": host, **result}
+    task["targets"].append(launch["target"])
     return "ready" if verified else "directory"
 
 
@@ -176,8 +195,19 @@ class Tasks(SharedState):
             if run["state"] == "starting":
                 run["state"] = "unknown"
         for task in self.snapshot["tasks"].values():
-            if task.get("launch", {}).get("state") == "starting":
-                task["launch"]["state"] = "unknown"
+            if "launch" in task:
+                old = task.pop("launch")
+                old["label"] = "ade-" + task["id"][:8]
+                for target in task["targets"]:
+                    if (
+                        target["host"] == old["host"]
+                        and target["label"] == old["label"]
+                    ):
+                        old["target"] = target
+                task["launches"] = [old]
+            for launch in task.get("launches", ()):
+                if launch["state"] == "starting":
+                    launch["state"] = "unknown"
 
     async def save(self, task):
         record = {
@@ -200,12 +230,11 @@ class Tasks(SharedState):
         try:
             data = await request.clone(client_max_size=65536).json()
             check_task(data)
-            if "launch" in data:
-                require(
-                    not data["version"] and not data["targets"] and not data["archived"]
-                )
-                data["launch"] = await prepare(
-                    request.app[REGISTRY], data["id"], data["launch"]
+            launching = "launch" in data
+            if launching:
+                require(len(data["targets"]) < 32 and not data["archived"])
+                launch, argv = await prepare(
+                    request.app[REGISTRY], data, data.pop("launch")
                 )
         except (ValueError, RecursionError):
             raise web.HTTPBadRequest()
@@ -213,7 +242,8 @@ class Tasks(SharedState):
         previous = records.get(data["id"], {})
         if (
             previous.get("version", 0) != data["version"]
-            or previous.get("launch", {}).get("state") == "starting"
+            or any(item["state"] == "starting" for item in previous.get("launches", ()))
+            or (launching and data["targets"] != previous.get("targets", []))
         ):
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
         if not data["archived"]:
@@ -227,14 +257,21 @@ class Tasks(SharedState):
                     raise web.HTTPConflict(text="终端已关联其他任务")
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
-        if "launch" in previous:
-            data["launch"] = previous["launch"]
-        # Reserve this ID durably before either Git or Rex can have effects.
+        history = previous.get("launches", [])
+        if launching:
+            data["launches"] = [*history, launch]
+        elif history:
+            data["launches"] = history
+        # Reserve this start durably before either Git or Rex can have effects.
         record = await self.save(data)
-        if record.get("launch", {}).get("state") == "starting":
-            task = {**record, "launch": record["launch"].copy()}
+        if launching:
+            task = {
+                **record,
+                "targets": record["targets"].copy(),
+                "launches": [*history, launch.copy()],
+            }
             try:
-                state = await start(request, task)
+                state = await start(request, task, argv)
             except (
                 ClientError,
                 OSError,
@@ -245,7 +282,7 @@ class Tasks(SharedState):
                 web.HTTPException,
             ):
                 state = "unknown"
-            task["launch"]["state"] = state
+            task["launches"][-1]["state"] = state
             record = await self.save(task)
         return web.json_response(record)
 
