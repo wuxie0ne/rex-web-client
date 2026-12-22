@@ -6,10 +6,92 @@
     modes = $("#quickModes"),
     trigger = $("#quickOpen"),
     write = $("#quickWrite");
-  const shortcut = /Mac|iPad|iPhone/.test(navigator.platform)
-    ? "⌘⇧"
-    : "Ctrl Shift ";
-  const keyHint = shortcut + "K";
+  const modKey = appleClipboard ? "⌘" : "Ctrl+";
+  const altKey = appleClipboard ? "⌥" : "Alt+";
+  const keyHint = commandModifier + "K";
+  const previousHint = altKey + "\u0060";
+  const shortcuts = [
+    [
+      "终端",
+      [
+        ["开启输入", unlockShortcut],
+        ["命令面板", commandModifier + "P"],
+        ["查找会话", keyHint],
+        ["上一个会话", previousHint],
+        ["切换标签页", altKey + "PageUp", altKey + "PageDown"],
+        ["搜索终端", commandModifier + "F"],
+        ["插入远程路径", commandModifier + "."],
+        ["插入换行", "Shift+Enter", "Ctrl+Enter"],
+        [
+          "复制选区",
+          ...(appleClipboard ? ["⌘C"] : ["Ctrl+Insert", "Ctrl+Shift+C"]),
+        ],
+        ["粘贴", modKey + "V"],
+      ],
+    ],
+    [
+      "标签栏获得焦点时",
+      [
+        ["切换标签页", "←", "→"],
+        ["跳到首个或末个标签页", "Home", "End"],
+        ["移动标签页", "Shift+←", "Shift+→"],
+        ["只移动焦点", modKey + "←", modKey + "→"],
+        ["打开标签页菜单", "Shift+F10"],
+        ["标签页改名", "F2"],
+        ["关闭标签页，保留会话", "Delete"],
+        ["激活标签页", "Enter"],
+      ],
+    ],
+    [
+      "快速切换与命令面板",
+      [
+        ["选择结果", "↑", "↓"],
+        ["查看会话或执行命令", "Enter"],
+        ["打开会话并开启输入", "Shift+Enter"],
+      ],
+    ],
+    [
+      "搜索终端",
+      [
+        ["下一个匹配", "Enter"],
+        ["上一个匹配", "Shift+Enter"],
+        ["关闭搜索", "Esc"],
+      ],
+    ],
+    [
+      "消息草稿",
+      [
+        ["草稿换行", "Enter"],
+        ["发送并回车", modKey + "Enter"],
+        ["关闭并保留草稿", "Esc"],
+      ],
+    ],
+    [
+      "文件与路径",
+      [
+        ["保存文件", modKey + "S"],
+        ["在路径列表中移动", "↑", "↓"],
+        ["插入所选路径", modKey + "Enter"],
+      ],
+    ],
+  ];
+
+  function renderShortcuts() {
+    const groups = $("#shortcutGroups");
+    groups.replaceChildren();
+    for (const [title, entries] of shortcuts) {
+      const group = element("div", "", groups);
+      element("h3", tr(title), group);
+      if (title === "标签栏获得焦点时")
+        element("p", tr("在命令面板中选择「聚焦标签栏」。"), group);
+      const list = element("dl", "", group);
+      for (const [action, ...keys] of entries) {
+        element("dt", tr(action), list);
+        const value = element("dd", "", list);
+        for (const key of keys) element("kbd", key, value);
+      }
+    }
+  }
   let rows = [],
     selection = 0;
   const searchable = (value) =>
@@ -109,7 +191,7 @@
       "previous",
       last && (() => last.run(false)),
       last?.title,
-      "Alt \u0060",
+      previousHint,
     );
     const reopen = lastClosedView();
     add(
@@ -154,7 +236,7 @@
             supportsTerminal(target.host, "list_dir") &&
             (() => pickPaths(pane)),
           cwd,
-          shortcut + ".",
+          commandModifier + ".",
         );
         add(
           "终端详情",
@@ -187,7 +269,7 @@
           "search",
           connected && (() => part("historyOpen").click()),
           "",
-          shortcut + "F",
+          commandModifier + "F",
         );
         add("适应窗口", "fit", writable && (() => pane.setSizeControl("fit")));
         add(
@@ -196,6 +278,8 @@
           connected &&
             !part("access").disabled &&
             (() => part("access").click()),
+          "",
+          writable ? "" : unlockShortcut,
         );
         if (!small.matches && (panels.size > 1 || terminalTabs.length > 1)) {
           add("移动窗格…", "split", () => arrangeView(paneSource(pane)));
@@ -229,6 +313,20 @@
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       select.dispatchEvent(new Event("change"));
     });
+    add(
+      "键盘快捷键",
+      "keyboard",
+      () => {
+        $("#machineOpen").click();
+        const help = $("#shortcutHelp");
+        help.open = true;
+        help.querySelector("summary").focus();
+        help.scrollIntoView({ block: "start" });
+      },
+      tr("设置"),
+      "",
+      "帮助 help hotkeys",
+    );
     add("设置", "settings", () => $("#machineOpen").click());
     return items;
   }
@@ -350,6 +448,7 @@
     focusQuery();
   };
   function localize() {
+    renderShortcuts();
     trigger.title = tr("快速切换") + " · " + keyHint;
     trigger.setAttribute("aria-label", trigger.title);
     trigger.querySelector("kbd").textContent = keyHint;
@@ -415,7 +514,9 @@
       if (!cycle && !back && !mod) return;
       const key = e.key.toLowerCase();
       const paths = mod && e.code === "Period";
-      if (!cycle && !back && !paths && !["p", "k"].includes(key)) return;
+      const unlock = mod && key === "enter" && e.ctrlKey !== e.metaKey;
+      if (!cycle && !back && !paths && !unlock && !["p", "k"].includes(key))
+        return;
       if (
         e.defaultPrevented ||
         e.isComposing ||
@@ -424,6 +525,16 @@
         $("main").hidden ||
         document.querySelector("dialog[open]:not(#quick),:popover-open") ||
         !$("#contextActions").hidden
+      )
+        return;
+      if (
+        unlock &&
+        (dialog.open ||
+          page !== "panes" ||
+          !$("#panes").offsetWidth ||
+          (e.target !== document.body &&
+            e.target !== selectedTab.button &&
+            !active.root.contains(e.target)))
       )
         return;
       if (
@@ -444,7 +555,13 @@
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (cycle) {
+      if (unlock) {
+        // Reserve repeats even after the grant so Enter never reaches the PTY.
+        if (!active.reusable()) return;
+        if (e.target === selectedTab.button) e.target.blur();
+        if (active.term.options.disableStdin) active.permission(true);
+        else active.focus();
+      } else if (cycle) {
         if (!dialog.open && page === "panes")
           cycleTab(key === "pageup" ? -1 : 1);
       } else if (back) {

@@ -18,11 +18,14 @@ Each connection starts read-only. Only the host, session and block you choose re
 
 ### Switch sessions and run commands
 
+Open **Settings → Keyboard shortcuts** for the full list. You can also press Ctrl+Shift+P (Command+Shift+P on macOS), search for **Keyboard shortcuts** and press Enter.
+
 Click the shortcut at the right end of the session search field. To open the command palette from a terminal, click the host icon beside the pane title on desktop or tap **… → Command palette** on a phone. Use Ctrl on Windows and Linux or Command on macOS.
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Shift+K | Find a session by name, workspace, tab name, host, conversation title, folder or program |
+| Ctrl+Shift+Enter | Enable input in the focused pane. Pressing it again keeps input enabled and sends no newline. |
 | Ctrl+Shift+P | Run a command in the current workspace |
 | Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
 | Alt+Backquote | Return to the previous session |

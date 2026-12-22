@@ -259,7 +259,11 @@
                   data-icon="search"
                   title="搜索终端"
                 ></button>
-                <button id="unlock" type="button">开启输入</button>
+                <button
+                  id="unlock"
+                  type="button"
+                  aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+                >开启输入</button>
               </div>
               <span id="pasteStatus" role="status"></span>
               <div id="keys" hidden>
@@ -517,6 +521,11 @@
             <button id="machineClose" data-icon="x" title="返回"></button>
           </div>
           <div class="settingsBody">
+            <details id="shortcutHelp">
+              <summary>键盘快捷键</summary>
+              <div id="shortcutGroups"></div>
+              <p>部分快捷键可能被浏览器或系统占用。</p>
+            </details>
             <details id="passwordSettings">
               <summary>登录密码</summary>
               <form id="passwordForm" method="post">

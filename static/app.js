@@ -346,6 +346,8 @@ contextActions($("aside"), () => [
   [tr("项目文件"), "folder", () => $("#filesButton").click()],
   [tr("设置"), "settings", () => $("#machineOpen").click()],
 ]);
+const commandModifier = appleClipboard ? "⌘⇧" : "Ctrl+Shift+";
+const unlockShortcut = commandModifier + "Enter";
 function makePane(root) {
   const $ = (selector) =>
     root.querySelector('[data-part="' + selector.slice(1) + '"]');
@@ -384,6 +386,10 @@ function makePane(root) {
     const action = writable ? "关闭输入" : "开启输入";
     setMessage(access, action);
     access.title = tr(writable ? "可输入" : "只读") + " · " + tr(action);
+    if (!writable) {
+      access.title += " · " + unlockShortcut;
+      $("#unlock").title = access.title;
+    }
     icon(access, writable ? "unlock" : "lock");
     access.setAttribute("aria-label", tr(action));
   }
@@ -878,7 +884,13 @@ function makePane(root) {
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
-    showNotice(tr("当前只读，请先点击「开启输入」"), "lock", 2400);
+    showNotice(
+      small.matches
+        ? tr("当前只读，请先点击「开启输入」")
+        : tr("当前只读，按 {key} 开启输入").replace("{key}", unlockShortcut),
+      "lock",
+      2400,
+    );
   }
   const guardEvents = ["keydown", "beforeinput", "paste"];
   for (const type of guardEvents)

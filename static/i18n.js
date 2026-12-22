@@ -1,5 +1,27 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  键盘快捷键: "Keyboard shortcuts",
+  "部分快捷键可能被浏览器或系统占用。":
+    "Your browser or operating system may reserve some shortcuts.",
+  切换标签页: "Switch tabs",
+  插入换行: "Insert a line break",
+  标签栏获得焦点时: "When the tab bar has focus",
+  "在命令面板中选择「聚焦标签栏」。":
+    "Choose “Focus tab bar” in the command palette.",
+  跳到首个或末个标签页: "Jump to the first or last tab",
+  移动标签页: "Reorder tabs",
+  只移动焦点: "Move focus without switching tabs",
+  打开标签页菜单: "Open the tab menu",
+  激活标签页: "Activate tab",
+  快速切换与命令面板: "Quick switch and command palette",
+  选择结果: "Select a result",
+  查看会话或执行命令: "View a session or run a command",
+  打开会话并开启输入: "Open a session with input enabled",
+  消息草稿: "Message draft",
+  文件与路径: "Files and paths",
+  在路径列表中移动: "Navigate path results",
+  插入所选路径: "Insert selected paths",
+  草稿换行: "New line in a draft",
   "工作区尚未同步，将自动重试":
     "Workspaces are out of sync. Retrying automatically.",
   "工作区有冲突，已加载服务端布局，本地副本保留在此标签页":
@@ -436,6 +458,7 @@ const messages = {
   可输入: "Input enabled",
   只读: "Read-only",
   只读模式: "Read-only mode",
+  "当前只读，按 {key} 开启输入": "Read-only. Press {key} to enable input.",
   "当前只读，请先点击「开启输入」": "Read-only. Select Enable input to type.",
   "其他客户端正在管理尺寸，未调整": "Another client controls the terminal size",
   "将临时图片路径粘贴到 ": "Paste the temporary image path into ",

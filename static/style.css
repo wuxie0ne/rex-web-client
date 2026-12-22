@@ -2713,6 +2713,7 @@ article.inputAttempt [data-part="pasteStatus"] {
     min-height: 40px;
   }
 }
+#shortcutHelp,
 #passwordSettings {
   max-width: 920px;
   margin: 0 auto 24px;
@@ -3373,4 +3374,45 @@ aside:has(#workspaceList:not([hidden])) #recent {
 #arrangeCancel {
   justify-self: end;
   background: var(--hover);
+}
+
+#shortcutHelp {
+  padding-block: 0;
+}
+#shortcutHelp summary {
+  padding-block: 15px;
+}
+#shortcutGroups {
+  padding-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px 36px;
+}
+#shortcutGroups h3 {
+  font-size: 14px;
+  color: var(--accent);
+}
+#shortcutHelp p {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#shortcutGroups dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(56%);
+  gap: 8px 12px;
+  margin: 10px 0;
+  font-size: 13px;
+  align-items: center;
+}
+#shortcutGroups dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
+  margin: 0;
+}
+#shortcutGroups kbd {
+  font-size: 12px;
+  white-space: nowrap;
 }

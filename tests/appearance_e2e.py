@@ -116,7 +116,18 @@ async def exercise(browser, state):
       if (!(delays[0] < delays[1] && delays[1] < delays[2] && delays[3] <= 30000))
         throw Error("unexpected retry schedule");
     }""")
-    await pg.click("#machineOpen")
+    await pg.keyboard.press("Control+Shift+p")
+    await pg.fill("#quickQuery", ">keyboard shortcuts")
+    await pg.keyboard.press("Enter")
+    summary = pg.locator("#shortcutHelp summary")
+    await expect(summary).to_be_focused()
+    await expect(summary).to_have_text("Keyboard shortcuts")
+    await expect(pg.locator("#shortcutGroups")).to_contain_text("Enable input")
+    await expect(pg.locator("#shortcutGroups")).to_contain_text(
+        await pg.evaluate("unlockShortcut")
+    )
+    await pg.keyboard.press("Enter")
+    await expect(pg.locator("#shortcutGroups")).to_be_hidden()
     assert await pg.evaluate("Object.keys(hostColors)") == list(COLORS)
     assert await pg.evaluate("Object.keys(hostIcons)") == list(ICONS)
     local = pg.locator(".machineCard[data-host=local]")
@@ -159,7 +170,14 @@ async def exercise(browser, state):
         "data-badge", "teal-cube"
     )
     await mobile.click("#machineOpen")
+    await mobile.click("#shortcutHelp summary")
     await mobile.select_option("#language", "zh-CN")
+    await expect(mobile.locator("#shortcutHelp summary")).to_have_text("键盘快捷键")
+    await expect(mobile.locator("#shortcutGroups")).to_contain_text("开启输入")
+    assert await mobile.locator(".settingsBody").evaluate(
+        "el=>el.scrollWidth<=el.clientWidth+1"
+    )
+    await mobile.click("#shortcutHelp summary")
     card = mobile.locator(".machineCard").last
     await card.locator(".badgeButton").click()
     await expect(card.get_by_text("保存外观")).to_be_visible()
