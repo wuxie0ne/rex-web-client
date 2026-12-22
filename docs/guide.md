@@ -166,6 +166,8 @@ Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. 
 
 With input enabled, click the pencil beside the input switch on desktop or tap **Write a message** on a phone. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
 
+Type `@` after a space or at the start of a line to find files from the terminal's host. For example, type `@src/` to browse a subdirectory. Use Up and Down to highlight a path. Tab continues into a directory without spaces. Enter or a tap replaces the lookup with a shell-quoted path. Shift+Enter adds a line while suggestions are visible. Esc dismisses suggestions first. If the directory changes during selection, pick the file again. A file reference from the inspector includes the `@` prefix and any selected line range.
+
 Drafts stay in this browser tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The browser tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
 
 In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break when supported. Otherwise they send an extended Shift+Enter sequence that the foreground program must recognize.

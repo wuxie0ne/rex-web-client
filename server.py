@@ -883,6 +883,7 @@ async def assets(request):
         "commands.js",
         "terminal-tools.js",
         "paths.js",
+        "draft-suggestions.js",
         "tools.css",
         "files.js",
         "changes.js",

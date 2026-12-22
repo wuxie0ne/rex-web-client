@@ -299,152 +299,9 @@ function terminalDraft(pane, writableTerminal) {
   const items = dialog.querySelector(".draftItems");
   const note = dialog.querySelector(".draftMessage");
   const cancel = dialog.querySelector(".draftCancel");
-  let attachments = [],
-    sending,
-    atState = null,
-    atTimer = null,
-    atAbort = null;
+  let attachments = [], sending;
   bindPathDrop(pane);
-  function closeAtMenu() {
-    clearTimeout(atTimer);
-    atAbort?.abort();
-    atAbort = null;
-    atState = null;
-    atMenu.hidden = true;
-    atMenu.replaceChildren();
-  }
-  function renderAtMenu() {
-    atMenu.replaceChildren();
-    if (!atState?.items?.length) {
-      atMenu.hidden = true;
-      return;
-    }
-    atState.items.forEach((entry, index) => {
-      const btn = element("button", "", atMenu);
-      btn.type = "button";
-      btn.setAttribute("role", "option");
-      btn.setAttribute("aria-selected", String(index === atState.index));
-      icon(btn, entry.kind === "dir" ? "folder" : "document");
-      element("span", entry.name, btn);
-      if (entry.tag)
-        element("small", entry.tag, btn).className =
-          "atTag " + (entry.source || "");
-      btn.onmousedown = (e) => e.preventDefault();
-      btn.onclick = () => acceptAtItem(index);
-    });
-    atMenu.hidden = false;
-  }
-  function acceptAtItem(index) {
-    if (!atState?.items?.[index]) return;
-    const entry = atState.items[index];
-    const value = entry.name + (entry.kind === "dir" ? "/" : "");
-    let token;
-    try {
-      token = quotePath(value);
-    } catch {
-      closeAtMenu();
-      return;
-    }
-    const { start, end } = atState;
-    text.setRangeText(token + " ", start, end, "end");
-    closeAtMenu();
-    update();
-    text.focus();
-  }
-  function buildInstantAtItems(query) {
-    const cwd = workInfo(pane.target)?.cwd;
-    const hostId = pane.target.host;
-    const q = query.toLowerCase();
-    const seen = new Set();
-    const items = [];
-    for (const ch of window.recentChanges?.(hostId, cwd) || []) {
-      if (!ch.name || seen.has(ch.name)) continue;
-      if (q && !ch.name.toLowerCase().includes(q)) continue;
-      seen.add(ch.name);
-      items.push({
-        name: ch.name,
-        kind: "file",
-        tag: ch.status,
-        source: "git",
-      });
-    }
-    for (const name of window.openFilePaths?.(hostId, cwd) || []) {
-      if (!name || seen.has(name)) continue;
-      if (q && !name.toLowerCase().includes(q)) continue;
-      seen.add(name);
-      items.push({
-        name,
-        kind: "file",
-        tag: tr("已打开"),
-        source: "open",
-      });
-    }
-    return items.slice(0, 12);
-  }
-  function detectAtToken() {
-    if (
-      !dialog.open ||
-      !pane.target ||
-      text.selectionStart !== text.selectionEnd
-    )
-      return closeAtMenu();
-    const caret = text.selectionStart;
-    const before = text.value.slice(0, caret);
-    const match = before.match(/(?:^|\s)@([^\s@]*)$/);
-    if (!match) return closeAtMenu();
-    const query = match[1];
-    const start = caret - query.length - 1;
-    clearTimeout(atTimer);
-    atAbort?.abort();
-    const instant = buildInstantAtItems(query);
-    atState = { start, end: caret, query, items: instant, index: 0 };
-    if (instant.length) renderAtMenu();
-    else {
-      atMenu.hidden = true;
-      atMenu.replaceChildren();
-    }
-    if (!supportsTerminal(pane.target.host, "list_dir")) return;
-    atTimer = setTimeout(async () => {
-      const target = pane.target;
-      const gen = pane.generation;
-      const currentAt = atState;
-      if (!currentAt || !dialog.open || !writableTerminal()) return;
-      const slash = query.lastIndexOf("/");
-      const subDir = slash >= 0 ? query.slice(0, slash) : "";
-      const prefix = slash >= 0 ? query.slice(slash + 1) : query;
-      const ctrl = (atAbort = new AbortController());
-      try {
-        const res = await fetch(
-          terminalURL(target, "terminal/tree", {
-            path: subDir,
-            prefix,
-          }),
-          { signal: ctrl.signal },
-        );
-        if (!res.ok || ctrl.signal.aborted || gen !== pane.generation) return;
-        const data = await res.json();
-        if (atState !== currentAt || !Array.isArray(data.items)) return;
-        const q = prefix.toLowerCase();
-        const seen = new Set(instant.map((item) => item.name));
-        const merged = [...instant];
-        for (const item of data.items) {
-          if (!item.name.toLowerCase().includes(q)) continue;
-          const full = subDir
-            ? subDir.replace(/\/$/, "") + "/" + item.name
-            : item.name;
-          if (seen.has(full)) continue;
-          seen.add(full);
-          merged.push({ ...item, name: full });
-          if (merged.length >= 12) break;
-        }
-        currentAt.items = merged.slice(0, 12);
-        currentAt.index = 0;
-        renderAtMenu();
-      } catch {
-        if (!ctrl.signal.aborted && !instant.length) closeAtMenu();
-      }
-    }, 150);
-  }
+  const suggestions = draftSuggestions(pane, dialog, text, atMenu, writableTerminal, update);
   if (localStorage.rexDraftHeight)
     dialog.style.setProperty(
       "--draft-height-desktop",
@@ -581,7 +438,7 @@ function terminalDraft(pane, writableTerminal) {
   }
   async function submit(enter) {
     const term = writableTerminal();
-    if (sending || !dialog.open || !term || (enter ? send : insert).disabled)
+    if (sending || suggestions.busy() || !dialog.open || !term || (enter ? send : insert).disabled)
       return;
     if (!term.modes.bracketedPasteMode && text.value.includes("\n")) {
       const ok = await askConfirm(enter ? send : insert, {
@@ -651,7 +508,7 @@ function terminalDraft(pane, writableTerminal) {
   cancel.onclick = cancelSend;
   dialog.onclose = () => {
     if (dialog.open) return;
-    closeAtMenu();
+    suggestions.close();
     cancelSend();
     if (!small.matches && !open.hidden) writableTerminal()?.focus();
   };
@@ -661,7 +518,7 @@ function terminalDraft(pane, writableTerminal) {
       if (!atMenu.hidden) {
         e.preventDefault();
         e.stopPropagation();
-        closeAtMenu();
+        suggestions.close();
         return;
       }
       if (
@@ -674,32 +531,13 @@ function terminalDraft(pane, writableTerminal) {
       dialog.close();
     }
   });
-  text.oninput = () => {
+  text.oninput = (e) => {
     update();
-    detectAtToken();
+    if (e.isComposing) suggestions.close();
+    else suggestions.detect();
   };
   text.onkeydown = (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (!atMenu.hidden && atState?.items?.length) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        atState.index = (atState.index + 1) % atState.items.length;
-        renderAtMenu();
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        atState.index =
-          (atState.index - 1 + atState.items.length) % atState.items.length;
-        renderAtMenu();
-        return;
-      }
-      if ((e.key === "Enter" && !e.ctrlKey && !e.metaKey) || e.key === "Tab") {
-        e.preventDefault();
-        acceptAtItem(atState.index);
-        return;
-      }
-    }
+    if (e.isComposing || e.keyCode === 229 || suggestions.handle(e)) return;
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
       if (!e.repeat) submit(true);
@@ -710,6 +548,7 @@ function terminalDraft(pane, writableTerminal) {
   function enable(writable) {
     open.hidden = mobile.hidden = !writable;
     if (!writable) {
+      suggestions.close();
       cancelPathPick(pane);
       cancelSend();
       dialog.close();
@@ -736,6 +575,7 @@ function terminalDraft(pane, writableTerminal) {
     },
     append(value) {
       if (sending || !show()) return false;
+      suggestions.close();
       const end = text.value.length;
       text.setRangeText((end ? "\n" : "") + value, end, end, "end");
       update();
@@ -743,6 +583,7 @@ function terminalDraft(pane, writableTerminal) {
     },
     insert(value) {
       if (sending || !show()) return;
+      suggestions.close();
       text.setRangeText(value, text.selectionStart, text.selectionEnd, "end");
       update();
     },

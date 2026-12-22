@@ -108,7 +108,8 @@
       notifyFile(tr("无法写入剪贴板，请检查浏览器权限"));
     }
   }
-  function quoteFileToDraft(fileHost, filePath, startLine, endLine) {
+  let quoteRequest;
+  async function quoteFileToDraft(fileHost, filePath, startLine, endLine) {
     const pane = window.activePane?.();
     if (!pane?.target || pane.target.host !== fileHost) {
       notifyFile(tr("请先在目标机器上打开终端"));
@@ -118,33 +119,38 @@
       pane.notice(tr("请先开启当前终端输入后再引用"), "lock", 2600);
       return;
     }
-    const cwd = workInfo(pane.target)?.cwd;
-    const base = cwd && filePath.startsWith("/") ? relativePath(cwd, filePath) : filePath;
-    const safe = quotePath(base);
-    const range =
-      Number.isInteger(startLine) && startLine > 0
-        ? endLine && endLine > startLine
-          ? `#L${startLine}-L${endLine}`
-          : `#L${startLine}`
-        : "";
-    if (page !== "panes") navigate("panes");
-    window.revealTerminal?.();
-    pane.draft.insert("@" + safe + range + " ");
+    quoteRequest?.abort();
+    quoteRequest = new AbortController();
+    const { signal } = quoteRequest;
+    const { target, generation } = pane;
+    const task = window.ade.find(target)?.id;
+    const source = page;
+    const live = () =>
+      !signal.aborted && pane === window.activePane() && page === source &&
+      target === pane.target && generation === pane.generation &&
+      task === window.ade.find(target)?.id && acceptsPaths(pane);
+    try {
+      // The overview abbreviates HOME and can be stale after a foreground
+      // process change. Never use it to compute a relative file reference.
+      const cwd = await terminalDirectory(target, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+      if (!live()) return;
+      const safe = quotePath(filePath.startsWith("/") ? relativePath(cwd, filePath) : filePath);
+      const range =
+        Number.isInteger(startLine) && startLine > 0
+          ? endLine && endLine > startLine
+            ? "#L" + startLine + "-L" + endLine
+            : "#L" + startLine
+          : "";
+      if (page !== "panes") navigate("panes");
+      window.revealTerminal?.();
+      pane.draft.insert("@" + safe + range + " ");
+    } catch (e) {
+      if (live()) pane.notice(e.message || tr("无法获取当前目录"), "error", 3000);
+    }
   }
   window.quoteFileToDraft = quoteFileToDraft;
-  window.openFilePaths = (hostId, cwd) => {
-    const seen = new Set();
-    const out = [];
-    for (const t of tabs) {
-      if (t.host !== hostId) continue;
-      const name =
-        cwd && t.path.startsWith("/") ? relativePath(cwd, t.path) : t.path;
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      out.push(name);
-    }
-    return out;
-  };
+  window.openFilePaths = (hostId) =>
+    tabs.filter(t => t.host === hostId && t.path.startsWith("/")).map(t => t.path);
   function currentSelectionRange(t) {
     if (!t?.cm || t.rendered) return [];
     const { from, to } = t.cm.view.state.selection.main;
@@ -1294,15 +1300,10 @@
   async function sessionPath(id, signal) {
     const t = window.current;
     if (t?.host !== id) return "~";
-    const params = new URLSearchParams({
-      session_id: t.session_id,
-      block_id: t.block_id,
-    });
     try {
-      const response = await fetch("/api/" + id + "/cwd?" + params, { signal });
-      if (response.ok) return (await response.json()).cwd || "~";
+      return await terminalDirectory(t,signal);
     } catch {
-      // Both callers check signal.aborted before applying the result.
+      // The caller checks signal.aborted before applying the fallback.
     }
     return "~";
   }

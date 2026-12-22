@@ -486,7 +486,7 @@ async def history(pg, path):
 
 
 async def run(case, browser, root, path):
-    base = root / "demo & 中文"
+    base = (root / "home" if case == "paths" else root) / "demo & 中文"
     base.mkdir()
     if case in ("paths", "drafts"):
         (base / "folder").mkdir()
@@ -498,7 +498,17 @@ async def run(case, browser, root, path):
             path, "new", name, "--cwd", str(base), "--shell=none", "--", *command
         )
 
-    first = create("fixture-a", "cat")
+    if case == "paths":
+        first = create(
+            "fixture-a",
+            "sh",
+            "-c",
+            'IFS= read -r line; printf \'%s\' "$line" > "$1"; cat',
+            "paths",
+            str(base.parent / "received"),
+        )
+    else:
+        first = create("fixture-a", "cat")
     if case in ("workspaces", "idle", "tabs", "navigation", "drafts"):
         second = create("fixture-b", "sh", "-c", "read line")
     async with terminal_page(browser) as pg:

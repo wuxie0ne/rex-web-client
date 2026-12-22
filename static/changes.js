@@ -904,9 +904,8 @@
     if (!entry?.repo || !entry.items?.length) return [];
     return entry.items.map((item) => {
       const abs = entry.root + "/" + item.path;
-      const name = cwd ? relativePath(cwd, abs) : item.path;
       return {
-        name,
+        path: abs,
         kind: "file",
         status: item.status.trim() || "M",
         source: "git",

@@ -3364,6 +3364,14 @@ nav [data-part="historyBottom"] {
   font-size: 13px;
   min-height: 30px;
 }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  .draftAtMenu button {
+    min-height: 44px;
+  }
+  .draftAtMenu {
+    max-height: min(220px, 32dvh);
+  }
+}
 .draftAtMenu button[aria-selected="true"],
 .draftAtMenu button:hover {
   background: var(--tint);

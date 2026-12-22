@@ -264,11 +264,28 @@ async def collaboration(browser, sockets, root):
             False,
             True,
         ]
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def hold_directory(route):
+            started.set()
+            await release.wait()
+            await route.continue_()
+
+        await pg.route("**/B/cwd?**", hold_directory)
+        await pg.evaluate(
+            "path => { window.pendingQuote = quoteFileToDraft('B', path) }",
+            str(root / "B" / "late.txt"),
+        )
+        await asyncio.wait_for(started.wait(), 3)
         await pg.click("#contextTargets")
         await pg.keyboard.press("ArrowDown")
         await pg.keyboard.press("ArrowDown")
         await pg.keyboard.press("Enter")
         await ready(pg, second["session_id"], True)
+        release.set()
+        await pg.evaluate("pendingQuote")
+        await pg.unroute("**/B/cwd?**", hold_directory)
+        await expect(draft(pg)).to_have_count(0)
         await expect(pg.locator("#contextGoal")).to_be_hidden()
         async with await browser.new_page(
             viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
@@ -285,6 +302,16 @@ async def collaboration(browser, sockets, root):
             await expect(phone.locator(".taskTogether")).to_have_count(0)
             await phone.locator(".taskReply").last.tap()
             await ready(phone, second["session_id"], False)
+            (root / "C" / "examples").mkdir()
+            (root / "C" / "examples" / "远程文件.txt").touch()
+            await draft(phone).locator("textarea").fill("@examples/")
+            option = draft(phone).locator(".draftAtMenu button").first
+            await expect(option).to_contain_text("远程文件.txt")
+            assert (await option.bounding_box())["height"] >= 44
+            await option.tap()
+            await expect(draft(phone).locator("textarea")).to_have_value(
+                "examples/远程文件.txt "
+            )
             await draft(phone).locator("textarea").fill("only-build")
             await draft(phone).locator("button.primary").tap()
             async with asyncio.timeout(5):

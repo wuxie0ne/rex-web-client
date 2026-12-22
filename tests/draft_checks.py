@@ -12,6 +12,7 @@ from tests.ui import draft, palette, part, pause_uploads, ready, until
 async def paths(pg, base):
     await race_paths(pg)
     await filter_while_loading(pg, base)
+    await nested_completion(pg, base)
     await path_input(pg, base)
 
 
@@ -105,6 +106,46 @@ async def filter_while_loading(pg, base):
     )
 
 
+async def nested_completion(pg, base):
+    await part(pg, "draftOpen").click()
+    dialog = draft(pg)
+    text = dialog.locator("textarea")
+    menu = dialog.locator(".draftAtMenu")
+    await text.fill("@folder/it")
+    await expect(menu).to_contain_text("it's 中文.js")
+    await text.press("ArrowLeft")
+    await expect(menu).to_be_hidden()
+    await text.fill("@fol")
+    await expect(menu).to_contain_text("folder")
+    await text.press("Tab")
+    await expect(text).to_have_value("@folder/")
+    await expect(menu).to_contain_text("it's 中文.js")
+
+    # A foreground process changed its directory after the suggestions loaded.
+    async def changed(route):
+        await route.fulfill(json={"cwd": "/changed"})
+
+    await pg.route("**/cwd?**", changed)
+    try:
+        await text.press("Enter")
+        await expect(menu).to_be_hidden()
+        await expect(text).to_have_value("@folder/")
+    finally:
+        await pg.unroute("**/cwd?**", changed)
+    await text.fill("Review @folder/it")
+    await menu.locator("button").first.click()
+    expected = "Review 'folder/it'\\''s 中文.js' "
+    await expect(text).to_have_value(expected)
+    received = base.parent / "received"
+    assert not received.exists()
+    await dialog.locator("button.primary").click()
+    async with asyncio.timeout(5):
+        while not received.exists() or not received.stat().st_size:
+            await asyncio.sleep(0.05)
+    assert received.read_text() == expected
+    print("Nested completion, stale cwd, quoting and literal PTY input OK")
+
+
 async def path_input(pg, base):
     await part(pg, "draftOpen").click()
     dialog = draft(pg)
@@ -162,7 +203,8 @@ async def path_input(pg, base):
     await pg.click("#pickApply")
     await until(
         pg,
-        "() => term.buffer.active.getLine(0)?.translateToString(true).includes('demo')",
+        "path => Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i)?.translateToString(true)).join('').includes(path)",
+        str(base),
     )
     print(
         "Remote files, folders, nesting, spaces, quotes, Unicode and drag into draft OK"
