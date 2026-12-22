@@ -486,7 +486,7 @@ async def history(pg, path):
 
 
 async def run(case, browser, root, path):
-    base = (root / "home" if case == "paths" else root) / "demo & 中文"
+    base = (root / "home" if case in ("paths", "links") else root) / "demo & 中文"
     base.mkdir()
     if case in ("paths", "drafts"):
         (base / "folder").mkdir()
@@ -498,7 +498,14 @@ async def run(case, browser, root, path):
             path, "new", name, "--cwd", str(base), "--shell=none", "--", *command
         )
 
-    if case == "paths":
+    if case == "links":
+        first = create(
+            "fixture-a",
+            "sh",
+            "-c",
+            r"""stty -echo; while IFS= read -r line; do printf '\033[2J\033[H%s' "$line"; done""",
+        )
+    elif case == "paths":
         first = create(
             "fixture-a",
             "sh",
@@ -530,6 +537,8 @@ async def run(case, browser, root, path):
                 await draft_checks.narrow_draft(other)
         elif case == "paths":
             await draft_checks.paths(pg, base)
+        elif case == "links":
+            await draft_checks.links(pg, base)
         elif case == "theme":
             await check_theme(pg)
             async with terminal_page(browser, 375, "zh-CN") as other:

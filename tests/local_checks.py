@@ -17,6 +17,7 @@ TOOLS = (
     "tabs",
     "navigation",
     "paths",
+    "links",
     "drafts",
     "theme",
     "sessions",

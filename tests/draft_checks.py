@@ -9,6 +9,40 @@ from playwright.async_api import expect
 from tests.ui import draft, palette, part, pause_uploads, ready, until
 
 
+async def links(pg, base):
+    folder = base / "src"
+    folder.mkdir()
+    (folder / "示例.py").write_text("one\ntwo\nthree\n")
+    screen = pg.locator("article.focused .xterm-screen")
+    await until(pg, "()=>term.cols>80 && workInfo(current)?.cwd.startsWith('~/')")
+    cols, rows = await pg.evaluate("[term.cols,term.rows]")
+    prefix = "报告 " + "x" * (cols - 14) + " "
+    await pg.evaluate("s=>term.input(s)", prefix + "src/示例.py:2:1 done\r")
+    await until(
+        pg,
+        "()=>term.buffer.active.getLine(1)?.translateToString(true)?.startsWith('.py:2:1 done')",
+    )
+    grid = await screen.bounding_box()
+
+    async def click(x, y, ctrl=True):
+        await screen.click(
+            position={
+                "x": (x + 0.5) * grid["width"] / cols,
+                "y": (y + 0.5) * grid["height"] / rows,
+            },
+            modifiers=["Control"] if ctrl else [],
+        )
+
+    await click(cols - 6, 0, False)
+    await expect(pg.locator("#filesDialog")).to_be_hidden()
+    await click(7, 1)
+    await expect(pg.locator("#filesDialog")).to_be_hidden()
+    await click(6, 1)
+    await expect(pg.locator("#fileName")).to_have_text(str(folder / "示例.py"))
+    await expect(pg.locator("#cursorInfo")).to_contain_text("Ln 2")
+    print("Wide text, wrapped terminal links, boundary and line jump OK")
+
+
 async def paths(pg, base):
     await race_paths(pg)
     await filter_while_loading(pg, base)

@@ -13,7 +13,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
-| Paths, attachments and drafts, export, port discovery, notifications | `paths`, `drafts`, `history`, `ports`, `notifications` |
+| Terminal file links, paths, attachments and drafts, export, port discovery, notifications | `links`, `paths`, `drafts`, `history`, `ports`, `notifications` |
 | Terminal input, connection recovery, output across reloads, theme sync, session events | `input`, `reconnect`, `sequence`, `theme`, `activity` |
 | Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |

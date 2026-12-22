@@ -4,7 +4,7 @@
 window.bindTerminalLinks = (term, getTarget, getScreen) => {
   if (!term?.registerLinkProvider) return;
   const pathRe =
-    /(?:^|[\s"'`(\[{])((?:\/|\.\.?\/|[A-Za-z0-9._-]+\/)[A-Za-z0-9._/@-]+\.[A-Za-z0-9]+(?::\d+(?::\d+)?)?)/g;
+    /(?:^|[\s"'`(\[{])((?:\/|\.\.?\/|[\p{L}\p{N}._-]+\/)[\p{L}\p{M}\p{N}._/@+-]+\.[\p{L}\p{N}]+(?::\d+(?::\d+)?)?)/gu;
   term.registerLinkProvider({
     provideLinks(y, callback) {
       const buffer = term.buffer.active;
@@ -18,16 +18,27 @@ window.bindTerminalLinks = (term, getTarget, getScreen) => {
       for (let r = startRow; r <= endRow; r++) {
         const line = buffer.getLine(r);
         const seg = line ? line.translateToString(r === endRow) : "";
-        rows.push({ row: r + 1, start: full.length, len: seg.length });
+        rows.push({ row: r, start: full.length, len: seg.length });
         full += seg;
       }
-      const toPoint = (offset) => {
-        for (const seg of rows) {
-          if (offset < seg.start + seg.len)
-            return { x: offset - seg.start + 1, y: seg.row };
+      // Link offsets are UTF-16 units, xterm ranges are inclusive cell
+      // coordinates. A wide glyph can occupy two cells and combined text
+      // can share one. Only walk the cells for actual link boundaries.
+      const toPoint = (offset, last = false) => {
+        const seg = rows.find(
+          (row) => offset >= row.start && offset < row.start + row.len,
+        );
+        if (!seg) return;
+        const line = buffer.getLine(seg.row);
+        let pos = seg.start;
+        for (let x = 0; x < line.length; x++) {
+          const cell = line.getCell(x);
+          const width = cell.getWidth();
+          if (!width) continue;
+          pos += cell.getChars().length || 1;
+          if (offset < pos)
+            return { x: x + (last ? width : 1), y: seg.row + 1 };
         }
-        const last = rows.at(-1);
-        return { x: last.len + 1, y: last.row };
       };
       const links = [];
       pathRe.lastIndex = 0;
@@ -39,12 +50,13 @@ window.bindTerminalLinks = (term, getTarget, getScreen) => {
         const before = full.slice(Math.max(0, offset - 8), offset);
         if (/https?:\/\/$|file:\/\/$/i.test(before)) continue;
         const startPt = toPoint(offset);
-        const endPt = toPoint(endOffset - 1);
+        const endPt = toPoint(endOffset - 1, true);
+        if (!startPt || !endPt) continue;
         if (y < startPt.y || y > endPt.y) continue;
         links.push({
           range: {
             start: startPt,
-            end: { x: endPt.x + 1, y: endPt.y },
+            end: endPt,
           },
           text: raw,
           hover() {
@@ -55,7 +67,7 @@ window.bindTerminalLinks = (term, getTarget, getScreen) => {
             const screen = getScreen();
             if (screen) screen.title = "";
           },
-          activate(event, linkText) {
+          async activate(event, linkText) {
             if (!small.matches && !(event.ctrlKey || event.metaKey)) return;
             const target = getTarget();
             if (!target) return;
@@ -64,8 +76,27 @@ window.bindTerminalLinks = (term, getTarget, getScreen) => {
             let filePath = match[1];
             const lineNum = match[2] ? Number(match[2]) : undefined;
             if (!filePath.startsWith("/")) {
-              const cwd = workInfo(target)?.cwd;
-              if (!cwd) return;
+              const pane = window.activePane();
+              if (pane?.target !== target) return;
+              const generation = pane.generation;
+              let cwd;
+              try {
+                cwd = await terminalDirectory(
+                  target,
+                  AbortSignal.timeout(5000),
+                );
+              } catch {
+                if (pane === window.activePane() && getTarget() === target)
+                  pane.notice(tr("无法获取当前目录"), "error", 3000);
+                return;
+              }
+              if (
+                getTarget() !== target ||
+                pane !== window.activePane() ||
+                generation !== pane.generation ||
+                page !== "panes"
+              )
+                return;
               const parts = cwd.split("/").filter(Boolean);
               for (const seg of filePath.split("/")) {
                 if (!seg || seg === ".") continue;

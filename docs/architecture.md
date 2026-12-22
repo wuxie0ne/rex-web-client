@@ -23,6 +23,8 @@ Full scrollback, theme fidelity and complex graphics may be incomplete. Limits a
 
 xterm handles synchronized output (DEC 2026). For unsynchronized full clears, the renderer holds an empty paint for up to 40 ms to give the next write a chance to fill it. Parsing and input continue. On the DOM path, eligible rows of true-color block glyphs use two pixel rows in a reusable canvas. Text, cursor rows, selections and mixed styles use the ordinary renderer. This optimization depends on xterm 6 internals. Run `mise run check display` after renderer or decoder changes.
 
+Terminal file links use xterm’s public buffer API. JavaScript string offsets count UTF-16 units, while the terminal counts cells. Map both ends through the cell widths and resolve relative paths against the original block’s absolute directory. A display path such as `~/src` can refer to a different home on each host. The `links` check covers a wrapped diagnostic with wide characters and an exact line jump.
+
 ## Interaction boundaries
 
 Idle input locking is a browser convenience. It clears remembered input intent and releases the current pane grants. The screen timeout is enforced by the service per login, including open streams. A browser reports elapsed time since trusted interaction in batches, without sending key or pointer data. Monitoring requests and terminal traffic never renew the login. A public login marker prevents delayed activity or lock requests from affecting a replacement cookie. The absolute eight-hour limit remains independent. The browser also checks deadlines on wake before processing input because background timers can be suspended. Use OS screen locking to protect the device itself, including browser memory and local drafts.
