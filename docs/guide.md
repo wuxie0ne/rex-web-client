@@ -91,6 +91,8 @@ On desktop, click a session to open its pane and enable input. To watch without 
 
 Each connection starts read-only. Only the host, session and block you choose receive the input request. A blue border, lock and **Enable input** button mark read-only panes. If you type or paste while locked, enable input and try again. **Refreshing or reconnecting restores read-only mode and never replays input.** If the connection drops while typing, check the last command before sending it again.
 
+Switching between tabs normally restores input where you left it. On an independent host, a returning tab stays read-only if the host restarted or another browser can already type there. Select **Enable input** to type together. Releasing control of the terminal size leaves input enabled.
+
 On an independent host the pane keeps the last screen while reconnecting. **View draft** lets you copy unsent text or save attached files without enabling input, even after a process exits. If the host no longer lists that terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell. A process that exited normally can still show its last output and exit code.
 
 - **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the first available host. Rex Web uses the first unused number across listed hosts, such as **Terminal 1**, and saves that name on the host. The pane header shows the host and working directory. It omits the session name when the active tab already shows it.

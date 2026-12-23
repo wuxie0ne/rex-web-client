@@ -682,7 +682,8 @@ function terminalDraft(pane, writableTerminal) {
   function enable(writable) {
     // A tab can resume several writers. Reopen the editor only when this
     // pane is focused, even if the access reply arrives much later.
-    returning = writable && !small.matches && resumeInput.get(pane.target) === "draft";
+    returning =
+      writable && !small.matches && resumeInput.get(pane.target)?.surface === "draft";
     if (writable) resumeInput.delete(pane.target);
     open.hidden = mobile.hidden = !writable;
     if (!writable) {

@@ -580,8 +580,9 @@ function makePane(root) {
       if (panel.reusable() && !term.options.disableStdin) draft.show();
       else openDraftOnUnlock = true;
     },
-    permission(writable) {
-      if (term && writable === term.options.disableStdin) $("#access").click();
+    permission(writable, resume) {
+      if (term && writable === term.options.disableStdin && !$("#access").disabled)
+        requestAccess?.(resume);
     },
     focus({ terminal = false } = {}) {
       if (!small.matches) {
@@ -1013,6 +1014,7 @@ function makePane(root) {
     }
   }
   let openDraftOnUnlock = false;
+  let requestAccess;
   const lockedReply = root.querySelector(".lockedReply");
   const quickChips = root.querySelector(".quickChips");
   function renderQuickChips() {
@@ -1111,7 +1113,7 @@ function makePane(root) {
     $("#ime").value = "";
     $("#keybar").replaceChildren();
   }
-  function connect(target, enableInput = false, attempt = 0) {
+  function connect(target, enableInput = false, { attempt = 0, resume } = {}) {
     disposeView?.();
     disposeView = null;
     if (!enableInput) resumeInput.delete(target);
@@ -1121,6 +1123,8 @@ function makePane(root) {
       sentInput = false;
     }
     panel.owner = null;
+    panel.hostInstance = null;
+    requestAccess = null;
     released = false;
     $("#welcome").hidden = true;
     $("#hint").hidden = true;
@@ -1206,7 +1210,7 @@ function makePane(root) {
       if (parked.has(panel)) return dropParked(panel);
       // Retire this generation immediately. Waiting for a close handshake
       // on a silent connection could leave the pane accepting keystrokes.
-      connect(target, false, attempt + 1);
+      connect(target, false, { attempt: attempt + 1 });
     });
     let idleExpired = false;
     panel.lockInput = () => {
@@ -1535,6 +1539,10 @@ function makePane(root) {
         if (supportsTerminal(host, "ports"))
           ws.send(JSON.stringify({ type: "ports" }));
         panel.owner = m.owner;
+        panel.hostInstance =
+          typeof m.host_instance === "string" && m.host_instance.length === 36
+            ? m.host_instance
+            : null;
         attempt = 0;
         feedback?.start();
         if (active === panel) rememberPane(target);
@@ -1547,8 +1555,20 @@ function makePane(root) {
         access.hidden = false;
         access.disabled = false;
         showAccess(false);
-        access.onclick = () => {
+        access.onclick = () => requestAccess?.();
+        requestAccess = (intent) => {
           if (id !== generation || ws.readyState !== 1) return;
+          if (
+            intent &&
+            (resumeInput.get(target) !== intent ||
+              !panel.hostInstance ||
+              panel.hostInstance !== intent.instance)
+          ) {
+            resumeInput.delete(target);
+            inputGuard(true);
+            note(tr("无法确认原主机连接，请手动开启输入"), "lock", 6000);
+            return;
+          }
           if (!ready) idleExpired = false;
           access.disabled = true;
           ws.send(
@@ -1557,6 +1577,7 @@ function makePane(root) {
               enabled: !ready,
               epoch: grantEpoch,
               target: { host, session_id, block_id },
+              ...(intent && { resume: intent.instance }),
             }),
           );
           if (ready) {
@@ -1584,7 +1605,7 @@ function makePane(root) {
           note(tr("Ghostty 初始化失败，已改用 xterm.js"), "error", 6000);
         if (enableInput) {
           enableInput = false;
-          access.click();
+          requestAccess(resume);
         }
         status("只读 · ", statusLine.dataset.ms + " ms");
       } else if (m.type === "access") {
@@ -1599,6 +1620,10 @@ function makePane(root) {
         if (!ready && !parked.has(panel)) resumeInput.delete(target);
         if (!ready) sentInput = false;
         inputGuard(!ready);
+        if (m.reason === "other_writer")
+          note(tr("另一个浏览器已开启输入，手动开启可共同输入"), "lock", 6000);
+        else if (m.reason === "host_changed")
+          note(tr("无法确认原主机连接，请手动开启输入"), "lock", 6000);
         $("#keys").hidden = !ready;
         draft.enable(ready);
         if (ready) setupInput();
@@ -1794,7 +1819,7 @@ function makePane(root) {
       if (!machine(host)?.fixed) refreshDisconnectedFleet();
       function retry() {
         if (id === generation && machine(host)?.available)
-          connect(target, false, attempt + 1);
+          connect(target, false, { attempt: attempt + 1 });
       }
       if (isHostTerminal(target)) recovery.show("reconnecting", retry);
       cancelRetry = scheduleReconnect(attempt, retry);

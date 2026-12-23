@@ -318,13 +318,15 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
       if (target && machine(target.host)?.available) {
         const explicit = samePane(requested, target) && writable !== undefined;
         const enable = explicit ? writable : resumeInput.has(target);
+        const resume =
+          !explicit && isHostTerminal(target) ? resumeInput.get(target) : undefined;
         if (explicit && !writable) resumeInput.delete(target);
         if (explicit) target.label = requested.label;
         if (p === cached) {
           p.target.label = target.label;
           p.title();
-          p.permission(enable);
-        } else p.open(target, enable);
+          p.permission(enable, resume);
+        } else p.open(target, enable, { resume });
       }
     }
     panels.add(p);

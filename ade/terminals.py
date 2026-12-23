@@ -127,6 +127,8 @@ def find(rows, tid):
 class Terminals:
     def __init__(self, socket, state):
         self.socket = socket
+        # A parked tab may outlive both its Hub and this host process.
+        self.host_instance = str(uuid.uuid4())
         self.lock = asyncio.Lock()
         self.hubs = {}
         # Persist the intent before asking hc to spawn. A transport failure
@@ -357,6 +359,7 @@ class Terminals:
                 self.socket,
                 row["address"],
                 tid,
+                host_instance=self.host_instance,
                 image_root=self.path.parent / "attachments",
                 on_idle=discard,
             )

@@ -156,6 +156,8 @@ A [tab preview](../static/tab-preview.js) uses the existing split tree and last 
 
 Parking a writer also remembers whether the user was editing a draft. Otherwise a return can route the next edit into the program. This preference has the same lifetime as input intent. It survives deliberate cache eviction but expires on a lock or a lost connection. A background grant defers the editor until its pane gets focus. A direct click on the program always wins.
 
+An evicted tab has no stream to signal loss. The browser clears pending input for a host when both the activity feed and the fallback fail. A sleeping page can miss the entire outage, so ADE `ready` also carries a public `host_instance` that changes with the host process and survives stream replacement. The browser compares it before requesting automatic access. The host checks the supplied `resume` instance and its current Web writers in the same event-loop turn as the grant. Size ownership alone misses viewers who released the grid but can still type. These checks apply to returning tabs. Explicit access still allows shared typing. The instance grants no authority.
+
 ## ADE tasks
 
 Each ADE preview has its own Web state directory, loopback port and per-user login socket. Cookies include the port in their name because browsers share cookies across ports. A second process must never write the daily instance's layout or host registry. An execution host can be shared between gateways so existing terminals can be linked without moving a program or duplicating its PTY. Use [the preview commands](setup.md#ade-preview) for this worktree.

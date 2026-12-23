@@ -762,6 +762,10 @@ const messages = {
   只读模式: "Read-only mode",
   "当前只读，按 {key} 开启输入": "Read-only. Press {key} to enable input.",
   "当前只读，请先点击「开启输入」": "Read-only. Select Enable input to type.",
+  "无法确认原主机连接，请手动开启输入":
+    "Couldn’t confirm the original host connection. Enable input to type.",
+  "另一个浏览器已开启输入，手动开启可共同输入":
+    "Another browser has input enabled. Enable input to type together.",
   "其他客户端正在管理尺寸，未调整": "Another client controls the terminal size",
   "将临时图片路径粘贴到 ": "Paste the temporary image path into ",
   " 的 ": " for ",

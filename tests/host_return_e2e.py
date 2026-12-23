@@ -100,14 +100,61 @@ async def exercise(pg, registry, studio, build, core):
             assert await pg.evaluate("active.draft.read().value") == f"draft {i}"
             await pg.keyboard.press("x")
 
+        # Build's evicted tab still returns writable on the same host instance.
         await tabs.nth(1).click()
         await ready(pg, sessions[1], False)
         await pg.keyboard.press("c")
         await received(build / "1", b"c")
-        assert not writes
+        assert not writes, writes
         assert not any((studio / str(i) / "keys").exists() for i in (0, 2))
         await tabs.first.click()
         await enable_restored(pg, sessions[0])
+        await part(pg, "draftOpen").click()
+        await expect(draft(pg).locator("textarea")).to_have_value("draft 0")
+
+        # Evict the unlocked tab again. While this page is hidden it stops
+        # watching the host, so no offline event can invalidate the grant.
+        original = await pg.evaluate_handle("active.target")
+        for i in (1, 3, 4, 5):
+            await tabs.nth(i).click()
+            await ready(pg, sessions[i], False)
+        assert await pg.evaluate(
+            "[...parked.keys()].every(p => p.target.host === 'build')"
+        )
+        await pg.evaluate("""() => {
+            Object.defineProperty(document, "hidden", {value: true, configurable: true});
+            document.dispatchEvent(new Event("visibilitychange"));
+        }""")
+        offline.clear()
+        writes.clear()
+
+    # Same socket, HC, terminal ID and draft. Only the host process changed.
+    async with host_at(studio, core, {}):
+        async with pg.expect_websocket(
+            lambda ws: ws.url.endswith("/api/studio/events")
+        ):
+            await pg.evaluate("""() => {
+                delete document.hidden;
+                document.dispatchEvent(new Event("visibilitychange"));
+            }""")
+        assert not offline.is_set()
+        assert await pg.evaluate(
+            "t => t === terminalTabs[0].layout.target && resumeInput.has(t)", original
+        )
+        await tabs.first.click()
+        await until(
+            pg, "id => current?.session_id === id && active.reusable()", sessions[0]
+        )
+        assert not writes, writes
+        await expect(part(pg, "unlock")).to_be_visible()
+        await pg.keyboard.press("x")
+        # Cover the auto-fit debounce after a possible stale grant.
+        await pg.wait_for_timeout(180)
+        assert not writes, writes
+        assert not (studio / "0/keys").exists()
+        assert await pg.evaluate("active.owner === 'free' && term.options.disableStdin")
+        await enable_restored(pg, sessions[0])
+        assert "access" in writes
         await part(pg, "draftOpen").click()
         await expect(draft(pg).locator("textarea")).to_have_value("draft 0")
 

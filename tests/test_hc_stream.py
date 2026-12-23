@@ -22,6 +22,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.path = await self.enterAsyncContext(isolated_hc())
         self.hc = await self.enterAsyncContext(HcClient(self.path))
+        self.host_instance = str(uuid.uuid4())
 
     async def start(self, argv=None, *, on_idle=None):
         tid = str(uuid.uuid4())
@@ -37,6 +38,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
             self.path,
             record["address"],
             tid,
+            host_instance=self.host_instance,
             image_root=self.path.parent / "images",
             on_idle=on_idle,
         )
@@ -58,6 +60,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
                 await ws.receive_json(),
                 {
                     "type": "ready",
+                    "host_instance": self.host_instance,
                     "owner": owner,
                     "writable": False,
                     "resizable": False,
@@ -96,6 +99,38 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(4):
             while not hub.empty:
                 await asyncio.sleep(0.01)
+
+    async def test_resume_checks_host_and_writer_without_claiming_grid(self):
+        hub, client = await self.start()
+        first = await self.open(client)
+        second = await self.open(client)
+
+        async def resume(ws, instance, reason=None):
+            await ws.send_json(
+                {
+                    "type": "access",
+                    "target": hub.terminal_id,
+                    "enabled": True,
+                    "epoch": 0,
+                    "resume": instance,
+                }
+            )
+            reply = await self.until(ws, "access")
+            self.assertEqual(reply.get("reason"), reason)
+            self.assertIs(reply["writable"], reason is None)
+
+        await resume(first, None, "host_changed")
+        await resume(first, str(uuid.uuid4()), "host_changed")
+        await resume(first, self.host_instance)
+        await resume(second, self.host_instance, "other_writer")
+        self.assertIsNone(hub.owner)
+        await self.access(second, hub)
+        await self.access(first, hub, False)
+        await resume(first, self.host_instance, "other_writer")
+        await self.access(second, hub, False)
+        await resume(first, self.host_instance)
+        await second.close()
+        await self.leave(first, hub)
 
     async def fitted(self, hub, client):
         ws = await self.open(client)

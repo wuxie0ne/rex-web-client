@@ -24,11 +24,19 @@ class Hub:
     """
 
     def __init__(
-        self, hc_socket, address, terminal_id, *, image_root=None, on_idle=None
+        self,
+        hc_socket,
+        address,
+        terminal_id,
+        *,
+        host_instance,
+        image_root=None,
+        on_idle=None,
     ):
         self.socket = hc_socket
         self.address = address
         self.terminal_id = terminal_id
+        self.host_instance = host_instance
         self.image_root = image_root
         self._viewers = {}
         self.owner = None
@@ -43,6 +51,16 @@ class Hub:
     @property
     def empty(self):
         return not self._viewers
+
+    def resume_blocker(self, viewer, instance):
+        if instance != self.host_instance:
+            return "host_changed"
+        # Releasing the grid leaves the other viewer able to type.
+        if any(
+            v is not viewer and v.writable and not v.ws.closed for v in self._viewers
+        ):
+            return "other_writer"
+        return None
 
     def _verify(self, record):
         if (
@@ -290,6 +308,7 @@ class Viewer:
                 await self.ws.send_json(
                     {
                         "type": "ready",
+                        "host_instance": self.hub.host_instance,
                         "writable": False,
                         "resizable": False,
                         "owner": self.owner,
@@ -316,10 +335,17 @@ class Viewer:
                 if msg.get("target") != self.hub.terminal_id or msg.get("epoch") != 0:
                     raise PermissionError()
                 self.images.cancel()
-                self.writable = msg.get("enabled") is True
+                enabled = msg.get("enabled") is True
+                reason = None
+                if enabled and "resume" in msg:
+                    reason = self.hub.resume_blocker(self, msg["resume"])
+                self.writable = enabled and reason is None
                 if not self.writable:
                     self.hub.release(self)
-                await self.ws.send_json({"type": "access", "writable": self.writable})
+                reply = {"type": "access", "writable": self.writable}
+                if reason:
+                    reply["reason"] = reason
+                await self.ws.send_json(reply)
             elif action == "ports" or (action == "automatic" and not self.writable):
                 continue
             elif not self.writable:
