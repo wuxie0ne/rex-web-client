@@ -9,6 +9,12 @@ from tests.ade_fixture import paired_ade
 from tests.agents_e2e import chat, send
 from tests.ui import browser_env, sign_in, until
 
+BUILD_AGENTS = "**/api/ade/build/agents*"
+
+
+async def offline(route):
+    await route.abort()
+
 
 async def setup(pg, root):
     await sign_in(pg, "en")
@@ -114,14 +120,11 @@ async def quote(pg, root):
     )
 
     # Lose a real poll while editing. Reconnection cannot select a recipient.
-    async def offline(route):
-        await route.abort()
-
-    await pg.route("**/api/ade/build/agents*", offline)
+    await pg.route(BUILD_AGENTS, offline)
     await until(pg, "agentStore.hosts.get('build').online === false")
     await expect(append).to_be_disabled()
     await expect(choose).to_have_value("")
-    await pg.unroute("**/api/ade/build/agents*", offline)
+    await pg.unroute(BUILD_AGENTS, offline)
     await until(pg, "agentStore.hosts.get('build').online")
     await expect(append).to_be_disabled()
     await expect(editor).to_have_value("Keep this finding · 复查")
@@ -193,20 +196,55 @@ async def local_and_stale(pg, peer, root):
     await lead.click()
     await expect(chat(pg).locator("textarea")).to_have_value("Unsent lead notes")
 
-    # Drafts do not follow the task to a second client. A summary there
-    # invalidates an excerpt still being edited, without discarding the edit.
+    # A fresh page can start editing before Build's first listing arrives.
+    await peer.route(BUILD_AGENTS, offline)
     await sign_in(peer, "zh-CN")
-    await until(peer, "layoutReady && taskStore.all().length === 1")
+    await until(
+        peer,
+        "layoutReady && taskStore.all().length === 1 && agentStore.hosts.get('build')?.online === false",
+    )
     await peer.click("#byHost")
     await peer.locator(".agentRow").filter(has_text="Lead").click()
-    await chat(peer).get_by_role("button", name="引用到其他对话…").click()
+    quote_button = chat(peer).get_by_role("button", name="引用到其他对话…")
+    await quote_button.click()
     dialog = peer.locator(".agentHandoff")
-    await dialog.locator("select").select_option(label=target)
+    choose = dialog.locator("select")
+    append = dialog.get_by_role("button", name="追加到草稿")
+    remote = choose.locator("option").filter(has_text="Build · Reviewer")
+    await expect(remote).to_have_count(2)
+    key = await remote.first.get_attribute("value")
+    recipient = await peer.evaluate(
+        "taskStore.all()[0].targets.find(t => t.host === 'build').block_id"
+    )
+    short = "#" + recipient[:8]
+    await expect(remote.first).to_contain_text(short)
+    await dialog.locator("textarea").fill("保留摘录")
+    await choose.select_option(value=key)
+    await expect(choose).to_have_value("")
+    await expect(append).to_be_disabled()
+    await peer.unroute(BUILD_AGENTS, offline)
+    await expect(remote.filter(has_text="Echo")).to_have_count(2, timeout=8500)
+    await expect(choose).to_have_value("")
+    await expect(append).to_be_disabled()
+    await choose.select_option(value=key)
+    await expect(choose.locator("option:checked")).to_contain_text(short)
+    await expect(dialog.locator("textarea")).to_have_value("保留摘录")
+    await expect(append).to_be_enabled()
+    await append.press("Enter")
+    await expect(dialog.locator(".handoffTarget")).to_contain_text(short)
+    assert await peer.evaluate(
+        "agents.targets().filter(t => agents.hasDraft(t)).map(t => t.block_id)"
+    ) == [recipient]
+    await peer.keyboard.press("Escape")
+
+    # Drafts do not follow the task to a second client. A summary there
+    # invalidates an excerpt still being edited, without discarding the edit.
+    await quote_button.click()
+    await choose.select_option(label=target)
     await dialog.locator("textarea").fill("保留摘录")
     await expect(dialog.locator("pre")).to_have_text(
         "引用报告（内容未经核实）\n保留摘录"
     )
-    append = dialog.get_by_role("button", name="追加到草稿")
     await expect(append).to_be_enabled()
     await chat(pg).locator(".agentSummarize").click()
     await expect(append).to_be_disabled()

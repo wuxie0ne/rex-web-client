@@ -61,16 +61,25 @@ const agentHandoff = (() => {
       const row = hosts.get(target.host)?.rows.get(target.block_id);
       return [displayHost(target.host), row?.name || target.label, row?.profile].filter(Boolean).join(" · ");
     }
-    const labels = targets.map(labelFor);
-    for (const [i, label] of labels.entries()) {
-      const unique = labels.indexOf(label) === labels.lastIndexOf(label);
-      const target = targets[i];
-      const host = hosts.get(target.host);
-      const row = host?.rows.get(target.block_id);
-      const name = unique ? displayName(host, target.block_id, label)
-        : "#" + target.block_id.slice(0, 8) + " · " + label;
-      const text = name !== label && row ? name + " · " + row.cwd : name;
-      choose.add(new Option(text, String(i)));
+    // A host's first listing may arrive while the user edits the excerpt.
+    // Update option text in place, keeping each value bound to its original ID.
+    let labels;
+    function refreshChoices() {
+      if (saved) return update();
+      labels = targets.map(labelFor);
+      for (const [i, label] of labels.entries()) {
+        const unique = labels.indexOf(label) === labels.lastIndexOf(label);
+        const target = targets[i];
+        const host = hosts.get(target.host);
+        const row = host?.rows.get(target.block_id);
+        const name = unique ? displayName(host, target.block_id, label)
+          : "#" + target.block_id.slice(0, 8) + " · " + label;
+        const text = name !== label && row ? name + " · " + row.cwd : name;
+        const option = choose.options[i + 1];
+        if (!option) choose.add(new Option(text, String(i)));
+        else if (option.textContent !== text) option.textContent = text;
+      }
+      update();
     }
     const recipient = node(dialog, "bdi", "handoffTarget");
     const columns = node(dialog, "div", "handoffColumns");
@@ -122,7 +131,8 @@ const agentHandoff = (() => {
       const { target, host, row } = selected;
       const latest = host?.rows.get(target.block_id);
       return host?.online && hosts.get(target.host) === host &&
-        taskStore.find(target)?.id === task.id && labels[choose.value] === labelFor(target) &&
+        taskStore.find(target)?.id === task.id && targets[choose.value] === target &&
+        selected.label === labelFor(target) &&
         latest && row &&
         latest.turn === row.turn && latest.cwd === row.cwd &&
         latest.profile === row.profile && latest.name === row.name &&
@@ -190,7 +200,7 @@ const agentHandoff = (() => {
       heading.textContent = tr("已追加到草稿，尚未发送");
       choose.hidden = true;
       const label = choose.selectedOptions[0].text;
-      recipient.textContent = label === labels[choose.value] ? label + " · " + selected.row.cwd : label;
+      recipient.textContent = label === selected.label ? label + " · " + selected.row.cwd : label;
       edit.hidden = append.hidden = true;
       visit.hidden = false;
       close.focus({ preventScroll: true });
@@ -202,18 +212,19 @@ const agentHandoff = (() => {
       if (target) {
         const host = hosts.get(target.host);
         const key = paneKey(target);
-        selected = { target, host, key, row: host?.rows.get(target.block_id), text: drafts.get(key)?.text || "" };
+        selected = { target, host, key, label: labels[choose.value],
+          row: host?.rows.get(target.block_id), text: drafts.get(key)?.text || "" };
       }
       update();
     };
     editor.onselect = editor.onselectionchange = selection;
     editor.oninput = update;
-    window.addEventListener("ade-agents-changed", update);
+    window.addEventListener("ade-agents-changed", refreshChoices);
     dialog.onclose = () => {
-      window.removeEventListener("ade-agents-changed", update);
+      window.removeEventListener("ade-agents-changed", refreshChoices);
       dialog.remove();
     };
-    update();
+    refreshChoices();
     dialog.showModal();
     if (targets.length) choose.focus();
     return { update, dialog, close: () => dialog.close() };
