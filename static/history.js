@@ -8,7 +8,7 @@ function terminalHistory(term, root) {
   const status = bar.querySelector("output");
   const viewport = root.querySelector('[data-part="viewport"]');
   const [prev, next, exit] = bar.querySelectorAll("button");
-  let addon, timer, frame;
+  let addon, timer, frame, prompts;
   // A phone can show only part of the grid owned by a desktop. Keep the
   // live line visible until the user pans up or enters scrollback.
   let panned = false,
@@ -55,23 +55,41 @@ function terminalHistory(term, root) {
   const cursor = term.onCursorMove(() => {
     if (small.matches && term.buffer.active.type === "normal") revealCursor();
   });
+  function result(text = "") {
+    delete status.dataset.msg;
+    status.value = text;
+  }
+  function controls() {
+    prompts = !input.value && term.canJumpToPrompt;
+    for (const [button, label] of [
+      [prev, prompts ? "上一个提示符" : "上一个匹配"],
+      [next, prompts ? "下一个提示符" : "下一个匹配"],
+    ]) {
+      button.disabled = !input.value && !prompts;
+      button.dataset.msgTitle = label;
+      button.title = tr(label);
+      button.setAttribute("aria-label", button.title);
+    }
+    if (prompts) setMessage(status, "跳至提示符");
+    else result();
+  }
   function find(backward = false, incremental = false) {
     clearTimeout(timer);
-    status.value = "";
     if (!input.value) {
-      addon.clear();
-      term.clearSelection();
+      if (term.canJumpToPrompt) term.scrollPrompts(backward ? -1 : 1);
       return;
     }
+    result();
     const found = backward
       ? addon.findPrevious(input.value)
       : addon.findNext(input.value, { incremental });
-    if (!found) status.value = tr("没有匹配文件");
+    if (!found) setMessage(status, "没有匹配项");
   }
   function open() {
-    addon ??= term.createSearch();
+    addon ??= term.createSearch((index, count) => result(index + " / " + count));
     // Realign the pixel viewport after a font or device-size change.
     term.alignViewport?.();
+    if (bar.hidden) controls();
     bar.hidden = false;
     input.focus();
     input.select();
@@ -80,7 +98,8 @@ function terminalHistory(term, root) {
     clearTimeout(timer);
     if (bar.hidden) return;
     bar.hidden = true;
-    input.value = status.value = "";
+    input.value = "";
+    result();
     term.clearSelection();
     addon?.clear();
   }
@@ -89,7 +108,8 @@ function terminalHistory(term, root) {
     if (!small.matches && !term.options.disableStdin) term.focus();
   }
   function key(e) {
-    if (e.isComposing || e.target.closest?.(".terminalDraft")) return;
+    if (e.isComposing || e.keyCode === 229 || e.target.closest?.(".terminalDraft"))
+      return;
     if (
       e.shiftKey &&
       (e.ctrlKey || e.metaKey) &&
@@ -111,19 +131,36 @@ function terminalHistory(term, root) {
   locked.onclick = openButton.onclick = open;
   input.oninput = () => {
     clearTimeout(timer);
+    controls();
+    if (!input.value) {
+      addon.clear();
+      term.clearSelection();
+      return;
+    }
     timer = setTimeout(() => find(false, true), 120);
   };
-  input.onkeydown = (e) => {
-    if (e.isComposing) return;
-    if (e.key === "Escape" || e.key === "Enter") {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === "Escape") dismiss();
-      else find(e.shiftKey);
-    }
+  bar.onkeydown = (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.altKey || e.metaKey)
+      return;
+    // Reserve arrows only in the find field. Programs keep their native
+    // keyboard bindings, including in full-screen and mouse-aware TUIs.
+    const arrow = !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+    if (
+      e.key !== "Escape" &&
+      e.key !== "F3" &&
+      (e.target !== input || (!arrow && e.key !== "Enter"))
+    )
+      return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") dismiss();
+    else find(arrow ? e.key === "ArrowUp" : e.shiftKey);
   };
   // Keep a click on search controls from clearing the new selection.
   bar.onclick = (event) => event.stopPropagation();
+  prev.onmousedown = next.onmousedown = (e) => {
+    if (document.activeElement === input) e.preventDefault();
+  };
   prev.onclick = () => find(true);
   next.onclick = () => find();
   exit.onclick = dismiss;
@@ -162,7 +199,11 @@ function terminalHistory(term, root) {
   let screen = term.buffer.active.type;
   const change = term.onRender(() => {
     const next = term.buffer.active.type;
-    if (screen === next) return;
+    if (screen === next) {
+      if (!bar.hidden && !input.value && prompts !== term.canJumpToPrompt)
+        controls();
+      return;
+    }
     screen = next;
     touch.stop();
     if (bar.contains(document.activeElement)) dismiss();
@@ -190,13 +231,15 @@ function terminalHistory(term, root) {
       bottom.hidden = openButton.hidden = true;
       locked.onclick =
         bar.onclick =
+        bar.onkeydown =
+        prev.onmousedown =
+        next.onmousedown =
         prev.onclick =
         next.onclick =
         exit.onclick =
         openButton.onclick =
         bottom.onclick =
         input.oninput =
-        input.onkeydown =
           null;
     },
   };

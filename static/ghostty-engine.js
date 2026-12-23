@@ -151,10 +151,24 @@ class GhosttyTerminal extends Terminal {
     };
   }
 
-  createSearch() {
+  createSearch(report) {
     const addon = new SearchAddon();
     this.loadAddon(addon);
-    return addon;
+    // Ghostty numbers matches from newest to oldest. The browser's down
+    // arrow and Enter walk downward, with the oldest match numbered one.
+    addon.onDidChangeResults(({ resultIndex, resultCount }) => {
+      if (resultCount) report?.(resultCount - resultIndex, resultCount);
+    });
+    return {
+      findNext: (text) => addon.findPrevious(text),
+      findPrevious: (text) => addon.findNext(text),
+      clear: () => addon.clear(),
+    };
+  }
+
+  get canJumpToPrompt() {
+    const b = this.buffer.active;
+    return this.hasPromptMarkers && b.type === "normal" && b.baseY > 0;
   }
 
   focus() {
@@ -244,22 +258,38 @@ class GhosttyTerminal extends Terminal {
   }
 
   createWriter(packet, erase) {
-    // Let libghostty identify APC boundaries, including split introducers and
-    // cancellations. The cursor at each stop is the image's exact placement.
+    // Let libghostty identify control strings across writes and cancellations.
+    // It owns prompt locations and reflow. We only need to know whether this
+    // terminal has emitted OSC 133 A, so stop inspecting OSC after the first.
     const decoder = new TextDecoder();
     const clear = [27, 91, 50, 74]; // CSI 2 J
-    let match = 0,
+    const apc = ["apc-start", "apc-end"];
+    let stops = [...apc, "osc-start", "osc-end"],
+      match = 0,
+      osc = null,
       pending = null;
     return (bytes) => {
       while (bytes.length) {
-        const { consumed, reached, end } = this.writeUntil(bytes, [
-          "apc-start",
-          "apc-end",
-        ]);
+        const { consumed, reached, end } = this.writeUntil(bytes, stops);
         if (!consumed) throw Error("VT parser stalled");
         const chunk = bytes.subarray(0, consumed);
         bytes = bytes.subarray(consumed);
-        if (pending !== null) {
+        if (osc !== null) {
+          // Retain only the identifier and optional parameter separator.
+          const n = Math.min(6 - osc.length, consumed - (end ? 1 : 0));
+          if (n) osc += String.fromCharCode(...chunk.subarray(0, n));
+          if (end) {
+            if (
+              (osc === "133;A" || osc === "133;A;") &&
+              (end === "bel" || end === "st_esc" || end === "st_c1") &&
+              !this.wasmTerm.isAlternateScreen()
+            ) {
+              this.hasPromptMarkers = true;
+              stops = apc;
+            }
+            osc = null;
+          }
+        } else if (pending !== null) {
           if (pending.length + consumed > (16 << 20) + 258) pending = null;
           else pending += decoder.decode(end ? chunk.subarray(0, -1) : chunk);
           if (end) {
@@ -285,6 +315,7 @@ class GhosttyTerminal extends Terminal {
           }
         }
         if (reached.includes("apc-start")) pending = "";
+        if (reached.includes("osc-start")) osc = "";
       }
     };
   }

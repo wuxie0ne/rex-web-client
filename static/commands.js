@@ -59,8 +59,8 @@
     [
       "搜索终端",
       [
-        ["下一个匹配", "Enter"],
-        ["上一个匹配", "Shift+Enter"],
+        ["下一个匹配", "Enter", "F3"],
+        ["上一个匹配", "Shift+Enter", "Shift+F3"],
         ["关闭搜索", "Esc"],
       ],
     ],
@@ -333,6 +333,25 @@
           "",
           commandModifier + "F",
         );
+        if (connected?.canJumpToPrompt) {
+          for (const [title, glyph, step] of [
+            ["上一个提示符", "up", -1],
+            ["下一个提示符", "down", 1],
+          ])
+            add(
+              title,
+              glyph,
+              () => {
+                if (
+                  pane === active &&
+                  pane.term === connected &&
+                  connected.canJumpToPrompt
+                )
+                  connected.scrollPrompts(step);
+              },
+              tr("搜索框为空时，按 ↑ 或 ↓ 跳转"),
+            );
+        }
         add("适应窗口", "fit", writable && (() => pane.setSizeControl("fit")));
         add(
           writable ? "关闭输入" : "开启输入",

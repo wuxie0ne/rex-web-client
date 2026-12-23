@@ -3381,6 +3381,8 @@ article.inputAttempt [data-part="pasteStatus"] {
 .terminalFind output {
   color: var(--sub);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .terminalFind button:nth-of-type(2) svg {
   transform: rotate(180deg);
