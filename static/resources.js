@@ -16,6 +16,7 @@ window.resources = (() => {
     "与起始提交相比没有变更": "No changes since the starting commit",
     "原工作树已不可用，请检查目录": "The original worktree is unavailable. Check its path.",
     提交比较: "Commit comparison",
+    "查看送审变更": "View original diff",
     "两个提交之间没有变更": "No changes between these commits",
     "无法确认提交范围，请检查仓库和主机版本": "Cannot verify the commit range. Check the repository and host version.",
     "原仓库不可用或主机不支持提交比较": "The original repository is unavailable or the host does not support commit comparisons.",
@@ -354,8 +355,9 @@ window.resources = (() => {
     // The reference reader fingerprints the entire response, including Git
     // headers. Fall back to a single text node there for very large patches.
     if (!state && lines.length > 4000) {
+      pre.dataset.plain = "";
       pre.textContent = data.diff;
-      return;
+      return pre;
     }
     let before = 0, after = 0;
     for (const line of lines.slice(start, start + 4000)) {
@@ -371,12 +373,13 @@ window.resources = (() => {
       const row = node(pre, "span", kind, line + "\n");
       if ((before || after) && change !== "\\") {
         row.dataset.line = change === "-" ? before : after;
-        if (change !== "+") before++;
-        if (change !== "-") after++;
+        if (change !== "+") row.dataset.before = before++;
+        if (change !== "-") row.dataset.after = after++;
       }
     }
     if (data.truncated || lines.length - start > 4000)
       note(parent, "差异过长，已截断显示");
+    return pre;
   }
 
   const comparisonErrors = {
@@ -393,13 +396,39 @@ window.resources = (() => {
       validResource("preview", "/" + item.path);
   }
 
+  // Older hosts can ignore an unknown query parameter and return working
+  // changes. Require both immutable endpoints on the list and every patch.
+  function matchesComparison(data, { path, base, head }, file) {
+    return data?.repo === true && data.root === path && data.base === base && data.head === head &&
+      typeof data.truncated === "boolean" && (file
+        ? data.file === file && typeof data.diff === "string"
+        : Array.isArray(data.items) && data.items.every(comparisonItem));
+  }
+
+  // A report jump is local to the mounted comparison. No filename, line,
+  // report or scroll position travels with the shared layout.
+  const locationReaders = new WeakMap();
+  function openLocation(panel, source, report) {
+    const { host, path, base, head } = source;
+    openResource(panel, "changes", path, host, base, head);
+    if (current?.host === host && current.view?.kind === "changes" &&
+        current.view.path === path && current.view.base === base && current.view.head === head)
+      locationReaders.get(active)?.({ ...source, report });
+  }
+
   function changes({ host, path, area, signal, panel, state, base, head }) {
     let pending;
     const errors = head ? comparisonErrors : undefined;
     const summary = node(area, "div", "resourceRepo");
     icon(summary, "branch");
     summary.hidden = !head;
+    let requested, jump;
     if (head) {
+      locationReaders.set(panel, (location) => {
+        if (jump) jump(location);
+        else requested = location;
+      });
+      signal.addEventListener("abort", () => locationReaders.delete(panel), { once: true });
       const range = node(summary, "button", "resourceRange", resourceRevision(base, head));
       range.type = "button";
       range.ariaExpanded = "false";
@@ -410,13 +439,8 @@ window.resources = (() => {
       };
     }
 
-    // Older hosts can ignore an unknown query parameter and return working
-    // changes. Require both immutable endpoints on the list and every patch.
     function verify(data, file) {
-      if (data?.repo !== true || data.root !== path || data.base !== base || data.head !== head ||
-          typeof data.truncated !== "boolean" || (file
-            ? data.file !== file || typeof data.diff !== "string"
-            : !Array.isArray(data.items) || !data.items.every(comparisonItem)))
+      if (!matchesComparison(data, { path, base, head }, file))
         throw Object.assign(Error(), { status: 400 });
     }
     loading(area, signal, async () => {
@@ -450,12 +474,12 @@ window.resources = (() => {
         list.querySelector("[tabindex='0']").tabIndex = -1;
         row.tabIndex = 0;
       }
-      function select(row, item) {
+      function select(row, item, location) {
         pending?.abort();
         selections.delete(panel);
         pending = new AbortController();
         const current = AbortSignal.any([signal, pending.signal]);
-        if (state.selected !== item.path) delete state.diffScroll;
+        if (location || state.selected !== item.path) delete state.diffScroll;
         state.selected = item.path;
         setTabStop(row);
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
@@ -466,6 +490,14 @@ window.resources = (() => {
         const bar = node(detail, "div", "resourceBar");
         const file = join(root, item.path);
         node(bar, "bdi", "resourceName", item.path).title = file;
+        if (location) {
+          const side = location.side === "before" ? "基准版本" : "评审版本";
+          node(bar, "small", "resourceSide", tr(side) + " · L" + location.start);
+          const back = action(bar, "resourceReport", "返回报告", "previous",
+            () => window.agents.showReport(location.report.target, location.report.id));
+          node(back, "span", "", tr("返回报告"));
+          back.title += " · " + location.report.label;
+        }
         if (row.dataset.path) {
           action(bar, "resourceQuick", "快速预览（空格）", "eye",
             () => quickFiles(panel, host, files, row, signal));
@@ -491,7 +523,9 @@ window.resources = (() => {
               (diff.base !== undefined &&
                 (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
             throw Error();
-          patch(detail, diff, state, current);
+          const pre = patch(detail, diff, state, current);
+          if (location && (diff.truncated || !reportLocations.mark(pre, location, location.side)))
+            note(detail, diff.truncated ? "差异显示不完整，无法定位引用行" : "此差异未显示引用的行");
           if (diff.base) selections.set(panel, {
             kind: "diff", host, path: root, file: item.path, base: diff.base,
             ...(head ? { head } : {}),
@@ -499,6 +533,7 @@ window.resources = (() => {
         }, errors);
       }
 
+      const byName = new Map();
       for (const item of items) {
         const row = node(list, "button", "resourceEntry");
         row.type = "button";
@@ -516,8 +551,15 @@ window.resources = (() => {
         }
         if (!head && item.staged) setMessage(node(row, "small", ""), "已暂存");
         row.onclick = () => select(row, item);
-        if (item.path === state.selected) select(row, item);
+        byName.set(item.path, { row, item });
+        if (!requested && item.path === state.selected) select(row, item);
       }
+      jump = (location) => {
+        const entry = byName.get(location.file);
+        if (entry) select(entry.row, entry.item, location);
+        else note(detail.hidden ? area : detail, "送审变更中没有此文件");
+      };
+      if (requested) jump(requested);
       area.onkeydown = (event) => {
         if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
         const current = event.target;
@@ -707,5 +749,5 @@ window.resources = (() => {
     const kept = Array.from(readers, (flush) => flush()).filter(Boolean);
     return () => kept.forEach((restore) => restore());
   }
-  return { mount, reference, imageBlob, patch, savePositions, clear: () => dormant.clear() };
+  return { mount, reference, imageBlob, patch, matchesComparison, openLocation, savePositions, clear: () => dormant.clear() };
 })();

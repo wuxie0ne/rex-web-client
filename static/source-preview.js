@@ -56,7 +56,7 @@ const sourcePreview = (() => {
       .filter(Boolean).join(" · ");
   }
 
-  function create(dialog, update, fingerprint = true) {
+  function create(dialog, update, fingerprint = true, listed = false) {
     const address = node(dialog, "div", "referenceOrigin");
     const host = node(address, "strong", "");
     const path = node(address, "bdi", "");
@@ -92,7 +92,7 @@ const sourcePreview = (() => {
       pending = new AbortController();
       const { signal } = pending;
       try {
-        const result = await referenceReader.read(source, signal, { fingerprint });
+        const result = await referenceReader.read(source, signal, { fingerprint, listed });
         if (signal.aborted || !dialog.open) return;
         sample = result;
         const { base, head } = sample.source;
@@ -138,22 +138,26 @@ const sourcePreview = (() => {
     // A nonmodal draft in a neighbouring terminal can stay open.
     if (index < 0 || signal.aborted || document.querySelector("dialog:modal")) return;
     const dialog = node($("main"), "dialog", "referenceDialog quickLook");
-    const title = tr("快速预览");
+    const finding = sources[index].kind === "diff";
+    const title = tr(finding ? "查看送审行" : "快速预览");
     dialog.setAttribute("aria-label", title);
     const head = node(dialog, "header", "");
     node(head, "h2", "", title);
     const count = node(head, "small", "quickCount");
-    const previous = button(head, "quickPrevious", "上一个文件", () => move(-1), "up");
-    const next = button(head, "quickNext", "下一个文件", () => move(1), "down");
+    const previous = button(head, "quickPrevious", finding ? "上一处引用" : "上一个文件", () => move(-1), "up");
+    const next = button(head, "quickNext", finding ? "下一处引用" : "下一个文件", () => move(1), "down");
     button(head, "referenceRefresh", "刷新", () => move(0), "refresh");
     button(head, "referenceClose", "关闭", () => dialog.close(), "x");
-    const view = create(dialog, update, false);
+    const view = create(dialog, update, false, finding);
+    const choices = finding && node(dialog, "div", "reportSides");
+    if (choices) view.body.before(choices);
     const footer = node(dialog, "footer", "");
-    node(footer, "small", "", tr("↑ ↓ 切换文件 · 空格关闭"));
+    node(footer, "small", "", tr(finding ? "↑ ↓ 切换引用 · Esc 返回报告" : "↑ ↓ 切换文件 · 空格关闭"));
     const open = button(footer, "quickOpen primary", "在窗格中打开", () => dialog.close("open"));
     icon(open, "split");
     function update() {
-      open.disabled = !view.sample;
+      if (finding) reportLocations.show(choices, view, sources[index]);
+      open.disabled = !view.sample || (finding && !view.body.querySelector(".reportLine"));
     }
     function move(step) {
       if (!sources[index + step] || signal.aborted) return;

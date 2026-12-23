@@ -41,7 +41,6 @@ const agentFixedReview = (() => {
     "已派发": "Sent",
     "结果未确认，请先查看该对话，避免重复派发。":
       "Delivery unconfirmed. Check this conversation before sending again.",
-    "查看送审变更": "View requested changes",
     "查看评审工作树": "View reviewer worktree",
   });
   const { node, action, title, displayName, failure } = agentUI;

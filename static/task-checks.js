@@ -7,7 +7,6 @@ const taskChecks = (() => {
       "HEAD and the worktree were checked before launch. The exit code applies only to this command.",
     "打开请求人对话": "Open requester",
     "打开验证目录": "Open check folder",
-    "查看送审变更": "View original diff",
     "核对工作树": "Check worktree",
     "查看原提交范围，不含之后的改动。": "Show the recorded commits without later edits.",
     "只核对当前目录和提交，不运行验证。": "Read the current checkout and commits without running a check.",

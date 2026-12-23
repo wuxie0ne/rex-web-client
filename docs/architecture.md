@@ -70,6 +70,8 @@ The browser requires the host's `fixed_review` capability. Each preview checks s
 
 For two immutable endpoints the gateway uses a separate private host route. An older host would otherwise ignore `head` and return live changes. The host checks that both full object IDs name commits and reads attributes at H. The browser checks the returned root, object IDs and file before displaying a patch. Object availability still depends on the repository and Git retention.
 
+An agent can cite an arbitrary location. Only a committed review supplies a trusted host, root and pair of revisions. The browser recognizes up to 64 locations in each such report as plain text buttons. On activation it checks the name in the verified comparison list before requesting that file's patch. Both file versions can contain the same line number, so the viewer tracks both counters in each hunk and highlights a complete range on one side. It never substitutes a file from disk. The selected side, line and return address belong to the local view. They stay out of the shared layout.
+
 The browser declares `X-ADE-Layout: commit-ranges` when it can preserve both commits. Older scripts silently drop the second commit, display a working tree diff and may save the altered layout back. The gateway returns 412 for incompatible shared layouts, including conflict responses. It omits only fixed references from legacy task responses since edits preserve references on the server. Separate browser storage keys protect pinned layouts and presets if an old tab falls back to its own cache. Remove this guard once the oldest supported client preserves both endpoints.
 
 ### Checking a reviewed revision

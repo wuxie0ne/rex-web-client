@@ -32,13 +32,13 @@ async def checkout(pg, role, source):
     return await pg.evaluate("taskStore.all()[0].launches.at(-1)")
 
 
-async def setup(pg, root):
+async def setup(pg, root, *, new_text="value = 3\n"):
     source = root / "sample repo"
     await asyncio.to_thread(repository, source)
     await sign_in(pg, "en")
     author = await checkout(pg, "Author", source)
     work = Path(author["cwd"])
-    (work / "app.py").write_text("value = 3\n")
+    (work / "app.py").write_text(new_text)
     git(work, "commit", "-qam", "Change the default")
     head = git(work, "rev-parse", "HEAD")
     reviewers = [await checkout(pg, role, work) for role in ROLES[1:]]
@@ -85,6 +85,23 @@ def check_receipts(requests, reviewers):
             assert attempts == [original, dict(original, action="lookup_review")]
         else:
             assert attempts == [original]
+
+
+async def retire(pg, report, work, reviewer):
+    pane = chat(pg)
+    await report.locator(".agentPeer").click()
+    await pane.locator(".agentEnd").click()
+    await pg.locator(".confirmation .danger").click()
+    await expect(pane.locator(".agentEnd")).to_have_text("Delete conversation")
+    git(work, "worktree", "remove", reviewer["cwd"])
+    assert not Path(reviewer["cwd"]).exists()
+    lead = pg.locator(".agentRow").filter(has_text="Author")
+    await lead.click()
+    file = work / "app.py"
+    file.write_text("value = 4\n")
+    git(work, "commit", "-qam", "Advance author HEAD")
+    file.write_text("value = 5\n")
+    return lead
 
 
 async def review(pg, root):
@@ -145,18 +162,7 @@ async def review(pg, root):
 
     # Free one reviewer's checkout, then advance the author past the review.
     retired = reports.filter(has_text="Logic")
-    await retired.locator(".agentPeer").click()
-    await pane.locator(".agentEnd").click()
-    await pg.locator(".confirmation .danger").click()
-    await expect(pane.locator(".agentEnd")).to_have_text("Delete conversation")
-    git(work, "worktree", "remove", reviewers[0]["cwd"])
-    assert not Path(reviewers[0]["cwd"]).exists()
-    lead = pg.locator(".agentRow").filter(has_text="Author")
-    await lead.click()
-    file = work / "app.py"
-    file.write_text("value = 4\n")
-    git(work, "commit", "-qam", "Advance author HEAD")
-    file.write_text("value = 5\n")
+    lead = await retire(pg, retired, work, reviewers[0])
     await retired.locator(".agentCommittedChanges").press("Enter")
     entries = pg.locator("article.focused .resourceEntry")
     async with pg.expect_response("**/api/studio/files/git-diff?**") as pending:

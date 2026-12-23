@@ -189,3 +189,26 @@
 .quickLook .referenceOrigin bdi {
   color: var(--fg);
 }
+.reportSides {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.reportSides:empty {
+  display: none;
+}
+.reportSides b {
+  margin-right: auto;
+  font-family: "JetBrains Mono", monospace;
+}
+.reportSides button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.reportSides + .referenceBody .resourcePatch span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  width: 100%;
+}

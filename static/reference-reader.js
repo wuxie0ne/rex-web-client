@@ -10,6 +10,8 @@ const referenceReader = (() => {
     资料来源已移除或不可用: "The reference source was removed or is unavailable.",
     资料过大无法预览: "This reference is too large to preview.",
     "主机未返回比较起点，请升级该主机后重试": "The host did not report the Git base. Upgrade that host and try again.",
+    "送审变更中没有此文件": "This file is not listed in the requested changes.",
+    "送审文件列表不完整，无法核对此路径": "The change list is incomplete. Could not verify this path.",
     "请通过 HTTPS 或本机地址打开以核对资料": "Use HTTPS or localhost to verify references.",
   });
 
@@ -70,18 +72,27 @@ const referenceReader = (() => {
     };
   }
 
-  async function preview(source, signal, check) {
+  async function preview(source, signal, check, listed) {
     const { kind, host, path, file, base, head } = source;
     if (kind === "terminal") return screen(source, signal);
     const params = new URLSearchParams({ path });
-    if (file) params.set("file", file);
+    if (file && !listed) params.set("file", file);
     if (base) params.set("base", base);
     if (head) params.set("head", head);
+    const url = "/api/" + encodeURIComponent(host) + "/files/";
+    if (listed) {
+      // A suggested filename is untrusted. Send only the known comparison
+      // until the host confirms this exact path in that revision pair.
+      if (kind !== "diff" || !head) fail("资料来源无效");
+      const list = await (await get(url + "git-status?" + params, signal)).json();
+      check();
+      if (!resources.matchesComparison(list, source)) fail(changed);
+      if (!list.items.some((item) => item.path === file))
+        fail(list.truncated ? "送审文件列表不完整，无法核对此路径" : "送审变更中没有此文件");
+      params.set("file", file);
+    }
     const method = kind === "diff" ? "git-diff" : "preview";
-    const response = await get(
-      "/api/" + encodeURIComponent(host) + "/files/" + method + "?" + params,
-      signal,
-    );
+    const response = await get(url + method + "?" + params, signal);
     const data = await response.json();
     check();
     if (kind === "diff") {
@@ -117,7 +128,7 @@ const referenceReader = (() => {
     return { format: "text", partial: data.truncated, text: data.text, size: data.size };
   }
 
-  async function read(input, signal = new AbortController().signal, { fingerprint = true } = {}) {
+  async function read(input, signal = new AbortController().signal, { fingerprint = true, listed = false } = {}) {
     signal.throwIfAborted();
     if (fingerprint && !globalThis.crypto?.subtle) fail("请通过 HTTPS 或本机地址打开以核对资料");
     const endpoint = machine(input?.host);
@@ -131,7 +142,7 @@ const referenceReader = (() => {
           live.url !== endpoint.url || live.files !== endpoint.files) fail(changed);
     }
     try {
-      const body = await preview(source, signal, check);
+      const body = await preview(source, signal, check, listed);
       check();
       if (!fingerprint) return { source, ...body };
       const bytes = body.blob ? await body.blob.arrayBuffer() : new TextEncoder().encode(body.text);

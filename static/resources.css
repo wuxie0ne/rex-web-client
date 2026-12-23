@@ -275,6 +275,19 @@ article.resourcePane > :not(nav, .resourceBody) {
   background: var(--tint);
   color: var(--accent);
 }
+.resourcePatch .reportLine {
+  box-shadow: inset 3px 0 var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--fg);
+}
+.resourceSide {
+  margin-inline: 4px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.resourcePatch[data-side="before"] [data-before]::before {
+  content: attr(data-before);
+}
 .resourcePatch [data-line]::before {
   content: attr(data-line);
   display: inline-block;

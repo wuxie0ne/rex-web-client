@@ -276,6 +276,22 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   color: var(--accent);
   font-size: 12px;
 }
+.agentReportBody .reportLocation {
+  display: inline;
+  user-select: text;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+  color: var(--accent);
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+  white-space: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.agentReportBody .reportLocation:hover {
+  background: var(--tint);
+}
 .agentTranscript [data-pending="true"] {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--rule));
   scroll-margin-block: 12px;

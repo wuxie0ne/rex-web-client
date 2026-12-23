@@ -223,7 +223,8 @@ window.agents = (() => {
   }
 
   // Keep selected text and open tool details when the last answer grows.
-  // Tool data and model output are plain text, including links and markup.
+  // Model text is never HTML. Only fixed review locations can become local
+  // actions, checked against Git on the author's original host.
   function transcript(container, host, panel, respond) {
     const scroller = node(container, "div", "agentScroll");
     const feed = node(scroller, "div", "agentTranscript");
@@ -254,6 +255,8 @@ window.agents = (() => {
       const scope = validResource("changes", m.cwd) && node(row, "bdi", "agentScope");
       const buttons = node(row, "div", "agentReportActions");
       const review = agentFixedReview.report(row, buttons, m, host, panel);
+      if (body && review && m.id && machine(host.id)?.files)
+        row.message.dispose = reportLocations.bind(body, review, host, panel, m);
       if (scope) scope.textContent = [review && tr("评审工作树"), displayHost(host.id), m.cwd]
         .filter(Boolean).join(" · ");
       if (scope && machine(host.id)?.files) {
@@ -289,9 +292,11 @@ window.agents = (() => {
         if (body.isConnected) respond("quote", m.id, body);
       });
     }
-    function showReport() {
-      const row = feed.querySelector("[data-kind=report_issue][data-pending=true]") ||
+    function showReport(id) {
+      const row = id ? [...feed.children].find((el) => el.message?.report === id) :
+        feed.querySelector("[data-kind=report_issue][data-pending=true]") ||
         feed.querySelector("[data-pending=true]");
+      if (id && !row) return undoNotice(tr("原报告已不可用"), null, 4000);
       if (!row) return;
       row.focus({ preventScroll: true });
       row.scrollIntoView({ block: "start" });
@@ -322,10 +327,12 @@ window.agents = (() => {
         }
         if (!row) row = node(feed, "div");
         const expanded = row.querySelector("details")?.open;
+        old?.dispose?.();
         row.replaceChildren();
         delete row.dataset.pending;
         if (m.kind !== "report") row.removeAttribute("tabindex");
         row.message = { stamp, text: m.text, detail: m.detail };
+        if (m.kind === "report") row.message.report = m.id;
         row.dataset.kind = m.kind;
         row.role = "group";
         row.toggleAttribute("data-child", !!m.child);
@@ -362,7 +369,10 @@ window.agents = (() => {
           if (m.kind === "report") reportActions(row, m, body);
         } else row.append(document.createTextNode(m.text));
       }
-      while (feed.childElementCount > messages.length) feed.lastChild.remove();
+      while (feed.childElementCount > messages.length) {
+        feed.lastChild.message.dispose?.();
+        feed.lastChild.remove();
+      }
       for (const button of feed.querySelectorAll(".agentReview, .agentQuote, .agentAcknowledge"))
         button.disabled = !canReview;
       const eligible = messages.filter(agentReports.eligible);
@@ -380,7 +390,10 @@ window.agents = (() => {
       }
       scroll();
     }
-    return { render, showReport, scroller, dispose: () => resize.disconnect() };
+    return { render, showReport, scroller, dispose() {
+      for (const row of feed.children) row.message.dispose?.();
+      resize.disconnect();
+    } };
   }
 
   const inputNames = {
@@ -550,11 +563,11 @@ window.agents = (() => {
     const id = target.block_id;
     const view = {
       id, render,
-      showReport() {
-        if (view.detail) return conversation.showReport();
+      showReport(report) {
+        if (view.detail) return conversation.showReport(report);
         // A stopped lead has no composer. Anchor focus in this pane while
         // loading and relinquish it if the reader moves on before the reply.
-        revealReport = true;
+        revealReport = { report };
         conversation.scroller.focus({ preventScroll: true });
       },
     };
@@ -774,9 +787,10 @@ window.agents = (() => {
       conversation.render(view.detail, canReview, canSummarize(agent));
       if (picker?.dialog.open) picker.update();
       if (revealReport && view.detail) {
+        const { report } = revealReport;
         revealReport = false;
         if (active === panel && page === "panes" && conversation.scroller === document.activeElement)
-          conversation.showReport();
+          conversation.showReport(report);
       }
     }
 
@@ -1005,11 +1019,13 @@ window.agents = (() => {
       if (fresh) drafts.delete(key);
       return false;
     },
-    showReport(target) {
+    showReport(target, report) {
+      if (report && !hosts.get(target.host)?.rows.has(target.block_id))
+        return undoNotice(tr("原报告已不可用"), null, 4000);
       visitPane(target);
       if (!samePane(active?.target, target)) return;
       for (const view of hosts.get(target.host)?.views || [])
-        if (view.id === target.block_id) view.showReport?.();
+        if (view.id === target.block_id) view.showReport?.(report);
     },
     stop() {
       agentStore.stop();
