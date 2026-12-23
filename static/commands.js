@@ -278,10 +278,9 @@
         .filter(Boolean)
         .join("  /  ");
       add("在当前目录新建终端", "folderTerm", () => createHere(target), here);
-      if (machine(target.host)?.files && inside) {
-        add("在窗格中打开文件树", "folder", () => openDirectoryView(pane, "files"), here);
-        add("在窗格中打开 Git 变更", "branch", () => openDirectoryView(pane, "changes"), here);
-      }
+      if (inside)
+        for (const [label, glyph, run] of directoryCommands(pane))
+          add(label, glyph, run, here);
       if (canSplit) {
         add(
           "在当前目录左右分屏",

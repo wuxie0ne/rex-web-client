@@ -2,6 +2,7 @@
 const messages = {
   "在窗格中打开文件树": "Open file tree in pane",
   "在窗格中打开 Git 变更": "Open Git changes in pane",
+  "在窗格中打开当前工作树变更": "Open working tree changes in pane",
   "在窗格中预览": "Preview in pane",
   "在独立窗格中打开": "Open in a separate pane",
   "Git 变更": "Git changes",

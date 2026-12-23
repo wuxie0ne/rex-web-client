@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests.git_fixture import git
 from tests.resources_e2e import environment, focused
-from tests.ui import browser_env, tab_buttons
+from tests.ui import browser_env, palette, pane_action, tab_buttons, until
 
 
 def commits(root):
@@ -179,6 +179,34 @@ async def revisions(browser):
         await expect(rows.filter(has_text="later.txt")).to_be_visible()
 
 
+async def working_alongside_review(browser):
+    async with environment(browser) as (pg, root):
+        base, head = await asyncio.to_thread(commits, root)
+        (root / "app.py").write_text("value = 9\n")
+        await compare(pg, root, base, head)
+        pane = focused(pg)
+        file = pane.locator(".resourceEntry").filter(has_text="app.py")
+        patch = pane.locator(".resourcePatch")
+        await file.click()
+        await expect(patch).to_contain_text("+value = 2")
+        pinned = await pg.evaluate("current.block_id")
+        await pane_action(pg, "Open working tree changes in pane")
+        await until(pg, "id => current.block_id !== id", pinned)
+        working = await pg.evaluate("current.block_id")
+        assert await pg.evaluate("!current.view.base && !current.view.head")
+        await file.click()
+        await expect(patch).to_contain_text("-value = 2")
+        await expect(patch).to_contain_text("+value = 9")
+        await pg.keyboard.press("Alt+Backquote")
+        await until(pg, "id => current.block_id === id", pinned)
+        await expect(patch).to_contain_text("-value = 1")
+        await expect(patch).not_to_contain_text("value = 9")
+        await palette(pg, ">working tree changes")
+        await until(pg, "id => current.block_id === id", working)
+        await expect(patch).to_contain_text("+value = 9")
+        assert await pg.evaluate("panels.size === 2")
+
+
 async def unverified(browser):
     async with environment(browser) as (pg, root):
         base, head = await asyncio.to_thread(commits, root)
@@ -244,6 +272,7 @@ async def main():
     ):
         await revisions(browser)
         await shared_layout(browser)
+        await working_alongside_review(browser)
         await unverified(browser)
 
 

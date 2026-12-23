@@ -899,12 +899,7 @@ function makePane(root) {
         ],
         reference && [tr(reference.label), "paperclip", reference.run],
         action && [tr("Rex 动作…"), "bolt", action],
-        target && machine(target.host)?.files && target.view?.kind !== "files" && [
-          tr("在窗格中打开文件树"), "folder", () => valid() && openDirectoryView(panel, "files"),
-        ],
-        target && machine(target.host)?.files && target.view?.kind !== "changes" && [
-          tr("在窗格中打开 Git 变更"), "branch", () => valid() && openDirectoryView(panel, "changes"),
-        ],
+        ...directoryCommands(panel).map(([label, glyph, run]) => [tr(label), glyph, run]),
         isHostTerminal(target) && [
           tr("在当前目录新建 Agent"), "chip",
           () => valid() && window.agents.create(target.host, workInfo(target)?.cwd),

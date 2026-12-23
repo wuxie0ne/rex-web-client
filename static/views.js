@@ -154,6 +154,23 @@ function openResource(panel, kind, path, host = panel?.target?.host, base, head)
   } else openNewTab(target, false);
 }
 
+// The menu and the palette must agree about the comparison they will open.
+function directoryCommands(panel) {
+  const { target, generation } = panel;
+  if (!target || !machine(target.host)?.files) return [];
+  const commands = [];
+  const open = (kind) => () => {
+    if (active === panel && panel.generation === generation && panel.target === target)
+      openDirectoryView(panel, kind);
+  };
+  if (target.view?.kind !== "files")
+    commands.push(["在窗格中打开文件树", "folder", open("files")]);
+  if (target.view?.kind !== "changes" || target.view.base)
+    commands.push([target.view?.base ? "在窗格中打开当前工作树变更" : "在窗格中打开 Git 变更",
+      "branch", open("changes")]);
+  return commands;
+}
+
 // Resolve a directory only after the gesture and discard late replies if the
 // user switched views. A pane is pinned to this host and this absolute path.
 async function openDirectoryView(panel, kind) {
