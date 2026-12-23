@@ -39,7 +39,18 @@ const agentHandoff = (() => {
       "The combined draft exceeds 32 KiB. Shorten the excerpt or the existing draft.",
   });
 
-  function open(source, report, drafts, current) {
+  function excerpt(body, text) {
+    const selection = window.getSelection?.();
+    if (selection?.rangeCount !== 1 || selection.isCollapsed) return text;
+    const range = selection.getRangeAt(0);
+    // A report can span several text nodes. Never borrow a matching phrase
+    // from another report, its heading or a different pane.
+    if (!body.contains(range.commonAncestorContainer) || body.textContent !== text) return text;
+    const part = range.toString();
+    return part.trim() ? part : text;
+  }
+
+  function open(source, report, drafts, body, current) {
     const task = taskStore.find(source);
     const originHost = hosts.get(source.host);
     const targets = (task?.targets || []).filter((t) => isAgent(t) && !samePane(t, source));
@@ -95,7 +106,7 @@ const agentHandoff = (() => {
     title(editor, "报告摘录");
     editor.spellcheck = false;
     editor.autocomplete = "off";
-    editor.value = report.text;
+    editor.value = excerpt(body, report.text);
     const result = node(columns, "div");
     const bar = node(result, "div", "handoffBar");
     node(bar, "strong", "", tr("草稿预览"));

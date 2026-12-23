@@ -118,7 +118,9 @@ New worktrees stay available for inspection and reuse, including after a partial
 
 ### Hand an excerpt to another conversation
 
-On a received or reviewed report, choose **Quote in another conversation…**. Select an existing idle ACP conversation linked to the same task. Check the host, profile, directory and existing draft. Select part of the report and choose **Keep selection**, or edit the excerpt directly. The preview shows the combined draft, including the unverified quotation label. Keep the total within 32 KiB.
+Select the lines you want in a received or reviewed report, then choose **Quote in another conversation…**. Without a selection inside that report, the editor starts with the full text. Use **Restore full report**, **Keep selection** or edit the excerpt directly.
+
+Select an existing idle ACP conversation linked to the same task. Check the host, profile, directory and existing draft. The preview shows the combined draft, including the unverified quotation label. Keep the total within 32 KiB.
 
 **Append to draft** changes this browser page only. **Open draft** lets you inspect and send it separately. The handoff does not copy a checkout, transmit a file, mark a report reviewed or invoke a model. Across hosts, verify the version and remove any text that the recipient should not see. If the target disconnects, select it again. Resolve a pending delivery or a delegation draft in that conversation before adding an excerpt.
 

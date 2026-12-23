@@ -56,6 +56,43 @@ async def setup(pg, root):
     await chat(pg).locator("textarea").fill("Unsent lead notes")
 
 
+async def select_excerpt(pg, button, editor):
+    body = chat(pg).locator(".agentReportBody")
+    full = await body.text_content()
+    # The same phrase occurs in the original delegation just above the report.
+    for case in ("delegation", "heading", "blank"):
+        await body.evaluate(
+            """(body, sample) => {
+              const other = body.closest(".agentTranscript").querySelector("[data-kind=delegate] .agentTransfer + div");
+              const text = (sample === "delegation" ? other : body).firstChild;
+              const start = text.data.indexOf("Keep this finding");
+              const selection = getSelection();
+              if (sample === "heading")
+                selection.setBaseAndExtent(body.previousElementSibling, 0, text, start);
+              else if (sample === "blank")
+                selection.setBaseAndExtent(text, start - 1, text, start);
+              else selection.setBaseAndExtent(text, start, text, start + 4);
+            }""",
+            case,
+        )
+        await button.click()
+        await expect(editor).to_have_value(full)
+        await pg.keyboard.press("Escape")
+
+    # Select backwards across an inline link, including both line breaks.
+    await body.evaluate("""body => {
+      const before = body.firstChild;
+      const middle = before.splitText(before.data.indexOf("Keep this finding"));
+      const after = middle.splitText("Keep this finding".length);
+      const link = document.createElement("a");
+      middle.replaceWith(link);
+      link.append(middle);
+      getSelection().setBaseAndExtent(after, 1, before, before.length - 1);
+    }""")
+    await button.click()
+    await expect(editor).to_have_value("\nKeep this finding\n")
+
+
 async def quote(pg, root):
     lead = pg.locator(".agentRow").filter(has_text="Lead")
     remote = pg.locator('.agentRow[title^="Reviewer · Echo · Build"]')
@@ -66,6 +103,9 @@ async def quote(pg, root):
     append = dialog.get_by_role("button", name="Append to draft")
     destination = "Build · Reviewer · Echo"
     await button.press("Enter")
+    await expect(editor).to_have_value(
+        await chat(pg).locator(".agentReportBody").text_content()
+    )
     await expect(choose).to_be_focused()
     await expect(choose).to_have_value("")
     await expect(choose.locator("option")).to_have_count(3)
@@ -93,7 +133,9 @@ async def quote(pg, root):
             writes.append(path)
 
     pg.on("request", record)
-    await button.click()
+    await select_excerpt(pg, button, editor)
+    await expect(choose).to_have_value("")
+    await expect(append).to_be_disabled()
     await choose.select_option(label=destination)
     await expect(dialog.locator(".handoffOrigin")).to_contain_text(
         f"Studio · Reviewer · {root}"
@@ -102,10 +144,14 @@ async def quote(pg, root):
     await expect(dialog.locator(".handoffNotice")).to_contain_text("across hosts")
     await expect(dialog.locator("img")).to_have_count(0)
     await expect(dialog.locator("pre")).to_contain_text("My original draft")
+    await expect(dialog.locator("pre")).not_to_contain_text("Private line")
     await editor.fill("审" * 11000)
     await expect(append).to_be_disabled()
     await expect(dialog.locator("output")).to_contain_text("32 KiB")
     await dialog.get_by_role("button", name="Restore full report").click()
+    await expect(editor).to_have_value(
+        await chat(pg).locator(".agentReportBody").text_content()
+    )
     await editor.evaluate("""el => {
       const index = el.value.indexOf('Keep this finding');
       el.setSelectionRange(index, index + 'Keep this finding'.length);

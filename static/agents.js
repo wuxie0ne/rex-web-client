@@ -244,7 +244,7 @@ window.agents = (() => {
     };
     const resize = new ResizeObserver(scroll);
     resize.observe(scroller);
-    function reportActions(row, m) {
+    function reportActions(row, m, body) {
       row.tabIndex = -1;
       if (m.id && m.detail) {
         const task = node(row, "details", "agentOriginal");
@@ -286,7 +286,7 @@ window.agents = (() => {
       action(buttons, "agentSummarize", "新一轮汇总", "", () =>
         send("summarize"));
       action(buttons, "agentQuote", "引用到其他对话…", "", () => {
-        if (row.isConnected) respond("quote", m.id);
+        if (body.isConnected) respond("quote", m.id, body);
       });
     }
     function showReport() {
@@ -358,8 +358,8 @@ window.agents = (() => {
             : m.status ? "已委派" : "任务来自"));
           peer(head, host, m.peer, m.peer_name);
           node(head, "small", "", tr(messageStates[m.status] || ""));
-          node(row, "div", "", m.text);
-          if (m.kind === "report") reportActions(row, m);
+          const body = node(row, "div", m.kind === "report" ? "agentReportBody" : "", m.text);
+          if (m.kind === "report") reportActions(row, m, body);
         } else row.append(document.createTextNode(m.text));
       }
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
@@ -622,7 +622,7 @@ window.agents = (() => {
         lead?.state === "idle" && !lead.from && !lead.delegated_to && !lead.grant_to;
     }
 
-    function reportAction(action, report) {
+    function reportAction(action, report, body) {
       const lead = host.rows.get(id);
       if (!lead || !valid() || active !== panel || panel.target !== target || picker?.dialog.open) return;
       const turn = lead.turn;
@@ -642,7 +642,7 @@ window.agents = (() => {
         panel.target === target && panel.generation === generation && host.online &&
         host.rows.get(id)?.turn === turn && !draft.pending;
       if (action === "quote") {
-        picker = agentHandoff.open(target, selected, drafts, () =>
+        picker = agentHandoff.open(target, selected, drafts, body, () =>
           here() && view.detail?.messages.some((m) =>
             m.id === report && m.text === selected.text && agentReports.eligible(m)));
       } else {
