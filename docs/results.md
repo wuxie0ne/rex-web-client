@@ -16,6 +16,14 @@ The [desktop journey](../tests/terminal_journey_e2e.py) sent a multi-frame UTF-8
 
 The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one of two private hosts and let an automatic redial fail. The pane retained nonblank pixels while the other host kept keyboard focus and accepted input. The original core restored the terminal read-only. An empty replacement core left the address and draft available without creating a new shell. Closing and undoing the view recovered its draft. A separate process exited with code 17 and kept unsent text and a file available for copying and downloading.
 
+### Direct private HTTPS and WSS on ARM64
+
+A 1510 × 915 Chromium desktop paired a temporary gateway with a packaged ARM64 host using a one-use invitation. The listener bound to the private network interface, accepted one test peer and used a temporary certificate verified against the host name. SSH started and stopped the fixture. Browser traffic from the gateway to the host went over HTTPS and WSS. Anonymous access returned 401.
+
+Restarting the host with a 2.45-second pause left the private core running. The same terminal reconnected read-only, a marker appeared once on disk and its unsent draft survived. The local sibling kept its socket and keyboard focus. The test ended the remote terminal and verified an empty list.
+
+On the same repository, Git 2.34.1 showed a working change to 8 and rejected a fixed comparison with 501. With [a private Git](host.md#install-an-execution-host) 2.47.3 selected for the host, the fixed comparison showed the committed change to 2. The shell still reported 2.34.1. With the [offline ACP fixture](../tests/fake_acp.py), three conversations opened in separate worktrees. The browser dropped one accepted review response and recovered its receipt. Both reviewers ended on turn one. An explicit summary advanced the author from zero to one. Revocation removed the gateway grant and a subsequent request returned 401. No model account, permanent service, production reverse proxy or public certificate was involved.
+
 ### Configured actions on official Rex
 
 The [action scenario](../tests/rex_actions_e2e.py) used a private Linux Rex 1.0.1 server negotiating API 31. A named Lua action increased one session from one terminal to two. The sibling session kept one terminal and the original Web stream stayed connected. A script that threw after opening another window left three terminals. Losing a subsequent browser response left four, with exactly one run request. Both uncertain results blocked resubmission from that chooser. Separate [gateway checks](../tests/test_rex_actions.py) exercised changed definitions, repeated tickets, expiration, login revocation and client commands. This checks configured actions over a local Unix socket. Remote Rex origins were covered by registry and routing tests.
