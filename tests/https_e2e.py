@@ -156,7 +156,7 @@ async def pane_transfer(pg, root, native=True):
         await rows.filter(has_text=n).locator("button").click()
     await pg.click("#clearTransfers")
     await expect(rows).to_have_count(1)
-    await pg.click("#filesClose")
+    await pg.click("#inspectorClose")
     await pg.evaluate("resumeFiles()")
     await expect(rows.first).to_contain_text("Uploaded", timeout=15000)
     await pane_action(pg, "Download from working directory")
@@ -431,7 +431,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                     "cat",
                 )
                 await expect(pg.locator("#fileTree")).to_be_visible(timeout=12000)
-                await pg.click("#filesClose")
+                await pg.click("#inspectorClose")
                 print(
                     "Path-only download without a terminal and automatic tree on session creation OK"
                 )
@@ -589,7 +589,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                     "Nothing overwritten", timeout=15000
                 )
                 assert await download() == data
-                await pg.click("#filesClose")
+                await pg.click("#inspectorClose")
                 await pg.set_viewport_size({"width": 390, "height": 844})
                 await part(pg, "paneMenu").click()
                 await expect(
@@ -622,7 +622,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 )
                 == 403
             )
-            await pg.click("#filesClose")
+            await pg.click("#inspectorClose")
             await pg.click("#overviewOpen")
             await expect(pg.locator("#overview" + h)).to_contain_text("TLS demo")
             await pg.click("#machineOpen")

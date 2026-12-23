@@ -3,7 +3,29 @@
 function inspectorLayout(panel, close) {
   const work = $("#work"), panes = $("#panes"), grid = $("#terminalPanel");
   const dock = $("#inspectorDock"), caption = $("#inspectorOrigin");
+  const actions = $("#inspectorActions"), files = $("#filesButton"), git = $("#paneChanges");
+  const side = $("#sideActions"), settings = $("#machineOpen");
   let preferred, floating = false, origin, target;
+
+  // Keep one Files control and its live transfer badge. Outside the
+  // desktop tab bar the sidebar is still the way to open the inspector.
+  window.syncInspectorActions = () => {
+    const desktop = page === "panes" && !small.matches;
+    const parent = desktop ? actions : side;
+    if (files.parentElement !== parent)
+      parent.insertBefore(files, desktop ? git : settings);
+    const tab = !panel.hidden && panel.dataset.inspector;
+    files.classList.toggle("selected", tab === "files");
+    files.setAttribute("aria-pressed", String(tab === "files"));
+    git.setAttribute("aria-pressed", String(tab === "changes" && !!window.reviewingPane?.()));
+    const pane = window.activePane?.();
+    const host = pane?.target && machine(pane.target.host);
+    git.disabled = !host?.available || !host.files || pane.missing;
+    const label = tr("查看当前窗格的 Git 变更");
+    git.setAttribute("aria-label", label);
+    git.title = !host ? label : !host.files ? tr("此主机不提供 Git 变更") :
+      [label, routeName(pane.target), window.workInfo?.(pane.target)?.program].filter(Boolean).join(" · ");
+  };
 
   function neededWidth(node) {
     if (!node?.classList.contains("split")) return 290;
@@ -50,6 +72,7 @@ function inspectorLayout(panel, close) {
   }
 
   function sync(full) {
+    window.syncInspectorActions();
     const overlay = floating && !small.matches && !panel.hidden;
     const pane = overlay ? window.activePane() : null;
     if (pane !== origin) {

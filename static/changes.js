@@ -848,6 +848,7 @@
     $('#changesScope [data-scope="task"]').hidden = !launch;
     for (const btn of scopeButtons)
       btn.setAttribute("aria-pressed", String(btn.dataset.scope === scope));
+    window.syncInspectorActions?.();
     if (scope === "workspace") {
       try {
         await refreshWorkspaceChanges(quiet);
@@ -1005,6 +1006,18 @@
     });
   };
 
+  window.reviewingPane = () => scope === "pane" && owner === identity(current);
+  window.inspectPaneChanges = (target) => {
+    if (!samePane(current, target) || !machine(target.host)?.files ||
+        !form.hidden || page !== "panes" || active?.missing) return;
+    scope = "pane";
+    window.openInspector("changes");
+  };
+  $("#paneChanges").onclick = () => {
+    if ($("#paneChanges").getAttribute("aria-pressed") === "true")
+      $("#inspectorClose").click();
+    else window.inspectPaneChanges(current);
+  };
   window.reviewTaskChanges = (target) => {
     if (!samePane(current, target)) return;
     scope = taskStore.checkout(target) ? "task" : "pane";

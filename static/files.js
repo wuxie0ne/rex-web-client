@@ -1564,7 +1564,6 @@
     $("#openTabs").textContent =
       tr("已打开 · ") + countLabel(tabs.length, " 个文件");
     document.body.classList.toggle("filesOpen", visible);
-    $("#filesButton").classList.toggle("selected", visible);
     const dark = document.documentElement.dataset.theme === "dark";
     if (dark !== darkMode) {
       darkMode = dark;
@@ -1622,7 +1621,7 @@
     full = !full;
     syncFiles();
   };
-  $("#filesClose").onclick = () => small.matches ? closeFiles() : returnToPane();
+  $("#filesClose").onclick = closeFiles;
   $("#filesButton").onclick = openFiles;
   $("#treeReload").onclick = reload;
   picker.onchange = () => openPath(null, picker.value);

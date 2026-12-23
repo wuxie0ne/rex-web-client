@@ -146,6 +146,21 @@ async def workspace_changes(pg, studio):
     await expect(viewed).to_have_attribute("aria-pressed", "false")
     await headers.filter(has_text="Studio").click()
     await expect(pg.locator("#changesList [data-file='app.py']")).to_have_count(1)
+    # The tab-bar shortcut always means this pane, even after browsing the
+    # same absolute path in a multi-machine workspace.
+    shortcut = pg.locator("#paneChanges")
+    await expect(shortcut).to_have_attribute("aria-pressed", "false")
+    assert "Build" in await shortcut.get_attribute("title")
+    await shortcut.click()
+    await expect(pg.locator("#changesScope [data-scope=pane]")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    await expect(headers).to_have_count(0)
+    await expect(
+        pg.locator("#changesList [data-host=build][data-file='app.py']")
+    ).to_be_visible()
+    await expect(pg.locator("#changesList [data-host=studio]")).to_have_count(0)
+    await expect(shortcut).to_have_attribute("aria-pressed", "true")
     await pg.click("#inspectorClose")
     await pane_action(pg, "Close view")
 

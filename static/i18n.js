@@ -6,6 +6,7 @@ const messages = {
   "主机已收到本次授权回复": "Host accepted this permission reply",
   "在窗格中打开文件树": "Open file tree in pane",
   "在窗格中打开 Git 变更": "Open Git changes in pane",
+  "查看当前窗格的 Git 变更": "Inspect Git changes for current pane",
   "在窗格中打开当前工作树变更": "Open working tree changes in pane",
   "在窗格中预览": "Preview in pane",
   "在独立窗格中打开": "Open in a separate pane",

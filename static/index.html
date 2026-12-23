@@ -87,7 +87,7 @@
         <div id="sideActions">
           <button id="terminalHome" data-icon="terminal">终端</button
           ><button id="overviewOpen" data-icon="activity">总览</button
-          ><button id="filesButton" data-icon="folder">文件</button
+          ><button id="filesButton" data-icon="folder" title="文件" aria-controls="filesDialog"><span>文件</span></button
           ><button id="machineOpen" data-icon="settings">设置</button>
         </div>
       </aside>
@@ -100,6 +100,9 @@
             <button id="addTab" data-icon="plus" title="新建终端"></button>
             <button id="triageWaiting" hidden data-icon="next" title="下一个待处理"></button>
             <div class="layoutActions">
+              <div id="inspectorActions" role="group" aria-label="检查器">
+                <button id="paneChanges" data-icon="branch" title="查看当前窗格的 Git 变更" aria-controls="filesDialog" disabled></button>
+              </div>
               <button id="splitX" data-icon="split" title="左右分屏"></button>
               <button id="splitY" data-icon="rows" title="上下分屏"></button>
               <button id="zoom" data-icon="zoom" title="最大化窗格"></button>

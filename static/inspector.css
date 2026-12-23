@@ -27,6 +27,47 @@
 #inspectorDock {
   flex: none;
 }
+#tabBar {
+  container: tab-bar / inline-size;
+}
+#inspectorActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  margin-right: 6px;
+  border-right: 1px solid var(--rule);
+}
+#inspectorActions #filesButton span {
+  display: none;
+}
+#inspectorActions #filesButton[data-tasks]::after {
+  top: -2px;
+  left: 56%;
+}
+@container tab-bar (width < 650px) {
+  #triageWaiting span {
+    display: none;
+  }
+  #triageWaiting,
+  .layoutActions button {
+    padding-inline: 5px;
+  }
+}
+@container tab-bar (width < 425px) {
+  #inspectorActions,
+  .layoutActions {
+    margin-right: 0;
+    padding-inline: 0;
+    gap: 0;
+  }
+  #sidebar,
+  #addTab,
+  .layoutActions button {
+    padding-inline: 3px;
+  }
+}
 #inspectorDock[aria-pressed="true"] {
   color: var(--accent);
   background: var(--tint);
@@ -42,6 +83,13 @@
   border-inline-start: 1px solid var(--rule);
 }
 @media (width > 760px) and ((width > 960px) or (not (pointer: coarse))) {
+  #fileDock .dockHead > b,
+  #filesClose {
+    display: none;
+  }
+  #fileHost {
+    margin-right: auto;
+  }
   #work {
     position: relative;
   }

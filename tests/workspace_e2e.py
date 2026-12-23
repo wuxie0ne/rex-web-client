@@ -373,7 +373,7 @@ async def dock(pg):
     await pg.set_viewport_size({"width": 1410, "height": 880})
     await expect(pg.locator(".fileTab")).to_have_count(2)
     print("Inspector keeps its width across tabs and four placements OK")
-    await pg.click("#filesClose")
+    await pg.click("#inspectorClose")
     assert await pg.evaluate("testSocket===socket && socket.readyState===1")
     print(
         "Lazy editor, B inspector, project Markdown link, zoom and terminal continuity OK"
@@ -392,7 +392,7 @@ async def dock(pg):
     assert await pg.evaluate(
         "Array.from(document.querySelectorAll('article')).every(el=>el.clientWidth>=280)"
     )
-    await pg.click("#filesClose")
+    await pg.click("#inspectorClose")
     await part(pg, "closePane").click()
     await pg.set_viewport_size({"width": 1410, "height": 880})
     print("Nested horizontal split keeps terminals and inspector accessible OK")

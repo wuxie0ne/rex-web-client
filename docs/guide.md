@@ -18,7 +18,9 @@ When you switch tabs, the browser remembers expanded folders, the selected diff,
 
 ### Inspect without rearranging the tab
 
-Open **Files** or **Terminal details** on desktop. With multiple panes or limited space, the inspector floats over the workspace. Its heading identifies the source pane. In a narrow inspector, use **File tree** to return from the reader. Use Left and Right on the inspector tabs to switch between Files, Changes and Details.
+On desktop the folder and Git buttons sit beside the split controls, even with the sidebar closed. Click the active button again to return to the pane. The Git button and **Inspect Git changes for current pane** in the command palette always show the working tree for that pane, even after a workspace or task review. To keep changes against a task's starting commit, use [Review changes](#review-a-task) on the task.
+
+With multiple panes or limited space, the inspector floats over the workspace. Its heading identifies the source pane. In a narrow inspector, use **File tree** to return from the reader. Use Left and Right on the inspector tabs to switch between Files, Changes and Details.
 
 Press **Esc** inside the floating inspector to return to the source. Changing panes also dismisses the overlay. The editor keeps its unsaved text. To keep both panes accessible, use the pin button to **Dock beside panes**. Choose **Float over panes** to restore the terminal space. This choice lasts for the current page. **Open in a separate pane** keeps a resource in the workspace on its own host and path.
 

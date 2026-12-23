@@ -358,6 +358,7 @@ function highlight() {
     focusedTarget = current;
   }
   window.agents?.highlight?.();
+  window.syncInspectorActions?.();
   window.updateNewSession?.();
   window.ade?.context();
   for (const el of document.querySelectorAll(".paneRow"))

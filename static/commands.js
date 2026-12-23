@@ -399,6 +399,10 @@
     for (const h of activeHosts())
       add("新建会话", "plus", () => createSession(h.id), h.label);
     add("项目文件", "folder", () => $("#filesButton").click());
+    if (inside && !small.matches && target && !pane.missing && machine(target.host)?.files)
+      add("查看当前窗格的 Git 变更", "branch", () => {
+        if (active === pane && pane.target === target) window.inspectPaneChanges(target);
+      }, routeName(target), "", "diff inspector");
     if (!small.matches)
       add("工作区布局预设", "split", () => window.openPresetDialog?.());
     add("活动总览", "activity", () => $("#overviewOpen").click());

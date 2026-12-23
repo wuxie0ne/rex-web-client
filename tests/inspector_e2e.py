@@ -43,7 +43,17 @@ async def inspect(pg, paths, index, label):
             writes.append(request.method)
 
     pg.on("request", observe)
-    await pg.click("#filesButton")
+    files = pg.locator("#tabBar #filesButton")
+    changes = pg.locator("#tabBar #paneChanges")
+    await expect(changes).to_be_enabled()
+    await expect(changes).to_have_accessible_name(
+        "Inspect Git changes for current pane"
+    )
+    assert label in await changes.get_attribute("title")
+    await files.click()
+    await expect(files).to_have_attribute("aria-pressed", "true")
+    await expect(changes).to_have_attribute("aria-pressed", "false")
+    await expect(pg.locator("#filesClose")).to_be_hidden()
     panel = pg.locator("#filesDialog.floatingInspector")
     await expect(panel).to_be_visible()
     origin = panel.locator("#inspectorOrigin")
@@ -84,7 +94,10 @@ async def inspect(pg, paths, index, label):
         left, right = await tree.bounding_box(), await editor.bounding_box()
         assert left["x"] + left["width"] <= right["x"]
 
-    await pg.locator("#inspectorTabs [data-tab=changes]").press("Enter")
+    await changes.click()
+    await expect(files).to_have_attribute("aria-pressed", "false")
+    await expect(changes).to_have_attribute("aria-pressed", "true")
+    await expect(pg.locator("#inspectorTabs [data-tab=changes]")).to_be_focused()
     file = paths[index].name + "/app.py"
     await pg.locator(f'#changesList button[data-file="{file}"]').click()
     await expect(pg.locator("#diffView")).to_contain_text(expected)
@@ -106,6 +119,27 @@ async def inspect(pg, paths, index, label):
     await pg.keyboard.press("k")
     await received(paths[index], before[index][1] + b"k")
     assert activity(paths)[1 - index] == before[1 - index]
+
+
+async def toolbar(pg, paths):
+    await pg.click("#sidebar")
+    await expect(pg.locator("#sessionSidebar")).to_be_hidden()
+    await split_grid(pg, paths)
+    before = activity(paths)
+    await pg.click("#paneChanges")
+    await expect(pg.locator("#changesPane")).to_be_visible()
+    await pg.click("#paneChanges")
+    await expect(pg.locator("#filesDialog")).to_be_hidden()
+    await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
+    await pg.keyboard.press("Control+Shift+p")
+    await pg.fill("#quickQuery", ">inspect git")
+    await pg.keyboard.press("Enter")
+    await expect(pg.locator("#inspectorTabs [data-tab=changes]")).to_be_focused()
+    await expect(pg.locator("#changesList")).to_contain_text("api/app.py")
+    await pg.keyboard.press("Escape")
+    await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
+    assert activity(paths) == before
+    await pg.click("#sidebar")
 
 
 async def edit_beside_four(pg, host, paths):
@@ -143,7 +177,7 @@ async def edit_beside_four(pg, host, paths):
     await pg.click("#filesButton")
     await expect(editor).to_have_text("Unsent edit")
     await expect(pg.locator("#save")).to_be_enabled()
-    await pg.keyboard.press("ArrowRight")
+    await pg.click("#paneChanges")
     await expect(pg.locator("#changesPane")).to_be_visible()
     await pg.keyboard.press("ArrowLeft")
     await expect(editor).to_have_text("Unsent edit")
@@ -172,6 +206,7 @@ async def exercise(pg, root):
     await inspect(pg, paths, 1, labels[1])
     await pg.set_viewport_size({"width": 980, "height": 690})
     await inspect(pg, paths, 1, labels[1])
+    await toolbar(pg, paths)
     await pg.set_viewport_size({"width": 1920, "height": 1080})
     await pg.keyboard.press("Alt+1")
     await ready(pg, sessions[0], False)

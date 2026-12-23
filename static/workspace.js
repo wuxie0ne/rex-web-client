@@ -303,7 +303,6 @@ function navigate(id) {
   for (const [button, view] of Object.entries({
     machineOpen: "machines",
     overviewOpen: "overview",
-    filesButton: "filesDialog",
     terminalHome: "panes",
   }))
     $("#" + button).classList.toggle("selected", view === id);

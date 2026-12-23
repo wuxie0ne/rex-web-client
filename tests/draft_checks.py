@@ -230,7 +230,7 @@ async def path_input(pg, base):
     assert str(base) in await text.input_value()
     await text.fill("")
     await pg.keyboard.press("Escape")
-    await pg.click("#filesClose")
+    await pg.click("#inspectorClose")
     await pg.keyboard.press("Control+Shift+Period")
     await pg.select_option("#pathStyle", "absolute")
     await pg.click("#pickFolder")
