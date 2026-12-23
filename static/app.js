@@ -27,6 +27,7 @@ function login(keepDrafts = true) {
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   for (const p of panels) p.reset();
+  window.resources?.clear();
   if (!keepDrafts || window.rexSigningOut) forgetTerminalDrafts(() => true);
   $("main").hidden = true;
   form.hidden = false;

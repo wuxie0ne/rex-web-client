@@ -9,7 +9,14 @@ from playwright.async_api import async_playwright, expect
 from tests.ade_fixture import web_ade
 from tests.arrange_e2e import drag
 from tests.git_fixture import repository
-from tests.ui import browser_env, create_workspace, pane_action, phone_back, sign_in
+from tests.ui import (
+    browser_env,
+    create_workspace,
+    pane_action,
+    phone_back,
+    sign_in,
+    tab_buttons,
+)
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -199,6 +206,52 @@ async def review(browser):
         await expect(pg.locator(".resourcePatch")).to_contain_text("+# Review")
 
 
+async def resume_reading(browser):
+    async with environment(browser) as (pg, root):
+        await open_pane(pg, "files", root)
+        tree = pg.get_by_role("tree")
+        await tree.get_by_role("treeitem", name="docs", exact=True).click()
+        guide = tree.get_by_role("treeitem", name="guide.md")
+        await guide.click()
+        await focused(pg).locator(".resourceSourceToggle").click()
+        await focused(pg).locator(".resourceWrap").click()
+        app = root / "app.py"
+        body = "".join(f"item_{i} = {i}\n" for i in range(170))
+        app.write_text(body)
+        await open_pane(pg, "changes", root)
+        await focused(pg).locator(".resourceEntry").filter(has_text="app.py").click()
+        diff = pg.get_by_role("region", name="File diff")
+        await expect(diff).to_contain_text("item_169")
+        await diff.evaluate("el => el.scrollTop = 260")
+        await expect(diff).to_have_js_property("scrollTop", 260)
+        await pane_action(pg, "Move to new tab")
+        tabs = tab_buttons(pg)
+        await expect(tabs).to_have_count(2)
+        await tabs.first.click()
+        await expect(guide).to_have_attribute("aria-selected", "true")
+        await expect(pg.locator(".resourceSourceToggle")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        await expect(pg.locator(".resourceWrap")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        # Fetch current data on return. The saved location contains no diff bytes.
+        app.write_text(body + "changed_while_away = True\n")
+        await tabs.last.click()
+        await expect(diff).to_contain_text("changed_while_away")
+        await expect(diff).to_have_js_property("scrollTop", 260)
+        await pg.keyboard.press("ArrowDown")
+        await expect(
+            focused(pg).locator(".resourceEntry[aria-current=true]")
+        ).to_be_focused()
+        # Another preview has its own position and display preferences.
+        await tabs.first.click()
+        await open_pane(pg, "preview", root / "app.py")
+        await expect(focused(pg).locator(".resourceWrap")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+
+
 async def presets(browser):
     async with environment(browser) as (pg, root):
         await open_pane(pg, "files", root)
@@ -281,6 +334,7 @@ async def main():
     ):
         await files_and_reload(browser)
         await review(browser)
+        await resume_reading(browser)
         await presets(browser)
         await phone(browser)
 

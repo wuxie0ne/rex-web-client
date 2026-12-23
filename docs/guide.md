@@ -12,6 +12,8 @@ Start with **+** beside a host. On an independent host or the local Rex host, en
 
 A new view uses an empty pane, splits the current pane when space permits, or opens a tab. Each view stays on its original host and path when you switch terminals or change directories. Drag the title to move or swap panes. **Ctrl+Shift+K** finds open views. Use Command in place of Ctrl on macOS. On a phone, use the sidebar to switch views without changing the desktop split.
 
+When you switch tabs, the browser remembers expanded folders, the selected diff, preview settings and reading positions for up to 32 recently hidden resource panes. It reads the current files when you return. These positions stay in the current page and clear on reload or sign-out.
+
 ## Manage development tasks
 
 Open **Tasks** in the sidebar or use the command palette. A task has a goal, an optional primary terminal or ACP conversation and any additional linked panes. They can span hosts. Use **New task** to plan, link existing panes or start a shell, CLI or [ACP conversation](agents.md). You can also choose **Link to a new task** from the terminal menu. Use **Add pane** on an existing task to start a collaborator while keeping the original primary pane.

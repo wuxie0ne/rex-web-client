@@ -68,6 +68,20 @@ window.resources = (() => {
 
   const join = (folder, file) => folder === "/" ? "/" + file : folder + "/" + file;
 
+  // Remounts always fetch live data. Retain only local reading positions,
+  // never DOM nodes, response bodies, editor instances or object URLs.
+  const dormant = new Map();
+  function position(element, state, key, signal) {
+    const saved = state[key];
+    if (saved) requestAnimationFrame(() => {
+      if (!signal.aborted && element.isConnected && state[key] === saved)
+        element.scrollTo(...saved);
+    });
+    element.addEventListener("scroll", () => {
+      state[key] = [element.scrollLeft, element.scrollTop];
+    }, { signal });
+  }
+
   function files({ host, path, area, panel, controls, signal, state }) {
     area.role = "tree";
     area.setAttribute("aria-label", tr("文件树"));
@@ -76,9 +90,10 @@ window.resources = (() => {
       () => openFileAt(host, selected.dataset.path));
     edit.disabled = true;
     let selected;
-    const restore = state.selected;
+    let restore = state.selected;
 
-    function select(row) {
+    function select(row, restoring = false) {
+      if (!restoring) restore = null;
       if (selected) {
         selected.tabIndex = -1;
         selected.ariaSelected = "false";
@@ -87,7 +102,7 @@ window.resources = (() => {
       row.tabIndex = 0;
       row.ariaSelected = "true";
       edit.disabled = row.dataset.kind !== "file";
-      state.selected = row.dataset.path;
+      if (!restore || row.dataset.path === restore) state.selected = row.dataset.path;
     }
 
     function expand(parent, folder, depth) {
@@ -96,8 +111,10 @@ window.resources = (() => {
         if (!items.length) return note(parent, "空目录");
         let offset = 0;
         function append() {
-          const page = items.slice(offset, offset + 100);
+          const end = offset ? offset + 100 : state.pages.get(folder) || 100;
+          const page = items.slice(offset, end);
           offset += page.length;
+          if (offset > 100) state.pages.set(folder, offset);
           for (const item of page) {
             const child = join(folder, item.name);
             const dir = item.kind === "dir";
@@ -117,7 +134,8 @@ window.resources = (() => {
               continue;
             }
             row.onfocus = () => select(row);
-            if (child === restore || !selected) select(row);
+            if (child === restore || !selected) select(row, true);
+            if (child === restore) row.scrollIntoView({ block: "nearest" });
             if (dir) {
               const branch = node(parent, "div", "resourceBranch");
               branch.hidden = true;
@@ -190,7 +208,7 @@ window.resources = (() => {
     expand(area, path, 1);
   }
 
-  function patch(parent, data) {
+  function patch(parent, data, state, signal) {
     if (!data.diff) return note(parent, "无文本差异");
     const lines = data.diff.split("\n");
     if (lines.at(-1) === "") lines.pop();
@@ -198,6 +216,7 @@ window.resources = (() => {
     // and mode-only changes, where it can be the only meaningful result.
     const start = Math.max(0, lines.findIndex((line) => line.startsWith("@@ ")));
     const pre = node(parent, "pre", "resourcePatch");
+    position(pre, state, "diffScroll", signal);
     pre.tabIndex = 0;
     pre.role = "region";
     pre.setAttribute("aria-label", tr("文件差异"));
@@ -246,11 +265,18 @@ window.resources = (() => {
       const list = node(area, "div", "resourceList");
       const detail = node(area, "div", "resourceDetail");
       detail.hidden = true;
+      function setTabStop(row) {
+        if (row.tabIndex === 0) return;
+        list.querySelector("[tabindex='0']").tabIndex = -1;
+        row.tabIndex = 0;
+      }
       function select(row, item) {
         pending?.abort();
         pending = new AbortController();
         const current = AbortSignal.any([signal, pending.signal]);
+        if (state.selected !== item.path) delete state.diffScroll;
         state.selected = item.path;
+        setTabStop(row);
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
         row.ariaCurrent = "true";
         detail.hidden = false;
@@ -277,7 +303,7 @@ window.resources = (() => {
           const diff = await read(host, "git-diff", root, current, { file: item.path, base });
           if (!diff.repo || diff.root !== root || diff.file !== item.path)
             throw Error();
-          patch(detail, diff);
+          patch(detail, diff, state, current);
         });
       }
 
@@ -285,10 +311,7 @@ window.resources = (() => {
         const row = node(list, "button", "resourceEntry");
         row.type = "button";
         row.tabIndex = list.firstElementChild === row ? 0 : -1;
-        row.onfocus = () => {
-          list.querySelector("[tabindex='0']").tabIndex = -1;
-          row.tabIndex = 0;
-        };
+        row.onfocus = () => setTabStop(row);
         const status = item.status;
         const style = status.includes("D") ? "deleted"
           : /[A?]/.test(status) ? "added" : "modified";
@@ -316,7 +339,7 @@ window.resources = (() => {
     });
   }
 
-  async function image(area, host, path, data, signal) {
+  async function image(area, host, path, data, signal, state) {
     if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(data.image))
       return note(area, "无法预览文件");
     if (data.size > 12 << 20) return note(area, "超过 12 MiB，请下载查看");
@@ -346,19 +369,21 @@ window.resources = (() => {
     zoom.type = "button";
     zoom.dataset.msgTitle = "切换图片原始尺寸";
     zoom.title = tr(zoom.dataset.msgTitle);
-    zoom.ariaPressed = "false";
+    zoom.ariaPressed = String(!!state.zoom);
     zoom.onclick = () => {
-      zoom.ariaPressed = String(zoom.ariaPressed !== "true");
+      state.zoom = !state.zoom;
+      zoom.ariaPressed = String(state.zoom);
     };
     zoom.append(img);
+    position(zoom, state, "imageScroll", signal);
   }
 
-  function preview({ host, path, area, panel, controls, signal }) {
+  function preview({ host, path, area, panel, controls, signal, state }) {
     action(controls, "resourceEdit", "在编辑器中打开", "pencil",
       () => openFileAt(host, path));
     loading(area, signal, async () => {
       const data = await read(host, "preview", path, signal);
-      if (data.image) return image(area, host, path, data, signal);
+      if (data.image) return image(area, host, path, data, signal, state);
       if (data.text == null) return note(area, "二进制或非 UTF-8 文件，无法预览");
       const lib = await import("/editor.bundle.js");
       signal.throwIfAborted();
@@ -374,25 +399,30 @@ window.resources = (() => {
       window.addEventListener("rex-language", () => cm.localize(), { signal });
       theme();
       const wrap = action(controls, "resourceWrap", "自动换行", "wrap", () => {
-        wrap.ariaPressed = String(wrap.ariaPressed !== "true");
-        cm.wrap(wrap.ariaPressed === "true");
+        state.wrap = !state.wrap;
+        wrap.ariaPressed = String(state.wrap);
+        cm.wrap(state.wrap);
       });
-      wrap.ariaPressed = "false";
-      if (small.matches) wrap.click();
+      state.wrap ??= small.matches;
+      wrap.ariaPressed = String(state.wrap);
+      if (state.wrap) cm.wrap(true);
+      position(cm.view.scrollDOM, state, "sourceScroll", signal);
 
       if (cm.language === "Markdown") {
         const rendered = node(area, "div", "resourceMarkdown markdown");
+        position(rendered, state, "markdownScroll", signal);
         rendered.tabIndex = 0;
         lib.render(node(rendered, "div", ""), data.text, path,
           (next) => openResource(panel, "preview", next, host));
         const toggle = action(controls, "resourceSourceToggle", "源码", "code", () => {
-          rendered.hidden = !rendered.hidden;
+          rendered.hidden = state.source = !rendered.hidden;
           source.hidden = wrap.hidden = !rendered.hidden;
           toggle.ariaPressed = String(rendered.hidden);
           if (rendered.hidden) cm.view.requestMeasure();
         });
         toggle.ariaPressed = "false";
         source.hidden = wrap.hidden = true;
+        if (state.source) toggle.click();
       }
       if (data.truncated) note(area, "仅前 128 KiB");
     });
@@ -416,7 +446,11 @@ window.resources = (() => {
     const controls = node(bar, "div", "resourceControls");
     const area = node(body, "div", "resourceArea");
     area.tabIndex = 0;
-    const state = { expanded: new Set() };
+    const key = paneKey(target);
+    const saved = dormant.get(key);
+    dormant.delete(key);
+    const state = samePane(saved?.target, target)
+      ? saved.state : { expanded: new Set(), pages: new Map() };
     let task;
     function refresh() {
       task?.abort();
@@ -431,10 +465,12 @@ window.resources = (() => {
     refresh();
     return () => {
       task.abort();
+      dormant.set(key, { target, state });
+      if (dormant.size > 32) dormant.delete(dormant.keys().next().value);
       body.remove();
       panel.root.classList.remove("resourcePane");
     };
   }
 
-  return { mount };
+  return { mount, clear: () => dormant.clear() };
 })();
