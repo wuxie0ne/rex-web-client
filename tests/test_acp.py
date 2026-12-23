@@ -260,7 +260,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.wait(worker, "idle", 1)
         pending = await self.wait(lead, "running", 1)
-        key = pending["messages"][-1]["id"]
+        # The lead's own "Waiting" chunk can arrive after the report.
+        (report,) = [m for m in pending["messages"] if m["kind"] == "report"]
+        key = report["id"]
         self.assertEqual(
             await self.post("summarize", 409, id=lead, turn=1, report=key), "busy"
         )
