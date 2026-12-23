@@ -270,6 +270,8 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
   const mounted = new Map();
   const previous = [...panels];
   const container = $("#terminalPanel");
+  // Scroll events can lag a frame. Offsets read as zero once detached.
+  const restorePositions = window.resources?.savePositions();
   container.replaceChildren();
   panels.clear();
   for (const p of previous) {
@@ -336,6 +338,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     return p.root;
   }
   container.append(load(tab.layout));
+  restorePositions?.();
   for (const p of panels) if (p.term) p.term.refresh?.(0, p.term.rows - 1);
   focusPane(next);
   trimParked();

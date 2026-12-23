@@ -46,6 +46,8 @@ On returning to a terminal with an open draft, Enter once reached the PTY while 
 
 With two Vim instances, opening a file tree from the right and then closing it used to send the next `j` to the left. At 1280 × 800 and 1440 × 900 the right program now received that key. The [pane return scenario](../tests/pane_return_e2e.py) checks the recipient using a shell marker. It also covers a read-only opener after a swap, an absent opener and a background removal in a nested split.
 
+At 1280 × 800, [browsing ten files](../tests/tree_preview_e2e.py) inside a tree kept a four-pane tab, the Git patch, a terminal draft and an ACP draft in place. The browser issued no workspace writes. The TUI recorded no resizes and received its own Escape key. In an earlier design, the first click shrank the tree and the second could zoom an image. Reserving the preview area up front kept double-click on the intended file. At 1570 × 850, switching tabs before a scroll event arrived restored the view at 190 pixels with updated content. Without a synchronous position check it returned to zero.
+
 ### Slow viewer and host shutdown
 
 The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.

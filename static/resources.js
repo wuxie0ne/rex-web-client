@@ -3,6 +3,9 @@
 window.resources = (() => {
   Object.assign(messages, {
     在编辑器中打开: "Open in editor",
+    "关闭预览（Esc）": "Close preview (Esc)",
+    "树内预览（Alt+P）": "Preview in tree (Alt+P)",
+    "单击文件预览，双击或按 Enter 在窗格中打开": "Click a file to preview. Double-click or press Enter to open in a pane.",
     "二进制或非 UTF-8 文件，无法预览": "No preview for binary or non-UTF-8 files",
     显示更多文件: "Show more files",
     关闭差异: "Close diff",
@@ -93,14 +96,28 @@ window.resources = (() => {
   // Remounts always fetch live data. Retain only local reading positions,
   // never DOM nodes, response bodies, editor instances or object URLs.
   const dormant = new Map();
+  const readers = new Set();
   function position(element, state, key, signal) {
     const saved = state[key];
+    let restoring = !!saved;
     if (saved) requestAnimationFrame(() => {
       if (!signal.aborted && element.isConnected && state[key] === saved)
         element.scrollTo(...saved);
+      restoring = false;
     });
+    const remember = () => { state[key] = [element.scrollLeft, element.scrollTop]; };
+    const flush = () => {
+      if (restoring || !element.clientHeight) return;
+      remember();
+      const [left, top] = state[key];
+      if (left || top) return () => {
+        if (!signal.aborted && element.isConnected) element.scrollTo(left, top);
+      };
+    };
+    readers.add(flush);
+    signal.addEventListener("abort", () => readers.delete(flush), { once: true });
     element.addEventListener("scroll", () => {
-      state[key] = [element.scrollLeft, element.scrollTop];
+      if (element.clientHeight) remember();
     }, { signal });
   }
 
@@ -118,12 +135,71 @@ window.resources = (() => {
     area.role = "tree";
     area.setAttribute("aria-label", tr("文件树"));
     area.dataset.msgAriaLabel = "文件树";
+    const togglePreview = action(controls, "treeToggle", "树内预览（Alt+P）", "split", toggle);
+    togglePreview.ariaPressed = String(!!state.inline);
+    setMessage(node(togglePreview, "span", ""), "预览");
     const peek = action(controls, "resourceQuick", "快速预览（空格）", "eye", quick);
     const edit = action(controls, "resourceEdit", "在编辑器中打开", "pencil",
       () => openFileAt(host, selected.dataset.path));
     peek.disabled = edit.disabled = true;
     let selected;
     let restore = state.selected;
+    let local, reading;
+
+    // Reserve space before the first file click. Shrinking a list under
+    // the pointer can send the second click to a link in the new preview.
+    function toggle() {
+      if (local) {
+        reading?.abort();
+        local.remove();
+        local = state.inline = null;
+      } else {
+        state.inline = {};
+        reserve();
+        if (!edit.disabled) show(selected.dataset.path);
+      }
+      togglePreview.ariaPressed = String(!!local);
+      (selected || area).focus();
+      selected?.scrollIntoView({ block: "nearest" });
+    }
+    function reserve() {
+      local = node(area.parentElement, "section", "treePreview");
+      local.dataset.msgAriaLabel = "文件预览";
+      local.setAttribute("aria-label", tr("文件预览"));
+      hint();
+    }
+    function hint() {
+      setMessage(node(local, "p", "resourceNote treeHint"),
+        "单击文件预览，双击或按 Enter 在窗格中打开");
+    }
+    function show(file) {
+      if (state.inline.path === file && (reading || !file)) return;
+      reading?.abort();
+      local.replaceChildren();
+      if (state.inline.path !== file) state.inline = { path: file, wrap: state.inline.wrap };
+      if (!file) return hint();
+      if (!validResource("preview", file)) return note(local, "无法打开此路径");
+      reading = new AbortController();
+      const bar = node(local, "div", "resourceBar");
+      node(bar, "bdi", "resourceName", file.split("/").pop()).title = file;
+      const options = node(bar, "div", "resourceControls");
+      action(bar, "treeKeep", "在窗格中打开", "split",
+        () => openResource(panel, "preview", file, host));
+      action(bar, "treeDismiss", "关闭预览（Esc）", "x", toggle);
+      preview({ host, path: file, panel, area: node(local, "div", "resourceArea"),
+        controls: options, signal: AbortSignal.any([signal, reading.signal]),
+        state: state.inline, inline: true });
+    }
+    if (state.inline) reserve();
+    signal.addEventListener("abort", () => local?.remove(), { once: true });
+    area.parentElement.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+          event.shiftKey || small.matches) return;
+      if (event.altKey ? event.code !== "KeyP" : event.key !== "Escape" || !local) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggle();
+    }, { signal });
 
     function visibleRows() {
       return [...area.querySelectorAll(".resourceEntry:enabled")]
@@ -148,6 +224,7 @@ window.resources = (() => {
       if (edit.disabled) selections.delete(panel);
       else selections.set(panel, { kind: "file", host, path: row.dataset.path });
       if (!restore || row.dataset.path === restore) state.selected = row.dataset.path;
+      if (local && !restoring) show(edit.disabled ? undefined : row.dataset.path);
     }
 
     function expand(parent, folder, depth) {
@@ -200,9 +277,12 @@ window.resources = (() => {
                 toggle();
               };
             } else {
-              row.onclick = () => {
+              if (child === state.inline?.path) show(child);
+              row.onclick = (event) => {
                 select(row);
-                openResource(panel, "preview", child, host);
+                // Keyboard and assistive activation have a zero click count.
+                if (!local || !event.detail || event.detail === 2)
+                  openResource(panel, "preview", child, host);
               };
             }
           }
@@ -527,8 +607,8 @@ window.resources = (() => {
     position(zoom, state, "imageScroll", signal);
   }
 
-  function preview({ host, path, area, panel, controls, signal, state }) {
-    action(controls, "resourceEdit", "在编辑器中打开", "pencil",
+  function preview({ host, path, area, panel, controls, signal, state, inline }) {
+    if (!inline) action(controls, "resourceEdit", "在编辑器中打开", "pencil",
       () => openFileAt(host, path));
     loading(area, signal, async () => {
       const data = await read(host, "preview", path, signal);
@@ -552,7 +632,7 @@ window.resources = (() => {
         wrap.ariaPressed = String(state.wrap);
         cm.wrap(state.wrap);
       });
-      state.wrap ??= small.matches;
+      state.wrap ??= small.matches || !!inline;
       wrap.ariaPressed = String(state.wrap);
       if (state.wrap) cm.wrap(true);
       position(cm.view.scrollDOM, state, "sourceScroll", signal);
@@ -593,7 +673,7 @@ window.resources = (() => {
       location.ariaExpanded = String(location.ariaExpanded !== "true");
     };
     const controls = node(bar, "div", "resourceControls");
-    const area = node(body, "div", "resourceArea");
+    const area = node(kind === "files" ? node(body, "div", "treeBrowser") : body, "div", "resourceArea");
     area.tabIndex = 0;
     const key = paneKey(target);
     const saved = dormant.get(key);
@@ -623,5 +703,9 @@ window.resources = (() => {
     };
   }
 
-  return { mount, reference, imageBlob, patch, clear: () => dormant.clear() };
+  function savePositions() {
+    const kept = Array.from(readers, (flush) => flush()).filter(Boolean);
+    return () => kept.forEach((restore) => restore());
+  }
+  return { mount, reference, imageBlob, patch, savePositions, clear: () => dormant.clear() };
 })();

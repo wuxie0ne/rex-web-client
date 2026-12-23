@@ -3,6 +3,8 @@ article.resourcePane > :not(nav, .resourceBody) {
   display: none;
 }
 .resourceBody,
+.treeBrowser,
+.treePreview,
 .resourceDetail,
 .resourceArea {
   display: flex;
@@ -110,10 +112,53 @@ article.resourcePane > :not(nav, .resourceBody) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.resourceBody[data-kind="files"] .resourceArea,
+.treeBrowser > [role="tree"],
 .resourceList {
   display: block;
   padding: 5px;
+}
+.treeBrowser:has(.treePreview) > [role="tree"] {
+  flex: 0 1 40%;
+  min-height: var(--resource-size);
+}
+.treePreview {
+  border-top: 1px solid var(--rule);
+}
+.treePreview .resourceName {
+  font-style: italic;
+}
+.resourceBar .treeToggle {
+  padding: 0 7px;
+  font-size: 12px;
+  gap: 5px;
+}
+.treePreview .treeHint {
+  max-width: 31ch;
+  margin: auto;
+  text-align: center;
+  line-height: 1.65;
+}
+@container (max-width: 344px) {
+  .resourceBar .treeToggle span {
+    display: none;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  .resourceBar .treeToggle {
+    display: none;
+  }
+}
+@container (min-width: 660px) {
+  .treeBrowser {
+    flex-direction: row;
+  }
+  .treeBrowser:has(.treePreview) > [role="tree"] {
+    flex-basis: clamp(230px, 33%, 380px);
+  }
+  .treePreview {
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
 }
 .resourceEntry {
   display: flex;
