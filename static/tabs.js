@@ -433,6 +433,7 @@ function cycleTab(step) {
   selectTab(adjacentTab(selectedTab, step));
 }
 function renameTab(tab) {
+  tabPreview.hide();
   inlineRename(
     tab.row,
     tab.button,
@@ -501,9 +502,10 @@ function buildTab(tab) {
   button.setAttribute("role", "tab");
   button.setAttribute("aria-controls", "terminalPanel");
   button.setAttribute("aria-haspopup", "menu");
-  button.setAttribute("aria-keyshortcuts", "Shift+F10");
+  button.setAttribute("aria-keyshortcuts", "ArrowDown Shift+F10");
   const showMenu = contextActions(row, () => tabMenu(tab));
   const close = (tab.close = element("button", "", row));
+  tabPreview.bind(tab);
   icon(close, "x");
   close.onclick = () => requestTabClose(tab);
   button.onclick = () => {
@@ -516,6 +518,10 @@ function buildTab(tab) {
   };
   button.ondblclick = () => renameTab(tab);
   button.onkeydown = (e) => {
+    if (e.key === "ArrowDown" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      return tabPreview.enter(tab);
+    }
     // Some browsers deliver Shift+F10 without a contextmenu event.
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
@@ -587,9 +593,7 @@ function renderTabs() {
     button.setAttribute("aria-selected", selected);
     button.tabIndex = close.tabIndex = selected ? 0 : -1;
     if (button.textContent !== title) button.textContent = title;
-    button.title = [title, status, ...targets.map(routeName)]
-      .filter(Boolean)
-      .join("\n");
+    button.setAttribute("aria-description", tabPreview.description(targets));
     button.setAttribute(
       "aria-label",
       [title, leaves.length > 1 && countLabel(leaves.length, " 个窗格"), status]
@@ -603,6 +607,7 @@ function renderTabs() {
       tabStrip.insertBefore(row, tabStrip.children[index] || null);
   });
   $("#terminalPanel").setAttribute("aria-labelledby", selectedTab.button.id);
+  tabPreview.sync();
   renderWorkspaces();
   drawRecent();
 }

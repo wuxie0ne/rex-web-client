@@ -13,6 +13,7 @@
     crossorigin
   />
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/tab-preview.css" />
   <link rel="stylesheet" href="/tools.css" />
   <link rel="stylesheet" href="/tasks.css" />
   <link rel="stylesheet" href="/task-references.css" />
@@ -103,6 +104,7 @@
               <button id="zoom" data-icon="zoom" title="最大化窗格"></button>
             </div>
           </div>
+          <div id="tabPreview" role="group" hidden></div>
           <div id="taskContext" hidden>
             <button id="contextTask" data-icon="tasks"><bdi></bdi></button>
             <span></span>
@@ -1106,6 +1108,7 @@
     <script src="/terminal.js"></script>
     <script src="/paths.js"></script>
     <script src="/tabs.js"></script>
+    <script src="/tab-preview.js"></script>
     <script src="/layout-sync.js"></script>
     <script src="/idle.js"></script>
     <script src="/links.js"></script>

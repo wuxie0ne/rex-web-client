@@ -45,7 +45,7 @@ while data := os.read(0, 4096):
 TEXT = ("审阅 the change 卷· " * 900)[:8185] + "🧭" + "最后的修改 á." * 75
 
 
-async def launch(host, path):
+async def launch(host, path, label=None):
     path.mkdir()
     terminal = await host.request(
         "terminals",
@@ -53,6 +53,7 @@ async def launch(host, path):
             "action": "create",
             "key": str(uuid.uuid4()),
             "cwd": str(path),
+            **({"label": label} if label else {}),
             "argv": [sys.executable, "-I", "-c", TUI],
         },
     )

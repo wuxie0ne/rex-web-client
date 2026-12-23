@@ -282,11 +282,12 @@ function canAutoFocusTerminal() {
     page === "panes" &&
     !document.activeElement?.closest("article.focused .agentScroll") &&
     !document.activeElement?.closest(
-      "#terminalTabs, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true]:not(.terminalSurface), textarea:not(.terminalInput)",
+      "#terminalTabs, #tabPreview, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true]:not(.terminalSurface), textarea:not(.terminalInput)",
     )
   );
 }
 function navigate(id) {
+  if (id !== "panes") tabPreview.hide();
   if (id !== "machines") $("#passwordSettings").open = false;
   if (page === "taskBoard" && id !== page) window.ade?.leave();
   page = id;

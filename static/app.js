@@ -11,6 +11,7 @@ function login(keepDrafts = true) {
   form.querySelector("p").textContent = "";
   passwordSettings.open = false;
   passwordForm.reset();
+  tabPreview.hide();
   layoutReady = false;
   layoutSync.stop();
   window.ade?.stop();

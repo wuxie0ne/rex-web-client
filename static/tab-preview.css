@@ -1,0 +1,143 @@
+#tabPreview {
+  position: fixed;
+  z-index: 20;
+  width: min(392px, 100vw - 16px);
+  padding: 5px;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  box-shadow: 0 9px 32px #11182726, var(--shade);
+}
+#tabPreview > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--rule);
+  margin: 0 5px 4px;
+  padding: 5px 4px 9px;
+}
+#tabPreview > div > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+#tabPreview strong,
+#tabPreview small,
+#tabPreview bdi,
+.tabPaneDetail span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#tabPreview small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.tabPaneMap,
+.tabPaneMap span {
+  flex: 1 0 0;
+  display: flex;
+  gap: 2px;
+}
+.tabPaneMap {
+  flex: 0 0 80px;
+  height: 46px;
+}
+.tabPaneMap :not(:has(span)) {
+  cursor: pointer;
+}
+.tabPaneMap :not(:has(span)),
+.tabPaneNumber {
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--rule);
+}
+.tabPaneMap .lastFocus,
+.lastFocus .tabPaneNumber {
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+#tabPreview button {
+  width: 100%;
+  min-height: 46px;
+  gap: 10px;
+  padding: 7px 9px;
+  text-align: left;
+}
+#tabPreview button:focus-visible,
+#tabPreview button.pointed {
+  background: var(--tint);
+}
+.tabPaneMap span:is(.pointed, :hover):not(:has(span)) {
+  background: var(--accent);
+  color: var(--card);
+}
+.tabPaneNumber {
+  display: flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.tabPaneBody {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  flex: 1;
+}
+.tabPaneLine,
+.tabPaneDetail {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tabPaneLine svg {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}
+.tabPaneLine bdi:first-of-type {
+  color: var(--fg);
+  font-weight: 600;
+}
+.tabPaneLine bdi + bdi {
+  max-width: 40%;
+  color: var(--text);
+  margin-left: auto;
+  font-size: 12px;
+}
+.tabPaneLine small:not(:empty) {
+  border-left: 1px solid var(--rule);
+  padding-left: 7px;
+}
+#tabPreview [data-state="blocked"] { color: var(--amber); }
+#tabPreview [data-state="error"] { color: var(--danger); }
+#tabPreview [data-state="working"] { color: var(--accent); }
+#tabPreview [data-state="done"] { color: var(--green); }
+.tabPaneDetail {
+  color: var(--sub);
+  font: 12px/1.45 "JetBrains Mono", monospace;
+}
+.tabPaneDetail > bdi:not(.tabRevision) {
+  flex: none;
+  max-width: 35%;
+}
+.tabPaneDetail .tabRevision {
+  flex: none;
+  color: var(--text);
+}
+.tabPaneDetail > bdi:not(:empty) + span:not(:empty)::after {
+  content: " · ";
+}
+#tabPreview small:empty,
+.tabPaneDetail > bdi:empty,
+.tabPaneDetail > span:has(bdi:empty) {
+  display: none;
+}
