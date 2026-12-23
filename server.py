@@ -956,6 +956,7 @@ async def assets(request):
         "review-checks.js",
         "review-checks.css",
         "agent-fixed-review.js",
+        "quoted-draft.js",
         "agent-handoff.js",
         "agent-handoff.css",
         "agents.js",

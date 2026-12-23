@@ -77,6 +77,7 @@ const agentStore = (() => {
       redraw = !host.online || summariesChanged ||
         JSON.stringify(host.profiles) !== JSON.stringify(snapshot.profiles) ||
         JSON.stringify(host.capabilities) !== JSON.stringify(capabilities);
+      if (!host.online) host.connection = Symbol();
       host.online = true;
       host.revision = snapshot.revision;
       host.profiles = snapshot.profiles;

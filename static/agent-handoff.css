@@ -68,6 +68,48 @@
 .agentHandoff footer small {
   font-variant-numeric: tabular-nums;
 }
+.quoteSource {
+  display: block;
+  max-width: 100%;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--accent);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quoteSource[data-changed="true"] {
+  background: var(--tint);
+  font-weight: 600;
+}
+.agentDialog.quoteReview {
+  width: min(640px, 94vw);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.quoteReview[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.quoteReview :is(small, bdi) {
+  display: block;
+}
+.quoteReview .quoteRecipient bdi {
+  font-weight: 600;
+}
+.quoteReview pre {
+  background: var(--hover);
+  padding: 10px;
+  margin: 4px 0 0;
+  max-height: 27dvh;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  font: inherit;
+  overflow: auto;
+  border-radius: 8px;
+}
 @media (max-width: 710px) {
   .handoffColumns {
     grid-template-columns: minmax(0, 1fr);

@@ -193,6 +193,7 @@ const agentHandoff = (() => {
       const { host, target, key } = selected;
       const draft = drafts.get(key) || { mode: "prompt" };
       draft.text = text;
+      quotedDraft.remember(draft, selected, source, task, peer, report);
       drafts.set(key, draft);
       saved = true;
       for (const view of host.views)

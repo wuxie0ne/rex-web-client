@@ -496,6 +496,7 @@ window.agents = (() => {
     error.role = "alert";
     const permissions = node(root, "div", "agentPermissions");
     const composer = node(root, "form", "agentComposer");
+    const origin = action(composer, "quoteSource", "", "", reviewQuote);
     const effect = node(composer, "small", "agentEffect");
     const input = node(composer, "textarea", "agentInput");
     input.rows = 2;
@@ -532,6 +533,12 @@ window.agents = (() => {
     };
     const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
     const unsubscribe = agentStore.subscribe(host, view);
+    function taskChanged() {
+      if (!draft.quote) return;
+      renderControls();
+      if (picker?.dialog.open) picker.update();
+    }
+    window.addEventListener("ade-tasks-changed", taskChanged);
 
     function canSummarize(lead) {
       return host.online && host.capabilities.report_review && !draft.pending &&
@@ -713,6 +720,7 @@ window.agents = (() => {
       if (error.textContent !== problem) error.textContent = problem;
       if (input.value !== draft.text) input.value = draft.text;
       if (mode.value !== draft.mode) mode.value = draft.mode;
+      quotedDraft.render(origin, draft, host, target);
       input.readOnly = !!draft.pending || (host.online && !live) || (!agent && view.detail === null);
       input.placeholder = tr(direct ? "描述要委派的工作" : "输入消息");
       if (!small.matches) input.title = tr(fixed ? "选择评审者" : "按 Enter 发送，Shift+Enter 换行");
@@ -773,6 +781,7 @@ window.agents = (() => {
           if (!result.complete) draft.error = result.message;
           else if (draft.text === text && draft.mode === "fixed_review") {
             draft.text = "";
+            delete draft.quote;
             draft.mode = "prompt";
           }
           return result;
@@ -800,6 +809,7 @@ window.agents = (() => {
         if (["prompt", "delegate", "request_report"].includes(action) &&
             draft.text === extra.text && draft.mode === mode && draft.peer === recipient) {
           draft.text = "";
+          delete draft.quote;
           draft.mode = "prompt";
           draft.peer = null;
         }
@@ -866,6 +876,7 @@ window.agents = (() => {
     };
     input.oninput = () => {
       draft.text = input.value;
+      if (!draft.text) delete draft.quote;
       draft.error = "";
       renderControls();
     };
@@ -876,23 +887,38 @@ window.agents = (() => {
       e.preventDefault();
       if (!e.repeat && !send.disabled) composer.requestSubmit();
     };
-    composer.onsubmit = async (e) => {
+    function canSend() {
+      return !send.disabled && valid() && page === "panes" && form.hidden &&
+        active === panel && panel.target === target && host.online &&
+        input.value === draft.text && new TextEncoder().encode(draft.text).length <= 32768;
+    }
+    function reviewQuote() {
+      if (!draft.quote || picker?.dialog.open) return;
+      picker = quotedDraft.open(draft, host, target, mode.selectedOptions[0]?.text,
+        effect.hidden ? "" : effect.textContent, canSend, deliver);
+    }
+    composer.onsubmit = (e) => {
       e.preventDefault();
-      if (send.disabled || !valid() || active !== panel || panel.target !== target) return;
-      const text = input.value;
-      if (new TextEncoder().encode(text).length > 32768) {
+      if (send.disabled || picker?.dialog.open) return;
+      if (new TextEncoder().encode(input.value).length > 32768) {
         draft.error = tr("请缩短消息，最多 32 KiB");
         return render();
       }
-      if (draft.mode === "fixed_review") return reviewCommits(text);
+      if (!canSend()) return;
+      if (draft.mode === "fixed_review") return reviewCommits(draft.text);
+      if (draft.quote && quotedDraft.reason(draft, host, target)) return reviewQuote();
+      deliver();
+    };
+    function deliver() {
       const turn = host.rows.get(id).turn;
       const peerId = draft.mode !== "prompt" && draft.peer;
-      await submit(draft.mode === "grant" ? "prompt" : draft.mode, {
-        text, turn, ...(peerId && { target: peerId, target_turn: draft.peerTurn }),
+      return submit(draft.mode === "grant" ? "prompt" : draft.mode, {
+        text: draft.text, turn, ...(peerId && { target: peerId, target_turn: draft.peerTurn }),
       });
-    };
+    }
     render();
     return () => {
+      window.removeEventListener("ade-tasks-changed", taskChanged);
       picker?.close();
       unsubscribe();
       conversation.dispose();

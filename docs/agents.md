@@ -116,6 +116,8 @@ On a received or reviewed report, choose **Quote in another conversation…**. S
 
 **Append to draft** changes this browser page only. **Open draft** lets you inspect and send it separately. The handoff does not copy a checkout, transmit a file, mark a report reviewed or invoke a model. Across hosts, verify the version and remove any text that the recipient should not see. If the target disconnects, select it again. Resolve a pending delivery or a delegation draft in that conversation before adding an excerpt.
 
+In the destination, select the source above the draft to check the origin and recipient. Enter sends an ordinary message directly if the conversation is unchanged. If another client started a turn, the host reconnected, the linked task changed or you chose a different delivery mode, review the current recipients and edited text first. Escape returns to editing. Another change while you review disables confirmation. A committed review has its own preview with the exact range and recipients.
+
 ## Reopen history saved by a program
 
 After a host restart, or to pick up a past conversation, open **Agents → New agent → From history**. Choose the original host, profile and directory. Enter an absolute path or `~` and choose **Find conversations**. This runs the configured program. It may show sessions created in other clients in that directory. Only programs advertising both ACP v1 [session listing](https://agentclientprotocol.com/protocol/v1/session-list) and [session loading](https://agentclientprotocol.com/protocol/v1/session-setup) are supported.
