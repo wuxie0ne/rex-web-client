@@ -1,7 +1,7 @@
 // Owns persistent waiting-pane triage controls, the sidebar attention inbox
 // (with inline tail peek), and waiting-pane keyboard cycling.
 (() => {
-  const priorities = ["blocked", "error", "working", "done", "idle", "unknown"];
+  const priorities = ["blocked", "error", "review", "working", "done", "idle", "unknown"];
   let attentionCollapsed = false;
   let lastItems = [];
 
@@ -96,7 +96,8 @@
         row.title = [title, item.status, displayHost(item.host), item.cwd, task]
           .filter(Boolean)
           .join(" · ");
-        row.onclick = (e) => visitPane(targetOf(item), e.shiftKey);
+        row.onclick = (e) => item.state === "review" && isAgent(item)
+          ? window.agents.showReport(targetOf(item)) : visitPane(targetOf(item), e.shiftKey);
         if (isAgent(item)) continue;
         const peek = element("button", "", wrap);
         peek.type = "button";

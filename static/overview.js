@@ -87,16 +87,28 @@
     const record = { state, app: a.profile, kind: a.permissions ? "permission" : "" };
     if (a.state === "ended") record.kind = "ended";
     const key = paneKey(target);
-    if (a.permissions || (state === "error" && !readFailures.has(key))) {
-      const incident = [state, a.turn, a.permissions].join("/");
+    const urgent = state === "blocked" || (state === "error" && !readFailures.has(key));
+    // A manual report survives the lead's turn and even its process. Keep
+    // lifecycle details visible while permissions and failures take priority.
+    const records = [record];
+    if (a.reports > 0) {
+      const report = { state: "review", kind: "report", count: a.reports };
+      if (urgent) records.push(report);
+      else records.unshift(report);
+    }
+    const first = records[0];
+    if (urgent || first.kind === "report") {
+      const incident = urgent
+        ? [state, a.turn, a.permissions].join("/")
+        : "report/" + first.count;
       if (agentWait.get(key)?.incident !== incident)
         agentWait.set(key, { incident, since: Date.now() });
     } else agentWait.delete(key);
     return {
       ...target, session: a.name, block: a.profile, program: a.profile, cwd: a.cwd,
       conversation: a.name, work: a.cwd.split("/").filter(Boolean).at(-1) || "/",
-      state, records: [record], waitSince: agentWait.get(key)?.since,
-      status: recordLabel(record), progressLabel: recordLabel(record),
+      state: first.state, records, waitSince: agentWait.get(key)?.since,
+      status: recordLabel(first), progressLabel: recordLabel(first),
     };
   }
   window.workInfo = (target) => {
@@ -186,7 +198,7 @@
   let previewController = null;
   const filters = new Map();
   const groupButtons = new Map();
-  const priorities = ["blocked", "error", "working", "done", "idle", "unknown"];
+  const priorities = ["blocked", "error", "review", "working", "done", "idle", "unknown"];
   const kinds = {
     permission: "等待授权",
     question: "等待回答",
@@ -194,6 +206,8 @@
   };
   function recordLabel(record) {
     const kind = record?.kind;
+    if (record?.state === "review" && kind === "report")
+      return tr("报告待审") + (record.count > 1 ? " · " + record.count : "");
     if (record?.state === "done" && kind === "ended") return tr("已结束");
     if (record?.state === "blocked" && Object.hasOwn(kinds, kind))
       return tr(kinds[kind]);
@@ -470,7 +484,8 @@
       .join(" · ");
     for (const record of item.records.length ? item.records : [{}])
       renderRecord(record, button);
-    button.onclick = () => visitPane(targetOf(item));
+    button.onclick = () => item.state === "review" && isAgent(item)
+      ? window.agents.showReport(targetOf(item)) : visitPane(targetOf(item));
     if (!small.matches && !isAgent(item)) {
       const side = element("div", "", wrap);
       side.className = "overviewActions";

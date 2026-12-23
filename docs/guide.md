@@ -29,7 +29,9 @@ Tasks and goals are stored on this Rex Web instance and shared across its logins
 
 Each task has one inbox row. It names the pane waiting for you and its host. Pending panes appear first in the details, with questions and permission requests above errors. The primary pane and split layout stay the same.
 
-Use Up and Down to select a row. Press Enter to focus **Open conversation**, **Open terminal** or **View check result**, then Enter again to follow it. Opening a conversation leaves approval to you. **Preview** reads a terminal snapshot without enabling input.
+Use Up and Down to select a row. Press Enter to focus the first action, then Enter again to follow it. **Open conversation** leaves approval to you. **Preview** reads a terminal snapshot without enabling input. **View check result** jumps to the failed or uncertain run.
+
+After you choose **Collect report only** in an [agent conversation](agents.md#delegate-a-review), the lead appears in the inbox when a report arrives. **Review report** opens the first pending report, even after the lead has ended. Opening it leaves the reminder in place. **Mark reviewed** clears that report on every device. Permission requests and errors take priority over reports.
 
 **Snooze 15 min** hides a row in this browser tab for 15 minutes or until the interruption changes. If an agent exits unexpectedly, **Mark as read in this tab** clears its alert here, including after reload. The error remains in Overview and the conversation. Ending an agent yourself leaves the task stage unchanged.
 

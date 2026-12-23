@@ -5,6 +5,7 @@ window.ade = (() => {
     "在此标签页标记已读": "Mark as read in this tab",
     "已读": "Read",
     "查看验证结果": "View check result",
+    "查看协作报告": "Review report",
   });
   const board = $("#taskBoard"),
     list = $("#taskList"),
@@ -106,11 +107,13 @@ window.ade = (() => {
     const first =
       urgent[0] || items.find((item) => item?.state === "working") || items[0];
     const runs = taskChecks.summary(task);
+    const alert =
+      !task?.archived && (!urgent.length || first.state === "review") && runs.alert;
     let state;
     if (task?.archived) state = "archive";
+    else if (alert)
+      state = alert.state === "failed" ? "failed" : "unconfirmed";
     else if (urgent.length) state = first.state;
-    else if (runs.alert)
-      state = runs.alert.state === "failed" ? "failed" : "unconfirmed";
     else if (runs.running) state = "checking";
     else if (task.stage === "done") state = "done";
     // Only a terminal can signal completion. An ACP process can end manually.
@@ -127,17 +130,16 @@ window.ade = (() => {
     const title =
       task?.title ||
       terminalName(first.conversation || first.work || first.session, first);
-    const alert = !urgent.length && !task?.archived && runs.alert;
     let context;
-    if (urgent.length) {
+    if (alert) context = [displayHost(alert.source.host), alert.cwd];
+    else if (urgent.length) {
       const name = terminalName(first.session, first);
       context = [
         displayHost(first.host),
         (task || name !== title) && name,
         first.cwd,
       ];
-    } else if (alert) context = [displayHost(alert.source.host), alert.cwd];
-    else
+    } else
       context = [
         ...new Set(targets.map((t) => displayHost(t.host))),
         targets.length && workspaceOf(targets[0]).name,
@@ -167,6 +169,9 @@ window.ade = (() => {
       targets,
       caption,
       first,
+      label: state === "review" && urgent.length
+        ? first.progressLabel
+        : tr(labels[state]),
       urgent,
       alert,
       runs,
@@ -309,9 +314,18 @@ window.ade = (() => {
     buttons.className = "taskActions";
     const live = { ...target, label: info.session };
     if (isAgent(target)) {
-      action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
-      if (info.state === "error") {
-        if (info.waitSince)
+      if (info.state !== "review")
+        action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
+      if (info.records.some((record) => record.kind === "report"))
+        action(
+          buttons,
+          "查看协作报告",
+          "document",
+          () => window.agents.showReport(live),
+          info.state === "review" ? "primary taskReport" : "taskReport",
+        );
+      if (info.records.some((record) => record.state === "error")) {
+        if (info.state === "error" && info.waitSince)
           action(
             buttons,
             "在此标签页标记已读",
@@ -408,7 +422,7 @@ window.ade = (() => {
       banner.className = "taskAttention";
       banner.dataset.state = state;
       const label = [
-        tr(labels[state]),
+        row.label,
         urgent.length > 1 && countLabel(urgent.length, " 个窗格"),
         alert && alert.name,
       ].filter(Boolean).join(" · ");
@@ -537,7 +551,7 @@ window.ade = (() => {
     btn.setAttribute("aria-current", String(selected === row.id));
     const line = element("div", "", btn);
     element("bdi", row.title, line);
-    if (row.first?.waitSince) {
+    if (!row.alert && row.first?.waitSince) {
       const mins = Math.floor((Date.now() - row.first.waitSince) / 60000);
       element("time", mins < 1 ? tr("刚刚") : mins + tr(" 分钟"), line);
     }
@@ -547,16 +561,14 @@ window.ade = (() => {
     const text =
       row.state === "blocked" || row.state === "working"
         ? row.first.progressLabel
-        : tr(labels[row.state]);
+        : row.label;
     element("span", text, status);
-    const hint = row.muted
-      ? tr("已暂缓")
-      : row.state === "archive"
-        ? ""
-        : row.urgent.length > 1
-          ? countLabel(row.urgent.length, " 个窗格")
-          : row.alert?.name || record?.msg || record?.title ||
-            (!row.urgent.length && row.task?.goal);
+    let hint;
+    if (row.muted) hint = tr("已暂缓");
+    else if (row.alert) hint = row.alert.name;
+    else if (row.urgent.length > 1) hint = countLabel(row.urgent.length, " 个窗格");
+    else if (row.state !== "archive")
+      hint = record?.msg || record?.title || (!row.urgent.length && row.task?.goal);
     if (hint) element("small", hint, status);
     btn.onclick = (event) => {
       if (!btn.isConnected) return;

@@ -539,6 +539,77 @@ async def inbox(browser):
     assert not errors, errors
 
 
+async def report_inbox(browser):
+    """Reports remain actionable when the lead is hidden or has ended."""
+    errors = []
+    async with (
+        web_ade() as (root, _),
+        await browser.new_page() as pg,
+        await browser.new_page() as peer,
+    ):
+        for page in (pg, peer):
+            page.on("pageerror", errors.append)
+            page.set_default_timeout(7500)
+        await sign_in(pg, "en")
+        await start(pg, "Analyst", root)
+        await start(pg, "Lead", root)
+        await sign_in(peer, "zh-CN")
+        await peer.locator(".agentRow").filter(has_text="Analyst").click()
+        draft = chat(peer).locator("textarea")
+        await draft.fill("Working notes")
+        await expect(peer.locator("#inboxOpen b")).to_be_hidden()
+        pending = "[data-kind=report][data-pending=true]"
+        reports = chat(pg).locator(pending)
+        for count, task in enumerate(("first pass", "second pass"), start=1):
+            await chat(pg).locator(".agentMode").select_option("request_report")
+            await chat(pg).locator(".agentChoose").select_option(index=1)
+            await send(pg, task)
+            await expect(reports).to_have_count(count)
+        await expect(peer.locator(".attentionRow")).to_contain_text("报告待审 · 2")
+        await expect(draft).to_be_focused()
+        await peer.keyboard.press("Alt+i")
+        row = peer.locator(".taskRow")
+        await expect(row).to_contain_text("Lead")
+        await expect(row).to_contain_text("报告待审 · 2")
+        await expect(peer.locator(".taskPending .primary")).to_have_text("查看协作报告")
+        await row.press("Enter")
+        await peer.keyboard.press("Enter")
+        first = chat(peer).locator(pending).first
+        await expect(first).to_be_focused()
+        await expect(first).to_contain_text("Echo: first pass")
+        await peer.locator(".agentRow").filter(has_text="Analyst").click()
+        await peer.keyboard.press("Alt+i")
+
+        # A fresh permission takes precedence without losing either report.
+        await send(pg, "permission")
+        await expect(row).to_contain_text("等待授权")
+        await expect(peer.locator(".taskPending .primary")).to_have_text("打开对话")
+        await chat(pg).get_by_role("button", name="Deny").click()
+        await expect(row).to_contain_text("报告待审 · 2")
+        await chat(pg).locator(".agentEnd").click()
+        await pg.locator(".confirmation .danger").click()
+        await expect(peer.locator(".taskPending")).to_contain_text("已结束")
+        await row.press("Enter")
+        await expect(peer.locator(".taskReport")).to_be_focused()
+        await peer.keyboard.press("Enter")
+        await expect(first).to_be_focused()
+        await expect(first).to_be_in_viewport()
+        await expect(first).to_contain_text("Echo: first pass")
+        await expect(first.locator(".agentSummarize")).to_be_disabled()
+        await first.locator(".agentReview").click()
+        await expect(reports).to_have_count(1)
+        await pg.locator(".attentionRow").click()
+        await expect(reports).to_be_focused()
+        await expect(reports).to_contain_text("Echo: second pass")
+        await reports.locator(".agentReview").click()
+        for page in (pg, peer):
+            await expect(page.locator("#inboxOpen b")).to_be_hidden()
+            await expect(page.locator(".attentionRow")).to_have_count(0)
+        await peer.locator(".agentRow").filter(has_text="Analyst").click()
+        await expect(draft).to_have_value("Working notes")
+    assert not errors, errors
+
+
 async def main():
     async with (
         async_playwright() as p,
@@ -547,6 +618,7 @@ async def main():
         await conversations(browser)
         await tasks(browser)
         await inbox(browser)
+        await report_inbox(browser)
 
 
 if __name__ == "__main__":
