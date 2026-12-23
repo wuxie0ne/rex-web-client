@@ -68,6 +68,26 @@
   }
   diffLines.onscroll = rememberPosition;
 
+  // Only one line action belongs in the tab order, even on a large patch.
+  diffLines.onfocusin = (event) => {
+    const button = event.target;
+    if (!button.matches(".diffCommentBtn") || !button.tabIndex) return;
+    const old = diffLines.querySelector('.diffCommentBtn[tabindex="0"]');
+    if (old) old.tabIndex = -1;
+    button.tabIndex = 0;
+  };
+  diffLines.onkeydown = (event) => {
+    if (!event.target.matches(".diffCommentBtn") || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const buttons = [...diffLines.querySelectorAll(".diffCommentBtn")];
+    const index = buttons.indexOf(event.target);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+      index + (event.key === "ArrowUp" ? -1 : 1);
+    event.preventDefault();
+    buttons[next]?.focus();
+  };
+
   function restoreFile(host, data) {
     const saved = lastFile();
     if (!saved || host !== saved.host || data.root !== saved.root) return false;
@@ -329,9 +349,11 @@
     input.oninput = input.onselect = endInput.oninput = state.keep;
     input.onfocus = () => { activeForm = state; };
     const close = () => {
+      const focused = formEl.contains(document.activeElement);
       notes.remove(note);
       formEl.remove();
       if (activeForm === state) activeForm = null;
+      if (focused) anchorRow.querySelector(".diffCommentBtn")?.focus({ preventScroll: true });
     };
     const commit = () => {
       const text = input.value.trim();
@@ -433,7 +455,10 @@
     }
     let oldLine = 0,
       newLine = 0,
-      inHunk = false;
+      inHunk = false,
+      firstAction = true;
+    const canComment = owner && current?.host === hostId && !isResource(current);
+    diffLines.classList.toggle("canComment", !!canComment);
     rawLines.forEach((raw, idx) => {
       if (raw.startsWith("@@")) {
         const m = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
@@ -513,12 +538,15 @@
         code.textContent = raw;
       }
       row.append(code);
-      if (commentLine && owner && current?.host === hostId && !isResource(current)) {
-        const addBtn = element("button", "+", code);
+      if (commentLine && canComment) {
+        const addBtn = element("button", "+", row);
         addBtn.type = "button";
         addBtn.className = "diffCommentBtn";
+        addBtn.tabIndex = firstAction ? 0 : -1;
+        firstAction = false;
         addBtn.title = tr("添加审阅意见");
-        addBtn.setAttribute("aria-label", addBtn.title);
+        addBtn.setAttribute("aria-label", addBtn.title + " · " +
+          (newNum ? "" : tr("旧版行号") + " ") + "L" + commentLine);
         addBtn.onclick = (e) => {
           e.stopPropagation();
           openCommentForm(row, hostId, rootDir, relPath, commentLine, e.shiftKey);
@@ -538,6 +566,7 @@
     });
     if (!diffLines.childElementCount)
       element("p", tr("无文本差异"), diffLines).className = "diffEmpty";
+    diffLines.style.setProperty("--line-number", Math.max(3, String(Math.max(oldLine, newLine)).length) + "ch");
     renderReviewBar();
   }
 

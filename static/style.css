@@ -1905,8 +1905,8 @@ summary {
   background: color-mix(in srgb, var(--green) 14%, transparent);
 }
 .gitBadge.deleted {
-  color: var(--red);
-  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 #diffView {
   flex: 1;
@@ -1942,7 +1942,9 @@ summary {
 #diffLines {
   flex: 1;
   overflow: auto;
-  font: 12px/1.45 "JetBrains Mono", monospace;
+  overscroll-behavior: contain;
+  font: 12px/1.6 "JetBrains Mono", monospace;
+  tab-size: 4;
 }
 .diffHunk {
   display: flex;
@@ -1954,7 +1956,11 @@ summary {
   color: var(--accent);
   font-size: 11px;
 }
+.diffHunk span {
+  overflow-wrap: anywhere;
+}
 .diffHunk button {
+  flex: none;
   min-height: 22px;
   padding: 1px 6px;
   font-size: 11px;
@@ -1962,25 +1968,27 @@ summary {
 }
 .diffLine {
   display: grid;
-  grid-template-columns: 36px 36px 1fr;
-  gap: 6px;
-  padding: 0 8px;
-  white-space: pre;
+  grid-template-columns: repeat(2, var(--line-number, 3ch)) minmax(0, 1fr);
+  gap: 5px;
+  padding: 0 6px;
   position: relative;
 }
 .diffLine code {
-  position: relative;
-  padding-right: 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.canComment .diffLine code {
+  padding-right: 20px;
 }
 .diffCommentBtn {
-  position: sticky;
-  left: 0;
-  float: right;
+  position: absolute;
+  top: 1px;
+  right: 4px;
   width: 18px;
   height: 18px;
   min-height: 0;
   padding: 0;
-  margin: 0 -20px 0 4px;
   border-radius: 4px;
   font-size: 13px;
   line-height: 16px;
@@ -2078,7 +2086,7 @@ summary {
   background: color-mix(in srgb, var(--green) 14%, transparent);
 }
 .diffLine.del {
-  background: color-mix(in srgb, var(--red) 14%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 #changesScope {
   display: flex;
@@ -2680,6 +2688,7 @@ mark.diffWord {
     min-height: 44px;
   }
   #changesPane .diffLine { min-height: 40px; align-items: center; }
+  #changesPane .canComment .diffLine code { padding-right: 38px; }
   #changesPane .diffCommentBtn {
     opacity: 1;
     min-width: 40px;

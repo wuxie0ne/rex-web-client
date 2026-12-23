@@ -23,7 +23,10 @@ async def exercise(pg, root):
         (path / "go").touch()
     await asyncio.to_thread(modules, repo, paths)
     patch = paths[0] / "app.py"
-    patch.write_text("".join(f"row_{n} = {n}\n" for n in range(150)))
+    long = "x" * 140
+    patch.write_text(
+        "".join(f"row_{n} = {long if n == 0 else n}\n" for n in range(150))
+    )
     await sign_in(pg, "en")
     await select_session(pg, sessions[0], host="studio")
     await pg.click("#splitX")
@@ -42,6 +45,22 @@ async def exercise(pg, root):
     await file.click()
     assert len(statuses) == 1
     lines = pg.locator("#diffLines")
+    first = lines.locator(".diffLine.add").first
+    await first.hover()
+    assert await lines.evaluate("""el => {
+        const button = el.querySelector(".add button").getBoundingClientRect();
+        const removed = getComputedStyle(el.querySelector(".del")).backgroundColor;
+        return el.clientWidth === el.scrollWidth &&
+            button.right <= el.getBoundingClientRect().right &&
+            removed !== "rgba(0, 0, 0, 0)";
+    }""")
+    await expect(lines.locator('.diffCommentBtn[tabindex="0"]')).to_have_count(1)
+    await lines.locator(".del button").first.press("ArrowDown")
+    await expect(first.locator("button")).to_be_focused()
+    await pg.keyboard.press("Enter")
+    await expect(pg.locator(".diffCommentForm input[type=text]")).to_be_focused()
+    await pg.keyboard.press("Escape")
+    await expect(first.locator("button")).to_be_focused()
     row = lines.locator(".diffLine.add").nth(100)
     await row.locator(".diffCommentBtn").click()
     note = pg.locator(".diffCommentForm input[type=text]")
@@ -132,7 +151,7 @@ async def main():
         web_ade({}) as (root, _),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
-        await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,
+        await browser.new_page(viewport={"width": 980, "height": 740}) as pg,
     ):
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(7500)

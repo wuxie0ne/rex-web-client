@@ -93,9 +93,6 @@
   #work {
     position: relative;
   }
-  #inspectorBody {
-    container: inspector / inline-size;
-  }
   #filesDialog.floatingInspector {
     position: absolute;
     z-index: 12;
@@ -132,6 +129,17 @@
     }
   }
   @container inspector (width < 440px) {
+    .diffCommentForm {
+      display: grid;
+      grid-template-columns: auto 56px minmax(0, 1fr) auto auto;
+    }
+    .diffCommentForm input[type="text"] {
+      grid-column: 1 / -1;
+      grid-row: 1;
+    }
+    .diffCommentForm .primary {
+      grid-column: 4;
+    }
     #inspectorHead {
       padding-inline: 5px;
       gap: 2px;

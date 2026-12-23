@@ -245,9 +245,6 @@ article.resourcePane > :not(nav, .resourceBody) {
   color: var(--sub);
   margin-left: auto;
 }
-.resourceList .gitBadge.deleted {
-  --red: var(--danger);
-}
 .resourceDetail {
   border-top: 1px solid var(--rule);
 }
