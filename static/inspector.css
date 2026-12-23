@@ -1,3 +1,29 @@
+#reviewDrafts {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--tint);
+}
+#reviewDrafts summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+#reviewDrafts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-top: 6px;
+}
+#reviewDrafts bdi {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+#reviewDrafts input {
+  min-width: 0;
+}
 #inspectorDock {
   flex: none;
 }

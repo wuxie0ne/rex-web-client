@@ -1478,11 +1478,9 @@
     } else {
       navigate("panes");
     }
-    syncFiles();
     if (!small.matches) focusInspectorTab();
     // Returning to the same pane should keep the folder the user browsed to.
     if (tabName === "files") followFiles((opening && !inspector.floating) || !folder);
-    else if (tabName === "changes") window.refreshChanges?.();
   };
   for (const [index, btn] of inspectorTabs.entries()) {
     btn.onclick = () => window.openInspector(btn.dataset.tab);
@@ -1547,6 +1545,7 @@
     const visible =
       shown && (phone ? page === "filesDialog" : page === "panes");
     const tabKey = phone && activeInspector === "details" ? "files" : activeInspector;
+    const enteringReview = panel.hidden || changesPane.hidden;
     for (const btn of inspectorTabs)
       btn.setAttribute("aria-selected", String(btn.dataset.tab === tabKey));
     filesPane.hidden = tabKey !== "files";
@@ -1558,7 +1557,7 @@
     panel.hidden = !visible;
     panel.classList.toggle("showReader", tabKey === "files" && reading);
     panel.dataset.inspector = tabKey;
-    if (visible && tabKey === "changes") window.syncReviewTarget?.();
+    if (visible && tabKey === "changes") window.syncReviewTarget?.(enteringReview);
     window.syncTerminalDetails?.();
     syncInspectorPane();
     $("#openTabs").hidden = !tab || reading;

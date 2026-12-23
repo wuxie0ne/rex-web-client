@@ -995,6 +995,7 @@ async def assets(request):
         "files.js",
         "inspector.js",
         "inspector.css",
+        "inline-comments.js",
         "changes.js",
         "transfers.js",
         "editor.bundle.js",

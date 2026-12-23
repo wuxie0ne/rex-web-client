@@ -20,6 +20,7 @@
     selectedFile = null,
     owner = null,
     base = null,
+    reviewKey = null,
     opened = null,
     selectedHost = null,
     selectedRoot = null,
@@ -40,7 +41,42 @@
   const snapshots = new Map();
   const sinceViewed = $("#sinceViewed");
   const queue = $("#reviewQueue");
+  const notes = inlineComments(renderReviewBar, saveComments, discard);
+  let queued = [];
   const collapsedRepos = new Set();
+  const positions = new Map();
+  let position = null;
+
+  // Keep a location, never a second copy of a working tree. Returning to a
+  // review always requires a fresh status and patch from the original host.
+  function selectFile(host, root, file, comparing) {
+    const id = JSON.stringify([reviewKey, host, root, file, comparing]);
+    const entry = positions.get(id) || { reviewKey, host, root, file, comparing, top: 0, left: 0 };
+    positions.delete(id);
+    positions.set(id, entry);
+    if (positions.size > 64) positions.delete(positions.keys().next().value);
+    return entry;
+  }
+  function lastFile() {
+    return [...positions.values()].findLast((saved) => saved.reviewKey === reviewKey);
+  }
+  function rememberPosition() {
+    if (position && opened && diffLines.getClientRects().length) {
+      position.top = diffLines.scrollTop;
+      position.left = diffLines.scrollLeft;
+    }
+  }
+  diffLines.onscroll = rememberPosition;
+
+  function restoreFile(host, data) {
+    const saved = lastFile();
+    if (!saved || host !== saved.host || data.root !== saved.root) return false;
+    const item = data.items.find((i) => i.path === saved.file);
+    if (!item) return false;
+    const comparing = saved.comparing && snapshots.has(viewedKey(data.root, saved.file, host));
+    openDiff(item, host, data.root, comparing);
+    return true;
+  }
 
   function saveComments() {
     try {
@@ -64,6 +100,16 @@
   }
   function identity(target) {
     return target && JSON.stringify([paneKey(target), window.ade.find(target)?.id]);
+  }
+  function reviewTarget() {
+    const launch = taskStore.checkout(current);
+    if (!launch && scope === "task") scope = "pane";
+    const commit = scope === "task" ? launch.base : null;
+    const next = identity(current);
+    const key = JSON.stringify([
+      next, scope, commit, scope === "workspace" ? currentWorkspace.id : null,
+    ]);
+    return { launch, commit, next, key };
   }
   // Same paths on different machines are distinct reviews. Preserve the
   // original keys for files on the focused pane's own host.
@@ -105,14 +151,18 @@
   }
 
   function renderReviewBar() {
-    const items = commentsForRoot(targetRootForReview());
+    const root = targetRootForReview();
+    notes.show(reviewKey, selectedHost || changesState?.host, root);
+    const items = commentsForRoot(root);
     reviewBar.hidden = !items.length;
     reviewCount.textContent = countLabel(items.length, " 条审阅意见");
     if (!items.length) reviewCount.setAttribute("aria-expanded", "false");
     queue.hidden = reviewCount.getAttribute("aria-expanded") !== "true";
-    queue.replaceChildren();
-    if (!queue.hidden) {
-      for (const item of items) {
+    const visible = queue.hidden ? [] : items;
+    if (queued.length !== visible.length || visible.some((item, index) => item !== queued[index])) {
+      queued = visible;
+      queue.replaceChildren();
+      for (const item of visible) {
         const marker = element("small", item.file, queue);
         insertCommentElement(marker, item);
       }
@@ -121,11 +171,13 @@
     const same = pane?.target && pane.target.host === items[0]?.host &&
       !isResource(pane.target) && owner === identity(pane.target) &&
       (!isAgent(pane.target) || acceptsDraft(pane));
-    const key = !same ? "原终端不可用" : acceptsDraft(pane) ? "汇总到草稿" : "开启输入";
-    reviewSend.disabled = !same;
+    const changing = items.some(notes.editing);
+    const key = changing ? "请先保存评论" : !same ? "原终端不可用" :
+      acceptsDraft(pane) ? "汇总到草稿" : "开启输入";
+    reviewSend.disabled = !same || changing;
     reviewSend.replaceChildren(tr(key));
     icon(reviewSend, acceptsDraft(pane) ? "pencil" : "unlock");
-    reviewSend.title = same ? [displayHost(pane.target.host), pane.target.label].join(" / ") : tr(key);
+    reviewSend.title = reviewSend.disabled ? tr(key) : [displayHost(pane.target.host), pane.target.label].join(" / ");
   }
   window.updateReviewPermission = () => {
     if (!reviewBar.hidden) renderReviewBar();
@@ -137,6 +189,7 @@
 
   function discard(items) {
     const ids = new Set(items.map((c) => c.id));
+    for (const item of items) notes.forget(item);
     reviewComments = reviewComments.filter((c) => !ids.has(c.id));
     saveComments();
     for (const el of diffLines.querySelectorAll(".diffCommentItem"))
@@ -155,7 +208,7 @@
     const pane = window.activePane();
     const target = pane?.target;
     if (!target || !items.length || owner !== identity(target) ||
-        items.some((item) => item.host !== target.host)) return;
+        items.some((item) => item.host !== target.host || notes.editing(item))) return;
     if (!acceptsDraft(pane)) {
       if (pane.reusable()) pane.permission(true);
       return;
@@ -168,6 +221,7 @@
       if (active !== pane || generation !== pane.generation || !acceptsDraft(pane) ||
           key !== owner || key !== identity(current) || targetRootForReview() !== root ||
           $("#filesDialog").hidden || $("#changesPane").hidden ||
+          items.some(notes.editing) ||
           JSON.stringify(commentsForRoot(root)) !== original ||
           !(cwd === root || cwd.startsWith(root + "/")))
         throw Error();
@@ -200,71 +254,17 @@
     box.className = "diffCommentItem";
     box.dataset.comment = comment.id;
     const meta = (comment.old ? tr("旧版行号") + " " : "") + formatRange(comment.startLine, comment.endLine);
-    const label = element("span", `${meta ? meta + " · " : ""}${comment.text}`, box);
-    const edit = element("button", "", box);
-    edit.type = "button";
-    edit.title = tr("编辑");
-    edit.setAttribute("aria-label", edit.title);
-    icon(edit, "pencil");
-    edit.onclick = () => {
-      if (box.querySelector("input")) return;
-      const input = document.createElement("input");
-      input.type = "text";
-      input.value = comment.text;
-      input.maxLength = 500;
-      const saveBtn = document.createElement("button");
-      saveBtn.type = "button";
-      saveBtn.className = "primary";
-      saveBtn.textContent = tr("保存");
-      const restore = () => {
-        label.textContent = `${meta ? meta + " · " : ""}${comment.text}`;
-        label.hidden = false;
-        edit.hidden = false;
-        del.hidden = false;
-        input.remove();
-        saveBtn.remove();
-      };
-      const commitEdit = () => {
-        const next = input.value.trim();
-        if (next) {
-          comment.text = next;
-          saveComments();
-          for (const other of diffLines.querySelectorAll(".diffCommentItem"))
-            if (other.dataset.comment === comment.id && box !== other)
-              other.querySelector("span").textContent = meta + " · " + next;
-          renderReviewBar();
-        }
-        restore();
-      };
-      saveBtn.onclick = commitEdit;
-      input.onkeydown = (e) => {
-        if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === "Enter") {
-          e.preventDefault();
-          commitEdit();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          restore();
-        }
-      };
-      label.hidden = true;
-      edit.hidden = true;
-      del.hidden = true;
-      box.prepend(input, saveBtn);
-      input.focus();
-      input.select();
-    };
-    const del = element("button", "", box);
-    del.type = "button";
-    del.title = tr("删除");
-    del.setAttribute("aria-label", del.title);
-    icon(del, "x");
-    del.onclick = () => discard([comment]);
+    notes.paint(box, comment, meta);
     anchorRow.after(box);
   }
 
-  function openCommentForm(anchorRow, hostId, rootDir, relPath, lineNum, shift) {
+  function patchVersion() {
+    const origin = opened?.comparing
+      ? viewedFiles.get(viewedKey(selectedRoot, selectedFile)) : opened?.base;
+    return opened?.stamp && origin && JSON.stringify([opened.stamp, origin, opened.comparing]);
+  }
+
+  function openCommentForm(anchorRow, hostId, rootDir, relPath, lineNum, shift, restored) {
     const old = anchorRow.classList.contains("del");
     const original = owner;
     if (
@@ -274,10 +274,11 @@
       activeForm.rootDir === rootDir &&
       activeForm.relPath === relPath
     ) {
-      const end = Math.max(activeForm.startLine, lineNum);
-      const start = Math.min(activeForm.startLine, lineNum);
-      activeForm.startLine = start;
-      activeForm.endInput.value = String(end);
+      const start = Math.min(activeForm.note.line, lineNum);
+      activeForm.label.textContent = "L" + start + "–";
+      activeForm.endInput.min = String(start);
+      activeForm.endInput.value = String(Math.max(activeForm.note.line, lineNum));
+      activeForm.keep();
       activeForm.input.focus();
       return;
     }
@@ -286,21 +287,24 @@
       next.querySelector("input[type=text]").focus();
       return;
     }
-    activeForm?.el?.remove();
+    if (!activeForm?.input.value) activeForm?.el.remove();
+    const note = restored || notes.begin(reviewKey, hostId, rootDir, relPath, patchVersion(), old, lineNum);
     const formEl = element("div", "", anchorRow.parentElement);
+    formEl.id = note.id;
     formEl.className = "diffCommentForm";
-    const rangeLabel = element("span", `L${lineNum}–`, formEl);
+    const rangeLabel = element("span", `L${note.start}–`, formEl);
     rangeLabel.className = "diffRangeLabel";
     const endInput = document.createElement("input");
     endInput.type = "number";
     endInput.className = "diffEndLine";
-    endInput.min = String(lineNum);
-    endInput.value = String(lineNum);
+    endInput.min = String(note.start);
+    endInput.value = note.end;
     endInput.title = tr("结束行号");
     endInput.setAttribute("aria-label", endInput.title);
     const input = document.createElement("input");
     input.type = "text";
     input.placeholder = tr("输入审阅意见…");
+    input.value = note.text;
     input.maxLength = 500;
     const save = document.createElement("button");
     save.type = "button";
@@ -317,11 +321,15 @@
       old,
       rootDir,
       relPath,
-      startLine: lineNum,
+      note, label: rangeLabel,
+      keep: () => formEl.isConnected && notes.keep(note, Number(endInput.min), endInput.value, input),
       endInput,
       input,
     });
+    input.oninput = input.onselect = endInput.oninput = state.keep;
+    input.onfocus = () => { activeForm = state; };
     const close = () => {
+      notes.remove(note);
       formEl.remove();
       if (activeForm === state) activeForm = null;
     };
@@ -330,9 +338,9 @@
       if (!text) return close();
       const parsedEnd = Number(endInput.value);
       const endLine =
-        Number.isInteger(parsedEnd) && parsedEnd >= state.startLine
+        Number.isInteger(parsedEnd) && parsedEnd >= note.start
           ? parsedEnd
-          : state.startLine;
+          : note.start;
       const comment = {
         id: crypto.randomUUID(),
         host: hostId,
@@ -340,7 +348,7 @@
         old,
         root: rootDir,
         file: relPath,
-        startLine: state.startLine,
+        startLine: note.start,
         endLine,
         text,
       };
@@ -363,7 +371,8 @@
         close();
       }
     };
-    input.focus();
+    if (restored) input.setSelectionRange(note.from, note.to);
+    else input.focus();
   }
 
   function appendWordDiff(codeEl, prefix, line, other) {
@@ -391,6 +400,7 @@
   function renderDiff(text, hostId, rootDir, relPath) {
     diffLines.replaceChildren();
     activeForm = null;
+    const drafts = notes.anchors(reviewKey, hostId, rootDir, relPath, patchVersion());
     const rawLines = text.split("\n");
     // Pair adjacent single/matching delete+add blocks for inline word highlighting.
     const pairMap = new Map();
@@ -522,6 +532,8 @@
         );
         for (const comment of existing.reverse())
           insertCommentElement(row, comment);
+        const draft = drafts.get((row.classList.contains("del") ? "-" : "+") + commentLine);
+        if (draft) openCommentForm(row, hostId, rootDir, relPath, commentLine, false, draft);
       }
     });
     if (!diffLines.childElementCount)
@@ -547,7 +559,8 @@
 
   function clearDiff() {
     diffController?.abort();
-    selectedHost = selectedRoot = selectedFile = opened = activeForm = null;
+    rememberPosition();
+    selectedHost = selectedRoot = selectedFile = opened = activeForm = position = null;
     window.syncInspectorPane?.();
     diffView.hidden = true;
     diffLines.replaceChildren();
@@ -555,13 +568,17 @@
   }
 
   async function openDiff(item, hostId, rootDir, comparing = false) {
+    rememberPosition();
+    const previous = selectedHost === hostId && selectedRoot === rootDir &&
+      selectedFile === item.path && opened?.comparing === comparing ? opened : null;
     diffController?.abort();
     diffController = new AbortController();
     const { signal } = diffController;
     selectedFile = item.path;
     selectedHost = hostId;
     selectedRoot = rootDir;
-    opened = null;
+    position = selectFile(hostId, rootDir, item.path, comparing);
+    opened = previous;
     const key = viewedKey(rootDir, item.path, hostId);
     for (const el of changesList.querySelectorAll("button[data-file]"))
       el.classList.toggle(
@@ -571,9 +588,9 @@
     diffView.hidden = false;
     diffFile.textContent = item.path;
     diffFile.title = rootDir + "/" + item.path;
+    if (!previous) diffLines.textContent = tr("加载中…");
     syncViewedButton();
     renderReviewBar();
-    diffLines.textContent = tr("加载中…");
     $("#diffOpenFile").onclick = () =>
       window.openFileAt?.(hostId, rootDir + "/" + item.path);
     $("#diffQuoteFile").onclick = () =>
@@ -587,7 +604,7 @@
       });
       if (res.status === 401) return login();
       if (res.status === 409) {
-        if (!signal.aborted) diffLines.textContent = tr("文件已变化，请刷新后重新审阅");
+        if (!signal.aborted) showDiffFailure(tr("文件已变化，请刷新后重新审阅"));
         return;
       }
       if (!res.ok) throw Error();
@@ -596,13 +613,25 @@
       if (!data.repo || data.root !== rootDir || data.file !== item.path) throw Error();
       opened = { ...data, comparing, hostId, item };
       syncViewedButton();
+      // A file stamp alone does not tell us whether HEAD moved. Keep the
+      // exact DOM (including the caret and scroll) only for the same patch.
+      if (previous && previous.stamp === data.stamp && previous.base === data.base &&
+          previous.diff === data.diff && previous.truncated === data.truncated) return;
       renderDiff(data.diff || "", hostId, rootDir, item.path);
       if (data.truncated)
         element("p", tr("差异过长，已截断显示"), diffLines).className =
           "diffEmpty";
+      diffLines.scrollTo(position.left, position.top);
     } catch {
-      if (!signal.aborted) diffLines.textContent = tr("读取失败，请重试");
+      if (!signal.aborted) showDiffFailure(tr("读取失败，请重试"));
     }
+  }
+
+  function showDiffFailure(message) {
+    opened = activeForm = null;
+    diffLines.textContent = message;
+    syncViewedButton();
+    renderReviewBar();
   }
 
   function renderFileButton(item, hostId, rootDir, parent) {
@@ -679,7 +708,8 @@
     return data;
   }
 
-  function renderStatusList(targetHost, data, quiet) {
+  function renderStatusList(targetHost, data) {
+    const top = changesList.scrollTop;
     changesList.replaceChildren();
     changesNotice.hidden = true;
     if (!data.repo) {
@@ -712,20 +742,18 @@
       changesNotice.textContent = tr("变更条目过多，仅显示前 500 项");
       changesNotice.hidden = false;
     }
-    if (quiet && sameRoot && selectedFile) {
-      const still = data.items.find((i) => i.path === selectedFile);
-      if (still) openDiff(still, targetHost, data.root);
-      else clearDiff();
-    } else if (!quiet) clearDiff();
+    changesList.scrollTop = top;
+    if (!restoreFile(targetHost, data)) clearDiff();
     renderReviewBar();
   }
 
   async function refreshWorkspaceChanges(quiet) {
     const group = currentWorkspace;
     const targets = workspaceDirectories(group);
-    changesList.replaceChildren();
     changesNotice.hidden = true;
     if (!targets.length) {
+      changesList.replaceChildren();
+      clearDiff();
       changesBranch.textContent = workspaceLabel(group);
       changesNotice.textContent = tr("工作区中没有可检查的目录");
       changesNotice.hidden = false;
@@ -742,6 +770,7 @@
       }),
     );
     if (signal.aborted) return;
+    changesList.replaceChildren();
     const repos = new Map();
     for (const r of results) {
       if (r.status !== "fulfilled" || !r.value.data?.repo) continue;
@@ -777,6 +806,9 @@
     changesBranch.textContent =
       workspaceLabel(group) + (repos.size ? " · " + repos.size : "");
     updateBadge(total);
+    const saved = lastFile();
+    const repo = saved && repos.get(saved.host + ":" + saved.root);
+    if (!repo || !restoreFile(repo.host, repo.data)) clearDiff();
     if (results.some((r) => r.status === "rejected")) {
       changesNotice.textContent = tr("变更未能全部加载，请重试");
       changesNotice.hidden = false;
@@ -791,25 +823,20 @@
   }
 
   window.refreshChanges = async (quiet = false) => {
-    const next = identity(current);
-    const launch = taskStore.checkout(current);
-    if (!launch && scope === "task") scope = "pane";
-    const commit = scope === "task" ? launch.base : null;
-    const changed = owner !== next || base !== commit;
-    if (quiet && !changed && !diffView.hidden &&
-        $("#changesPane input")) {
-      changesNotice.textContent = tr("变更可能已更新，请完成当前评论后刷新");
-      changesNotice.hidden = false;
-      return;
-    }
+    const { next, launch, commit, key } = reviewTarget();
     changesController?.abort();
     diffController?.abort();
     owner = next;
     base = commit;
-    if (changed || !quiet || scope === "workspace") {
+    if (reviewKey !== key) {
+      reviewKey = key;
       changesState = null;
       changesList.replaceChildren();
       clearDiff();
+      changesNotice.hidden = true;
+      changesBranch.title = "";
+      updateBadge(0);
+      quiet = false;
     }
     const context = $("#reviewContext");
     const task = window.ade.find(current);
@@ -851,7 +878,7 @@
       const data = await fetchStatus(targetHost, directory, signal, commit);
       if (!data || signal.aborted || owner !== identity(current)) return;
       if (commit && data.root !== directory) throw Error();
-      renderStatusList(targetHost, data, quiet);
+      renderStatusList(targetHost, data);
     } catch {
       if (!signal.aborted) {
         changesState = null;
@@ -1015,12 +1042,15 @@
     changesController?.abort();
     clearTimeout(notifyTimer);
     snapshots.clear();
-    changesState = owner = base = null;
+    notes.clear();
+    positions.clear();
+    changesState = owner = base = reviewKey = null;
     clearDiff();
   };
-  window.syncReviewTarget = () => {
-    if (!$("#filesDialog").hidden && !$("#changesPane").hidden && identity(current) !== owner)
-      window.refreshChanges();
+  window.syncReviewTarget = (entering = false) => {
+    if (!$("#filesDialog").hidden && !$("#changesPane").hidden &&
+        (entering || reviewTarget().key !== reviewKey))
+      window.refreshChanges(true);
   };
   $("#changesRefresh").onclick = () => window.refreshChanges(false);
   reviewClear.onclick = async () => {
