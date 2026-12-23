@@ -91,7 +91,11 @@ async def review(pg, root):
     author, reviewers, head = await setup(pg, root)
     host = Endpoint.from_config({"socket": str(root / "host.sock")})
     work = Path(author["cwd"])
-    question = "How does the new default affect existing users?"
+    question = (
+        "How does the new default affect existing users? Check the upgrade path "
+        "from a previous release with a locally configured default.\n\n"
+        "Explain any difference for users installing the application for the first time."
+    )
     pane = chat(pg)
     await pane.locator(".agentMode").select_option("fixed_review")
     await send(pg, question)
@@ -180,7 +184,26 @@ async def review(pg, root):
     await lead.click()
     await reports.first.locator(".agentSummarize").click()
     summary = pg.locator(".agentSummaryDialog")
-    await summary.locator("input").last.check()
+    choices = summary.locator(".agentReportChoices")
+    rows = choices.locator("section")
+    await expect(rows.first.locator("input")).to_be_focused()
+    for role in ROLES[1:]:
+        preview = rows.locator("label").filter(has_text=role)
+        await expect(preview.locator(".fixedRange")).to_have_text(
+            f"{author['base'][:10]} → {head[:10]}"
+        )
+        await expect(preview.locator(".agentReportQuestion")).to_have_text(question)
+        await expect(preview.locator(".agentReportReply")).to_have_text(
+            "Echo: " + prompt
+        )
+    assert await choices.evaluate(
+        "el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"
+    )
+    await rows.first.locator("summary").press("Enter")
+    original = rows.first.locator("details > div")
+    assert await original.all_text_contents() == [prompt, "Echo: " + prompt]
+    await rows.first.locator("summary").press("Enter")
+    await rows.last.locator("input").press("Space")
     await summary.locator(".agentSummaryStart").press("Enter")
     await expect(pane.locator("[data-kind=agent]")).to_contain_text(
         "Echo: Summarize these delegated results"
@@ -297,6 +320,16 @@ async def namesakes(pg, root):
     await expect(reports).to_have_count(2)
     await pane.locator(".agentSummarize").last.click()
     summary = pg.locator(".agentSummaryDialog")
+    previews = summary.locator(".agentReportPreview")
+    await expect(previews.first).to_contain_text(second[:8])
+    await expect(previews.last).to_contain_text(first[:8])
+    await expect(previews.last.locator(".fixedRange")).to_have_count(0)
+    await expect(previews.last.locator(".agentReportQuestion")).to_have_text(
+        "Independent assessment"
+    )
+    await expect(previews.last.locator(".agentReportReply")).to_have_text(
+        "Echo: Independent assessment"
+    )
     await expect(summary.locator(".agentSummaryNames")).to_contain_text(first[:8])
     await summary.locator("input").first.check()
     await expect(summary.locator(".agentSummaryNames")).to_contain_text(second[:8])
@@ -329,7 +362,7 @@ async def main():
         for exercise in (review, uncertain, namesakes):
             async with (
                 web_ade(dict.fromkeys(ROLES, echo)) as (root, _),
-                await browser.new_page(viewport={"width": 1440, "height": 880}) as pg,
+                await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,
             ):
                 pg.set_default_timeout(7500)
                 pg.on("pageerror", errors.append)

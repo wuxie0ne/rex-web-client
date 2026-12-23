@@ -30,6 +30,7 @@ const agentReports = (() => {
     "所选原始任务和报告会发给此 Agent，启动一轮汇总，可能产生费用。草稿不会发送。":
       "The selected tasks and reports will start one summary turn on this agent. Charges may apply. Your draft stays unsent.",
     "原始任务与报告": "Original task and report",
+    "评审问题": "Question",
     "汇总所选": "Summarize selected",
     "对话或报告已变化，请关闭后重新选择。":
       "The conversation or reports changed. Close and select again.",
@@ -106,6 +107,32 @@ const agentReports = (() => {
   const eligible = (message) =>
     message.kind === "report" && message.id && ["received", "reviewed"].includes(message.status);
 
+  function preview(label, host, lead, report, reviewer) {
+    const body = node(label, "div", "agentReportPreview");
+    const heading = node(body, "div", "agentReportHeading");
+    node(heading, "bdi", "", reviewer);
+    const r = report.review;
+    const fixed = r?.base && r.head && r.source === lead.cwd && r.worker === report.cwd &&
+      r.source !== r.worker && validResource("changes", r.source, r.base, r.head);
+    let question = report.detail;
+    if (fixed) {
+      const range = node(heading, "bdi", "fixedRange", resourceRevision(r.base, r.head));
+      range.title = r.base + " → " + r.head;
+      // Keep the complete prompt in details. Elide its preamble here only
+      // when it agrees with the structured review range.
+      const end = question.indexOf("\n\n");
+      const commits = `\nBase: ${r.base}\nHead: ${r.head}\n`;
+      if (end > 0 && question.slice(0, end).includes(commits))
+        question = question.slice(end + 2);
+    }
+    node(body, "small", "", displayHost(host.id) + " · " + report.cwd);
+    const excerpt = node(body, "div", "agentReportExcerpt");
+    node(excerpt, "small", "", tr(fixed ? "评审问题" : "原始任务"));
+    node(excerpt, "div", "agentReportQuestion", question);
+    node(excerpt, "small", "", tr("协作回报"));
+    node(excerpt, "div", "agentReportReply", report.text);
+  }
+
   // The dialog freezes the IDs and text being reviewed. A refresh can
   // invalidate the choice, but must never replace it with a newer report.
   function choose(host, lead, reports, first, current, send) {
@@ -127,11 +154,8 @@ const agentReports = (() => {
       box.type = "checkbox";
       box.value = report.id;
       box.checked = report.id === first;
-      const name = node(label, "div");
       const reviewer = displayName(host, report.peer, report.peer_name);
-      node(name, "bdi", "", reviewer);
-      node(name, "small", "", displayHost(host.id) + " · " + report.cwd);
-      node(name, "span", "", report.detail);
+      preview(label, host, lead, report, reviewer);
       const details = node(row, "details");
       node(details, "summary", "", tr("原始任务与报告"));
       node(details, "strong", "", tr("原始任务"));

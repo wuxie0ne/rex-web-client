@@ -402,14 +402,35 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
 .agentReportChoices bdi {
   font-weight: 600;
 }
-.agentReportChoices small,
-.agentReportChoices label span {
+.agentReportChoices small {
   display: block;
 }
-.agentReportChoices label span {
+.agentReportPreview {
+  flex: 1;
+}
+.agentReportHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agentReportHeading .fixedRange {
+  flex: none;
   white-space: nowrap;
+  font-size: 12px;
+}
+.agentReportExcerpt {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  margin-top: 4px;
+}
+.agentReportExcerpt > div {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
 }
 .agentReportChoices details {
   margin: 4px 0 0 26px;
