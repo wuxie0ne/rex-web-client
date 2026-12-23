@@ -587,7 +587,7 @@ window.agents = (() => {
     const greeting = node(welcome, "strong");
     const hint = node(welcome, "span");
     const activity = node(root, "div", "agentActivity");
-    const jump = action(root, "agentReportJump", "", "up", conversation.showReport);
+    const jump = action(root, "agentReportJump", "", "up", () => conversation.showReport());
     const error = node(root, "output", "agentError");
     error.role = "alert";
     const renderDelivery = agentDelivery.mount(root, draft, host, id, (confirmed, focus) => {
