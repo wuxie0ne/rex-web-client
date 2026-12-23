@@ -142,6 +142,8 @@ You can also choose **Move into current tab…** in a session menu, **Move pane�
 
 The controls at the right end of the tab bar split or maximize the focused pane. Drag a divider to resize or double-click it for equal sizes. A number on the tab shows its pane count and a colored dot summarizes activity. See [a terminal, agent, diff and tree in one tab](assets/ade-host.png).
 
+Click the terminal or the empty part of its title bar to type there. Dragging a divider keeps keyboard focus. Only the focused writable Ghostty terminal shows a cursor. An application can still hide it or choose a steady cursor. Opening search, drafting a message or leaving the browser hides the terminal cursor until focus returns.
+
 Each terminal pane has its own input lock and **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
 
 - **Open a new shell** with **+** on the tab bar. Run **New terminal here**, **Split right here** or **Split below here** to use the foreground program's directory. A folder's context menu offers **Open terminal here**. If the host reports a different starting directory, check it before enabling input.

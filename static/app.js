@@ -709,6 +709,16 @@ function makePane(root) {
   root.addEventListener("focusin", () => {
     if (active !== panel) focusPane(panel);
   });
+  root.addEventListener("click", (e) => {
+    // Ghostty handles the canvas. Its margins and the unused part of the
+    // title bar should also put typing back in this pane.
+    if (
+      (term && e.target.matches("[data-part=screen], [data-part=viewport]")) ||
+      (e.target.closest("article > nav") &&
+        !e.target.closest("button, input, [role=button], [popover]"))
+    )
+      panel.focus();
+  });
   const route = $("#route"),
     rename = $("#rename"),
     heading = root.querySelector(".paneTitle"),

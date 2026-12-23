@@ -10,6 +10,44 @@ from server import assets
 from tests.ui import browser_env
 
 
+async def cursor_focus(page):
+    # Exercise both the frozen frame and the live display. Focus changes must
+    # not override a TUI's cursor style or duplicate its focus reports.
+    await page.evaluate(r"""async () => {
+      const vt = term.wasmTerm, renderer = term.renderer;
+      const write = data => new Promise(done => term.write(data, done));
+      function expectCursor(shown, blinking) {
+        if (renderer.lastCursorShown !== shown ||
+            Number.isFinite(renderer.nextCursorBlink) !== blinking)
+          throw Error("Unexpected Ghostty cursor paint or blink timer");
+      }
+      await write("\x1b[?1004h\x1b[2 q");
+      expectCursor(true, false);
+      term.blur();
+      expectCursor(false, false);
+      if (!vt.getCursor().visible) throw Error("Blur changed the VT cursor");
+      term.focus();
+      expectCursor(true, false);
+      await write("\x1b[?1004l\x1b[1 q");
+      term.options.disableStdin = true;
+      expectCursor(false, false);
+      term.options.disableStdin = false;
+      expectCursor(true, true);
+      await write("\x1b[?2026h\x1b[?25l");
+      term.blur();
+      expectCursor(false, false);
+      term.focus();
+      expectCursor(true, true);
+      await write("\x1b[?2026l");
+      term.blur();
+      term.focus();
+      expectCursor(false, false);
+      await write("\x1b[?25h");
+    }""")
+    # Enabling 1004 first reports the current focus, then one event per change.
+    assert await page.evaluate("keys.splice(0)") == ["\x1b[I", "\x1b[O", "\x1b[I"]
+
+
 async def run():
     app = web.Application()
 
@@ -17,15 +55,17 @@ async def run():
         return web.Response(
             content_type="text/html",
             text="""
+            <link rel="stylesheet" href="/style.css">
             <script src="/engines.js"></script>
-            <script src="/terminal.js"></script><body></body>""",
+            <script src="/terminal.js"></script>
+            <div data-part="screen" style="position:absolute;left:137px;top:53px"></div>""",
         )
 
     app.router.add_get("/", index)
     app.router.add_get("/{name}", assets)
     async with TestServer(app) as server, async_playwright() as p:
         browser = await p.chromium.launch(env=browser_env())
-        page = await browser.new_page()
+        page = await browser.new_page(device_scale_factor=2)
         await page.goto(str(server.make_url("/")))
         await page.evaluate("""async () => {
           const module = await WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
@@ -33,7 +73,8 @@ async def run():
           const vt = new Ghostty(new WebAssembly.Instance(module)).createTerminal(80,24);
           const snapshot = vt.snapshot();
           vt.free();
-          window.term = await mountTerminal('ghostty', document.body, {snapshot}, () => true);
+          const screen = document.querySelector('[data-part=screen]');
+          window.term = await mountTerminal('ghostty', screen, {snapshot}, () => true);
           if (term.engine !== "ghostty") throw Error("Unexpected engine fallback");
           term.focus();
           window.keys = [];
@@ -43,6 +84,7 @@ async def run():
           bindTerminalKeys(term, text => copies.push(text), () => activePane);
           bindTerminalInput(term, msg => keys.push(msg.data), () => epoch);
         }""")
+        await cursor_focus(page)
         # OSC 52 writes need no drag. Queries must never generate PTY replies.
         await page.evaluate(r"""async () => {
           const write = data => new Promise(done =>
@@ -76,9 +118,37 @@ async def run():
 
         insert = page.keyboard.insert_text
         press = page.keyboard.press
+
+        async def cursor(sequence=""):
+            await page.evaluate(
+                """async data => {
+              if (data) await new Promise(done => term.write(data, done));
+              await new Promise(requestAnimationFrame);
+              const area = term.textarea, canvas = term.grid.querySelector("canvas");
+              const a = area.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+              const {cursorX, cursorY} = term.buffer.active;
+              const w = c.width / term.cols, h = c.height / term.rows;
+              if (document.activeElement !== area ||
+                  Math.abs(a.left - c.left - cursorX * w) > 1 ||
+                  Math.abs(a.top - c.top - cursorY * h) > 1 ||
+                  Math.abs(a.height - h) > 1 ||
+                  document.elementFromPoint(a.left + 1, a.top + 1) !== canvas)
+                throw Error("IME input is not anchored to the terminal cursor");
+            }""",
+                sequence,
+            )
+
+        # Full-screen TUIs can hide the hardware cursor while still positioning
+        # it for IMEs. The browser needs the anchor before composition starts.
+        await cursor("\x1b[?1049h\x1b[?25l\x1b[22;3H> 中文")
+        await cursor("\x1b[22;31H")
         await compose("zhong")
+        await cursor()
+        await check()
         await insert("中")
         await check("中")
+        await cursor("\x1b[?25h\x1b[24;80H")
+        await cursor("\x1b[?1049l")
         await compose("我去")
         await compose("我去公式")
         await check()
@@ -208,7 +278,7 @@ async def run():
         await press("Control+Enter")
         await check()
         await browser.close()
-        print("Terminal IME corrections, repeated text and multiline keys passed")
+        print("Terminal cursor focus, IME, repeated text and multiline keys passed")
 
 
 if __name__ == "__main__":

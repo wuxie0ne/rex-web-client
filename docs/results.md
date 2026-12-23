@@ -35,6 +35,14 @@ The [Ghostty adapter](architecture.md#control-and-rendering) restored a live Rex
 
 Vim saved the expected block edit after Ctrl+V and a Chinese paste. tmux accepted window, split, copy mode and detach commands. A separate offline Pi session retained an unsent draft containing Latin text, Chinese and `✅C` across reload and allowed editing after enabling input again. An unauthenticated Codex session restored its alternate-screen startup view. The checks used disposable homes without sending model requests. Mobile touch, IME and clipboard event simulations still need confirmation on physical devices, including macOS.
 
+### Split focus and Chinese input
+
+With two idle shells in a 1400 × 860 Chromium window, both Ghostty renderers originally scheduled blinks. Counting renderer calls that produced a paint over 2.4 seconds gave four per pane. The same probe with [focus handling](architecture.md#ghostty-in-both-profiles) enabled gave four on the focused side and zero on the other. Opening search or dispatching a window blur produced zero paints on either side during the next sample. This measures idle cursor work only. A raw PTY requesting focus reports received one notification per transition and only the keystrokes addressed to it.
+
+The [split scenario](../tests/ade_host_e2e.py) also passed in Linux Firefox and WebKit, including title and margin clicks, resizing, typing, search and input locking. Both engines tracked horizontal cursor moves with the hardware cursor hidden.
+
+In disposable offline Pi and Codex TUIs, the input textarea originally stayed at the top left. In Chromium it now followed the prompt during simulated Chinese composition, movement on the same row, resize and cancellation. A raw PTY received no preedit text and one UTF-8 commit. In a separate headful Chrome run on a headless Wayland compositor, the native input protocol reported the expected cursor rectangles after horizontal and vertical movement. The [native checks](testing.md#terminal-focus-and-ime) still need confirmation with a physical macOS input method.
+
 ### Typing and redraws
 
 [The rendering check](testing.md#comparing-terminal-engines) used a disposable Rex terminal in headless Chromium, a 1440 × 900 viewport and the same 123 × 32 PTY grid. It printed 10,000 mixed-language lines, redrew 20 rows 180 times at a target of 60 Hz and timed 16 keys at idle and 12 during a second continuous redraw. Timings include capture of the PTY-generated pixel pattern. Each cell in the last two columns gives p50 / p95 in milliseconds.

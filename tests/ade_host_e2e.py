@@ -69,6 +69,56 @@ async def phone_reply(browser, pg, sid, root):
         assert not errors, errors
 
 
+async def split_focus(pg, left, right):
+    async def cursors(enabled):
+        await until(
+            pg,
+            """enabled => panels.size === 2 && [...panels].every(p => {
+              const t = p.term, r = t.renderer;
+              if (!t.wasmTerm.getCursor().visible) return false;
+              return enabled && p === active
+                ? document.activeElement === t.textarea && Number.isFinite(r.nextCursorBlink)
+                : !r.lastCursorShown && !Number.isFinite(r.nextCursorBlink);
+            })""",
+            enabled,
+        )
+
+    await cursors(True)
+    other = pg.locator("article:not(.focused)")
+    await other.locator(".paneTitle .paneHost").click()
+    await ready(pg, left, False)
+    await cursors(True)
+    grip = await pg.locator(".divider").bounding_box()
+    await pg.mouse.move(grip["x"] + 2, grip["y"] + 20)
+    await pg.mouse.down()
+    await pg.mouse.move(grip["x"] + 24, grip["y"] + 20)
+    await pg.mouse.up()
+    await cursors(True)
+    await pg.keyboard.type("printf 'FOCUS-%s\\n' LEFT")
+    await pg.keyboard.press("Enter")
+    await until(pg, "visible().includes('FOCUS-LEFT')")
+    await pg.keyboard.press("Control+Shift+f")
+    await cursors(False)
+    await pg.keyboard.press("Escape")
+    await cursors(True)
+    await other.locator("[data-part=viewport]").click(position={"x": 60, "y": 2})
+    await ready(pg, right, False)
+    await cursors(True)
+    await part(pg, "access").click()
+    await ready(pg, right, True)
+    await cursors(False)
+    await part(pg, "unlock").click()
+    await ready(pg, right, False)
+    await cursors(True)
+    await other.locator(".ghostty canvas").click(position={"x": 60, "y": 30})
+    await ready(pg, left, False)
+    await cursors(True)
+    await other.locator(".ghostty canvas").click(position={"x": 60, "y": 30})
+    await ready(pg, right, False)
+    await cursors(True)
+    assert not await pg.evaluate("visible().includes('FOCUS-LEFT')")
+
+
 async def desktop(browser, pg, root):
     await pg.add_init_script(r"""
     window.visible=()=>{
@@ -113,6 +163,9 @@ async def desktop(browser, pg, root):
     await until(pg, "n => generation>n", old)
     await ready(pg, sid, True)
     assert path.read_text() == "x"
+    assert await pg.evaluate(
+        "!term.renderer.lastCursorShown && !Number.isFinite(term.renderer.nextCursorBlink)"
+    )
     await part(pg, "access").click()
     await ready(pg, sid, False)
     await command(pg, "printf 'LEFT-%s\\n' PANE")
@@ -132,6 +185,7 @@ async def desktop(browser, pg, root):
     await command(pg, "printf 'RIGHT-%s\\n' PANE")
     await until(pg, "visible().includes('RIGHT-PANE')")
     assert not await pg.evaluate("visible().includes('LEFT-PANE')")
+    await split_focus(pg, sid, other)
     second = session_button(pg, other, "studio")
     await second.locator("..").locator(".more").click()
     await pg.get_by_role("menuitem", name="Move up", exact=True).click()

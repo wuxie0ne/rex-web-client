@@ -36,6 +36,67 @@ export function createTerminal(module, { automaticReply, ...options }) {
   });
 }
 
+// Browsers anchor native IME candidates to the focused textarea. Ghostty
+// leaves it at (0, 0), even when a TUI positions a hidden cursor for IMEs.
+// Remove when upstream passes the cursor checks in "mise run check input".
+function anchorInput(term) {
+  const area = term.textarea;
+  const style = area.style;
+  style.clipPath = "none";
+  function place() {
+    const { x, y } = term.wasmTerm.getRenderView().getCursor();
+    const { width, height } = term.renderer.getMetrics();
+    style.position = "absolute";
+    style.pointerEvents = "none";
+    style.left = Math.min(x, term.cols - 1) * width + "px";
+    style.top = Math.min(y, term.rows - 1) * height + "px";
+    style.width = width + "px";
+    style.height = style.lineHeight = height + "px";
+  }
+  function follow() {
+    // The native context menu temporarily borrows the textarea at the pointer.
+    if (area === document.activeElement && style.pointerEvents !== "auto") place();
+  }
+  // onCursorMove only reports row changes. Render also covers horizontal
+  // moves, scrolling and changes to the font or cell dimensions.
+  term.onRender(follow);
+  area.addEventListener("focus", follow);
+  area.addEventListener("compositionstart", place);
+  place();
+}
+
+// Ghostty paints and schedules blinks even after focus leaves the surface.
+// Mask only the paint cursor, including frames held by synchronized output.
+// Keep the VT cursor intact for IMEs, snapshots and application cursor modes.
+// Remove once upstream passes the focus cases in "mise run check input host".
+function bindCursorFocus(term) {
+  const vt = term.wasmTerm;
+  let focused;
+  function mask(view) {
+    const cursor = view.getCursor.bind(view);
+    view.getCursor = () => {
+      const state = cursor();
+      return focused && !term.options.disableStdin
+        ? state
+        : { ...state, visible: false, blinking: false };
+    };
+  }
+  mask(vt.getRenderView());
+  const presentation = vt.getPresentation.bind(vt);
+  let previous = vt;
+  vt.getPresentation = () => {
+    const frame = presentation();
+    if (frame !== vt && frame !== previous) mask(frame);
+    previous = frame;
+    return frame;
+  };
+  term.browserSurface.observeFocus(term.grid, (value) => {
+    if (value === focused) return;
+    focused = value;
+    term.render();
+  });
+}
+
 class GhosttyTerminal extends Terminal {
   engine = "ghostty";
 
@@ -57,6 +118,8 @@ class GhosttyTerminal extends Terminal {
     };
     this.initialTitle = this.wasmTerm.getSnapshotMetadata().title;
     this.onUserData = this.onData;
+    bindCursorFocus(this);
+    anchorInput(this);
     // Upstream deduplicates insertText for 100 ms after compositionend,
     // swallowing deliberate repeats. Limit that guard to the commit task.
     // Remove once the repeated-IME case in "check input" passes without it.
@@ -65,6 +128,11 @@ class GhosttyTerminal extends Terminal {
         if (this.inputHandler) this.inputHandler.lastCompositionData = null;
       }, 0);
     });
+  }
+
+  handleOptionChange(name, value, old) {
+    super.handleOptionChange(name, value, old);
+    if (name === "disableStdin" && value !== old) this.render();
   }
 
   applyAppearance(options, root) {

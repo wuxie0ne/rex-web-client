@@ -356,6 +356,9 @@ function hardwareWebGL() {
 }
 function focusPane(p) {
   const changed = active !== p;
+  // A pointer action or a layout change can select a pane without moving DOM
+  // focus. Never leave the old terminal listening for the next keystroke.
+  if (changed) active?.term?.blur();
   active = p;
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
@@ -374,7 +377,10 @@ function splitGroup(direction, first, second, ratio = 1) {
   group.append(first);
   const bar = element("div", "", group);
   bar.className = "divider";
-  bar.onpointerdown = (e) => bar.setPointerCapture(e.pointerId);
+  bar.onpointerdown = (e) => {
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+  };
   bar.onpointermove = (e) => {
     if (!bar.hasPointerCapture(e.pointerId)) return;
     const r = group.getBoundingClientRect();
