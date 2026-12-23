@@ -254,28 +254,38 @@ async def split_and_reload(pg, root):
     await expect(pg.locator("article")).to_have_count(1)
 
 
-async def lost_acknowledgement(pg):
-    calls = 0
+async def lost_acknowledgement(pg, action="prompt", *, lose_lookup=False):
+    calls = []
 
     async def lose_reply(route):
-        nonlocal calls
         if route.request.method != "POST":
             return await route.continue_()
-        calls += 1
+        calls.append(route.request.post_data_json)
         response = await route.fetch()
         assert response.ok
+        if len(calls) == 2 and not lose_lookup:
+            return await route.fulfill(response=response)
         await route.abort()
 
     await pg.route(AGENTS, lose_reply)
     try:
         await send(pg, "sent once")
         pane = chat(pg)
-        await expect(pane.locator(".agentError")).to_contain_text("Unconfirmed")
+        notice = pane.locator(".agentDelivery")
+        if lose_lookup:
+            await expect(notice).to_contain_text("Delivery unconfirmed")
+            await expect(pane.locator(".agentSend")).to_be_disabled()
+        else:
+            await expect(pane.locator("textarea")).to_have_value("")
+            await expect(notice).to_be_hidden()
         await expect(pane.locator(".agentTranscript")).to_contain_text(
             "Echo: sent once"
         )
-        await expect(pane.locator("textarea")).to_have_value("sent once")
-        assert calls == 1
+        if lose_lookup:
+            await expect(pane.locator("textarea")).to_have_value("sent once")
+        sent, check = calls
+        assert sent["action"] == action
+        assert check == dict(sent, action="lookup_" + action)
     finally:
         await pg.unroute(AGENTS, lose_reply)
 

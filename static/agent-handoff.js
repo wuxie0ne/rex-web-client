@@ -148,7 +148,7 @@ const agentHandoff = (() => {
       if (row.state !== "idle" || row.from || row.delegated_to || row.grant_to)
         return "目标正忙，请选择空闲的对话。";
       const draft = drafts.get(selected.key);
-      if (draft && (draft.pending || draft.error || draft.mode !== "prompt"))
+      if (draft && (draft.pending || draft.error || draft.deliveries?.length || draft.mode !== "prompt"))
         return "请先核对目标草稿和发送状态，并选择“发消息”。";
       if ((draft?.text || "") !== selected.text)
         return "目标草稿已修改，请重新选择对话并核对预览。";

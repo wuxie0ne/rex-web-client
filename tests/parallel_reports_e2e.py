@@ -142,10 +142,15 @@ async def review(browser):
         await mode.select_option("request_report")
         recipient = pane.locator(".agentChoose")
         await recipient.select_option(label=f"Beta · {beta}")
-        await lost_acknowledgement(pg)
+        await lost_acknowledgement(pg, "request_report", lose_lookup=True)
         await expect(mode).to_have_value("request_report")
         await expect(recipient).to_have_value("")
         await expect(pane.locator(".agentSend")).to_be_disabled()
+        await expect(report).to_have_count(4)
+        await pane.get_by_role("button", name="Check delivery").click()
+        await expect(pane.locator(".agentDelivery")).to_be_hidden()
+        await expect(mode).to_have_value("prompt")
+        await expect(pane.locator("textarea")).to_have_value("")
         await expect(report).to_have_count(4)
     assert not errors, errors
 

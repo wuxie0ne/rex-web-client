@@ -950,6 +950,7 @@ async def assets(request):
         "index.html",
         "app.js",
         "agent-dialog.js",
+        "agent-delivery.js",
         "agent-plan.js",
         "agent-reports.js",
         "review-notes.js",

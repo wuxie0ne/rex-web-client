@@ -177,6 +177,7 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
 }
 .agentTranscript,
 .agentPermissions,
+.agentDelivery,
 .agentError,
 .agentActivity,
 .agentComposer {
@@ -476,6 +477,42 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   padding: 5px;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+.agentDelivery {
+  max-height: 35%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.deliveryNotice {
+  display: flex;
+  align-items: center;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  padding: 5px 9px;
+  margin: 4px 0;
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.deliveryNotice details {
+  padding: 0;
+  border: 0;
+  margin-right: auto;
+  min-width: 0;
+}
+.deliveryNotice details[open] {
+  flex-basis: 100%;
+}
+.deliveryNotice summary {
+  color: var(--amber);
+  padding-block: 4px;
+}
+.deliveryNotice button {
+  font-size: inherit;
+  color: var(--accent);
+}
+.deliveryNotice small:empty {
+  display: none;
 }
 .agentError:empty,
 .agentActivity:empty,

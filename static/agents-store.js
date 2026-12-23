@@ -101,6 +101,16 @@ const agentStore = (() => {
     } else for (const view of dirty) view.render();
   }
 
+  function lookupFor(action, capabilities) {
+    if (capabilities.action_receipts &&
+        ["prompt", "delegate", "request_report", "reply"].includes(action))
+      return "lookup_" + action;
+    if (capabilities.review_receipts) {
+      if (action === "request_review") return "lookup_review";
+      if (action === "summarize_checked") return "lookup_summary";
+    }
+  }
+
   // Key each user gesture once. A lost acknowledgement does not tell us
   // whether an agent accepted the turn, so only the reads are retried.
   async function post(host, action, signal) {
@@ -109,7 +119,8 @@ const agentStore = (() => {
     const discovery = action.action === "discover";
     const preview = action.action === "preview_review";
     // A manual lookup can only read the receipt of the original submission.
-    const key = action.action === "lookup_summary" ? action.key : crypto.randomUUID();
+    const key = action.action.startsWith("lookup_") ? action.key : crypto.randomUUID();
+    if (!key) throw Error("unconfirmed");
     const unavailable = discovery ? "history_unavailable" : preview ? "review_unavailable" : "unconfirmed";
     async function request(kind) {
       const signals = [closed, AbortSignal.timeout(kind.startsWith("lookup_") ? 5000 : 30000)];
@@ -138,15 +149,15 @@ const agentStore = (() => {
     try {
       return await request(action.action);
     } catch (err) {
-      if (err.message !== "unconfirmed" || !["request_review", "summarize_checked"].includes(action.action) ||
-          !host.capabilities.review_receipts) throw err;
+      if (err.message !== "unconfirmed") throw err;
+      const kind = lookupFor(action.action, host.capabilities);
+      if (!kind) throw err;
       // Only the exact same payload and key can identify this recipient.
       // Missing receipts never authorize a second turn.
-      if (action.action === "summarize_checked")
-        err.receipt = { ...action, action: "lookup_summary", key };
+      if (kind !== "lookup_review") err.receipt = { ...action, action: kind, key };
       if (closed.aborted) throw err;
       try {
-        return await request(action.action === "summarize_checked" ? "lookup_summary" : "lookup_review");
+        return await request(kind);
       } catch {
         throw err;
       }

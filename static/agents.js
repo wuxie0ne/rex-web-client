@@ -424,6 +424,7 @@ window.agents = (() => {
 
   function permissionCards(box, permission, scope, reply) {
     const card = node(box, "div", "agentRequest");
+    card.permission = permission.id;
     const heading = node(card, "strong", "", tr("请核对本次操作"));
     icon(heading, "lock");
     if (permission.child) childLabel(card, permission.child);
@@ -439,13 +440,13 @@ window.agents = (() => {
       node(card, "p", "", tr("操作详情不完整，或程序未提供单次授权。"));
     const buttons = node(card, "div");
     if (!options.some((o) => o.kind === "reject_once"))
-      action(buttons, "", "取消", "", () => reply(permission.id, null));
+      action(buttons, "", "取消", "", () => reply(permission, null, false, "取消"));
     for (const option of options) {
       const allow = option.kind === "allow_once";
       const button = action(
         buttons, allow ? "primary" : "",
         allow ? "允许一次" : "拒绝", "",
-        () => reply(permission.id, option.id, allow && !!permission.child),
+        () => reply(permission, option.id, allow && !!permission.child, allow ? "允许一次" : "拒绝"),
       );
       if (option.name && options.filter((o) => o.kind === option.kind).length > 1)
         node(button, "bdi", "", option.name);
@@ -494,6 +495,11 @@ window.agents = (() => {
     const jump = action(root, "agentReportJump", "", "up", conversation.showReport);
     const error = node(root, "output", "agentError");
     error.role = "alert";
+    const renderDelivery = agentDelivery.mount(root, draft, host, id, (confirmed, focus) => {
+      if (!valid() || page !== "panes" || active !== panel || !form.hidden) return;
+      if (focus && !composer.hidden) input.focus({ preventScroll: true });
+      if (confirmed) undoNotice(tr("主机已受理原请求"), null, 3500);
+    });
     const permissions = node(root, "div", "agentPermissions");
     const composer = node(root, "form", "agentComposer");
     const origin = action(composer, "quoteSource", "", "", reviewQuote);
@@ -509,6 +515,7 @@ window.agents = (() => {
     const addPeer = action(controls, "agentAddPeer", "", "plus", () => {
       create(host.id, host.rows.get(id)?.cwd, (started) => {
         if (!valid()) return;
+        agentDelivery.edit(draft);
         draft.peer = started.id;
         draft.peerTurn = 0;
         draft.starting = true;
@@ -680,8 +687,10 @@ window.agents = (() => {
         permissions.replaceChildren();
         for (const req of requests) permissionCards(permissions, req, scope, reply);
       }
-      for (const button of permissions.querySelectorAll("button"))
-        button.disabled = !live || !!draft.pending;
+      renderDelivery();
+      for (const card of permissions.children)
+        for (const button of card.querySelectorAll("button"))
+          button.disabled = !live || !!draft.pending || !!agentDelivery.blocked(draft, card.permission);
       // A different device can end the agent while a draft is still being
       // written. Leave that text available to copy.
       const editable = !composer.hidden && !input.readOnly;
@@ -757,8 +766,10 @@ window.agents = (() => {
       stop.hidden = !working;
       stop.disabled = !live || !!draft.pending;
       stop.textContent = tr("停止本轮");
-      title(send, fixed ? "选择评审者" : manual ? "仅收报告" : direct ? "委派" : "发送消息");
-      send.disabled = !live || !!draft.pending || !draft.text.trim()
+      const blocked = agentDelivery.blocked(draft);
+      title(send, blocked ? "请先核对上一次发送" :
+        fixed ? "选择评审者" : manual ? "仅收报告" : direct ? "委派" : "发送消息");
+      send.disabled = !live || !!draft.pending || !!blocked || !draft.text.trim()
         || (sharing && (!(manual ? canRequest : modeFree) ||
             (fixed ? !base || !host.capabilities.fixed_review : !choose.value)))
         || (!available && !(direct && agent?.state === "running"));
@@ -779,11 +790,8 @@ window.agents = (() => {
         try {
           const result = await agentFixedReview.dispatch(host, requests);
           if (!result.complete) draft.error = result.message;
-          else if (draft.text === text && draft.mode === "fixed_review") {
-            draft.text = "";
-            delete draft.quote;
-            draft.mode = "prompt";
-          }
+          else if (draft.text === text && draft.mode === "fixed_review")
+            agentDelivery.clearDraft(draft);
           return result;
         } finally {
           draft.pending = false;
@@ -796,8 +804,10 @@ window.agents = (() => {
 
     // Pending operations belong to this host and agent, including when
     // another tab has replaced the original visual pane.
-    async function submit(action, extra) {
+    async function submit(action, extra, decision) {
       if (!valid() || draft.pending || !host.online) return;
+      const attempt = agentDelivery.record(host, id, draft, action, extra, decision);
+      if (attempt && agentDelivery.blocked(draft, extra.permission)) return;
       const mode = draft.mode, recipient = draft.peer;
       const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
       draft.pending = true;
@@ -807,25 +817,20 @@ window.agents = (() => {
         await agentStore.post(host, { action, id, ...extra });
         delivery?.();
         if (["prompt", "delegate", "request_report"].includes(action) &&
-            draft.text === extra.text && draft.mode === mode && draft.peer === recipient) {
-          draft.text = "";
-          delete draft.quote;
-          draft.mode = "prompt";
-          draft.peer = null;
-        }
+            draft.text === extra.text && draft.mode === mode && draft.peer === recipient)
+          agentDelivery.clearDraft(draft);
         if (action === "remove" && !host.lifetime.signal.aborted) forget(target);
       } catch (reason) {
         delivery?.(reason);
+        if (attempt && reason.message === "unconfirmed") {
+          agentDelivery.hold(draft, attempt, reason.receipt);
+          return;
+        }
         draft.error = reason.message === "review_limit"
           ? tr("已有 6 份报告待审或在途，请先审阅。")
           : reason.message === "reports_too_large"
             ? tr("原始任务与报告合计不能超过 64 KiB，请减少选择。")
             : failure(reason.message);
-        // Keep the text after a lost acknowledgement. Retrying requires an
-        // explicit recipient, including if the original pane was remounted.
-        if (action === "request_report" && reason.message === "unconfirmed" &&
-            draft.mode === mode && draft.peer === recipient)
-          draft.peer = null;
       } finally {
         draft.pending = false;
         if (!host.lifetime.signal.aborted)
@@ -834,8 +839,8 @@ window.agents = (() => {
       }
     }
 
-    const reply = (permission, option, child) =>
-      submit("reply", { permission, option, ...(child && { child }) });
+    const reply = ({ id: permission, title }, option, child, label) =>
+      submit("reply", { permission, option, ...(child && { child }) }, { title, label });
     async function stopTurn() {
       const agent = host.rows.get(id);
       if (!agent) return;
@@ -863,18 +868,21 @@ window.agents = (() => {
         await submit(remove ? "remove" : "end", { turn: agent.turn });
     }
     mode.onchange = () => {
+      agentDelivery.edit(draft);
       draft.mode = mode.value;
       draft.peer = null;
       choose.value = "";
       renderControls();
     };
     choose.onchange = () => {
+      agentDelivery.edit(draft);
       draft.peer = choose.value;
       draft.starting = false;
       draft.peerTurn = host.rows.get(draft.peer)?.turn;
       renderControls();
     };
     input.oninput = () => {
+      agentDelivery.edit(draft);
       draft.text = input.value;
       if (!draft.text) delete draft.quote;
       draft.error = "";
@@ -922,7 +930,8 @@ window.agents = (() => {
       picker?.close();
       unsubscribe();
       conversation.dispose();
-      if (!draft.text && !draft.error && !draft.pending) drafts.delete(key);
+      if (!draft.text && !draft.error && !draft.pending && !draft.deliveries?.length)
+        drafts.delete(key);
       root.remove();
       panel.root.classList.remove("agentPane");
     };
@@ -935,7 +944,8 @@ window.agents = (() => {
   });
   return {
     hasDraft(target) {
-      return isAgent(target) && !!drafts.get(paneKey(target))?.text;
+      const draft = isAgent(target) && drafts.get(paneKey(target));
+      return !!(draft?.text || draft?.deliveries?.length);
     },
     info(target) {
       if (!isAgent(target)) return null;
