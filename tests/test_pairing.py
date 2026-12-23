@@ -267,9 +267,8 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(web.HTTPForbidden):
                 await link.check_target(url + ":8443", targets)
 
-    async def test_pausing_during_a_slow_save_rejects_the_original_request(self):
-        h = (await self.post())["hosts"][-1]["id"]
-        path = f"/api/{h}/files/save"
+    async def assert_rejected_across_pause(self, h, route, payload):
+        path = f"/api/{h}/{route}"
         blocked, resume = asyncio.Event(), asyncio.Event()
         read = web.Request.read
 
@@ -281,8 +280,8 @@ class Registration(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(web.Request, "read", delayed):
             async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-                save = tasks.create_task(
-                    self.client.post(path, json={}, headers=self.headers)
+                pending = tasks.create_task(
+                    self.client.post(path, json=payload, headers=self.headers)
                 )
                 await blocked.wait()
                 try:
@@ -290,8 +289,20 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                     await self.post("enable", id=h)
                 finally:
                     resume.set()
-        async with save.result() as response:
+        async with pending.result() as response:
             self.assertEqual(response.status, 410)
+
+    async def test_pausing_during_a_slow_save_rejects_the_original_request(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        await self.assert_rejected_across_pause(h, "files/save", {})
+
+    async def test_pausing_during_a_session_request_prevents_launch(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        await self.assert_rejected_across_pause(
+            h, "sessions", {"action": "create", "key": secrets.token_hex(16)}
+        )
+        snapshot = await self.registry.ade[h].request("terminals")
+        self.assertEqual(snapshot["terminals"], [])
 
     async def test_mismatch_no_partial_host_and_no_code_replay(self):
         wrong = ("B" if self.code[0] == "A" else "A") + self.code[1:]

@@ -124,6 +124,7 @@ async def manage(request):
     registry = request.app[REGISTRY]
     if not registry.available(h):
         raise web.HTTPNotFound()
+    endpoint = registry.ade.get(h)
     try:
         # An absolute cwd may fill PATH_MAX before JSON escaping.
         data = await request.clone(client_max_size=32768).json()
@@ -131,8 +132,12 @@ async def manage(request):
         raise web.HTTPBadRequest()
     if not request[files.AUTHORIZED]():
         raise web.HTTPUnauthorized()
+    # A paired host can be disabled and re-enabled while the body arrives.
+    # Even the same address and host ID then belong to a new connection.
+    if registry.ade.get(h) is not endpoint:
+        raise web.HTTPGone(text="配置已更新，请刷新后重试")
     try:
-        if endpoint := registry.ade.get(h):
+        if endpoint:
             return web.json_response(await gateway.change(endpoint, data))
         async with asyncio.timeout(25), Rex(await registry.path(h)) as r:
             return web.json_response(await change(r, data))
