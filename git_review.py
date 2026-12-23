@@ -206,18 +206,19 @@ async def diff(root, rel, base, previous):
         path = os.devnull if before == "missing" else "./" + rel
         text = await read("--no-index", "--", "-", path, data=previous)
     else:
-        ref = base or "HEAD"
-        if not base:
-            code, _ = await run_git("-C", root, "rev-parse", "--verify", "HEAD")
-            if code != 0:
+        if base is None:
+            # Pin the object used by this patch. HEAD can move between the
+            # lookup and diff, and a saved comparison must reopen the same base.
+            code, oid = await run_git("-C", root, "rev-parse", "--verify", "-q", "HEAD")
+            if code == 1:
                 # An unborn branch has no HEAD. Use the empty tree for added files.
-                code, empty = await run_git(
+                code, oid = await run_git(
                     "-C", root, "hash-object", "-t", "tree", "--stdin", data=b""
                 )
-                if code != 0:
-                    raise web.HTTPServiceUnavailable()
-                ref = empty.decode("ascii").strip()
-        text = await read(ref, "--", rel)
+            base = oid.decode("ascii", "replace").strip()
+            if code != 0 or not COMMIT.fullmatch(base):
+                raise web.HTTPServiceUnavailable()
+        text = await read(base, "--", rel)
         if not text and before != "missing":
             code, extra = await run_git(
                 "-C",
@@ -240,6 +241,7 @@ async def diff(root, rel, base, previous):
         raise web.HTTPConflict()
     return {
         "file": rel,
+        **({"base": base} if previous is None else {}),
         "diff": text[:DIFF_LIMIT].decode("utf-8", "replace"),
         "truncated": len(text) > DIFF_LIMIT,
         "stamp": before,
