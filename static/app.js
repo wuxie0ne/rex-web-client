@@ -18,7 +18,7 @@ function login(keepDrafts = true) {
   window.agents?.stop?.();
   window.stopReview?.();
   rexActions.stop();
-  resumeInput = new WeakSet();
+  resumeInput = new WeakMap();
   transfers.reset();
   clearParked();
   window.stopActivity?.();
@@ -1621,7 +1621,8 @@ function makePane(root) {
           draft.show();
         } else {
           openDraftOnUnlock = false;
-          if (active === panel && canAutoFocusTerminal()) term.focus();
+          if (active === panel && canAutoFocusTerminal() && !draft.restoreFocus())
+            term.focus();
         }
       } else if (m.type === "ports") {
         panel.showPorts(m.count);

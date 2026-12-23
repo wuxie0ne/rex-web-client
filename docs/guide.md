@@ -233,6 +233,8 @@ Type `@` after a space or at the start of a line to find files from the terminal
 
 Drafts stay in this browser tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The browser tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
 
+When you switch desktop tabs in the middle of an edit, returning to the same pane reopens the input box at your selection once input is available. Clicking the terminal itself before switching makes the next visit focus the program. A disconnection or input lock clears this focus preference. After reconnecting, enable input and choose **Continue editing draft**.
+
 In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break when supported. Otherwise they send an extended Shift+Enter sequence that the foreground program must recognize.
 
 ### Insert files and paths

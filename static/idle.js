@@ -82,7 +82,7 @@ window.idleLock = (() => {
     }
     if (!inputLocked && limits.input && age >= limits.input * minute) {
       inputLocked = true;
-      resumeInput = new WeakSet();
+      resumeInput = new WeakMap();
       for (const pane of panels) pane.lockInput?.();
       for (const pane of parked.keys()) pane.lockInput?.();
     }

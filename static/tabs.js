@@ -12,9 +12,9 @@ const unassigned = {
 };
 const workspaces = [unassigned];
 let currentWorkspace = unassigned;
-// Only live JS objects remember input intent. No grant survives authentication,
-// a transport interruption, or a page reload.
-let resumeInput = new WeakSet();
+// Remember which input to return to on this exact target. A grant never
+// survives authentication, a transport interruption or a page reload.
+let resumeInput = new WeakMap();
 
 const paneKey = (t) => JSON.stringify([t.host, t.session_id, t.block_id]);
 function tabTitle(tab, target) {

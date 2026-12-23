@@ -511,7 +511,7 @@ function clearParked() {
   for (const p of parked.keys()) dropParked(p);
 }
 function park(p) {
-  if (!p.term.options.disableStdin) resumeInput.add(p.target);
+  if (!p.term.options.disableStdin) resumeInput.set(p.target, p.draft.surface());
   p.term.blur();
   p.root.remove();
   p.root.classList.remove("focused");

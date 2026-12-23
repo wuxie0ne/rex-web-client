@@ -152,6 +152,8 @@ Idle input locking is a browser convenience. It clears remembered input intent a
 
 A [tab preview](../static/tab-preview.js) uses the existing split tree and last known activity. A live preview would briefly mount background views, perform file reads and compete for terminal size. Instead the card is a non-modal group. Pointer hover leaves Escape and other shortcuts with the foreground program. Keyboard focus enters the group explicitly. A jump rechecks the exact tab, leaf and target before mounting the selected layout once with its existing input intent.
 
+Parking a writer also remembers whether the user was editing a draft. Otherwise a return can route the next edit into the program. This preference has the same lifetime as input intent. It survives deliberate cache eviction but expires on a lock or a lost connection. A background grant defers the editor until its pane gets focus. A direct click on the program always wins.
+
 ## ADE tasks
 
 Each ADE preview has its own Web state directory, loopback port and per-user login socket. Cookies include the port in their name because browsers share cookies across ports. A second process must never write the daily instance's layout or host registry. An execution host can be shared between gateways so existing terminals can be linked without moving a program or duplicating its PTY. Use [the preview commands](setup.md#ade-preview) for this worktree.

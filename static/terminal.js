@@ -427,10 +427,12 @@ function terminalDraft(pane, writableTerminal) {
   let attachments = [], sending;
   // A non-modal draft stays open when the user clicks back into the TUI.
   // Track only this pane's two inputs, across focus changes and DOM moves.
-  let editing = false;
+  let editing = false, returning = false;
   root.addEventListener("focusin", (e) => {
     if (dialog.contains(e.target)) editing = true;
     else if (e.target === pane.term?.textarea) editing = false;
+    else return;
+    returning = false;
   });
   bindPathDrop(pane);
   const suggestions = draftSuggestions(pane, dialog, text, atMenu, writableTerminal, update);
@@ -678,6 +680,10 @@ function terminalDraft(pane, writableTerminal) {
   insert.onclick = () => submit(false);
   send.onclick = () => submit(true);
   function enable(writable) {
+    // A tab can resume several writers. Reopen the editor only when this
+    // pane is focused, even if the access reply arrives much later.
+    returning = writable && !small.matches && resumeInput.get(pane.target) === "draft";
+    if (writable) resumeInput.delete(pane.target);
     open.hidden = mobile.hidden = !writable;
     if (!writable) {
       suggestions.close();
@@ -689,7 +695,12 @@ function terminalDraft(pane, writableTerminal) {
   return {
     enable,
     show,
+    surface() {
+      return !small.matches && !sending && (returning || (editing && dialog.open))
+        ? "draft" : "terminal";
+    },
     restoreFocus() {
+      if (returning) return show();
       if (!editing || !dialog.open || !writableTerminal()) return false;
       text.focus({ preventScroll: true });
       return true;
