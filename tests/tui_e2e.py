@@ -85,6 +85,10 @@ async def run(tmp, registry, sid):
                     tmp / "example.txt"
                 ).read_bytes() == "llo World\nllo World 测试\n".encode()
                 keys = await pg.evaluate("keys.join('')")
+                # Vim requests modifyOtherKeys. Both its legacy ESC and
+                # extended Ctrl+[ leave insert mode, verified by :wq above.
+                if await pg.evaluate("term.engine === 'ghostty'"):
+                    keys = keys.replace("\x1b[27;5;91~", "\x1b")
                 assert (
                     keys.replace("\x1b[200~", "").replace("\x1b[201~", "")
                     == "\riHello World\x1byyp0\x16klxjA 测试\x1b:wq\r"

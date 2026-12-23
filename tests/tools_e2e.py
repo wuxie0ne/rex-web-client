@@ -1,5 +1,6 @@
 """Run independently selectable workflows with a fresh browser context and Rex."""
 
+import argparse
 import asyncio
 from unittest.mock import patch
 
@@ -7,7 +8,7 @@ from playwright.async_api import expect
 
 from probe import cli
 from rexapi import TERM, Rex, attach
-from tests import draft_checks, idle_checks, tab_checks
+from tests import draft_checks, ghostty_checks, idle_checks, tab_checks
 from tests.git_fixture import git
 from tests.isolated import run_scenarios
 from tests.local_checks import TOOLS, scenarios
@@ -498,6 +499,11 @@ async def run(case, browser, root, path):
             path, "new", name, "--cwd", str(base), "--shell=none", "--", *command
         )
 
+    if case == "ghostty":
+        first = create("native", "/usr/bin/python3", "-c", ghostty_checks.PROGRAM)
+        second = create("other", "cat")
+        async with terminal_page(browser) as pg:
+            return await ghostty_checks.exercise(pg, first, second, base)
     if case == "links":
         first = create(
             "fixture-a",
@@ -558,4 +564,9 @@ async def run(case, browser, root, path):
 
 
 if __name__ == "__main__":
-    asyncio.run(run_scenarios(scenarios(TOOLS).cases, run))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--browser", choices=("chromium", "firefox", "webkit"), default="chromium"
+    )
+    args = scenarios(TOOLS, parser)
+    asyncio.run(run_scenarios(args.cases, run, args.browser))

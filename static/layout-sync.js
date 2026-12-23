@@ -139,7 +139,7 @@ const layoutSync = (() => {
       (tab) => tab.button === document.activeElement,
     )?.id;
     const typing =
-      document.activeElement?.matches(".xterm-helper-textarea") && current;
+      document.activeElement?.matches(".terminalInput") && current;
     // A rename or reorder must not discard this client's input intent for
     // parked tabs. Reuse only trees whose terminal identities still match.
     const groups = personalize(snapshot.workspaces, local());

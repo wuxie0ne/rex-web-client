@@ -35,7 +35,7 @@ async def drag(pg, source, dest, label, x=0.5, y=0.5, *, cancel=False):
     await expect(preview).to_be_visible()
     await expect(preview).to_have_attribute("data-label", label)
     if await dest.evaluate("el=>el.matches('article')"):
-        # A fit or a terminal paint may change the xterm layer under the
+        # A fit or a terminal paint may change the element under the
         # pointer before release. Drops must still target the same pane.
         assert await dest.evaluate(
             "(el, xy)=>document.elementFromPoint(...xy)===el", [a, b]
@@ -244,7 +244,7 @@ async def menu_actions(pg, ids):
     await ready(pg, ids["build"], False)
     await expect(tabs.last).to_be_focused()
     await pg.keyboard.press("Enter")
-    await expect(pg.locator("article.focused .xterm-helper-textarea")).to_be_focused()
+    await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
     await session_button(pg, ids["tests"]).click(button="right")
     await pg.get_by_role("menuitem", name="Move into current tab…").press("Enter")
     await expect(destination).to_be_focused()
@@ -501,7 +501,7 @@ async def overflowing_tabs(pg, ids):
       return list.scrollWidth>list.clientWidth && tab.right<=box.right+1 && tab.left>=box.left-1;
     }"""
     await until(pg, visible)
-    await expect(pg.locator(".xterm-helper-textarea")).to_be_focused()
+    await expect(pg.locator(".terminalInput")).to_be_focused()
     strip = pg.locator("#terminalTabs")
     offset = await strip.evaluate("el=>el.scrollLeft")
     await strip.hover()

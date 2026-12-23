@@ -706,6 +706,13 @@ article.inputLocked nav [data-part="access"] {
 [data-part="screen"]:empty {
   display: none;
 }
+[data-part="screen"] .ghostty {
+  position: relative;
+  width: max-content;
+  height: max-content;
+  outline: none;
+  user-select: none;
+}
 [data-part="screen"] .xterm {
   min-width: max-content;
 }
@@ -920,6 +927,11 @@ details {
 }
 .prefs select {
   width: 58%;
+}
+#engineHint {
+  align-self: center;
+  color: var(--sub);
+  font-size: 12px;
 }
 .fontPreview {
   grid-column: 1/-1;

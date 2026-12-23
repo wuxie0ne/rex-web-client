@@ -13,6 +13,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
+| Ghostty startup, snapshot and title, glyph widths, raw input, read-only recovery and pane isolation | `ghostty` |
 | Terminal file links, paths, attachments and drafts, export, port discovery, notifications | `links`, `paths`, `drafts`, `history`, `ports`, `notifications` |
 | Terminal input, connection recovery, output across reloads, theme sync, session events | `input`, `reconnect`, `sequence`, `theme`, `activity` |
 | Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
@@ -35,11 +36,12 @@ Both `mise run check` and `mise run check-local` ignore remote test overrides an
 
 - Use `mise run check-local` for a broad integration change or a release. It includes the editor build, Ruff, all unit tests and all local scenarios. The optional `tui` check requires both `vi` backed by Vim and `tmux`.
 - For engine-specific layout issues, run the affected cases in an installed engine, for example `mise exec -- python -m tests.arrange_e2e --browser firefox drag keyboard`. WebKit uses `--browser webkit`.
+- Run `mise exec -- python -m tests.tools_e2e --browser webkit ghostty links` for the default terminal and wrapped file paths in WebKit. Use `--browser firefox` for Firefox. These checks need the corresponding Playwright browser installed.
 - The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, read-only splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 
-To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows xterm output before the client filters device replies.
+To diagnose a native IME, open a writable pane and run `traceTerminalIME()` in the browser console. Focus the terminal and reproduce the issue within 30 seconds. The local `[IME]` log shows elapsed milliseconds, event types, data lengths, textarea length and selection offsets. It omits text and key values. An `onData` entry shows engine output. Ghostty filters device replies before this event. Check the child process separately to confirm which bytes reached the PTY.
 
 ## Integration tests with Rex
 
@@ -64,3 +66,18 @@ The test removes the directory and checks that the session exited. If the networ
 ## Optional live model test
 
 `mise run codex-test` sends an actual model message. Use a dedicated, already running test session labeled `rwcodex-*`, `rwpi-*` or `rwagy-*`. Set `CODEX_TEST_SESSION` to its full ID, `REX_TEST_AGENT` to the matching program and `REX_TEST_HOST` to a configured host ID (default local). Check the target first and clean up the test session and uploaded images afterwards. This test is excluded from the local checks.
+
+### Comparing terminal engines
+
+Use `mise run check ghostty display input clipboard tui` for the current engine. The `display` scenario compares native and optimized canvas pixels, split redraws, search across screen changes, touch scroll and Kitty images. Use `mise run check rendering` for [key-to-pixel timings](results.md#ghostty-default--2026-12-23) and a mixed-language log on a fixed 123 × 32 grid. Run timings on an otherwise idle machine.
+
+The following probe reproduces the initial package comparison. It predates the current Ghostty adapter. Run `mise exec -- .venv/bin/python -m tests.terminal_comparison` for the historical baseline. The optional variants use extracted npm packages outside the worktree. The probe only measures browser behavior and never connects to a PTY. See [results](results.md#terminal-engine-comparison).
+
+```sh
+tmp=$(mktemp -d)
+mkdir "$tmp/ghostty" "$tmp/graphemes"
+mise exec -- npm pack --ignore-scripts --pack-destination "$tmp" ghostty-web@0.4.0 @xterm/addon-unicode-graphemes@0.4.0
+tar -xzf "$tmp/ghostty-web-0.4.0.tgz" --strip-components=1 -C "$tmp/ghostty"
+tar -xzf "$tmp/xterm-addon-unicode-graphemes-0.4.0.tgz" --strip-components=1 -C "$tmp/graphemes"
+mise exec -- .venv/bin/python -m tests.terminal_comparison --ghostty "$tmp/ghostty" --graphemes "$tmp/graphemes"
+```

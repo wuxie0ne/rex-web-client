@@ -1,4 +1,3 @@
-const wasm = WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
 const form = $("#login");
 let suspended, resumeWithBrowser;
 function login(keepDrafts = true) {
@@ -415,7 +414,6 @@ function makePane(root) {
     connection,
     sentInput = false,
     released = false,
-    fit,
     fitTimer,
     lastFit = "",
     noticeTimer;
@@ -450,34 +448,10 @@ function makePane(root) {
     icon(access, writable ? "unlock" : "lock");
     access.setAttribute("aria-label", tr(action));
   }
-  let gpu, renderMode, graphics, historyTools;
-  function useDOM() {
-    gpu?.dispose();
-    gpu = null;
-    root.dataset.renderer = "dom";
-  }
-  function setRenderer() {
-    if (renderMode === prefs.renderer) return;
-    renderMode = prefs.renderer;
-    useDOM();
-    if (renderMode === "dom" || (renderMode === "auto" && !hardwareWebGL()))
-      return;
-    try {
-      const addon = new WebglAddon.WebglAddon();
-      addon.onContextLoss(() => {
-        if (gpu === addon) useDOM();
-      });
-      term.loadAddon(addon);
-      gpu = addon;
-      root.dataset.renderer = "webgl";
-    } catch {
-      /* WebGL is optional. xterm keeps its DOM renderer. */
-    }
-  }
+  let graphics, historyTools;
   function resize(force = false, take = false) {
     if (
       !term ||
-      !fit ||
       term.options.disableStdin ||
       socket?.readyState !== 1 ||
       page !== "panes" ||
@@ -486,7 +460,7 @@ function makePane(root) {
     )
       return;
     if (!force && (small.matches || !prefs.autoFit || released)) return;
-    const dims = fit.proposeDimensions();
+    const dims = term.proposeDimensions();
     if (!dims || !Number.isFinite(dims.rows) || !Number.isFinite(dims.cols))
       return;
     const cols = Math.min(600, Math.max(10, dims.cols)),
@@ -572,9 +546,8 @@ function makePane(root) {
     style() {
       feedback?.configure();
       if (term) {
-        term.options = appearance();
+        term.applyAppearance(appearance(), root);
         syncTheme();
-        setRenderer();
         lastFit = "";
         queueFit();
       }
@@ -651,10 +624,12 @@ function makePane(root) {
       clearTimeout(fitTimer);
       clearTimeout(noticeTimer);
       socket?.close();
+      resetControls();
       graphics?.dispose();
       term?.dispose();
-      resetControls();
-      term = current = socket = fit = null;
+      term = current = socket = graphics = null;
+      delete root.dataset.engine;
+      delete root.dataset.renderer;
       panel.title();
       saveLayout();
       $("#screen").replaceChildren();
@@ -815,7 +790,7 @@ function makePane(root) {
           "copy",
           selection && (() => terminal === term && $("#copy").click()),
           false,
-          selection ? (appleClipboard ? "⌘C" : "Ctrl+C") : selectionHint(),
+          selection ? (appleClipboard ? "⌘C" : "Ctrl+C") : selectionHint(terminal),
         ],
         clipboard && [
           tr("粘贴"),
@@ -1056,7 +1031,9 @@ function makePane(root) {
     socket?.close();
     graphics?.dispose();
     term?.dispose();
-    term = null;
+    term = graphics = null;
+    delete root.dataset.engine;
+    delete root.dataset.renderer;
     $("#screen").replaceChildren();
     $("#viewport").scrollTo(0, 0);
     endRename();
@@ -1126,7 +1103,7 @@ function makePane(root) {
     }
     let epoch = 0;
     async function copyText(text) {
-      if (!text) return note(selectionHint());
+      if (!text) return note(selectionHint(term));
       try {
         await navigator.clipboard.writeText(text);
         note(tr("已复制"), "check", 1400);
@@ -1310,70 +1287,69 @@ function makePane(root) {
       }
       return true;
     }
+    const engine = prefs.engine;
+    let size;
+    async function openSnapshot(snapshot) {
+      loadTerminalIcons();
+      const mounted = await mountTerminal(
+        engine,
+        $("#screen"),
+        {
+          ...size,
+          ...appearance(),
+          snapshot,
+          disableStdin: true,
+          cursorBlink: true,
+          cursorStyle: "block",
+        },
+        () => id === generation && !ended,
+      );
+      if (!mounted || id !== generation) {
+        mounted?.dispose();
+        return;
+      }
+      term = mounted;
+      root.dataset.engine = term.engine;
+      for (const el of [term.element, term.textarea]) {
+        if (!el.hasAttribute("aria-label")) continue;
+        el.dataset.msgAriaLabel = "终端输入";
+        el.setAttribute("aria-label", tr("终端输入"));
+      }
+      term.onFontMetricsChange?.(queueFit);
+      // Icon fonts or preferences can change while the engine loads.
+      term.applyAppearance(appearance(), root);
+      if (term.initialTitle) titleChanged(term.initialTitle);
+      term.onTitleChange(titleChanged);
+      feedback = paneFeedback(term, ws, $("#latency"));
+      graphics = terminalImages(term);
+      bindTerminalKeys(term, copyText, paneActive);
+      historyTools = terminalHistory(term, root);
+      bindTerminalPaste(term, pasteText, pasteImage);
+      bindTerminalInput(term, send, () => epoch);
+      window.bindTerminalLinks?.(term, () => current, () => $("#screen"));
+      if (term.initialOutput) {
+        const bytes = term.initialOutput;
+        delete term.initialOutput;
+        await graphics.write(bytes);
+      }
+      if (id === generation) graphics.restoreImages(snapshot);
+    }
     async function handle(data) {
       if (id !== generation || failed || ended) return;
       if (typeof data !== "string") {
-        let bytes = new Uint8Array(data, 1);
-        const snapshot = new Uint8Array(data)[0] === 83 ? bytes : null;
-        if (snapshot) bytes = restore(await wasm, bytes, titleChanged);
-        if (id === generation) {
-          if (graphics) await graphics.write(bytes);
-          else if (bytes.length)
-            await new Promise((resolve) => term.write(bytes, resolve));
-          if (id === generation && snapshot) graphics?.restoreImages(snapshot);
-          if (id !== generation) return;
-          if (!$("#hint").hidden && !isBlank()) $("#hint").hidden = true;
-        }
+        const bytes = new Uint8Array(data, 1);
+        if (new Uint8Array(data)[0] === 83) await openSnapshot(bytes);
+        else await graphics.write(bytes);
+        if (id !== generation) return;
+        if (!$("#hint").hidden && !isBlank()) $("#hint").hidden = true;
         return;
       }
       const m = JSON.parse(data);
       if (m.type === "resize") {
+        size = { cols: m.cols, rows: m.rows };
         if (term) {
           term.resize(m.cols, m.rows);
           window.refreshTerminalSize?.(panel);
-        } else {
-          loadTerminalIcons();
-          term = new Terminal({
-            cols: m.cols,
-            rows: m.rows,
-            disableStdin: true,
-            ...appearance(),
-            cursorBlink: true,
-            macOptionClickForcesSelection: true,
-            cursorStyle: "block",
-          });
-          fit = new FitAddon.FitAddon();
-          term.loadAddon(fit);
-          term.open($("#screen"));
-          feedback = paneFeedback(term, ws, $("#latency"), () => {
-            if (id === generation && renderMode === "auto" && gpu) useDOM();
-          });
-          term.onTitleChange?.(titleChanged);
-          graphics =
-            term.parser?.registerOscHandler && window.terminalImages
-              ? terminalImages(term)
-              : null;
-          gpu = renderMode = null;
-          setRenderer();
-          bindTerminalKeys(term, copyText, paneActive);
-          historyTools = terminalHistory(term, root);
-          term.element.addEventListener(
-            "paste",
-            async (e) => {
-              const image = Array.from(e.clipboardData.files).find(
-                (f) => f.type === "image/png",
-              );
-              // Handle both shortcuts and menu pastes once, with the same
-              // multiline guard. Never insert a second copy into the IME area.
-              e.preventDefault();
-              e.stopImmediatePropagation();
-              if (image) await pasteImage(image);
-              else pasteText(e.clipboardData.getData("text/plain"));
-            },
-            true,
-          );
-          bindTerminalInput(term, send, () => epoch);
-          window.bindTerminalLinks?.(term, () => current, () => $("#screen"));
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
         const count = workInfo(target)?.signal?.ports;
@@ -1426,6 +1402,8 @@ function makePane(root) {
         statusLine.dataset.ms = String(Math.round(performance.now() - start));
         inputGuard(!enableInput);
         if (sentInput && !enableInput) recovered();
+        else if (engine !== term.engine)
+          note(tr("Ghostty 初始化失败，已改用 xterm.js"), "error", 6000);
         if (enableInput) {
           enableInput = false;
           access.click();
@@ -1543,9 +1521,10 @@ function makePane(root) {
         );
       } else if (m.type === "exit") finishPane(m.code);
     }
-    // Merge adjacent terminal deltas only while the parser is busy. Never
+    // Merge adjacent deltas while parsing or awaiting a split redraw. Never
     // batch across a snapshot, resize, permission change or exit message.
     let batch = null,
+      finishBatch,
       pendingBytes = 0,
       overloaded = false;
     ws.onmessage = ({ data }) => {
@@ -1557,6 +1536,7 @@ function makePane(root) {
           return;
         }
       }
+      finishBatch?.();
       let job;
       if (typeof data !== "string" && new Uint8Array(data)[0] === 68) {
         const view = new Uint8Array(data, 1);
@@ -1578,6 +1558,16 @@ function makePane(root) {
         .then(async () => {
           if (id !== generation || ended || failed || overloaded) return;
           if (!job) return handle(data);
+          if (job === batch && term?.coalesceOutput?.(job.parts.at(-1))) {
+            await new Promise((resolve) => {
+              const timer = setTimeout(() => finishBatch(), 40);
+              finishBatch = () => {
+                finishBatch = null;
+                clearTimeout(timer);
+                resolve();
+              };
+            });
+          }
           if (job === batch) batch = null;
           if (job.parts.length > 1) {
             const buf = new Uint8Array(1 + job.length);

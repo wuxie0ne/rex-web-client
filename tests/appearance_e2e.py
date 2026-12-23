@@ -92,6 +92,7 @@ async def exercise(browser, state):
             "prefs.fontSize === 15 && !active.target && !recent.length"
         )
         assert await pg.evaluate("prefs.theme") == ("dark" if width > 500 else "system")
+        assert await pg.evaluate("prefs.engine") == "ghostty"
         return pg
 
     pg = await open_page(1366)
@@ -185,6 +186,7 @@ async def exercise(browser, state):
     await expect(mobile.locator("#shortcutHelp summary")).to_have_text("键盘快捷键")
     await expect(mobile.locator("#shortcutGroups")).to_contain_text("开启输入")
     await expect(mobile.locator(".fontPreview")).to_contain_text("内置 Nerd Fonts")
+    await expect(mobile.locator("#engineHint")).to_contain_text("重新连接")
     assert await mobile.locator(".settingsBody").evaluate(
         "el=>el.scrollWidth<=el.clientWidth+1"
     )

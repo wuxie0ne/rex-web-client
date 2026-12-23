@@ -41,7 +41,7 @@ async def run(tmp, registry, sid):
                 await expect(pg.locator("#access")).to_have_text("Disable input")
                 await terminal_symbols(pg)
                 await draft_input(pg)
-                await image_packets(pg)
+                await canvas_and_images(pg)
                 await exercise(pg)
                 await mobile(pg)
                 assert not errors, errors
@@ -182,13 +182,19 @@ input('DONE')
 """
 
 
-async def image_packets(pg):
+async def canvas_and_images(pg):
     # Use the real parser with deterministic boundaries independent of PTY batching.
     await pg.evaluate(
         r"""async data => {
         const root = document.body.appendChild(document.createElement("div"));
-        const t = new Terminal({cols:80,rows:24});
-        t.open(root);
+        root.style.cssText = "position:fixed;inset:0";
+        const module = await WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
+        const {Ghostty} = await import("/ghostty-web.js");
+        const vt = new Ghostty(new WebAssembly.Instance(module)).createTerminal(80,24);
+        const snapshot = vt.snapshot();
+        vt.free();
+        const t = await mountTerminal(term.engine, root, {snapshot, cols:80, rows:24}, () => true);
+        if (t.engine !== "ghostty") throw Error("engine fallback");
         const graphics = terminalImages(t);
         const encode = s => new TextEncoder().encode(s);
         const write = s => graphics.write(encode(s));
@@ -201,6 +207,27 @@ async def image_packets(pg):
         const images = () => [...root.querySelectorAll(".terminalImages img")];
         const check = (ok, name) => { if (!ok) throw Error(name); };
         try {
+          // Compare the same frame with and without skipping space glyphs.
+          // Include a cursor on a blank cell, decorations and a selection.
+          const canvas = root.querySelector("canvas");
+          const ctx = canvas.getContext("2d");
+          const draw = ctx.fillText;
+          t.focus();
+          await write('\x1b[48;2;30;90;150;4;9mA        B\x1b[0m\x1b[3G');
+          const frame = fillText => {
+            ctx.fillText = fillText;
+            t.render(true);
+            return canvas.toDataURL();
+          };
+          const native = CanvasRenderingContext2D.prototype.fillText;
+          const plain = frame(native);
+          check(frame(draw) === plain, 'decorated space or cursor changed');
+          t.select(4, 0, 3);
+          const selected = frame(native);
+          check(plain !== selected && selected === frame(draw), 'selection changed');
+          t.clearSelection();
+          t.blur();
+          await write('\x1b[2J\x1b[H');
           await write('\x1b[2;3H'+first+'\x1b[7;1H'+image(2)+'END');
           const [a,b] = images();
           await Promise.all([a.decode(), b.decode()]);
@@ -225,7 +252,7 @@ async def image_packets(pg):
     }""",
         png((10, 20, 30)),
     )
-    print("Kitty packet splits, ordering, shared resources and cleanup OK")
+    print("Canvas space pixels, Kitty packet splits, ordering, resource cleanup OK")
 
 
 async def exercise(pg):
@@ -239,11 +266,11 @@ async def exercise(pg):
     await press("Enter")
     await until(
         pg,
-        "term.buffer.normal.baseY===5000 && term.buffer.normal.getLine(5000+term.rows-1)?.translateToString(true).includes('HISTORY')",
+        "term.buffer.normal.baseY>4500 && term.buffer.normal.getLine(term.buffer.normal.baseY+term.rows-1)?.translateToString(true).includes('HISTORY')",
     )
     await pg.mouse.move(720, 320)
     await pg.mouse.wheel(0, -540)
-    await until(pg, "term.buffer.active.viewportY < 5000")
+    await until(pg, "term.buffer.active.viewportY < term.buffer.active.baseY")
     await press("Control+Shift+f")
     query = pg.locator(".terminalFind input")
     await query.fill("log-01000")
@@ -253,7 +280,7 @@ async def exercise(pg):
     await press("Escape")
     await expect(query).to_be_hidden()
     await pg.click("#historyBottom")
-    await until(pg, "term.buffer.active.viewportY===5000")
+    await until(pg, "term.buffer.active.viewportY===term.buffer.active.baseY")
     await press("Enter")
     await pg.evaluate("term.scrollLines(-120)")
     await asyncio.sleep(0.2)
@@ -265,10 +292,15 @@ async def exercise(pg):
     )
     assert await pg.evaluate(first) == before and before.startswith("log-"), before
     await pg.click("#historyBottom")
-    await until(pg, "term.buffer.active.viewportY===5000")
+    await until(pg, "term.buffer.active.viewportY===term.buffer.active.baseY")
     print("Wheel, search, jump to bottom and scroll position under output OK")
-    await press("Enter")
+    await press("Control+Shift+f")
+    await expect(query).to_be_focused()
+    # The running program can switch screens while the search bar has focus.
+    await pg.evaluate(r'term.input("\r")')
     await until(pg, "term.buffer.active.type==='alternate'")
+    await expect(query).to_be_hidden()
+    await expect(pg.locator(".terminalInput")).to_be_focused()
     for style in ["split", "color"]:
         await pg.evaluate("""()=>{
           window.samples=[];
@@ -300,23 +332,26 @@ async def exercise(pg):
             flush=True,
         )
         assert frames and blanks < 5, times
-    if await pg.evaluate("term.element.closest('article').dataset.renderer==='dom'"):
-        await until(pg, "document.querySelectorAll('.xterm-rows canvas').length>=19")
-        assert await pg.evaluate("""()=>{
-          const canvas=document.querySelector('.xterm-rows canvas');
-          const data=canvas.getContext('2d').getImageData(0,0,1,2).data;
-          const screen=term.element.querySelector('.xterm-screen');
-          return data[0]===159 && data[2]===180 && data[3]===255 && data[7]===0 &&
-            Math.abs(canvas.clientWidth - 76*screen.clientWidth/term.cols)<2 &&
-            Math.abs(canvas.getBoundingClientRect().top-screen.getBoundingClientRect().top-screen.clientHeight/term.rows)<2 &&
-            Math.abs(canvas.clientHeight - screen.clientHeight/term.rows)<2;
-        }""")
+    # The final synchronized frame contains 76 × 20 upper half-blocks.
+    # Check device pixels at opposite corners and below the first block.
+    pixels = await pg.evaluate("""() => {
+      const canvas = term.grid.querySelector("canvas");
+      const ctx = canvas.getContext("2d");
+      const sample = (col, row) => Array.from(ctx.getImageData(
+        Math.floor(col * canvas.width / term.cols),
+        Math.floor(row * canvas.height / term.rows), 1, 1
+      ).data);
+      return [sample(0.5, 1.25), sample(75.5, 20.25), sample(0.5, 1.75), sample(80.5, 1.75)];
+    }""")
+    assert pixels[:2] == [[159, 0, 180, 255], [234, 190, 180, 255]], pixels
+    assert pixels[2] == pixels[3] != pixels[0], pixels
+
+    # libghostty exposes only the active buffer. Check primary history on return.
     await pg.reload()
     await expect(pg.locator("#access")).to_have_text("Enable input")
     await expect(part(pg, "draftOpen")).to_be_hidden()
     await expect(part(pg, "draftMobile")).to_be_hidden()
     assert await pg.evaluate("""term.buffer.active.type==='alternate' &&
-        term.buffer.normal.baseY===5000 &&
         term.buffer.active.getLine(0).translateToString(true).startsWith('END-color')""")
     await pg.click("#access")
     await expect(pg.locator("#access")).to_have_text("Disable input")
@@ -324,7 +359,7 @@ async def exercise(pg):
     await until(pg, "term.buffer.active.type==='normal'")
     await until(
         pg,
-        "term.buffer.normal.baseY===5000 && term.buffer.normal.getLine(0).translateToString(true).startsWith('log-')",
+        "term.buffer.normal.baseY>4500 && term.buffer.normal.getLine(0).translateToString(true).startsWith('log-')",
     )
     print("Reload inside alternate screen and return to primary history OK")
 
@@ -337,7 +372,7 @@ async def exercise(pg):
                 pg,
                 """() => {
               const image=document.querySelector('.terminalImages img');
-              const screen=document.querySelector('.xterm-screen').getBoundingClientRect();
+              const screen=term.grid.getBoundingClientRect();
               return image && Math.abs((image.getBoundingClientRect().top-screen.top)*term.rows/screen.height-5)<0.1;
             }""",
             )
@@ -379,8 +414,9 @@ async def mobile(pg):
     await until(
         pg,
         """()=>{
-        const y=term.getSelectionPosition().start.y-term.buffer.active.viewportY;
-        return y>=0 && y<term.rows;
+        const b = term.buffer.active;
+        return Array.from({length: term.rows}, (_, i) =>
+          b.getLine(b.viewportY + i)?.translateToString(true)).includes("log-02500");
     }""",
     )
     await pg.locator(".terminalFind button").last.click()
@@ -399,6 +435,16 @@ async def mobile(pg):
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     await until(pg, "term.buffer.active.viewportY<term.buffer.active.baseY-3")
     assert await pg.evaluate("term.options.disableStdin")
+    await expect(pg.locator(".terminalInput")).not_to_be_focused()
+    for kind in ["touchStart", "touchEnd"]:
+        await cdp.send(
+            "Input.dispatchTouchEvent",
+            {
+                "type": kind,
+                "touchPoints": [{"x": 120, "y": 230}] if kind == "touchStart" else [],
+            },
+        )
+    await expect(pg.locator(".terminalInput")).not_to_be_focused()
     await pg.reload()
     await until(pg, "prefs.scrollback===10000")
     print("History preference, read-only mobile search and touch scroll OK")

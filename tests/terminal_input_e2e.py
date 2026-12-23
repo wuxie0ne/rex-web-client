@@ -2,20 +2,39 @@
 
 import asyncio
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright
 
+from server import assets
 from tests.ui import browser_env
 
 
 async def run():
-    async with async_playwright() as p:
+    app = web.Application()
+
+    async def index(request):
+        return web.Response(
+            content_type="text/html",
+            text="""
+            <script src="/engines.js"></script>
+            <script src="/terminal.js"></script><body></body>""",
+        )
+
+    app.router.add_get("/", index)
+    app.router.add_get("/{name}", assets)
+    async with TestServer(app) as server, async_playwright() as p:
         browser = await p.chromium.launch(env=browser_env())
         page = await browser.new_page()
-        await page.add_script_tag(path="node_modules/@xterm/xterm/lib/xterm.js")
-        await page.add_script_tag(path="static/terminal.js")
-        await page.evaluate("""() => {
-          window.term = new Terminal();
-          term.open(document.body);
+        await page.goto(str(server.make_url("/")))
+        await page.evaluate("""async () => {
+          const module = await WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
+          const {Ghostty} = await import("/ghostty-web.js");
+          const vt = new Ghostty(new WebAssembly.Instance(module)).createTerminal(80,24);
+          const snapshot = vt.snapshot();
+          vt.free();
+          window.term = await mountTerminal('ghostty', document.body, {snapshot}, () => true);
+          if (term.engine !== "ghostty") throw Error("Unexpected engine fallback");
           term.focus();
           window.keys = [];
           window.epoch = 0;
@@ -50,7 +69,7 @@ async def run():
             )
 
         async def check(*expected):
-            # Let xterm's deferred compositionend handler finish.
+            # Wait for the composition duplicate check to expire.
             await page.evaluate("new Promise(resolve => setTimeout(resolve, 10))")
             actual = await page.evaluate("keys.splice(0)")
             assert actual == list(expected), (actual, expected)
@@ -131,9 +150,9 @@ async def run():
         # A second insert in the same task can describe the same DOM change.
         await page.evaluate("""() => {
           const a = term.textarea;
-          a.dispatchEvent(new CompositionEvent("compositionstart"));
+          a.dispatchEvent(new CompositionEvent("compositionstart", {bubbles:true}));
           a.value += "你好";
-          a.dispatchEvent(new CompositionEvent("compositionend", {data:"你好"}));
+          a.dispatchEvent(new CompositionEvent("compositionend", {data:"你好",bubbles:true}));
           a.dispatchEvent(new InputEvent("input", {
             inputType:"insertText", data:"你好", bubbles:true, composed:true
           }));

@@ -1,11 +1,11 @@
-// Wrapped-line-aware xterm path link provider. Normal clicks stay reserved
+// Wrapped-line-aware terminal path link provider. Normal clicks stay reserved
 // for terminal apps and selection; Ctrl/Cmd + click opens the file in the
 // right-side context inspector.
 window.bindTerminalLinks = (term, getTarget, getScreen) => {
-  if (!term?.registerLinkProvider) return;
+  if (!term?.registerPathProvider) return;
   const pathRe =
     /(?:^|[\s"'`(\[{])((?:\/|\.\.?\/|[\p{L}\p{N}._-]+\/)[\p{L}\p{M}\p{N}._/@+-]+\.[\p{L}\p{N}]+(?::\d+(?::\d+)?)?)/gu;
-  term.registerLinkProvider({
+  term.registerPathProvider({
     provideLinks(y, callback) {
       const buffer = term.buffer.active;
       let startRow = y - 1;
@@ -21,7 +21,7 @@ window.bindTerminalLinks = (term, getTarget, getScreen) => {
         rows.push({ row: r, start: full.length, len: seg.length });
         full += seg;
       }
-      // Link offsets are UTF-16 units, xterm ranges are inclusive cell
+      // Link offsets are UTF-16 units, path ranges are inclusive cell
       // coordinates. A wide glyph can occupy two cells and combined text
       // can share one. Only walk the cells for actual link boundaries.
       const toPoint = (offset, last = false) => {

@@ -57,7 +57,7 @@ def decode(image, cols, rows):
                 return n >> 32
 
 
-async def measure(pg, label, rounds, screen=".xterm-screen"):
+async def measure(pg, label, rounds, screen=".terminalGrid"):
     await pg.bring_to_front()
     await pg.evaluate("term.focus()")
     rect = await pg.locator(screen).bounding_box()

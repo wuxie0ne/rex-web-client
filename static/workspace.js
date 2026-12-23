@@ -96,6 +96,7 @@ let active,
 const defaults = {
   placement: "left",
   density: "normal",
+  engine: "ghostty",
   renderer: "auto",
   cursorMotion: "smooth",
   latencyMode: "show",
@@ -218,10 +219,12 @@ function applyPrefs() {
     if (typeof prefs[k] === "boolean") $("#" + k).checked = prefs[k];
     else $("#" + k).value = prefs[k];
   }
+  for (const id of ["renderer", "cursorMotion", "leading"])
+    $("#" + id).closest("label").hidden = prefs.engine !== "xterm";
   Object.assign($("#sample").style, {
     fontFamily: terminalFontFamily(true),
     fontSize: opt.fontSize + "px",
-    lineHeight: opt.lineHeight,
+    lineHeight: prefs.engine === "ghostty" ? "normal" : opt.lineHeight,
   });
   for (const p of panels) p.style();
   window.renderWorkspaces?.();
@@ -267,7 +270,7 @@ function canAutoFocusTerminal() {
     !small.matches &&
     page === "panes" &&
     !document.activeElement?.closest(
-      "#terminalTabs, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true], textarea:not(.xterm-helper-textarea)",
+      "#terminalTabs, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true]:not(.terminalSurface), textarea:not(.terminalInput)",
     )
   );
 }
@@ -749,7 +752,7 @@ const contextActions = (() => {
       if (
         e.shiftKey ||
         e.pointerType === "touch" ||
-        e.target.closest("input,select,textarea:not(.xterm-helper-textarea)")
+        e.target.closest("input,select,textarea:not(.terminalInput)")
       )
         return;
       const owner = e.composedPath().find((el) => sources.has(el));
@@ -786,7 +789,9 @@ const contextActions = (() => {
       }
       if (danger) btn.className = "danger";
       icon(btn, glyph);
-      btn.onclick = () => {
+      btn.onclick = (event) => {
+        // An outside click would clear the selection just made by Select All.
+        event.stopPropagation();
         dismiss(true);
         if (owner.isConnected && owner.getClientRects().length) run();
       };

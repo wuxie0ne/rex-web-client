@@ -13,7 +13,7 @@ async def links(pg, base):
     folder = base / "src"
     folder.mkdir()
     (folder / "示例.py").write_text("one\ntwo\nthree\n")
-    screen = pg.locator("article.focused .xterm-screen")
+    screen = pg.locator("article.focused .terminalGrid")
     await until(pg, "()=>term.cols>80 && workInfo(current)?.cwd.startsWith('~/')")
     cols, rows = await pg.evaluate("[term.cols,term.rows]")
     prefix = "报告 " + "x" * (cols - 14) + " "

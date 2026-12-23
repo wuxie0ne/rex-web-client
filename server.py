@@ -901,22 +901,27 @@ async def assets(request):
         "style.css",
         "decode.js",
         "images.js",
+        "engines.js",
+        "xterm-engine.js",
+        "ghostty-engine.js",
+        "ghostty-web.js",
+        "ghostty-web.LICENSE",
         "ghostty.wasm",
+        "ghostty.LICENSE",
         "symbols.woff2",
         "nerd.woff2",
         "nerd.LICENSE",
     ):
         return web.FileResponse(Path("static") / name)
-    if name == "addon-webgl.js":
+    if name in (
+        "xterm.mjs",
+        "addon-webgl.mjs",
+        "addon-search.mjs",
+        "addon-fit.mjs",
+    ):
         return web.FileResponse(
-            Path("node_modules/@xterm/addon-webgl/lib/addon-webgl.js")
+            Path("node_modules/@xterm") / Path(name).stem / "lib" / name
         )
-    if name == "addon-search.js":
-        return web.FileResponse(
-            Path("node_modules/@xterm/addon-search/lib/addon-search.js")
-        )
-    if name == "addon-fit.js":
-        return web.FileResponse(Path("node_modules/@xterm/addon-fit/lib/addon-fit.js"))
     if name in ("mono.woff2", "bold.woff2", "font-license.txt"):
         root = Path("node_modules/@fontsource/jetbrains-mono")
         weight = "400" if name == "mono.woff2" else "700"
@@ -925,12 +930,8 @@ async def assets(request):
             if name.endswith(".txt")
             else root / "files" / f"jetbrains-mono-latin-{weight}-normal.woff2"
         )
-    if name in ("xterm.js", "xterm.css"):
-        return web.FileResponse(
-            Path("node_modules/@xterm/xterm")
-            / ("lib" if name.endswith(".js") else "css")
-            / name
-        )
+    if name == "xterm.css":
+        return web.FileResponse(Path("node_modules/@xterm/xterm/css/xterm.css"))
     raise web.HTTPNotFound()
 
 

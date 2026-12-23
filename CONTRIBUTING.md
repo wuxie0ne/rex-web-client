@@ -12,6 +12,8 @@ Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. R
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
 | `files.py`, `file_worker.py`, `native_files.py`, `attachments.py` | Local file worker, native Rex transfers and screenshots |
 | `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
+| `static/engines.js`, `ghostty-engine.js`, `images.js` | Per-pane terminal lifecycle, Ghostty adapter and Kitty images |
+| `scripts/vendor_ghostty.py` | Rebuild the [pinned browser module and WASM](docs/architecture.md#sources-and-dependencies) |
 | `git_review.py`, `static/changes.js` | Local Git status, task comparisons, per-terminal review comments and file checkpoints |
 | `tasks.py`, `shared_state.py`, `static/task-store.js` | Task records, isolated launches and shared document notifications |
 | `task_checks.py`, `static/task-checks.js` | Explicit commands, retained Rex blocks and multi-host verification |
@@ -33,6 +35,7 @@ Run `git diff --check` and choose the [local checks](docs/testing.md#local-check
 
 - For Python, run Ruff on the touched files and select a test module or method, for example `mise run test tests.test_sessions`.
 - For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Rebuild with `mise run build` when the editor source or its dependencies change.
+- For a terminal change, start with `mise run check ghostty`. Add `input`, `clipboard` or `tui` for input handling and `display`, `image`, `links` or `rendering` for output.
 - For broad integration or release checks, `mise run check-local` already includes the build, Ruff, all unit tests and the local browser and protocol suites.
 
 Write documentation in English. Keep English and Simplified Chinese UI strings in sync. Check the affected desktop and phone interactions. For changes to terminal input or reconnection, cover input ownership, read-only recovery and isolation between sessions. Send input only to disposable test sessions and clean them up afterwards.

@@ -1,6 +1,6 @@
 // Ghostty's wasm32 C ABI. Use an isolated instance per snapshot so all
 // decoder allocations (including failed restores) are reclaimed together.
-function restore(module, snapshot, onTitle) {
+export function restore(module, snapshot, onTitle) {
   const g = new WebAssembly.Instance(module).exports;
   const alloc = g.ghostty_wasm_alloc;
   const ptr = alloc(4);

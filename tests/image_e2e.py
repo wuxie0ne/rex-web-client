@@ -40,7 +40,7 @@ async def verify(pg, selector):
     target = pg.locator(".terminalImages " + selector)
     await target.wait_for()
     box = await target.bounding_box()
-    screen = await pg.locator(".xterm-screen").bounding_box()
+    screen = await pg.locator(".terminalGrid").bounding_box()
     cols, rows = await pg.evaluate("[term.cols,term.rows]")
     assert abs((box["y"] - screen["y"]) * rows / screen["height"] - 3) < 0.1
     assert abs((box["x"] - screen["x"]) * cols / screen["width"] - 2) < 0.1

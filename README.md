@@ -19,7 +19,7 @@ The **Agentic Development Environment** preview on `feature/ade` adds [tasks and
 - **[Check progress and reply on a phone](docs/guide.md#check-progress-and-reply-on-a-phone)**. See which tasks need attention, open one terminal at a time and tap **Write a message** to reply.
 - **Reconnect read-only** with a resumed output stream or a new snapshot. Rex Web never replays keystrokes. Recovery after a server restart depends on Rex.
 - **Compose in a native text box**, add local files or remote paths and review the draft before sending. Browse, preview, upload, download and create folders through Rex HTTPS. Edit files on the local host. See [clipboard controls](docs/guide.md#keyboard-mouse-and-clipboard) for shells, full-screen programs and phones.
-- **Inspect a terminal** to see listening ports, manage its size across devices, copy output or export history.
+- **Inspect a terminal** to see listening ports, manage its size across devices, copy output or export history. ADE uses Ghostty by default. See [terminal preferences](docs/guide.md#preferences) for fonts and engine selection.
 
 ## Quick start
 

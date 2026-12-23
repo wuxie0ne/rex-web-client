@@ -184,26 +184,22 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
+**Ghostty** is the default terminal engine. Open **… → Terminal details** to check which engine a pane uses. To change it, go to **Settings → Preferences → Terminal engine**. The choice applies to new connections. To switch an open pane, choose **… → Reconnect**, review the restored screen and select **Enable input** when ready. The program keeps running on the host.
 
-Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
+Ghostty draws on Canvas and sizes rows from the font. The temporary xterm.js fallback has separate renderer, line height and cursor motion controls. If Ghostty fails during initialization, Rex Web reports a fallback when available.
+
+In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
 
 The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures the round trip from browser through Rex Web to the Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling.
 
-Cursor motion defaults to smooth. Choose a spring effect or turn motion off. Animation follows positions received from the host, including some inverse-cell cursors in Pi. Input and IME composition proceed independently. Read-only panes, scrollback and reduced-motion settings use the native cursor.
-
 ### Scrollback and full-screen apps
 
-Use **Settings → Preferences → Scrollback lines** to keep 5,000 (default), 10,000 or 50,000 lines per pane in the browser. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
+Use **Settings → Preferences → Scrollback lines** to request 5,000 (default), 10,000 or 50,000 lines per pane in the browser. The exact number retained by Ghostty depends on how lines fit into memory pages. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
 
 - **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
 - **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Rex Web pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
 - **Find text** in the active buffer with Ctrl+Shift+F (Command+Shift+F on macOS), the search icon or the pane menu. Press Enter or Shift+Enter to move between matches and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
-- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Rex Web also restores the underlying shell history if the snapshot contains it and it fits the decoder limits. For an inline Codex session, start `codex --no-alt-screen`.
-
-### Animated terminal output
-
-Start with **Renderer → Auto**. In a pane where repeated WebGL draws of dense true-color block rows are slow, Auto switches to the DOM renderer for the rest of the connection. This keeps the PTY running. A manual renderer selection takes precedence. Try **DOM** if a particular driver struggles with animated text. This affects drawing, not network bandwidth or the application's frame rate.
+- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Rex Web also restores the underlying shell history when available in the snapshot. For an inline Codex session, start `codex --no-alt-screen`.
 
 ### Overview and sizing
 
@@ -231,11 +227,11 @@ When the current program has a recovery record, **Resume available** indicates w
 
 ## Keyboard, mouse and clipboard
 
-For a reliable copy, drag to select and check that **Copy** is enabled in the pane’s **…** menu. Use it or press Ctrl+Insert. In a mouse-driven app, hold Shift while dragging (Option on macOS). The pane’s **Terminal details → How to copy and paste** provides a quick reminder.
+For a reliable copy, drag to select and check that **Copy** is enabled in the pane’s **…** menu. Use it or press Ctrl+Insert. In a mouse-driven app, hold Shift while dragging in Ghostty, including on macOS. The pane’s **Terminal details → How to copy and paste** provides a quick reminder.
 
 | Task | What to do |
 | --- | --- |
-| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag, or Option + drag on macOS. A highlight inside Vim, tmux or another TUI belongs to that app. |
+| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag. The temporary xterm.js fallback on macOS uses Option + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
 | Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
 | Use Ctrl+V | In the terminal, Ctrl+V goes to the foreground program. In Vim normal mode it starts Visual Block selection. |
 | Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |

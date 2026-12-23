@@ -1,17 +1,13 @@
 """Stress the actual C PTY, then verify key latency from remote-generated pixels."""
 
 import asyncio
-import base64
-import os
 import secrets
 import time
-from pathlib import Path
 
-import server
 from probe import cli
 from tests.isolated import display_workspace
 from tests.latency import CHILD, measure
-from tests.ui import until
+from tests.ui import sign_in, until
 
 LOAD = r"""
         if key==b'l':
@@ -49,59 +45,16 @@ START = """()=>{
 END = """()=>{window.recording=false;return timings.slice(1).sort((a,b)=>a-b)}"""
 
 
-async def ghostty_probe(pg, path):
-    # Playwright-only substitution. Keep the production CSP and serve the
-    # identical embedded WASM bytes on the isolated test origin.
-    dist = Path(path) / "dist"
-    wasm = (dist / "ghostty-vt.wasm").read_bytes()
-    script = (dist / "ghostty-web.umd.cjs").read_bytes()
-    embedded = b"data:application/wasm;base64," + base64.b64encode(wasm)
-    assert embedded in script
-    await pg.route(
-        "**/addon-fit.js",
-        lambda route: route.fulfill(
-            body=script.replace(embedded, b"/ghostty-vt.wasm"),
-            content_type="text/javascript",
-        ),
-    )
-    await pg.route(
-        "**/ghostty-vt.wasm",
-        lambda route: route.fulfill(body=wasm, content_type="application/wasm"),
-    )
-
-
-async def exercise(browser, url, sid, mode):
+async def exercise(browser, sid):
     pg = await browser.new_page(viewport={"width": 1440, "height": 900})
     pg.set_default_timeout(12000)
-    alternative = mode == "ghostty"
-    screen = "#screen canvas" if alternative else ".xterm-screen"
-    if alternative:
-        await ghostty_probe(pg, os.environ["GHOSTTY_WEB"])
-    await pg.goto(url)
-    await pg.evaluate(
-        "mode=>localStorage.rexAppearance=JSON.stringify({renderer:mode})",
-        "dom" if alternative else mode,
-    )
-    await pg.fill("#login input", next(iter(server.codes)))
-    await pg.click("#login button")
-    if alternative:
-        await pg.wait_for_selector("#C button[data-session]")
-        await pg.evaluate("""async()=>{
-          await GhosttyWeb.init();
-          window.FitAddon=GhosttyWeb;
-          window.Terminal=class extends GhosttyWeb.Terminal {
-            attachCustomKeyEventHandler(fn){super.attachCustomKeyEventHandler(e=>!fn(e))}
-          }
-        }""")
+    screen = ".terminalGrid"
+    await sign_in(pg, "en")
     await pg.click(f'#C button[data-session="{sid}"]')
     await until(pg, "term && !term.options.disableStdin && term.cols>90")
-    renderer = (
-        "ghostty" if alternative else await pg.evaluate("active.root.dataset.renderer")
-    )
+    assert await pg.evaluate("term.engine") == "ghostty"
+    renderer = await pg.evaluate("active.root.dataset.renderer")
     sizes = [(1080, 780), (1440, 900)]
-    if alternative and os.getenv("MATCH_GRID"):
-        # B's Chromium at DPR 1 uses 9 x 16 CSS pixels per Ghostty cell.
-        sizes.append((1449, 612))
     for w, h in sizes:
         await pg.set_viewport_size({"width": w, "height": h})
         await until(
@@ -114,11 +67,19 @@ async def exercise(browser, url, sid, mode):
             pg,
             "term.buffer.active.getLine(0).translateToString(true)===term.cols+'x'+term.rows",
         )
-    if os.getenv("MATCH_GRID"):
-        assert await pg.evaluate("[term.cols,term.rows]") == [123, 34]
+    # Compare identical PTY grids despite the different cell metrics.
+    await pg.evaluate("""() => {
+        const box = document.querySelector("#screen");
+        const {cols, rows} = term.proposeDimensions();
+        box.style.width = (box.clientWidth + (123 - cols) * term.grid.clientWidth / term.cols) + 'px';
+        box.style.height = (box.clientHeight + (32 - rows) * term.grid.clientHeight / term.rows) + 'px';
+        active.setSizeControl("fit");
+    }""")
+    await until(pg, "term.cols===123 && term.rows===32")
+    cdp = await pg.context.new_cdp_session(pg)
+    await cdp.send("Performance.enable")
     print(
         "PTY matches window after resize",
-        mode,
         renderer,
         await pg.evaluate("[term.cols,term.rows]"),
         flush=True,
@@ -175,28 +136,38 @@ async def exercise(browser, url, sid, mode):
     await until(
         pg, "term.buffer.active.getLine(22).translateToString(true).includes('TUI_END')"
     )
+    metrics = await cdp.send("Performance.getMetrics")
+    task = next(m["value"] for m in metrics["metrics"] if m["name"] == "TaskDuration")
+    await cdp.send("HeapProfiler.collectGarbage")
+    heap = await cdp.send("Runtime.getHeapUsage")
+    print(
+        renderer,
+        "main thread seconds",
+        round(task, 2),
+        "JS heap MiB",
+        round(heap["usedSize"] / 2**20, 2),
+        "backing storage MiB",
+        round(heap["backingStorageSize"] / 2**20, 2),
+    )
     await pg.close()
 
 
 async def main():
-    async with display_workspace() as (browser, url, socket):
-        for mode in (
-            ("ghostty",) if os.getenv("GHOSTTY_WEB") else ("auto", "webgl", "dom")
-        ):
-            sid = cli(
-                socket,
-                "new",
-                "rw-render-" + secrets.token_hex(4),
-                "--shell=none",
-                "--",
-                "/usr/bin/python3",
-                "-c",
-                PROGRAM,
-            )
-            try:
-                await exercise(browser, url, sid, mode)
-            finally:
-                cli(socket, "kill", sid)
+    async with display_workspace() as (browser, _, socket):
+        sid = cli(
+            socket,
+            "new",
+            "rw-render-" + secrets.token_hex(4),
+            "--shell=none",
+            "--",
+            "/usr/bin/python3",
+            "-c",
+            PROGRAM,
+        )
+        try:
+            await exercise(browser, sid)
+        finally:
+            cli(socket, "kill", sid)
 
 
 if __name__ == "__main__":

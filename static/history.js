@@ -10,12 +10,12 @@ function terminalHistory(term, root) {
   const [prev, next, exit] = bar.querySelectorAll("button");
   let addon, timer, frame;
   // A phone can show only part of the grid owned by a desktop. Keep the
-  // live line visible until the user pans up or enters xterm scrollback.
+  // live line visible until the user pans up or enters scrollback.
   let panned = false,
     lastTop = 0,
     panBase = 0;
   function belowViewport() {
-    const grid = term.element.querySelector(".xterm-screen");
+    const grid = term.grid;
     return (
       grid.getBoundingClientRect().top +
       (grid.clientHeight * (term.buffer.active.cursorY + 1)) / term.rows -
@@ -59,6 +59,7 @@ function terminalHistory(term, root) {
     clearTimeout(timer);
     status.value = "";
     if (!input.value) {
+      addon.clear();
       term.clearSelection();
       return;
     }
@@ -68,12 +69,9 @@ function terminalHistory(term, root) {
     if (!found) status.value = tr("没有匹配文件");
   }
   function open() {
-    if (!addon) {
-      addon = new SearchAddon.SearchAddon();
-      term.loadAddon(addon);
-    }
+    addon ??= term.createSearch();
     // Realign the pixel viewport after a font or device-size change.
-    term._core?._viewport?.scrollToLine?.(term.buffer.active.viewportY, true);
+    term.alignViewport?.();
     bar.hidden = false;
     input.focus();
     input.select();
@@ -84,7 +82,7 @@ function terminalHistory(term, root) {
     bar.hidden = true;
     input.value = status.value = "";
     term.clearSelection();
-    addon?.clearDecorations();
+    addon?.clear();
   }
   function dismiss() {
     close();
@@ -124,6 +122,8 @@ function terminalHistory(term, root) {
       else find(e.shiftKey);
     }
   };
+  // Keep a click on search controls from clearing the new selection.
+  bar.onclick = (event) => event.stopPropagation();
   prev.onclick = () => find(true);
   next.onclick = () => find();
   exit.onclick = dismiss;
@@ -156,15 +156,23 @@ function terminalHistory(term, root) {
     sync();
   }
   small.addEventListener("change", clearPan);
-  const change = term.buffer.onBufferChange(() => {
-    close();
+  // Some engines expose only the active screen. Observe the screen actually
+  // presented before clearing a search or stopping a scroll gesture.
+  const touch = touchHistory(term, root);
+  let screen = term.buffer.active.type;
+  const change = term.onRender(() => {
+    const next = term.buffer.active.type;
+    if (screen === next) return;
+    screen = next;
+    touch.stop();
+    if (bar.contains(document.activeElement)) dismiss();
+    else close();
     clearPan();
   });
   const resize = term.onResize(() => {
     sync();
     if (small.matches) revealCursor();
   });
-  const disposeTouch = touchHistory(term, root);
   return {
     open,
     revealCursor,
@@ -177,10 +185,11 @@ function terminalHistory(term, root) {
       scroll.dispose();
       change.dispose();
       resize.dispose();
-      disposeTouch();
+      touch.dispose();
       document.removeEventListener("keydown", key, true);
       bottom.hidden = openButton.hidden = true;
       locked.onclick =
+        bar.onclick =
         prev.onclick =
         next.onclick =
         exit.onclick =
@@ -198,7 +207,7 @@ function touchHistory(term, root) {
   const viewport = root.querySelector('[data-part="viewport"]');
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const controller = new AbortController();
-  let touch, frame;
+  let touch, frame, panning;
   function stop() {
     cancelAnimationFrame(frame);
     touch = null;
@@ -212,7 +221,7 @@ function touchHistory(term, root) {
     );
   }
   function move(delta) {
-    // Scroll back inside xterm first so new lines keep the text under
+    // Scroll back inside the terminal first so new lines keep the text under
     // the finger still. Pan the taller grid once we reach the first line.
     const earlier = term.buffer.active.viewportY * touch.cell;
     const pan =
@@ -240,8 +249,9 @@ function touchHistory(term, root) {
     "touchstart",
     (e) => {
       stop();
+      panning = e.touches.length !== 1;
       if (e.touches.length !== 1 || !available()) return;
-      const cell = el.querySelector(".xterm-screen").clientHeight / term.rows;
+      const cell = term.grid.clientHeight / term.rows;
       if (!cell) return;
       const t = e.touches[0];
       touch = {
@@ -258,6 +268,7 @@ function touchHistory(term, root) {
   el.addEventListener(
     "touchmove",
     (e) => {
+      panning = true;
       if (!touch || e.touches.length !== 1 || !e.cancelable || !available())
         return stop();
       const t = e.touches[0],
@@ -281,7 +292,13 @@ function touchHistory(term, root) {
   );
   el.addEventListener(
     "touchend",
-    () => {
+    (e) => {
+      // Ghostty focuses its hidden textarea on every canvas touchend.
+      // Only a tap on a writable pane should open the software keyboard.
+      if (panning || term.options.disableStdin) {
+        e.stopPropagation();
+        if (e.cancelable) e.preventDefault();
+      }
       if (
         !touch?.moving ||
         reduced.matches ||
@@ -290,15 +307,16 @@ function touchHistory(term, root) {
         return stop();
       frame = requestAnimationFrame(coast);
     },
-    options,
+    { ...options, capture: true, passive: false },
   );
   el.addEventListener("touchcancel", stop, options);
   root.addEventListener("pointerdown", stop, options);
   root.addEventListener("keydown", stop, options);
-  const change = term.buffer.onBufferChange(stop);
-  return () => {
-    stop();
-    controller.abort();
-    change.dispose();
+  return {
+    stop,
+    dispose() {
+      stop();
+      controller.abort();
+    },
   };
 }

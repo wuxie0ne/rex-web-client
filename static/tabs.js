@@ -329,7 +329,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     return p.root;
   }
   container.append(load(tab.layout));
-  for (const p of panels) if (p.term) p.term.refresh(0, p.term.rows - 1);
+  for (const p of panels) if (p.term) p.term.refresh?.(0, p.term.rows - 1);
   focusPane(next);
   trimParked();
 }

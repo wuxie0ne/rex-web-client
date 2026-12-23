@@ -41,7 +41,7 @@ async def keys(pg):
     cdp = await pg.context.new_cdp_session(pg)
     await expect(pg.locator("#tabBar")).to_be_hidden()
     await expect(pg.locator("#keybar")).to_be_hidden()
-    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await expect(pg.locator(".terminalInput")).not_to_be_focused()
     await expect(part(pg, "draftMobile")).to_have_text("写消息")
     await pg.tap("#toggleKeys")
     await expect(pg.locator("#toggleKeys")).to_have_attribute("aria-expanded", "true")
@@ -106,6 +106,7 @@ async def tall_grid(browser, desktop, sid, errors):
         )
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     await until(phone, "term.buffer.active.viewportY<term.buffer.active.baseY")
+    await expect(phone.locator(".terminalInput")).not_to_be_focused()
     position = """[term.buffer.active.viewportY,document.querySelector('#viewport').scrollTop]"""
     before = await phone.evaluate(position)
     base = await phone.evaluate("term.buffer.active.baseY")
@@ -116,6 +117,8 @@ async def tall_grid(browser, desktop, sid, errors):
     await until(phone, latest)
     assert await phone.evaluate("[term.cols,term.rows]") == grid
     assert await desktop.evaluate("active.owner==='self'")
+    await phone.touchscreen.tap(132, 230)
+    await expect(phone.locator(".terminalInput")).to_be_focused()
     await phone.close()
     print(
         "Phone follows live desktop output, holds scrollback and returns to latest OK"
@@ -177,7 +180,7 @@ async def reply(pg, sid, reported):
     await editor.fill("收到")
     await draft(pg).locator("header button").tap()
     await expect(part(pg, "draftMobile")).to_have_text("继续编辑草稿")
-    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await expect(pg.locator(".terminalInput")).not_to_be_focused()
     await pg.tap(".phoneOverview")
     await pg.locator(f'#overviewB button[data-session="{reported}"]').tap()
     await ready(pg, reported, True)
@@ -201,7 +204,7 @@ async def reply(pg, sid, reported):
     # This cat has PTY echo disabled. Only a submitted line can come back.
     await until(pg, "term.buffer.active.getLine(0).translateToString(true)==='收到'")
     await expect(part(pg, "draftMobile")).to_have_text("写消息")
-    await expect(pg.locator(".xterm-helper-textarea")).not_to_be_focused()
+    await expect(pg.locator(".terminalInput")).not_to_be_focused()
     print(
         "Draft, cross-host switch and explicit submission to the original terminal OK"
     )

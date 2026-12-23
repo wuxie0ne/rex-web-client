@@ -12,10 +12,7 @@
     type="font/woff2"
     crossorigin
   />
-  <link rel="stylesheet" href="/xterm.css" /><link
-    rel="stylesheet"
-    href="/style.css"
-  />
+  <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/tools.css" />
   <link rel="stylesheet" href="/tasks.css" />
   <body>
@@ -712,6 +709,13 @@
                 </select></label
               >
               <label
+                >终端引擎<select id="engine" aria-describedby="engineHint">
+                  <option value="ghostty">Ghostty</option>
+                  <option value="xterm">xterm.js</option>
+                </select></label
+              >
+              <div id="engineHint">新连接生效。已打开的终端可在窗格菜单中选择“重新连接”切换。</div>
+              <label
                 >光标动效<select id="cursorMotion">
                   <option value="smooth">平滑</option>
                   <option value="spring">弹性</option>
@@ -913,8 +917,7 @@
           <details id="clipboardHelp">
             <summary>如何复制和粘贴</summary>
             <p>
-              直接拖选文字。程序接管鼠标时，按住 Shift 拖选，Mac 用
-              Option。程序自己的高亮不算网页选区。
+              直接拖选文字。程序接管鼠标时，按住 Shift 拖选。程序自己的高亮不算网页选区。
             </p>
             <p>
               有网页选区时 Ctrl+C 复制，没选中时会把中断键发给程序。只想复制请用
@@ -1043,15 +1046,10 @@
       </dialog>
     </main>
     <script src="/i18n.js"></script>
-    <script src="/xterm.js"></script>
-    <script src="/addon-webgl.js"></script>
-    <script src="/addon-fit.js"></script>
-    <script src="/decode.js"></script>
+    <script src="/engines.js"></script>
     <script src="/images.js"></script>
     <script src="/workspace.js"></script>
-    <script src="/addon-search.js"></script>
     <script src="/history.js"></script>
-    <script src="/paint.js"></script>
     <script src="/feedback.js"></script>
     <script src="/transfers.js"></script>
     <script src="/draft-suggestions.js"></script>

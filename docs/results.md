@@ -4,6 +4,43 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
+## Ghostty default · 2026-12-23
+
+The [Ghostty adapter](architecture.md#control-and-rendering) restored a live Rex snapshot with the title, application cursor keys and bracketed paste intact. Writing `✅C` and overwriting column three produced `✅X` after reconnect. Chromium, WebKit and Firefox on Linux passed the same checks for a delayed engine import, isolated PTY input, read-only recovery, split panes and wrapped file links. The default connection fetched no legacy engine assets.
+
+Vim saved the expected block edit after Ctrl+V and a Chinese paste. tmux accepted window, split, copy mode and detach commands. A separate offline Pi session retained an unsent draft containing Latin text, Chinese and `✅C` across reload and allowed editing after enabling input again. An unauthenticated Codex session restored its alternate-screen startup view. The checks used disposable homes without sending model requests. Mobile touch, IME and clipboard event simulations still need confirmation on physical devices, including macOS.
+
+### Typing and redraws
+
+[The rendering check](testing.md#comparing-terminal-engines) used a disposable Rex terminal in headless Chromium, a 1440 × 900 viewport and the same 123 × 32 PTY grid. It printed 10,000 mixed-language lines, redrew 20 rows 180 times at a target of 60 Hz and timed 16 keys at idle and 12 during a second continuous redraw. Timings include capture of the PTY-generated pixel pattern. Each cell in the last two columns gives p50 / p95 in milliseconds.
+
+| Build | Log (s) | 180 redraws (s) | Idle key (ms) | Loaded key (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-migration default, automatic DOM | 0.450 | 3.048 | 33.2 / 44.9 | 49.0 / 108.4 |
+| Ghostty, before skipping space glyphs | 0.415 | 3.124 | 34.1 / 64.9 | 119.1 / 202.5 |
+| Ghostty, full suite | 0.364 | 3.098 | 32.9 / 36.1 | 75.4 / 121.3 |
+| Ghostty, standalone repeat | 0.331 | 3.084 | 32.9 / 47.2 | 67.2 / 111.3 |
+
+In a separate paired experiment, skipping plain space glyphs lowered loaded p50 from 119.1 and 118.7 ms to 69.0 and 81.7 ms. Chromium main-thread task time fell from 6.06 and 6.03 s to 4.54 and 4.66 s. The display test compared the same frame pixel for pixel with native Canvas drawing, including the cursor, selection, background, underline and strike on spaces. The full suite saw zero blank frames in both fragmented-clear and colored-block scenes.
+
+The final two runs used 4.37 and 4.58 MiB of JS heap after collection and 1.22 MiB of backing storage reported by CDP. These figures exclude other browser processes and do not measure total WASM, font or GPU memory. Idle latency was similar to the previous default and sustained redraws still cost more per key. Samples are short, especially for p95. Repeat on a physical desktop before extrapolating to hardware acceleration or network latency.
+
+## Terminal engine comparison
+
+On 2026-12-23, a disposable Rex session wrote `✅C`, moved to column three with `CSI 3 G` and wrote `X`. Its restored snapshot showed `✅X`. The [isolated browser probe](testing.md#comparing-terminal-engines) produced these results in Chromium. The replies are raw renderer events before Rex Web filters input.
+
+| Probe | xterm.js 6.0.0 | With Unicode Graphemes 0.4.0 | ghostty-web 0.4.0 |
+| --- | --- | --- | --- |
+| Columns for ✅ | 1 | 2 | 2 |
+| After column overwrite | ✅CX | ✅X | ✅X |
+| Cursor position query replies via onData, locked / writable | 0 / 1 | 0 / 1 | 1 / 1 |
+| Current Ctrl+V handler's input call emits 0x16 | Yes | Yes | No |
+| OSC 2 title event from Uint8Array output | Yes | Yes | No |
+
+The initial full application substitution stopped at `bindTerminalInput`, which depended on a private xterm service. The [pinned upstream implementation](https://github.com/coder/ghostty-web/blob/d38d376527b766581c06144abb3a262e23bb1bf1/lib/termio/termio.ts#L75-L76) checks input permission and sends device replies over a [shared data channel](https://github.com/coder/ghostty-web/blob/d38d376527b766581c06144abb3a262e23bb1bf1/lib/terminal.ts#L552-L555). The new adapter separates replies before that point. A raw PTY check receives a user-entered cursor report byte for byte while browser-generated replies stay local.
+
+With Noto Color Emoji, a following letter overlapped the one-column icon in both xterm DOM and WebGL. The two-column variants avoided the overlap. Explicit SGR 9 drew a horizontal strike in all three engines. The intermittent stripe on plain output remains unconfirmed. The current Ghostty adapter displayed plain and bold `✅C`, `⌘C`, Powerline and Nerd Fonts icons without overlap in the same font environment.
+
 ## Terminal symbols · 2026-12-23
 
 In Chromium at 15 px with the default text face, a cell measured 9 px. Before adding the symbol fallback, ⌘, ⇧, ⌥ and ⌫ measured 15, 13, 17 and 21 px respectively. Afterward each measured 9 px. The [display check](testing.md#local-checks) compares widths and distinct glyph images at regular and bold weights. A separate manual browser check delayed the icon request until after drawing the first row. DOM and WebGL both replaced missing glyphs in that row when the font arrived. These checks used Linux, without testing native macOS fonts.
@@ -16,7 +53,7 @@ Two verification commands printed the same success message but returned 0 and 17
 
 `mise run latency` measured 40 keystrokes per build after three warm-ups in a 1500 × 900 Chromium viewport. Each sample waited for a new PTY-generated pattern in the captured pixels. At the terminal UI baseline (`9bea289`), p50 and p95 were 33.4 and 50.1 ms. With tasks and checks available (`a707842`), they were 33.1 and 46.3 ms. These short runs include screenshot overhead and give no clear evidence of a change in typing latency.
 
-`mise run check rendering` also sampled 12 keystrokes during continuous 20-row redraws. Automatic rendering chose xterm.js DOM (p50 48.5 ms, p95 52.3 ms). Forced WebGL measured 214.3 and 402.1 ms. The 10,000-line mixed-language log took 0.38 and 1.19 seconds respectively. Keep automatic rendering for this preview. Retest on a hardware-accelerated desktop before drawing conclusions about other GPUs. The checks did not measure memory use.
+`mise run check rendering` also sampled 12 keystrokes during continuous 20-row redraws. Automatic rendering chose xterm.js DOM (p50 48.5 ms, p95 52.3 ms). Forced WebGL measured 214.3 and 402.1 ms. The 10,000-line mixed-language log took 0.38 and 1.19 seconds respectively. This measurement predates the Ghostty default. Retest on a hardware-accelerated desktop before drawing conclusions about other GPUs. The checks did not measure memory use.
 
 ## Checking progress from a phone · 2026-12-21
 

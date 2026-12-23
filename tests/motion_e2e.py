@@ -95,6 +95,7 @@ async def exercise(browser, url, sid):
         permissions=["clipboard-read", "clipboard-write"],
     )
     await pg.goto(url)
+    await pg.evaluate("localStorage.rexAppearance = JSON.stringify({engine:'xterm'})")
     await pg.fill("#login input", next(iter(server.codes)))
     await pg.click("#login button")
     await pg.click(f'#C button[data-session="{sid}"]')
@@ -152,6 +153,7 @@ async def exercise_pi(browser, url, sid):
         permissions=["clipboard-read", "clipboard-write"],
     )
     await pg.goto(url)
+    await pg.evaluate("localStorage.rexAppearance = JSON.stringify({engine:'xterm'})")
     await pg.fill("#login input", next(iter(server.codes)))
     await pg.click("#login button")
     await pg.click(f'#C button[data-session="{sid}"]')

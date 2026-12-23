@@ -115,6 +115,7 @@ function downloadCapture(data, target, format) {
         "前台程序",
         item.program + (info?.resumable ? "  ·  " + tr("可恢复") : ""),
       );
+    field("终端引擎", pane.term.engine === "ghostty" ? "Ghostty" : "xterm.js");
     const size = field("终端尺寸", pane.term.cols + " × " + pane.term.rows);
     if (pane.owner) {
       const description = tr(

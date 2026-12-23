@@ -342,8 +342,8 @@ const messages = {
   监听端口: "Listening ports",
   终端输出: "Terminal output",
   如何复制和粘贴: "How to copy and paste",
-  "直接拖选文字。程序接管鼠标时，按住 Shift 拖选，Mac 用 Option。程序自己的高亮不算网页选区。":
-    "Drag to select text. If the app captures the mouse, hold Shift while dragging, or Option on Mac. Highlighting inside the app is separate from the Web selection.",
+  "直接拖选文字。程序接管鼠标时，按住 Shift 拖选。程序自己的高亮不算网页选区。":
+    "Drag to select text. If the app captures the mouse, hold Shift while dragging. Highlighting inside the app is separate from the Web selection.",
   "有网页选区时 Ctrl+C 复制，没选中时会把中断键发给程序。只想复制请用 Ctrl+Insert 或菜单里的「复制」。Mac 用 ⌘C。":
     "Ctrl+C copies a Web selection. With nothing selected it sends an interrupt. To copy safely use Ctrl+Insert or Copy in the menu. On Mac use ⌘C.",
   "Ctrl+V 直接发给终端程序。粘贴文字用 Ctrl+Shift+V，图片用 Shift+Insert，Mac 用 ⌘V。普通右键可能由程序接收，按住 Alt 点右键或点窗格的「…」打开网页菜单。":
@@ -603,6 +603,11 @@ const messages = {
   窗格间距: "Pane spacing",
   舒适: "Comfortable",
   紧凑: "Compact",
+  终端引擎: "Terminal engine",
+  "新连接生效。已打开的终端可在窗格菜单中选择“重新连接”切换。":
+    "Applies to new connections. To switch an open terminal, choose Reconnect in its pane menu.",
+  "Ghostty 初始化失败，已改用 xterm.js":
+    "Ghostty failed to start. Using xterm.js for this connection.",
   渲染器: "Renderer",
   "自动 · 检测硬件": "Automatic",
   外观: "Theme",
@@ -917,7 +922,7 @@ function localizeTemplate(root) {
   for (const el of root.querySelectorAll("[data-msg]")) {
     if (
       el.dataset.part === "route" &&
-      el.closest("article")?.querySelector(".xterm")
+      el.closest("article")?.querySelector(".terminalSurface")
     )
       continue;
     const text = [...el.childNodes].find(

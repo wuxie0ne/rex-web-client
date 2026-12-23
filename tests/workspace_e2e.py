@@ -42,7 +42,7 @@ async def cursor_path(pg):
     await until(pg, "term.buffer.active.cursorX===32")
     await pg.wait_for_timeout(250)
     await pg.evaluate("""()=>{
-      const grid=term.element.querySelector('.xterm-screen');
+      const grid=term.element.querySelector('.terminalGrid');
       const layer=grid.querySelector('.cursorGlide');
       window.pathFrames=[];
       const start=grid.getBoundingClientRect();
@@ -85,7 +85,7 @@ async def clipboard(pg, row):
     await part(pg, "route").click()
     await pg.keyboard.press("Escape")
     actions = pg.locator("#contextActions")
-    screen = pg.locator("article.focused .xterm-screen")
+    screen = pg.locator("article.focused .terminalGrid")
     await screen.click(button="right")
     await expect(actions.get_by_text("粘贴")).to_be_enabled()
     await pg.keyboard.press("Enter")
@@ -135,11 +135,40 @@ async def clipboard(pg, row):
     await paste_confirm.get_by_role("button", name="取消").click()
     await expect(paste_confirm).to_be_hidden()
     assert await pg.evaluate("pasteCount") == 0
+    # Some keyboards deliver insertFromPaste without a ClipboardEvent.
+    await pg.evaluate(r"""() => {
+        term.focus();
+        term.textarea.dispatchEvent(new InputEvent("beforeinput", {
+            inputType:"insertFromPaste", data:"clip-line\nnext", bubbles:true, cancelable:true
+        }));
+    }""")
+    assert await pg.evaluate("pasteCount") == 0
+    await expect(paste_confirm).to_be_visible()
+    await paste_confirm.get_by_role("button", name="取消").click()
     await pg.evaluate("term.focus()")
     await pg.evaluate(r"""() => new Promise(resolve =>
         term.write("\x1b[?2004h\x1b[?1000h\x1b[?1006h",resolve))""")
     await pg.keyboard.press("Control+Shift+v")
     await until(pg, "pasteCount===1")
+    # A single gesture can surface through both events. A second, deliberate
+    # paste with the same contents must still work.
+    await pg.evaluate(r"""() => {
+        const data = "clip-line";
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", data);
+        term.textarea.dispatchEvent(new ClipboardEvent("paste", {
+            clipboardData, bubbles:true, cancelable:true
+        }));
+        term.textarea.dispatchEvent(new InputEvent("beforeinput", {
+            inputType:"insertFromPaste", data, bubbles:true, cancelable:true
+        }));
+    }""")
+    assert await pg.evaluate("pasteCount") == 2
+    await pg.evaluate("new Promise(resolve => setTimeout(resolve, 0))")
+    await pg.evaluate("""() => term.textarea.dispatchEvent(new InputEvent("beforeinput", {
+        inputType:"insertFromPaste", data:"clip-line", bubbles:true, cancelable:true
+    }))""")
+    assert await pg.evaluate("pasteCount") == 3
     await screen.click(button="right")
     await expect(actions).to_be_hidden()
     count = await pg.evaluate("mouseReports")
@@ -168,7 +197,7 @@ async def clipboard(pg, row):
     await actions.get_by_text("复制", exact=True).click()
     assert await pg.evaluate("navigator.clipboard.readText()") == "web-text"
     assert await pg.evaluate("mouseReports") == count
-    assert await pg.evaluate("pasteCount") == 1
+    assert await pg.evaluate("pasteCount") == 3
     print("TUI mouse reporting, Shift-drag, right-click routing and bracketed paste OK")
     print("Terminal context menu, keyboard navigation, copy and paste OK")
 
@@ -185,6 +214,7 @@ async def settings(pg, label):
     await pg.select_option("#language", "en")
     await expect(part(pg, "access")).to_have_text("Disable input")
     await expect(pg.locator("#terminalHome")).to_have_text("Terminal")
+    await pg.select_option("#engine", "xterm")
     await expect(pg.locator("#cursorMotion option:checked")).to_have_text("Smooth")
     await pg.select_option("#cursorMotion", "spring")
     await pg.select_option("#latencyMode", "hide")
@@ -362,7 +392,7 @@ async def restore(pg, second, errors, created, sockets):
     await pg.click("#login button")
     await expect(pg.locator("article.inputLocked")).to_have_count(2)
     assert await pg.evaluate("sessionStorage.layout") == layout
-    screen = pg.locator("article.focused .xterm-screen")
+    screen = pg.locator("article.focused .terminalGrid")
     actions = pg.locator("#contextActions")
     print("Sign out, new tab, split ratio, focus and read-only sign in OK")
     await pg.reload()
@@ -561,6 +591,10 @@ async def shell(pg, host, created, verify):
 
 
 async def run(case, pg, url, sockets, created, errors):
+    if case == "cursor":
+        await pg.add_init_script(
+            "localStorage.rexAppearance = JSON.stringify({engine:'xterm'})"
+        )
     if case == "dock":
         seen = []
         pg.on("request", lambda r: seen.append(r.url))

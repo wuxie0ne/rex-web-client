@@ -18,6 +18,7 @@ TOOLS = (
     "navigation",
     "paths",
     "links",
+    "ghostty",
     "drafts",
     "theme",
     "sessions",
@@ -92,8 +93,6 @@ async def check(name, root, cases=()):
     for key in (
         "REX_UI_CAPTURE",
         "PI_MOTION",
-        "GHOSTTY_WEB",
-        "MATCH_GRID",
     ):
         env.pop(key, None)
     env["REX_WEB_STATE_DIR"] = str(root / "web")

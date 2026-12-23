@@ -232,7 +232,7 @@
       "",
       altKey + "N",
     );
-    // Tab itself belongs to the foreground program while xterm has focus.
+    // Tab belongs to the foreground program while the terminal has focus.
     if (inside && !small.matches)
       add("聚焦标签栏", "keyboard", () => selectedTab.button.focus());
     if (target) {
@@ -637,7 +637,7 @@
         !composer &&
         !dialog.open &&
         e.target.closest?.(
-          "input, select, textarea:not(.xterm-helper-textarea), [contenteditable=true]",
+          "input, select, textarea:not(.terminalInput), [contenteditable=true]:not(.terminalSurface)",
         )
       )
         return;

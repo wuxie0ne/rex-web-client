@@ -73,9 +73,8 @@ function traceTerminalIME() {
   );
 }
 
-// xterm reads the textarea on the next task after compositionend. An
-// insertText in that window is already included in the pending commit.
-// A later IME correction can instead select and replace a committed suffix.
+// The same IME commit can reach the engine through compositionend and
+// insertText. A later correction can select and replace a committed suffix.
 function trackTerminalComposition(term, accessEpoch) {
   const area = term.textarea;
   let composing = false,
@@ -90,10 +89,8 @@ function trackTerminalComposition(term, accessEpoch) {
     composing = false;
     reset();
   });
-  // A voice hotkey can reach xterm while the underlined draft is still
-  // changing. CompositionHelper.keydown would flush it immediately, then
-  // send the corrected text again on compositionend. Leave the native
-  // default intact so the IME can still accept, edit or cancel the draft.
+  // Keep voice hotkeys out of the terminal while the underlined draft is
+  // changing. Leave native defaults intact for acceptance or cancellation.
   function guardComposition(e) {
     if (e.target === area && composing) e.stopPropagation();
   }
@@ -112,21 +109,28 @@ function trackTerminalComposition(term, accessEpoch) {
     clearTimeout(timer);
     timer = setTimeout(() => (pending = false), 0);
   });
-  area.addEventListener("beforeinput", (e) => {
-    replacement = null;
-    if (
-      !commit ||
-      commit.epoch !== accessEpoch() ||
-      !["insertText", "insertReplacementText"].includes(e.inputType) ||
-      area.value !== commit.value ||
-      area.selectionEnd !== area.value.length ||
-      area.selectionStart < commit.start ||
-      area.selectionStart === area.selectionEnd
-    )
-      return;
-    replacement = { commit, start: area.selectionStart };
-  });
-  // Capture before xterm's own input listener on the textarea.
+  area.addEventListener(
+    "beforeinput",
+    (e) => {
+      replacement = null;
+      if (
+        !commit ||
+        commit.epoch !== accessEpoch() ||
+        !["insertText", "insertReplacementText"].includes(e.inputType) ||
+        area.value !== commit.value ||
+        area.selectionEnd !== area.value.length ||
+        area.selectionStart < commit.start ||
+        area.selectionStart === area.selectionEnd
+      )
+        return;
+      replacement = { commit, start: area.selectionStart };
+      // Ghostty normally consumes beforeinput. Let the browser apply this
+      // replacement first so we can check the resulting value on input.
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+  // Capture before the engine's own input listener on the textarea.
   term.element.addEventListener(
     "input",
     (e) => {
@@ -182,18 +186,7 @@ function trackTerminalComposition(term, accessEpoch) {
 
 function bindTerminalInput(term, send, accessEpoch) {
   const track = trackTerminalComposition(term, accessEpoch);
-  // Rex owns the PTY. Feeding the renderer’s device replies back to
-  // it can execute Vim commands (e.g. the "y" ending a mode report).
-  // xterm 6 fires onUserInput immediately before the matching onData
-  // for keys, IME, paste and mouse. Focus reports are separate.
-  let userInput = false;
-  term._core.coreService.onUserInput(() => {
-    userInput = true;
-  });
-  term.onData((data) => {
-    const forward = userInput || data === "\x1b[I" || data === "\x1b[O";
-    userInput = false;
-    if (!forward) return;
+  term.onUserData((data) => {
     track(data);
     for (let i = 0; i < data.length; ) {
       let end = Math.min(data.length, i + 8192);
@@ -204,9 +197,38 @@ function bindTerminalInput(term, send, accessEpoch) {
   });
 }
 
+function bindTerminalPaste(term, pasteText, pasteImage) {
+  // Ghostty also accepts insertFromPaste directly. Keep both browser paths
+  // behind the same input grant and multiline confirmation, once per gesture.
+  let pasted = false;
+  function paste(event) {
+    const before = event.type === "beforeinput";
+    if (before && event.inputType !== "insertFromPaste") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (before && pasted) return;
+    const transfer = event.clipboardData ?? event.dataTransfer;
+    const image = Array.from(transfer?.files ?? []).find(
+      (file) => file.type === "image/png",
+    );
+    const text = transfer?.getData("text/plain") || event.data;
+    if (!image && !text) return;
+    if (!before) {
+      pasted = true;
+      setTimeout(() => (pasted = false), 0);
+    }
+    if (image) pasteImage(image);
+    else pasteText(text);
+  }
+  term.element.addEventListener("paste", paste, true);
+  term.element.addEventListener("beforeinput", paste, true);
+}
+
 const appleClipboard = /Mac|iPad|iPhone/.test(navigator.platform);
-function selectionHint() {
-  return appleClipboard ? tr("按住 Option 拖选") : tr("按住 Shift 拖选");
+function selectionHint(term) {
+  return appleClipboard && term.engine !== "ghostty"
+    ? tr("按住 Option 拖选")
+    : tr("按住 Shift 拖选");
 }
 
 function bindTerminalKeys(t, copyText, paneActive) {
@@ -264,22 +286,15 @@ function bindTerminalKeys(t, copyText, paneActive) {
 
   // Shell commands and editors can copy without a pointer gesture.
   // Only the active writable pane may write. Never answer OSC 52 queries.
-  if (!t.parser?.registerOscHandler) return;
-  t.parser.registerOscHandler(52, (data) => {
-    if (!paneActive() || t.options.disableStdin) return true;
-    if (data.length > 1_400_000 || !/^(?:c)?;[A-Za-z0-9+/]+={0,2}$/.test(data))
-      return true;
-    try {
-      const bytes = Uint8Array.from(
-        atob(data.slice(data.indexOf(";") + 1)),
-        (c) => c.charCodeAt(0),
-      );
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (text && !text.includes("\0")) copyText(text);
-    } catch {
-      /* Reject malformed base64 or UTF-8. */
-    }
-    return true;
+  t.onClipboardWrite((text) => {
+    if (
+      paneActive() &&
+      !t.options.disableStdin &&
+      text &&
+      text.length <= 1_048_576 &&
+      !text.includes("\0")
+    )
+      copyText(text);
   });
 }
 
