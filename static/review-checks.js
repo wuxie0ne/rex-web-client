@@ -229,12 +229,13 @@ const reviewChecks = (() => {
     const controller = new AbortController();
     dialog.addEventListener("close", () => controller.abort());
     dialog.showModal();
-    taskChecks.output(run.target, controller.signal).then(({ text: body }) => {
+    taskChecks.output(run.target, controller.signal).then(({ text: body, caption }) => {
       if (!dialog.open) return;
       text.value = body;
-      status.textContent = note ? "" : tr("输出仅供查看。要摘录文字，请先选择验证结果。");
+      status.textContent = [caption, !note && tr("输出仅供查看。要摘录文字，请先选择验证结果。")]
+        .filter(Boolean).join(" · ");
       text.focus();
-    }, () => status.textContent = tr("输出已关闭或暂时不可用。"));
+    }, (error) => status.textContent = snapshotFailure(error, "输出已关闭或暂时不可用。"));
     return dialog;
   }
 

@@ -54,9 +54,7 @@ const referenceReader = (() => {
   }
 
   async function screen(source, signal) {
-    const response = await get(
-      terminalURL(source, "terminal/capture", { format: "text" }), signal,
-    );
+    const response = await terminalSnapshot(source, signal);
     // Capture completeness varies by host. Even a complete capture becomes a
     // sample here. Bound long lines before decoding, at a UTF-8 boundary.
     const blob = await response.blob();
@@ -162,7 +160,8 @@ const referenceReader = (() => {
         413: "资料过大无法预览",
         415: "无法预览文件",
         429: "请求较多，请稍后重试",
-        501: "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
+        501: source.kind === "terminal" ? "请升级 ADE 主机以只读方式获取终端输出。" :
+          "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
       }[error.status] || "无法读取资料，请检查连接后重试");
     }
   }

@@ -101,6 +101,23 @@ async def describe(endpoint, sid, bid):
     raise web.HTTPNotFound()
 
 
+async def capture(endpoint, tid):
+    """An older host can scroll a live TUI even on a read-only GET."""
+    try:
+        data = await endpoint.request(f"terminals/{tid}/snapshot")
+    except HostError as exc:
+        if exc.status != 404:
+            raise
+        row = await describe(endpoint, "term:" + tid, tid)
+        if row.get("live") is not False:
+            raise web.HTTPNotImplemented(reason="passive_capture_unavailable") from exc
+        data = await endpoint.request(f"terminals/{tid}/capture")
+        return {**data, "scope": "history"}
+    if data.get("scope") not in ("screen", "history"):
+        raise web.HTTPBadGateway()
+    return data
+
+
 async def change(endpoint, data, *, argv=None):
     if not isinstance(data, dict):
         raise web.HTTPBadRequest()

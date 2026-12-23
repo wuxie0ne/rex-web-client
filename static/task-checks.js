@@ -253,18 +253,16 @@ const taskChecks = (() => {
   }
 
   async function output(target, signal) {
-    const response = await fetch(
-      terminalURL(target, "terminal/capture", { format: "text" }),
-      { signal },
-    );
-    if (response.status === 401 && !signal.aborted) login();
-    if (!response.ok) throw Error();
+    const response = await terminalSnapshot(target, signal);
     const blob = await response.blob();
     const lines = (await blob.text()).trimEnd().split("\n");
     return {
       blob,
       text: lines.slice(-60).join("\n") || tr("无输出"),
-      more: lines.length > 60,
+      caption: [
+        response.headers.get("X-Capture-Scope") === "screen" && tr("屏幕摘录"),
+        lines.length > 60 && tr("最近 60 行"),
+      ].filter(Boolean).join(" · "),
     };
   }
 

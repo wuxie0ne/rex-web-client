@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 import uuid
@@ -368,6 +369,82 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(Endpoint, "request", delayed):
             await self.request("studio/overview", expect=401)
+
+    async def test_capture_is_passive_for_live_mouse_tuis(self):
+        # A positive hc history limit can scroll a full-screen application
+        # even with no browser input stream. Record a count, never the input.
+        program = r"""
+import os, select, tty
+tty.setraw(0)
+os.write(1, b"\x1b[?1049h\x1b[?1000h\x1b[?1006hMouse active")
+size = 0
+while True:
+    if select.select([0], [], [], .02)[0]:
+        size += len(os.read(0, 4096))
+    elif os.path.exists('finish'):
+        break
+os.write(1, b"\x1b[?1006l\x1b[?1000l\x1b[?1049l")
+os.write(1, b"first result\r\n" + b"line\r\n" * 300)
+os.write(1, f"input bytes {size}".encode())
+"""
+        item = await self.endpoint.request(
+            "terminals",
+            {
+                "action": "create",
+                "key": key(),
+                "cwd": str(self.root),
+                "argv": [sys.executable, "-I", "-c", program],
+            },
+        )
+        tid = item["id"]
+        ref = {"session_id": "term:" + tid, "block_id": tid}
+        url = "/api/studio/terminal/capture"
+        async with asyncio.timeout(5):
+            while True:
+                sample = await self.endpoint.request(f"terminals/{tid}/snapshot")
+                if "Mouse active" in sample["text"]:
+                    break
+                await asyncio.sleep(0.01)
+        # An older gateway can still request the original host route.
+        self.assertEqual(
+            await self.endpoint.request(f"terminals/{tid}/capture"), sample
+        )
+        async with self.client.get(url, headers=self.headers, params=ref) as res:
+            self.assertEqual(res.headers["X-Capture-Scope"], "screen")
+            self.assertEqual(res.headers["X-Capture-Complete"], "0")
+            self.assertIn(b"Mouse active", await res.read())
+        (self.root / "finish").touch()
+        async with asyncio.timeout(5):
+            while (await self.endpoint.request("terminals"))["terminals"][0]["live"]:
+                await asyncio.sleep(0.02)
+        async with self.client.get(url, headers=self.headers, params=ref) as res:
+            self.assertEqual(res.headers["X-Capture-Scope"], "history")
+            body = await res.read()
+            self.assertIn(b"first result", body)
+            self.assertIn(b"input bytes 0", body)
+
+    async def test_old_host_capture_is_only_available_after_exit(self):
+        tid = key()
+        ref = {"session_id": "term:" + tid, "block_id": tid}
+        row = {"id": tid, "live": True}
+        calls = []
+
+        async def legacy(endpoint, path):
+            calls.append(path)
+            if path == "terminals":
+                return {"terminals": [row]}
+            if path.endswith("/snapshot"):
+                raise HostError(404, "Not Found")
+            self.assertEqual(path, f"terminals/{tid}/capture")
+            return {"text": "done", "complete": True}
+
+        with patch.object(Endpoint, "request", legacy):
+            await self.request("studio/terminal/capture", expect=501, **ref)
+            self.assertEqual(calls, [f"terminals/{tid}/snapshot", "terminals"])
+            row["live"] = False
+            self.assertEqual(
+                await self.request("studio/terminal/capture", **ref), b"done"
+            )
 
     async def test_stream_route_404_does_not_mean_exit(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})

@@ -116,10 +116,10 @@ window.checkPeek = (() => {
         data = latest.blob;
         output.textContent = latest.text;
         output.scrollTop = output.scrollHeight;
-        caption.textContent = tr(latest.more ? "最近 60 行" : "验证输出");
+        caption.textContent = latest.caption || tr("验证输出");
         download.hidden = false;
-      } catch {
-        if (!signal.aborted) output.textContent = tr("无法读取验证输出");
+      } catch (error) {
+        if (!signal.aborted) output.textContent = snapshotFailure(error, "无法读取验证输出");
       } finally {
         if (!signal.aborted) refresh.disabled = false;
       }

@@ -13,15 +13,16 @@ from tests.resources_e2e import PNG, environment
 from tests.ui import browser_env
 
 OUTPUT = r"""
-import os, signal, tty
+import os, select, signal, tty
 tty.setraw(0)
 def resized(*_):
     open("resize", "w").close()
 signal.signal(signal.SIGWINCH, resized)
 os.write(1, "".join(f"item-{i:04d}\r\n" for i in range(2300)).encode())
 open("ready", "w").close()
-if os.read(0, 128):
-    open("input", "w").close()
+while not os.path.exists("finish"):
+    if select.select([0], [], [], 0.02)[0] and os.read(0, 128):
+        open("input", "w").close()
 """
 
 
@@ -56,15 +57,26 @@ async def capture(pg, work):
     async with asyncio.timeout(5):
         while not (work / "ready").exists():
             await asyncio.sleep(0.01)
-    text = "\n".join(f"item-{i:04d}" for i in range(2240, 2300))
-    result = await pg.evaluate("source => referenceReader.read(source)", source)
-    assert result == {
-        "source": source,
-        "text": text,
-        "digest": hashlib.sha256(text.encode()).hexdigest(),
-        "format": "screen",
-        "partial": True,
-    }
+
+    async def sample(lines):
+        text = "\n".join(f"item-{i:04d}" for i in range(2300 - lines, 2300))
+        result = await pg.evaluate("source => referenceReader.read(source)", source)
+        assert result == {
+            "source": source,
+            "text": text,
+            "digest": hashlib.sha256(text.encode()).hexdigest(),
+            "format": "screen",
+            "partial": True,
+        }
+
+    # The live sample must never scroll the PTY. An exited one can safely
+    # use the host's retained history, still capped to 60 reference lines.
+    await sample(min(terminal["rows"], 60))
+    (work / "finish").touch()
+    async with asyncio.timeout(5):
+        while (await endpoint.request("terminals"))["terminals"][0]["live"]:
+            await asyncio.sleep(0.02)
+    await sample(60)
     await reject(
         pg, {**source, "block_id": str(uuid.uuid4())}, "Invalid reference source."
     )

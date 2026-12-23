@@ -248,7 +248,7 @@ async def handle(request):
                     action == "capture"
                     and request.query.get("format", "text") == "text"
                 ):
-                    data = await endpoint.request(f"terminals/{tid}/capture")
+                    data = await gateway.capture(endpoint, tid)
                     return web.Response(
                         body=data["text"].encode(),
                         content_type="application/octet-stream",
@@ -256,6 +256,7 @@ async def handle(request):
                             "Content-Disposition": 'attachment; filename="terminal.txt"',
                             "X-Content-Type-Options": "nosniff",
                             "X-Capture-Complete": "1" if data["complete"] else "0",
+                            "X-Capture-Scope": data["scope"],
                         },
                     )
                 if action in ("tree", "preview", "download"):

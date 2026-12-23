@@ -20,6 +20,8 @@ The execution host uses [pinned Python dependencies](../requirements-host.txt) a
 
 For a local host, run `mise run ade-host` and keep it in the foreground. For a remote host, [configure authentication first](#connect-a-remote-host-over-https).
 
+Update the execution host along with the gateway for live terminal previews. An older host can scroll a full-screen program when asked to read its history. New gateways decline that request for running terminals on older hosts. Finish any active ACP work before replacing a running host. See [lifecycle and recovery](#lifecycle-and-recovery).
+
 The default host starts a dedicated core session. Its private state directory is `~/.local/state/rex-web-ade/host` (0700). A gateway on the same machine connects to `host.sock` (0600). With `--remote`, a private HTTPS proxy connects to a separate authenticated listener, `remote.sock` (0600). Only the host connects to `hc.sock`. Use short paths for Unix sockets. The host refuses to take over another live host's socket.
 
 Optional settings go in the execution host's ignored `ade-host.json` in the working directory. To specify another file use `mise exec -- python -m ade.host --config /absolute/path/ade-host.json`. Settings are read on startup.

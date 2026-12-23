@@ -92,17 +92,13 @@
       controller = new AbortController();
       const { signal } = controller;
       try {
-        const res = await fetch(
-          terminalURL(targetOf(item), "terminal/capture", { format: "text" }),
-          { signal },
-        );
-        if (!res.ok) throw Error();
+        const res = await terminalSnapshot(targetOf(item), signal);
         const text = await res.text();
         if (signal.aborted) return;
         const lines = text.split("\n").filter((line) => line.trim().length > 0);
         pre.textContent = lines.length ? lines.slice(-6).join("\n") : tr("无输出");
-      } catch {
-        if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
+      } catch (error) {
+        if (!signal.aborted) pre.textContent = snapshotFailure(error);
       }
     };
     return () => controller?.abort();

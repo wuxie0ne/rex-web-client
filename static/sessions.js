@@ -70,6 +70,22 @@ function terminalURL(target, action, args = {}) {
     new URLSearchParams({ session_id, block_id, ...args })
   );
 }
+Object.assign(messages, {
+  "屏幕摘录": "Screen excerpt",
+  "请升级 ADE 主机以只读方式获取终端输出。":
+    "Update the ADE host to read terminal output without sending input.",
+});
+async function terminalSnapshot(target, signal) {
+  const response = await fetch(terminalURL(target, "terminal/capture", { format: "text" }), {
+    signal, cache: "no-store", redirect: "error",
+  });
+  if (response.status === 401 && !signal.aborted) login();
+  if (response.status !== 200) throw response;
+  return response;
+}
+function snapshotFailure(error, fallback = "读取失败，请重试") {
+  return tr(error?.status === 501 ? "请升级 ADE 主机以只读方式获取终端输出。" : fallback);
+}
 async function terminalDirectory(target, signal) {
   if (!isTerminal(target)) {
     const cwd = workInfo(target)?.cwd;

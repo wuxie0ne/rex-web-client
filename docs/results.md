@@ -18,6 +18,10 @@ The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one 
 
 With two nested splits at 70∶30, maximizing the smaller child previously used 602 × 445 of the available 1004 × 742 CSS pixels at 1280 × 800. Filling each level during zoom raised the usable terminal grid from 64 × 21 to 108 × 38. At 1440 × 900 the same grid went from 73 × 25 to 124 × 44. The [desktop journey](../tests/terminal_journey_e2e.py) checks the pane bounds, Ghostty and the PTY after zoom, then restores the original three grids and input focus.
 
+### Passive terminal snapshots
+
+After read-only reconnection at 124 × 43, a full-screen PTY enabled alternate screen and SGR mouse reporting. Copying history with hc 0.1.23 produced 13 wheel reports totaling 156 bytes at the PTY. The browser terminal emitted no input. With the host requesting a screen sample, the same capture returned the expected text and the PTY received zero bytes. The [host regression](../tests/test_ade_host.py) also checks a legacy gateway and retrieves the first result of a 300-line log after exit.
+
 ### Returning to a desktop tab
 
 The [tab preview](../tests/tab_preview_e2e.py) used four disposable PTYs. Hover and keyboard preview preserved the foreground program and the layout. After editing a draft and switching away, the first character typed on return previously reached the raw PTY. With editor focus restored it reached the draft and the PTY received zero bytes. A click in the terminal still returned input to the program.

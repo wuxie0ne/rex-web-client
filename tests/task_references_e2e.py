@@ -69,6 +69,8 @@ async def exercise(pg, work):
     await pane_action(pg, "Link to a new task")
     await pg.fill("#taskTitle", "Delivery")
     await pg.click("#taskSave")
+    await pg.click(".taskPeek")
+    await expect(pg.locator(".taskOutput")).to_contain_text("Screen excerpt")
     await pg.locator(".taskTerminal .primary").click()
     await ready(pg, sid, False)
     task = await pg.evaluate("taskStore.find(current).id")
@@ -136,6 +138,18 @@ async def exercise(pg, work):
     await reopen(screen)
     await expect(status).to_contain_text("last 60 lines")
     await expect(body).to_contain_text("Review fixture")
+    assert reads.pop() == "/api/studio/terminal/capture"
+    # A legacy live host cannot provide a passive snapshot. Do not show
+    # an old sample as current or a misleading Git upgrade suggestion.
+    await pg.route(
+        "**/api/studio/terminal/capture?**",
+        lambda route: route.fulfill(status=501),
+        times=1,
+    )
+    await dialog.locator(".referenceRefresh").click()
+    await expect(status).to_have_attribute("data-state", "unavailable")
+    await expect(status).to_contain_text("Update the ADE host")
+    await expect(body).to_be_empty()
     assert reads.pop() == "/api/studio/terminal/capture"
     await pg.keyboard.press("Escape")
     await reopen(patch)

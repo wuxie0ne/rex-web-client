@@ -338,12 +338,23 @@ class Terminals:
         tid = request.match_info["id"]
         async with HcClient(self.socket) as hc:
             row = find(await self.rows(hc), tid)
-            if request.match_info["op"] == "capture":
+            if request.match_info["op"] in ("snapshot", "capture"):
+                # hc 0.1.23 scrolls full-screen apps via PTY input for any
+                # positive history request. An app may switch screens at
+                # any time. Only a finished hc ID on this connection is
+                # immutable. Keep the old route passive for older gateways.
+                finished = row["state"] == "finished"
                 capture = await hc.call(
-                    "terminal.read", terminal=row["address"], lines=2000
+                    "terminal.read",
+                    terminal=row["address"],
+                    lines=2000 if finished else 0,
                 )
                 return web.json_response(
-                    {"text": capture["text"], "complete": capture["complete"]}
+                    {
+                        "text": capture["text"],
+                        "scope": "history" if finished else "screen",
+                        "complete": finished and capture["complete"],
+                    }
                 )
             if row["state"] != "live":
                 raise web.HTTPGone(reason="terminal_exited")
@@ -374,6 +385,8 @@ def install(app, socket, state):
     app.router.add_get("/v1/terminals", terminals.api)
     app.router.add_post("/v1/terminals", terminals.api)
     app.router.add_get("/v1/terminals/events", terminals.events)
-    app.router.add_get("/v1/terminals/{id}/{op:stream|capture}", terminals.target)
+    app.router.add_get(
+        "/v1/terminals/{id}/{op:stream|snapshot|capture}", terminals.target
+    )
     app.on_shutdown.append(terminals.shutdown)
     return terminals

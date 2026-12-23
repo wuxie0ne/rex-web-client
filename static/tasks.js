@@ -325,11 +325,11 @@ window.ade = (() => {
     );
     action(tools, "关闭", "x", () => capture(target, node.parentElement));
     try {
-      const { blob, text, more } = await taskChecks.output(target, signal);
+      const { blob, text, caption } = await taskChecks.output(target, signal);
       if (signal.aborted) return;
       output.textContent = text;
       output.scrollTop = output.scrollHeight;
-      if (more) element("small", tr("最近 60 行"), tools);
+      if (caption) element("small", caption, tools);
       action(
         tools,
         "下载输出",
@@ -337,8 +337,8 @@ window.ade = (() => {
         () => downloadCapture(blob, target, "text"),
         "taskExport",
       );
-    } catch {
-      if (!signal.aborted) output.textContent = tr("读取失败，请重试");
+    } catch (error) {
+      if (!signal.aborted) output.textContent = snapshotFailure(error);
     }
   }
 

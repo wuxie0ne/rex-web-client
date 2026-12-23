@@ -461,12 +461,7 @@
       return;
     }
     try {
-      const res = await fetch(
-        terminalURL(target, "terminal/capture", { format: "text" }),
-        { signal },
-      );
-      if (res.status === 401) return login();
-      if (!res.ok) throw Error();
+      const res = await terminalSnapshot(target, signal);
       const text = await res.text();
       if (signal.aborted || !samePane(previewTarget, target)) return;
       const lines = text.split("\n");
@@ -475,8 +470,8 @@
           ? "…\n" + lines.slice(-80).join("\n")
           : text || tr("无输出");
       pre.scrollTop = pre.scrollHeight;
-    } catch {
-      if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
+    } catch (error) {
+      if (!signal.aborted) pre.textContent = snapshotFailure(error);
     }
   }
   function renderItemRow(item, content) {
