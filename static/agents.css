@@ -304,6 +304,107 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   color: var(--accent);
   background: var(--tint);
 }
+.agentActivity [data-reviewer] small {
+  color: var(--sub);
+  white-space: nowrap;
+}
+.agentRecipient,
+.agentShared {
+  display: block;
+  margin-top: 3px;
+}
+.agentRecipient {
+  font-weight: 550;
+}
+.agentShared {
+  color: var(--amber);
+}
+.agentDialog.agentSummaryDialog {
+  width: min(560px, 94vw);
+  padding: 18px;
+}
+.agentSummaryDialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.agentSummaryTarget {
+  font-size: 13px;
+  font-weight: 600;
+}
+.agentReportChoices {
+  max-height: 48dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agentReportChoices section {
+  padding: 8px 12px;
+}
+.agentReportChoices section:has(:checked) {
+  background: var(--tint);
+}
+.agentReportChoices section + section {
+  border-top: 1px solid var(--rule);
+}
+.agentReportChoices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.agentReportChoices input {
+  flex: none;
+  margin: 3px 0;
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.agentReportChoices label div {
+  min-width: 0;
+}
+.agentReportChoices bdi {
+  font-weight: 600;
+}
+.agentReportChoices small,
+.agentReportChoices label span {
+  display: block;
+}
+.agentReportChoices label span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentReportChoices details {
+  margin: 4px 0 0 26px;
+  padding: 0;
+  border: none;
+}
+.agentReportChoices summary {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.agentReportChoices details strong {
+  display: block;
+  margin-top: 8px;
+}
+.agentReportChoices details div {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.agentSummaryNames {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentSummaryStart {
+  flex: none;
+}
 .agentLatest {
   position: absolute;
   bottom: 8px;

@@ -51,8 +51,6 @@ window.agents = (() => {
     "委派": "Delegate",
     "委派并汇总": "Delegate and summarize",
     "仅收报告": "Collect report only",
-    "只启动协作对象。收到报告后，由你决定是否开始新一轮汇总。":
-      "Only the collaborator will run. You can start a summary turn after reviewing the report.",
     "允许委派一次": "Allow one delegation",
     "协作对象": "Collaborator",
     "新建协作对象": "Create collaborator",
@@ -260,7 +258,7 @@ window.agents = (() => {
         });
         open.title = tr("显示此工作树当前的所有变更，可能包含其他人的工作。");
       }
-      if (!m.id || !["received", "reviewed"].includes(m.status)) return;
+      if (!agentReports.eligible(m)) return;
       const send = (action) => {
         if (!row.isConnected) return;
         row.focus({ preventScroll: true });
@@ -342,8 +340,20 @@ window.agents = (() => {
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
       for (const button of feed.querySelectorAll(".agentReview"))
         button.disabled = !canReview;
-      for (const button of feed.querySelectorAll(".agentSummarize"))
+      const multiple = host.capabilities.parallel_reports &&
+        messages.filter(agentReports.eligible).length > 1;
+      const label = tr(multiple ? "选择报告汇总…" : "新一轮汇总");
+      for (const button of feed.querySelectorAll(".agentSummarize")) {
         button.disabled = !canSummarize;
+        if (button.textContent !== label) {
+          // Enter on a report picker must never become a paid turn after a refresh.
+          if (button === document.activeElement)
+            button.closest("[data-kind=report]").focus({ preventScroll: true });
+          button.textContent = label;
+        }
+        button.title = !canSummarize && host.rows.get(panel.target?.block_id)?.manual_pending
+          ? tr("请先等待当前协作结束，或打开协作对象停止其本轮。") : "";
+      }
       scroll();
     }
     return { render, showReport, scroller, dispose: () => resize.disconnect() };
@@ -451,11 +461,7 @@ window.agents = (() => {
     const end = action(top, "agentEnd", "", "", endSession);
     const plan = agentPlan(root, childLabel);
     const history = node(root, "div", "agentHistoryView");
-    const conversation = transcript(history, host, panel, (action, report) => {
-      const agent = host.rows.get(id);
-      if (agent && active === panel && panel.target === target)
-        submit(action, { report, turn: agent.turn });
-    });
+    const conversation = transcript(history, host, panel, reportAction);
     const welcome = node(history, "div", "agentWelcome");
     icon(welcome, "chip");
     const greeting = node(welcome, "strong");
@@ -489,7 +495,7 @@ window.agents = (() => {
     const stop = action(controls, "agentStop", "", "", stopTurn);
     const send = node(controls, "button", "agentSend primary");
     icon(send, "up");
-    let revealReport = false;
+    let revealReport = false, picker;
     const view = {
       id, render,
       showReport() {
@@ -502,6 +508,40 @@ window.agents = (() => {
     };
     const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
     const unsubscribe = agentStore.subscribe(host, view);
+
+    function canSummarize(lead) {
+      return host.online && host.capabilities.report_review && !draft.pending &&
+        lead?.state === "idle" && !lead.from && !lead.delegated_to && !lead.grant_to;
+    }
+
+    function reportAction(action, report) {
+      const lead = host.rows.get(id);
+      if (!lead || !valid() || active !== panel || panel.target !== target || picker?.dialog.open) return;
+      const turn = lead.turn;
+      const reports = view.detail?.messages.filter(agentReports.eligible) || [];
+      if (!reports.some((m) => m.id === report)) return;
+      if (action === "review_report") return submit(action, { report, turn });
+      if (!canSummarize(lead)) return;
+      if (!host.capabilities.parallel_reports || reports.length < 2)
+        return submit("summarize", { report, turn });
+
+      const generation = panel.generation;
+      const current = (ids) => {
+        const latest = host.rows.get(id);
+        return valid() && page === "panes" && active === panel && panel.target === target &&
+          panel.generation === generation && host.capabilities.parallel_reports &&
+          canSummarize(latest) && latest.turn === turn &&
+          ids.every((key) => view.detail?.messages.some((m) =>
+            m.id === key && agentReports.eligible(m)));
+      };
+      picker = agentReports.choose(host, lead, reports, report, current, (ids) =>
+        ids.length === 1
+          ? submit("summarize", { report: ids[0], turn })
+          : submit("summarize_reports", { reports: ids, turn }));
+      picker.dialog.addEventListener("close", (event) => {
+        if (event.currentTarget === picker?.dialog) picker = null;
+      });
+    }
 
     function loadChoices() {
       const supportsReports = host.capabilities.report_review;
@@ -565,12 +605,14 @@ window.agents = (() => {
         greeting.textContent = agent.name;
         hint.textContent = tr("发送消息，或把任务交给同一主机上的其他 Agent。");
       }
-      activity.replaceChildren();
-      if (agent?.from || agent?.delegated_to || agent?.grant_to) {
-        node(activity, "span", "", tr(
-          agent.from ? "任务来自" : agent.delegated_to ? "已交给" : "本轮可委派给",
-        ));
-        peer(activity, host, agent.from || agent.delegated_to || agent.grant_to);
+      if (!agentReports.activity(activity, host, agent, peer, stateLabel)) {
+        activity.replaceChildren();
+        if (agent?.from || agent?.delegated_to || agent?.grant_to) {
+          node(activity, "span", "", tr(
+            agent.from ? "任务来自" : agent.delegated_to ? "已交给" : "本轮可委派给",
+          ));
+          peer(activity, host, agent.from || agent.delegated_to || agent.grant_to);
+        }
       }
       jump.hidden = !agent?.reports;
       if (!jump.hidden) {
@@ -600,8 +642,8 @@ window.agents = (() => {
       if (active === panel && editable !== (!composer.hidden && !input.readOnly))
         window.updateReviewPermission?.();
       const canReview = online && !!agent && !!host.capabilities.report_review && !draft.pending;
-      conversation.render(view.detail, canReview, canReview && agent.state === "idle" &&
-        !agent.from && !agent.delegated_to && !agent.grant_to);
+      conversation.render(view.detail, canReview, canSummarize(agent));
+      if (picker?.dialog.open) picker.update();
       if (revealReport && view.detail) {
         revealReport = false;
         if (active === panel && page === "panes" && conversation.scroller === document.activeElement)
@@ -615,6 +657,10 @@ window.agents = (() => {
       const working = agent?.state === "running" || agent?.state === "waiting";
       const available = agent?.state === "idle";
       const modeFree = !agent?.grant_to && !agent?.delegated_to && !agent?.from;
+      const parallel = host.capabilities.parallel_reports;
+      const limited = parallel && agentReports.limit(agent);
+      const canRequest = host.capabilities.report_review && !limited &&
+        (modeFree || (parallel && agent?.manual_pending > 0));
       const manual = draft.mode === "request_report";
       const direct = draft.mode === "delegate" || manual;
       const sharing = draft.mode !== "prompt";
@@ -628,9 +674,11 @@ window.agents = (() => {
       choose.hidden = addPeer.hidden = effect.hidden = !sharing;
       if (sharing) {
         collaborators();
-        effect.textContent = tr(manual
-          ? "只启动协作对象。收到报告后，由你决定是否开始新一轮汇总。"
-          : direct
+        if (!draft.peer) choose.value = "";
+        if (manual && limited) effect.textContent = tr(limited);
+        else if (manual)
+          agentReports.describe(effect, host, agent, host.rows.get(choose.value));
+        else effect.textContent = tr(direct
           ? "将任务直接交给对方。结果会自动发回并继续此对话。"
           : "本轮允许当前 Agent 向对方委派一次。结果会自动发回并继续此对话。");
       }
@@ -643,16 +691,16 @@ window.agents = (() => {
       }
       mode.disabled = choose.disabled = addPeer.disabled = !live || !!draft.pending;
       for (const option of mode.options) {
-        option.disabled = option.value !== "prompt" && (!modeFree ||
-          (option.value === "request_report" && !host.capabilities.report_review));
+        option.disabled = option.value === "request_report"
+          ? !canRequest : option.value !== "prompt" && !modeFree;
+        option.title = option.value === "request_report" && limited ? tr(limited) : "";
       }
       stop.hidden = !working;
       stop.disabled = !live || !!draft.pending;
       stop.textContent = tr("停止本轮");
       title(send, manual ? "仅收报告" : direct ? "委派" : "发送消息");
       send.disabled = !live || !!draft.pending || !draft.text.trim()
-        || (manual && !host.capabilities.report_review)
-        || (sharing && (!modeFree || !choose.value))
+        || (sharing && (!(manual ? canRequest : modeFree) || !choose.value))
         || (!available && !(direct && agent?.state === "running"));
     }
 
@@ -660,19 +708,30 @@ window.agents = (() => {
     // another tab has replaced the original visual pane.
     async function submit(action, extra) {
       if (!valid() || draft.pending || !host.online) return;
+      const mode = draft.mode, recipient = draft.peer;
       draft.pending = true;
       draft.error = "";
       render();
       try {
         await agentStore.post(host, { action, id, ...extra });
-        if (["prompt", "delegate", "request_report"].includes(action)) {
+        if (["prompt", "delegate", "request_report"].includes(action) &&
+            draft.text === extra.text && draft.mode === mode && draft.peer === recipient) {
           draft.text = "";
           draft.mode = "prompt";
           draft.peer = null;
         }
         if (action === "remove" && !host.lifetime.signal.aborted) forget(target);
       } catch (reason) {
-        draft.error = failure(reason.message);
+        draft.error = reason.message === "review_limit"
+          ? tr("已有 6 份报告待审或在途，请先审阅。")
+          : reason.message === "reports_too_large"
+            ? tr("原始任务与报告合计不能超过 64 KiB，请减少选择。")
+            : failure(reason.message);
+        // Keep the text after a lost acknowledgement. Retrying requires an
+        // explicit recipient, including if the original pane was remounted.
+        if (action === "request_report" && reason.message === "unconfirmed" &&
+            draft.mode === mode && draft.peer === recipient)
+          draft.peer = null;
       } finally {
         draft.pending = false;
         if (!host.lifetime.signal.aborted)
@@ -688,7 +747,9 @@ window.agents = (() => {
       if (!agent) return;
       if (agent.delegated_to && !(await askConfirm(stop, {
         title: tr("停止本轮") + " · " + agent.name, accept: tr("停止本轮"),
-        detail: tr("协作对象将继续工作，结果不再自动发送。"),
+        detail: tr(agent.manual_pending
+          ? "协作对象会继续工作，但不再回报。已收到的报告会保留。"
+          : "协作对象将继续工作，结果不再自动发送。"),
       }))) return;
       await submit("cancel", { turn: agent.turn });
     }
@@ -700,7 +761,9 @@ window.agents = (() => {
       const detail = [
         displayHost(host.id), agent.cwd,
         tr(remove ? "从所有设备永久删除此对话。" : "结束这个进程，保留对话记录。"),
-        agent.delegated_to && tr("协作对象将继续工作，结果不再自动发送。"),
+        agent.delegated_to && tr(agent.manual_pending
+          ? "协作对象会继续工作，但不再回报。已收到的报告会保留。"
+          : "协作对象将继续工作，结果不再自动发送。"),
       ].filter(Boolean).join(" · ");
       if (await askConfirm(end, { title: accept + " · " + agent.name, detail, accept, danger: true }))
         await submit(remove ? "remove" : "end", { turn: agent.turn });
@@ -745,6 +808,7 @@ window.agents = (() => {
     };
     render();
     return () => {
+      picker?.close();
       unsubscribe();
       conversation.dispose();
       if (!draft.text && !draft.error && !draft.pending) drafts.delete(key);
