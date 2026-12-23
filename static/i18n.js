@@ -447,7 +447,7 @@ const messages = {
   在此目录打开终端: "Open terminal here",
   在当前目录左右分屏: "Split right here",
   在当前目录上下分屏: "Split below here",
-  上一个会话: "Previous session",
+  上一个窗格: "Previous pane",
   重新打开关闭的视图: "Reopen closed view",
   切换明暗主题: "Toggle light and dark",
   下一个待处理: "Next waiting pane",

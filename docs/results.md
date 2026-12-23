@@ -12,6 +12,10 @@ With the model-free [history fixture](../tests/fake_acp_history.py), the browser
 
 In a separate local Chromium test, an open WebSocket stopped delivering frames. Simulated timers triggered read-only recovery, including a second interruption during the initial screen. The browser neither repeated the uncertain input nor moved the keyboard away from the working split. A live PTY with OSC 133 markers supported prompt jumps until reconnect. The current core snapshot omitted old prompt locations, so the browser waited for fresh markers.
 
+### Keyboard focus during review
+
+In a 1440 × 900 Chromium split with a real PTY, switching between a task terminal and a Git pane originally changed the grid from 68 × 44 to 68 × 42 and back. A stable task strip kept it at 68 × 42 with no extra resize signals in the [focus scenario](../tests/task_focus_e2e.py). The arrow key pressed after opening the inspector stopped reaching the program. Closing the inspector returned the next typed character to the intended terminal. Switching to Git during a simulated pending image read left the original terminal connection intact.
+
 ### Slow viewer and host shutdown
 
 The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.

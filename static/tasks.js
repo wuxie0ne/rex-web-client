@@ -6,6 +6,7 @@ window.ade = (() => {
     "已读": "Read",
     "查看验证结果": "View check result",
     "查看协作报告": "Review report",
+    "返回任务窗格": "Return to task pane",
     "查找并关联对话": "Find and link conversation",
     "仅核对原启动记录，不启动程序或发送消息。":
       "Check the original launch receipt without starting a program or sending a message.",
@@ -65,10 +66,57 @@ window.ade = (() => {
     return task?.goal && (isAgent(current) || samePane(task.targets[0], current));
   }
 
+  // Removing the strip on focus changes resizes every live PTY in a split.
+  // Offer navigation only, never a sibling's draft or task actions.
+  const peerButtons = new Map();
+  function updatePeers(task) {
+    const linked =
+      task || small.matches ? [] : [...panels].filter((p) => find(p.target));
+    for (const [pane, button] of peerButtons) {
+      if (linked.includes(pane)) continue;
+      button.remove();
+      peerButtons.delete(pane);
+    }
+    for (const pane of linked) {
+      const target = pane.target;
+      const owner = find(target);
+      const title = owner.title + " · " + routeName(target);
+      let button = peerButtons.get(pane);
+      if (!button) {
+        button = element("button", "", strip);
+        button.className = "taskPeer";
+        peerButtons.set(pane, button);
+      }
+      if (button.title !== title) {
+        button.title = title;
+        button.replaceChildren();
+        icon(button, isAgent(target) ? "chip" : "terminal");
+        element("bdi", title, button);
+      }
+      button.onclick = () => {
+        if (
+          !button.isConnected ||
+          !panels.has(pane) ||
+          pane.target !== target ||
+          find(target)?.id !== owner.id ||
+          find(current)
+        ) return;
+        focusPane(pane);
+        pane.focus();
+      };
+    }
+    return linked.length > 0;
+  }
+
   function context() {
     const task = find(current);
-    strip.hidden = !task;
-    if (!task) return;
+    const peers = updatePeers(task);
+    strip.hidden = !task && !peers;
+    strip.classList.toggle("showPeers", peers);
+    if (!task) {
+      if (peers) $("#taskContext span").textContent = tr("返回任务窗格");
+      return;
+    }
     taskPanes.update(task);
     $("#contextTask bdi").textContent = task.title;
     $("#contextTask").title = task.title;

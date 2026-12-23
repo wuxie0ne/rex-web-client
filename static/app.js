@@ -28,6 +28,7 @@ function login(keepDrafts = true) {
     dialog.close();
   for (const p of panels) p.reset();
   window.resources?.clear();
+  focusedTarget = previousTarget = null;
   if (!keepDrafts || window.rexSigningOut) forgetTerminalDrafts(() => true);
   $("main").hidden = true;
   form.hidden = false;
@@ -335,7 +336,14 @@ async function list(host, rows) {
     tag.className = "off";
   }
 }
+// Keep resource visits out of persisted session history. Backtracking can
+// use them while the view is still open but should never reopen a file.
+let focusedTarget, previousTarget;
 function highlight() {
+  if (current && panels.has(active) && !samePane(current, focusedTarget)) {
+    previousTarget = focusedTarget;
+    focusedTarget = current;
+  }
   window.agents?.highlight?.();
   window.updateNewSession?.();
   window.ade?.context();

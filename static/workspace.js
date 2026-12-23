@@ -539,6 +539,9 @@ function openPane(target, writable = false) {
   if (match) focusPane(match);
   navigate("panes");
   window.revealTerminal?.();
+  // A pending paste, transfer or rename prevents reusing a pane for a new
+  // connection. Returning to the same live pane must keep its grant and stream.
+  if (match?.socket?.readyState === 1 && match.busy()) return match.focus();
   if (match && match.reusable()) {
     match.permission(writable);
     match.focus();

@@ -19,7 +19,7 @@
         ["查找会话", keyHint],
         ["下一个待处理", altKey + "N"],
         ["任务收件箱", altKey + "I"],
-        ["上一个会话", previousHint],
+        ["上一个窗格", previousHint],
         ["切换标签页", altKey + "PageUp", altKey + "PageDown"],
         ["切换分屏焦点", altKey + "Shift+←↑↓→", altKey + "1–4"],
         ["最大化或还原窗格", altKey + "Z"],
@@ -196,13 +196,20 @@
       all.push({
         target, title, detail, programs: [], text: [title, detail, target.host],
         recentIndex: -1, rank: samePane(target, current) ? 100 : 10,
-        run: () => visitPane(target),
+        run: () => {
+          if (tabForTarget(target, workspaceOf(target))) visitPane(target);
+        },
       });
     }
     return all.sort((a, b) => a.rank - b.rank);
   }
   function previous() {
-    return sessions()
+    const rows = sessions();
+    if (current && (isResource(previousTarget) || isResource(current))) {
+      const row = rows.find((r) => samePane(r.target, previousTarget));
+      if (row) return row;
+    }
+    return rows
       .filter((r) => r.recentIndex >= 0)
       .sort((a, b) => a.recentIndex - b.recentIndex)[0];
   }
@@ -230,11 +237,12 @@
       });
     }
     add(
-      "上一个会话",
+      "上一个窗格",
       "previous",
       last && (() => last.run(false)),
       last?.title,
       previousHint,
+      "上一个会话 Previous session",
     );
     add("任务", "tasks", () => window.ade.open());
     add("任务收件箱", "inbox", () => window.ade.open("inbox"), "", altKey + "I");

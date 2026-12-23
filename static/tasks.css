@@ -73,12 +73,23 @@
   color: var(--sub);
   font-size: 12px;
   margin-right: auto;
+  white-space: nowrap;
+}
+#taskContext.showPeers button:not(.taskPeer) {
+  display: none;
+}
+#taskContext.showPeers span {
+  margin: 0 4px;
+}
+.taskPeer {
+  min-width: 0;
 }
 #contextTask {
   min-width: 0;
   font-weight: 600;
 }
 #contextTask bdi,
+.taskPeer bdi,
 .taskRow bdi,
 .taskRow small,
 .taskTerminalHead bdi {

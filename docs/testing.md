@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `prompts`, `pairing`, `agents`, `reports`, `parallel-reports`, `task-agent`, `agent-recovery`, `check-peek`, `attention`, `resources`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `prompts`, `pairing`, `agents`, `reports`, `parallel-reports`, `task-agent`, `task-focus`, `agent-recovery`, `check-peek`, `attention`, `resources`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |

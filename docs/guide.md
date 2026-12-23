@@ -115,7 +115,7 @@ Click the shortcut at the right end of the session search field. To open the com
 | Ctrl+Shift+M | Open or close the docked message composer for a writable pane |
 | Ctrl+Shift+P | Run a command in the current workspace |
 | Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
-| Alt+Backquote | Return to the previous session |
+| Alt+Backquote | Return to the previous pane, including an open resource view |
 | Ctrl+Shift+Period | Insert paths into a writable terminal |
 
 Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. A newly opened result starts read-only. Shift+Enter enables input. Focusing a pane already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
