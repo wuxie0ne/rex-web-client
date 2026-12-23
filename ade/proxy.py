@@ -34,6 +34,11 @@ async def forward(request, endpoint, action):
         )
     if action == "download":
         request_headers["Accept-Encoding"] = "identity"
+    # An older host would ignore head and read working files instead. A
+    # distinct private route fails before such a host can open the checkout.
+    route = "/v1/files/"
+    if action in {"git-status", "git-diff"} and "head" in request.query:
+        route += "commits/"
     timeout = aiohttp.ClientTimeout(
         total=None, sock_connect=5, sock_read=130 if action == "delete" else 35
     )
@@ -53,7 +58,7 @@ async def forward(request, endpoint, action):
             endpoint.connection() as client,
             client.request(
                 request.method,
-                "/v1/files/" + action,
+                route + action,
                 params=request.query,
                 data=payload,
                 allow_redirects=False,

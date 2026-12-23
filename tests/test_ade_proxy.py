@@ -89,6 +89,26 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             async with self.client.get(path) as res:
                 self.assertEqual(res.status, 502)
 
+    async def test_commit_pairs_never_reach_a_legacy_working_tree_handler(self):
+        requests = []
+
+        async def reply(request):
+            requests.append(request.path)
+            return web.json_response({"snapshot": "working file"})
+
+        self.reply = reply
+        params = {"path": "/repo", "base": "a" * 40, "head": "b" * 40}
+        for path in ("/git-status", "/git-diff"):
+            if path == "/git-diff":
+                params["file"] = "app.py"
+            async with self.client.get(path, params=params) as res:
+                self.assertEqual(res.status, 404)
+        self.assertEqual(requests, [])
+        del params["head"]
+        async with self.client.get("/git-diff", params=params) as res:
+            self.assertEqual(res.status, 200)
+            self.assertEqual(requests, ["/v1/files/git-diff"])
+
     async def test_metadata_limit_applies_after_decoding_and_diff_is_literal(self):
         text = "你好, Git".encode()
         body = b'{"diff":"' + b"a" * 120 + b'"}'

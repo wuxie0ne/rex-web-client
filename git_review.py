@@ -1,4 +1,4 @@
-"""Read local Git changes against HEAD, a task's starting commit or reviewed text."""
+"""Read working changes or compare two exact Git commits on the selected host."""
 
 import asyncio
 import os
@@ -30,6 +30,9 @@ REPO_ENV = {
     "GIT_SHALLOW_FILE",
     "GIT_GRAFT_FILE",
     "GIT_QUARANTINE_PATH",
+    "GIT_ICASE_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
 }
 
 
@@ -88,10 +91,14 @@ def directory(path):
     return os.path.dirname(target) if os.path.isfile(target) else target
 
 
-def safe_path(root, rel):
+def validate_relative(rel):
     file_worker.validate(rel)
     if not rel or rel.startswith("/") or rel.split("/")[0] == ".git":
-        raise web.HTTPBadRequest()
+        raise ValueError
+
+
+def safe_path(root, rel):
+    validate_relative(rel)
     full = os.path.join(root, rel)
     if os.path.realpath(full) != full:
         raise web.HTTPForbidden()
@@ -249,8 +256,101 @@ async def diff(root, rel, base, previous):
     }
 
 
+def validate_comparison(request, action):
+    query = request.query
+    required = {"path", "base", "head"}
+    if action == "git-diff":
+        required.add("file")
+    if (
+        request.method != "GET"
+        or len(query) != len(required)
+        or set(query) != required
+        or not query["path"].startswith("/")
+        or not COMMIT.fullmatch(query["base"])
+        or not COMMIT.fullmatch(query["head"])
+    ):
+        raise web.HTTPBadRequest()
+    try:
+        file_worker.validate(query["path"])
+        if "file" in query:
+            validate_relative(query["file"])
+    except ValueError:
+        raise web.HTTPBadRequest()
+
+
+async def compare(root, base, head, rel):
+    git = ("--no-replace-objects", "-C", root)
+    # A hex string can also name a tag, tree, or abbreviated SHA-256 object.
+    # Check both full identities and types before passing them to diff.
+    code, objects = await run_git(
+        *git,
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype)",
+        data=f"{base}\n{head}\n".encode(),
+    )
+    if code != 0:
+        raise web.HTTPServiceUnavailable()
+    if objects != f"{base} commit\n{head} commit\n".encode():
+        raise web.HTTPConflict()
+
+    # Even a two-commit diff normally reads the live .gitattributes. Require
+    # Git 2.41+ to pin it to the reviewed commit. The configured attributes
+    # and ordering files may themselves point into the working directory.
+    options = (
+        *git,
+        f"--attr-source={head}",
+        "-c",
+        f"core.attributesFile={os.devnull}",
+        "--no-literal-pathspecs",
+        *DIFF,
+        f"-O{os.devnull}",
+        "--ignore-submodules=none",
+        "--submodule=short",
+        "--full-index",
+    )
+    if rel is not None:
+        # A literal path also matches its descendants. Exclude those even if
+        # the commit replaces a file with a directory of the same name.
+        code, text = await run_git(
+            *options,
+            base,
+            head,
+            "--",
+            ":(literal)" + rel,
+            ":(exclude,literal)" + rel + "/",
+            limit=DIFF_LIMIT,
+        )
+        if code != 0:
+            raise web.HTTPServiceUnavailable()
+        return {
+            "file": rel,
+            "diff": text[:DIFF_LIMIT].decode("utf-8", "replace"),
+            "truncated": len(text) > DIFF_LIMIT,
+        }
+
+    code, raw = await run_git(*options, "--name-status", "-z", base, head, "--")
+    if code != 0:
+        raise web.HTTPServiceUnavailable()
+    fields = raw.split(b"\0", MAX_FILES * 2)
+    truncated = bool(fields.pop())
+    items = []
+    for status, name in zip(fields[::2], fields[1::2]):
+        try:
+            path = name.decode()
+            validate_relative(path)
+        except ValueError:
+            # An unrepresentable path must never point at a different file.
+            truncated = True
+            continue
+        items.append({"path": path, "status": status.decode("ascii")})
+    return {"items": items, "truncated": truncated}
+
+
 async def git_request(request):
     action = request.match_info["action"]
+    fixed = "head" in request.query or "comparison" in request.match_info
+    if fixed:
+        validate_comparison(request, action)
     if endpoint := files.remote(request):
         from ade.proxy import forward
 
@@ -268,12 +368,21 @@ async def git_request(request):
         raise web.HTTPTooManyRequests()
     async with files.slots:
         try:
-            cwd = directory(request.query.get("path", ""))
+            path = request.query.get("path", "")
+            cwd = directory(path)
             code, top = await run_git("-C", cwd, "rev-parse", "--show-toplevel")
             if code != 0 or not top:
+                if fixed:
+                    raise web.HTTPNotFound()
                 return web.json_response({"repo": False, "items": []})
             root = os.path.realpath(top.decode().removesuffix("\n"))
-            if action == "git-status":
+            if fixed:
+                if root != path:
+                    raise web.HTTPNotFound()
+                head = request.query["head"]
+                result = await compare(root, base, head, request.query.get("file"))
+                result.update(base=base, head=head)
+            elif action == "git-status":
                 result = await status(root, base)
             else:
                 result = await diff(root, request.query.get("file", ""), base, previous)

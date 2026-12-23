@@ -31,6 +31,11 @@ def install(app):
         git_review.git_request,
         allow_head=False,
     )
+    app.router.add_get(
+        "/v1/files/{comparison:commits}/{action:git-status|git-diff}",
+        git_review.git_request,
+        allow_head=False,
+    )
     app.router.add_post("/v1/files/{action:git-diff}", git_review.git_request)
     app.router.add_get("/v1/files/task-repo", worktrees.repo_info, allow_head=False)
     app.router.add_post("/v1/worktree", worktrees.handle)
