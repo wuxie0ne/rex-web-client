@@ -95,6 +95,7 @@ window.agents = (() => {
   const finished = (a) => a.state === "ended" || a.state === "failed";
   const stateLabel = (agent) =>
     tr(agent.state === "idle" && agent.delegated_to ? "待回报"
+      : agent.state === "idle" && agent.review_issues ? "评审未完成"
       : agent.state === "idle" && agent.reports ? "报告待审"
       : states[agent.state] || "暂时不可用");
   // Keep buttons stable while streaming. A new token must not steal focus
@@ -176,7 +177,7 @@ window.agents = (() => {
         row.querySelector("bdi").textContent = agent.name;
         const detail = row.dataset.state === "running" && agent.plan_total
           ? status + " · " + agent.plan_done + "/" + agent.plan_total
-          : row.dataset.state === "idle" && !agent.reports
+          : row.dataset.state === "idle" && !agent.reports && !agent.review_issues
           ? (hosts.size > 1 ? hostLabel : agent.cwd.split("/").pop() || "/")
           : status;
         row.querySelector("small").textContent = detail;
@@ -263,12 +264,18 @@ window.agents = (() => {
         });
         open.title = tr("显示此工作树当前的所有变更，可能包含其他人的工作。");
       }
-      if (!agentReports.eligible(m)) return;
       const send = (action) => {
         if (!row.isConnected) return;
         row.focus({ preventScroll: true });
         respond(action, m.id);
       };
+      if (m.kind === "report_issue" && m.status === "unread") {
+        row.dataset.pending = "true";
+        if (host.capabilities.review_issues)
+          action(buttons, "agentAcknowledge", "标记已读", "check", () =>
+            send("acknowledge_review"));
+      }
+      if (!agentReports.eligible(m)) return;
       if (m.status === "received") {
         row.dataset.pending = "true";
         action(buttons, "agentReview", "标记已审阅", "check", () =>
@@ -281,7 +288,8 @@ window.agents = (() => {
       });
     }
     function showReport() {
-      const row = feed.querySelector("[data-pending=true]");
+      const row = feed.querySelector("[data-kind=report_issue][data-pending=true]") ||
+        feed.querySelector("[data-pending=true]");
       if (!row) return;
       row.focus({ preventScroll: true });
       row.scrollIntoView({ block: "start" });
@@ -297,7 +305,7 @@ window.agents = (() => {
         let row = feed.children[i];
         const old = row?.message;
         const stamp = JSON.stringify([
-          language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status,
+          language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason,
           m.peer && host.rows.has(m.peer), m.child?.title,
         ]);
         if (old?.stamp === stamp && old.detail === m.detail) {
@@ -335,6 +343,13 @@ window.agents = (() => {
           node(summary, "bdi", "", m.text);
           node(summary, "small", "", tr(messageStates[m.status] || ""));
           if (info) node(info, "pre", "", m.detail);
+        } else if (m.kind === "report_issue") {
+          const head = node(row, "div", "agentTransfer");
+          node(head, "span", "", tr("评审未完成"));
+          peer(head, host, m.peer, m.peer_name);
+          if (m.status === "read") node(head, "small", "", tr("已读"));
+          node(row, "div", "", agentReports.issue(m.reason));
+          reportActions(row, m);
         } else if (m.kind === "delegate" || m.kind === "report") {
           const head = node(row, "div", "agentTransfer");
           node(head, "span", "", tr(m.kind === "report" ? "协作回报"
@@ -346,7 +361,7 @@ window.agents = (() => {
         } else row.append(document.createTextNode(m.text));
       }
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
-      for (const button of feed.querySelectorAll(".agentReview, .agentQuote"))
+      for (const button of feed.querySelectorAll(".agentReview, .agentQuote, .agentAcknowledge"))
         button.disabled = !canReview;
       const multiple = host.capabilities.parallel_reports &&
         messages.filter(agentReports.eligible).length > 1;
@@ -526,6 +541,12 @@ window.agents = (() => {
       const lead = host.rows.get(id);
       if (!lead || !valid() || active !== panel || panel.target !== target || picker?.dialog.open) return;
       const turn = lead.turn;
+      if (action === "acknowledge_review") {
+        if (host.capabilities.review_issues && view.detail?.messages.some((m) =>
+            m.kind === "report_issue" && m.id === report && m.status === "unread"))
+          return submit(action, { report, turn });
+        return;
+      }
       const reports = view.detail?.messages.filter(agentReports.eligible) || [];
       const selected = reports.find((m) => m.id === report);
       if (!selected) return;
@@ -631,9 +652,10 @@ window.agents = (() => {
           peer(activity, host, agent.from || agent.delegated_to || agent.grant_to);
         }
       }
-      jump.hidden = !agent?.reports;
+      jump.hidden = !agent?.reports && !agent?.review_issues;
       if (!jump.hidden) {
-        const label = tr("报告待审") + " · " + agent.reports;
+        const label = agent.review_issues ? tr("评审未完成") + " · " + agent.review_issues
+          : tr("报告待审") + " · " + agent.reports;
         if (jump.textContent !== label) {
           jump.textContent = label;
           icon(jump, "up");

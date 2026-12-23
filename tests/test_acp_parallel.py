@@ -15,11 +15,13 @@ class HistoryLimit(unittest.TestCase):
         history = History()
         first = history.append("report", "first", status="received")
         second = history.append("delegate", "second", status="running")
+        issue = history.append("report_issue", "", detail="third", status="unread")
         for i in range(300):
             history.append("status", str(i))
         self.assertEqual(len(history.messages), 256)
-        self.assertEqual(list(history.messages)[:2], [first, second])
+        self.assertEqual(list(history.messages)[:3], [first, second, issue])
         first["status"], second["status"] = "reviewed", "completed"
+        issue["status"] = "read"
         history.chunk("x" * (128 << 10))
         self.assertEqual(len(history.messages), 1)
 
@@ -83,6 +85,9 @@ class ParallelReviews(AgentFixture):
         lead = await self.wait(self.lead, "idle", 0)
         self.assertIsNone(lead["delegated_to"])
         self.assertEqual(lead["manual_pending"], 0)
+        self.assertEqual((lead["reports"], lead["review_issues"]), (2, 1))
+        (issue,) = [m for m in lead["messages"] if m["kind"] == "report_issue"]
+        self.assertEqual((issue["peer"], issue["reason"]), (self.b, "cancelled"))
         self.assertEqual([m["peer"] for m in await self.reports()], [c, self.a])
         self.assertEqual((await self.wait(spare, "idle"))["turn"], 0)
 
@@ -95,6 +100,7 @@ class ParallelReviews(AgentFixture):
         self.assertEqual(await self.request(self.b, "manual", status=409), "busy")
         await self.post("cancel", id=self.a, turn=1)
         await self.wait(self.a, "idle", 1)
+        self.assertEqual((await self.wait(self.lead, "idle"))["review_issues"], 0)
         for task, worker in (("first", self.a), ("second", self.b)):
             turn = 1 if worker == self.a else 0
             await self.request(worker, task, worker_turn=turn)
@@ -193,6 +199,92 @@ class ParallelReviews(AgentFixture):
         await self.wait(self.b, "idle", 1)
         self.assertEqual((await self.wait(self.lead, "idle"))["reports"], 6)
 
+    async def test_missing_report_reserves_a_slot_without_becoming_a_summary_source(
+        self,
+    ):
+        self.assertTrue((await self.state())["capabilities"]["review_issues"])
+        await self.request(self.a, "reject")
+        await self.wait(self.a, "idle", 1)
+        for i in range(1, 5):
+            await self.request(self.a, f"item {i}", worker_turn=i)
+            await self.wait(self.a, "idle", i + 1)
+        await self.request(self.b, "wait")
+        await self.post("prompt", id=self.lead, turn=0, text="large")
+        lead = await self.wait(self.lead, "idle", 1)
+        self.assertTrue(lead["truncated"])
+        self.assertEqual(
+            (lead["reports"], lead["review_issues"], lead["manual_pending"]), (4, 1, 1)
+        )
+        (issue,) = [m for m in lead["messages"] if m["kind"] == "report_issue"]
+        key = issue.pop("id")
+        self.assertEqual(
+            issue,
+            {
+                "kind": "report_issue",
+                "text": "",
+                "detail": "reject",
+                "status": "unread",
+                "peer": self.a,
+                "peer_name": "Alpha",
+                "cwd": str(self.directory),
+                "reason": "failed",
+            },
+        )
+        self.assertEqual(
+            await self.request(self.a, "extra", turn=1, worker_turn=5, status=409),
+            "review_limit",
+        )
+        request = {"id": self.lead, "turn": 1, "report": key}
+        valid = (await self.reports(1))[0]["id"]
+        for action in ("review_report", "summarize"):
+            self.assertEqual(await self.post(action, 409, **request), "stale")
+        await self.post(
+            "summarize_reports", 409, id=self.lead, turn=1, reports=[valid, key]
+        )
+        for invalid in ({"turn": 0}, {"id": self.b}, {"report": valid}):
+            self.assertEqual(
+                await self.post("acknowledge_review", 409, **(request | invalid)),
+                "stale",
+            )
+        await self.post("acknowledge_review", **request)
+        self.assertEqual((await self.wait(self.lead, "idle", 1))["review_issues"], 0)
+        await self.request(self.a, "extra", turn=1, worker_turn=5)
+        await self.wait(self.a, "idle", 6)
+        self.assertEqual((await self.wait(self.lead, "idle", 1))["reports"], 5)
+
+    async def test_missing_content_never_exposes_fragments_and_can_be_read_after_exit(
+        self,
+    ):
+        with patch("ade.acp.Client.prompt", autospec=True) as send:
+            for turn, (reason, content) in enumerate(
+                (
+                    ("empty", [{"type": "text", "text": "   "}]),
+                    (
+                        "non_text",
+                        [{"type": "text", "text": "fragment"}, {"type": "image"}],
+                    ),
+                )
+            ):
+                await self.request(self.a, reason, worker_turn=turn)
+                worker = send.call_args.args[0].agent
+                for chunk in content:
+                    worker.update(
+                        {"sessionUpdate": "agent_message_chunk", "content": chunk}
+                    )
+                worker.finished({"stopReason": "end_turn"})
+        await self.post("end", id=self.lead, turn=0)
+        lead = await self.wait(self.lead, "ended", 0)
+        issues = [m for m in lead["messages"] if m["kind"] == "report_issue"]
+        self.assertEqual([m["reason"] for m in issues], ["empty", "non_text"])
+        self.assertNotIn("fragment", json.dumps(lead))
+        for item in issues:
+            await self.post(
+                "acknowledge_review", id=self.lead, turn=0, report=item["id"]
+            )
+        lead = await self.wait(self.lead, "ended", 0)
+        self.assertEqual((lead["reports"], lead["review_issues"]), (0, 0))
+        self.assertEqual(lead["messages"][-1]["status"], "read")
+
     async def test_oversized_utf8_summary_does_not_consume_any_reports(self):
         for worker in (self.a, self.b):
             await self.request(worker, "评" * 5600)
@@ -236,3 +328,8 @@ class ParallelReviews(AgentFixture):
         self.assertEqual((await self.wait(self.lead, "idle", 1))["manual_pending"], 0)
         self.assertIsNone((await self.wait(self.b, "running", 1))["from"])
         await self.post("cancel", id=self.b, turn=1)
+        await self.wait(self.b, "idle", 1)
+        lead = await self.wait(self.lead, "idle", 1)
+        self.assertEqual(lead["review_issues"], 1)
+        (issue,) = [m for m in lead["messages"] if m["kind"] == "report_issue"]
+        self.assertEqual((issue["peer"], issue["reason"]), (self.a, "failed"))

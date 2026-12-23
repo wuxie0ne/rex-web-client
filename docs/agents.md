@@ -72,7 +72,9 @@ In the automatic modes, a complete text result starts one follow-up turn on the 
 2. Open a name in the list of active reviewers to follow its progress, answer a permission request or stop just that turn. When two programs share a checkout, each can change the files the other is reading. A separate worktree starts from a commit and shares the host account's permissions. Include the commits to compare in the question if the change is already committed.
 3. Review each returned report on its own. Once the lead is idle and all reviews have returned or stopped, choose **Choose reports to summarize…**. Expand the original requests, select up to three reports and confirm one new lead turn. A combined summary accepts at most 64 KiB of UTF-8 across the selected tasks and report text. Unselected reports keep their status. If the selection becomes stale, inspect the latest results before making a new choice.
 
-Up to six manual reviews can be in progress or unread in one conversation. **Mark reviewed** frees a slot. Older hosts can collect one report at a time.
+If a reviewer cancels, stops unexpectedly or returns an empty, oversized or mixed-media reply, **Incomplete review** links back to the original question and the reviewer's conversation. Inspect it there and choose **Mark as read**. An incomplete review cannot be quoted or summarized. Acknowledging it starts no turn.
+
+Up to six manual reviews can be in progress or unread in one conversation. **Mark reviewed** and **Mark as read** each free a slot. Older hosts may lack incomplete review alerts or collect only one report at a time.
 
 ### Review the same commits in separate worktrees
 

@@ -56,7 +56,7 @@ const agentFixedReview = (() => {
   };
   const problem = (code) => Object.hasOwn(errors, code) ? tr(errors[code]) : failure(code);
   const idle = (a) => a?.state === "idle" && !a.from && !a.delegated_to && !a.grant_to;
-  const remaining = (a) => Math.min(3, 6 - a.reports) - a.manual_pending;
+  const { remaining } = agentReports;
   const sameRange = (a, b) => a && b && a.base === b.base && a.head === b.head &&
     a.source === b.source && a.worker === b.worker;
   const rangeLabel = (r) => resourceRevision(r.base, r.head);

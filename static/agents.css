@@ -230,7 +230,7 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   color: var(--text);
   font-weight: 400;
 }
-.agentTranscript :is([data-kind="delegate"], [data-kind="report"]),
+.agentTranscript :is([data-kind="delegate"], [data-kind="report"], [data-kind="report_issue"]),
 .agentTranscript details,
 .agentTool {
   padding: 8px 12px;

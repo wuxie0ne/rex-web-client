@@ -301,3 +301,19 @@ class FixedReviews(AgentFixture):
             await self.post("request_review", 400, **data, grant=True), "bad_request"
         )
         self.assertEqual((await self.wait(self.target, "idle", 0))["messages"], [])
+
+    async def test_oversized_answer_keeps_the_original_range_without_partial_text(self):
+        # A valid request can still yield a longer answer. Echo adds six bytes.
+        probe = await self.send("preview_review", self.question | {"text": "x"})
+        data = await self.confirm(text="x" * (32769 - len(probe["prompt"].encode())))
+        await self.send("request_review", data)
+        worker = await self.wait(self.target, "idle", 1)
+        self.assertGreater(len(worker["messages"][-1]["text"]), 32768)
+        lead = await self.wait(self.lead, "idle", 0)
+        self.assertEqual((lead["reports"], lead["review_issues"]), (0, 1))
+        request, issue = lead["messages"]
+        self.assertEqual(request["status"], "failed")
+        self.assertEqual((issue["kind"], issue["reason"]), ("report_issue", "too_long"))
+        self.assertEqual(issue["review"], probe["review"])
+        self.assertEqual(issue["detail"], request["text"])
+        self.assertEqual(issue["text"], "")

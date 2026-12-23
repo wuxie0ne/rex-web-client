@@ -1,7 +1,16 @@
-// Explicit, same-host report requests. Only one collaborator receives a
-// message per gesture. A summary is a separate choice by the lead's user.
+// Same-host report requests. Summarizing selected reports requires a
+// separate decision even if several collaborators reviewed the same commits.
 const agentReports = (() => {
   Object.assign(messages, {
+    "评审未完成": "Incomplete review",
+    "查看未完成的评审": "Inspect incomplete review",
+    "回复超出报告长度限制，请在评审者对话中查看。":
+      "The reply exceeds the report limit. Open the reviewer’s conversation to inspect it.",
+    "回复包含非文本内容，请在评审者对话中查看。":
+      "The reply includes non-text content. Inspect the reviewer’s conversation.",
+    "本轮没有返回文本报告。": "This turn returned no text report.",
+    "评审已取消，未收到完整报告。": "The review was canceled before a complete report arrived.",
+    "评审中断，未收到完整报告。": "The review stopped before a complete report arrived.",
     "选择报告汇总…": "Choose reports to summarize…",
     "选择报告汇总": "Choose reports to summarize",
     "请选择 1 至 3 份报告。": "Choose 1 to 3 reports.",
@@ -29,6 +38,21 @@ const agentReports = (() => {
   });
   const { node, action, title } = agentUI;
 
+  function issue(reason) {
+    const reasons = {
+      too_long: "回复超出报告长度限制，请在评审者对话中查看。",
+      non_text: "回复包含非文本内容，请在评审者对话中查看。",
+      empty: "本轮没有返回文本报告。",
+      cancelled: "评审已取消，未收到完整报告。",
+    };
+    return tr(Object.hasOwn(reasons, reason) ? reasons[reason] : "评审中断，未收到完整报告。");
+  }
+
+  function remaining(lead) {
+    const pending = lead?.manual_pending || 0;
+    return Math.min(3, 6 - (lead?.reports || 0) - (lead?.review_issues || 0)) - pending;
+  }
+
   function reviewers(host, lead) {
     if (!lead?.manual_pending) return [];
     return [...host.rows.values()].filter((agent) => agent.from === lead.id);
@@ -37,7 +61,7 @@ const agentReports = (() => {
   function limit(lead) {
     const pending = lead?.manual_pending || 0;
     if (pending >= 3) return "最多同时等待 3 份报告。";
-    if (pending + (lead?.reports || 0) >= 6)
+    if (remaining(lead) <= 0)
       return "已有 6 份报告待审或在途，请先审阅。";
   }
 
@@ -148,5 +172,5 @@ const agentReports = (() => {
     return { update, close: () => dialog.close(), dialog };
   }
 
-  return { describe, activity, limit, eligible, choose };
+  return { limit, remaining, issue, describe, activity, eligible, choose };
 })();

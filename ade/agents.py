@@ -93,12 +93,16 @@ class Agent:
         self.store.changed.clear()
 
     def unread(self):
-        return sum(
-            m["kind"] == "report" and m["status"] == "received"
-            for m in self.history.messages
-        )
+        reports = issues = 0
+        for message in self.history.messages:
+            if message["kind"] == "report" and message["status"] == "received":
+                reports += 1
+            elif message["kind"] == "report_issue" and message["status"] == "unread":
+                issues += 1
+        return reports, issues
 
     def summary(self):
+        reports, issues = self.unread()
         return {
             "id": self.id,
             "name": self.name,
@@ -113,7 +117,8 @@ class Agent:
             "delegated_to": next(iter(self.outgoing), None),
             "manual_pending": sum(work.manual for work in self.outgoing.values()),
             "from": self.incoming and self.incoming.lead.id,
-            "reports": self.unread(),
+            "reports": reports,
+            "review_issues": issues,
             "error": self.error,
             **self.history.progress(),
         }
@@ -155,7 +160,7 @@ class Agent:
         ):
             raise Rejected("busy")
         # Reserve a place for each requested report before starting its turn.
-        if manual and self.unread() + len(self.outgoing) >= MAX_OPEN_REPORTS:
+        if manual and sum(self.unread()) + len(self.outgoing) >= MAX_OPEN_REPORTS:
             raise Rejected("review_limit")
 
     @contextmanager
@@ -205,7 +210,7 @@ class Agent:
             content = update["content"]
             if content.get("type") != "text":
                 if report:
-                    report.answer = None
+                    report.collect(None)
                 return
             chunk = content["text"]
             self.history.chunk(chunk, child=child)
@@ -287,6 +292,15 @@ class Agent:
                 status if status in ("completed", "cancelled") else "failed"
             )
         self.receiving = []
+
+    def acknowledge_review(self, issue):
+        for message in self.history.messages:
+            if message["kind"] == "report_issue" and message["id"] == issue:
+                if message["status"] == "unread":
+                    message["status"] = "read"
+                    self.changed()
+                return
+        raise Rejected("stale")
 
     def review(self, ids, *, summarize):
         # A delayed click must still refer to the same unconsumed report
@@ -394,6 +408,7 @@ class Delegation:
         self.lead, self.worker = lead, worker
         self.manual = manual
         self.answer = ""
+        self.issue = None
         self.report = None
         scope = {"review": review} if review else {}
         self.request = lead.history.append(
@@ -406,14 +421,21 @@ class Delegation:
 
     def collect(self, chunk):
         # Never send a partial answer as if it were the complete report.
-        if self.answer is not None:
-            self.answer = (
-                self.answer + chunk if len(self.answer) + len(chunk) <= 32768 else None
-            )
+        if self.issue:
+            return
+        if chunk is None:
+            self.issue = "non_text"
+        elif len(self.answer) + len(chunk) > 32768:
+            self.issue = "too_long"
+        else:
+            self.answer += chunk
 
     def finish(self, status):
         self.worker.incoming = None
-        if status == "completed" and not (self.answer and self.answer.strip()):
+        if status != "completed":
+            self.issue = "cancelled" if status == "cancelled" else "failed"
+        elif self.issue or not self.answer.strip():
+            self.issue = self.issue or "empty"
             status = "failed"
         self.request["status"] = (
             status if status in ("completed", "cancelled") else "failed"
@@ -421,31 +443,31 @@ class Delegation:
         self.lead.changed()
         if self.lead.outgoing.get(self.worker.id) is not self:
             return
-        if status == "completed":
-            # The original task counts against the same transcript budget.
-            # Only a manual handoff needs it after the link is released.
-            metadata = (
-                {"id": secrets.token_hex(16), "detail": self.request["text"]}
-                if self.manual
-                else {}
-            )
+        source = {
+            "peer": self.worker.id,
+            "peer_name": self.worker.name,
+            "cwd": self.worker.cwd,
+        }
+        if self.manual:
+            source.update(id=secrets.token_hex(16), detail=self.request["text"])
             if "review" in self.request:
-                metadata["review"] = self.request["review"]
+                source["review"] = self.request["review"]
+        if status == "completed":
             self.report = self.lead.history.append(
                 "report",
                 self.answer,
-                peer=self.worker.id,
-                peer_name=self.worker.name,
-                cwd=self.worker.cwd,
                 status="received" if self.manual else "queued",
-                **metadata,
+                **source,
             )
-            if self.manual:
-                del self.lead.outgoing[self.worker.id]
-            else:
-                self.deliver()
-        else:
-            del self.lead.outgoing[self.worker.id]
+            if not self.manual:
+                return self.deliver()
+        elif self.manual:
+            # An idle worker may have finished without a usable report. Keep
+            # the task and reason visible, never a partial answer to summarize.
+            self.lead.history.append(
+                "report_issue", "", reason=self.issue, status="unread", **source
+            )
+        del self.lead.outgoing[self.worker.id]
 
     def detach(self):
         # Cancelling/ending the coordinator never kills an existing peer.
@@ -494,6 +516,7 @@ class Agents:
                 "revision": self.revision,
                 "capabilities": {
                     "report_review": True,
+                    "review_issues": True,
                     "parallel_reports": True,
                     "fixed_review": True,
                     "review_receipts": True,
@@ -571,6 +594,8 @@ class Agents:
             else:
                 actor.prompt(task, grant)
                 actor.history.append("user", task)
+        elif action == "acknowledge_review":
+            actor.acknowledge_review(data["report"])
         elif action in ("review_report", "summarize"):
             actor.review([data["report"]], summarize=action == "summarize")
         elif action == "summarize_reports":

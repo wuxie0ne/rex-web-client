@@ -389,10 +389,11 @@ window.ade = (() => {
     if (isAgent(target)) {
       if (info.state !== "review")
         action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
-      if (info.records.some((record) => record.kind === "report"))
+      const incomplete = info.records.some((record) => record.kind === "report_issue");
+      if (incomplete || info.records.some((record) => record.kind === "report"))
         action(
           buttons,
-          "查看协作报告",
+          incomplete ? "查看未完成的评审" : "查看协作报告",
           "document",
           () => window.agents.showReport(live),
           info.state === "review" ? "primary taskReport" : "taskReport",

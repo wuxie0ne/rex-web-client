@@ -221,10 +221,15 @@ class History:
                     len(self.messages) > count or len(self.messages) + len(pinned) > 256
                 ):
                     old = self.messages.popleft()
-                    if old["kind"] in ("report", "delegate") and old.get("status") in (
+                    if old["kind"] in (
+                        "report",
+                        "delegate",
+                        "report_issue",
+                    ) and old.get("status") in (
                         "received",
                         "running",
                         "queued",
+                        "unread",
                     ):
                         pinned.append(old)
                     else:

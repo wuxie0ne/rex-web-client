@@ -93,16 +93,17 @@
     // A manual report survives the lead's turn and even its process. Keep
     // lifecycle details visible while permissions and failures take priority.
     const records = [record];
-    if (a.reports > 0) {
-      const report = { state: "review", kind: "report", count: a.reports };
-      if (urgent) records.push(report);
-      else records.unshift(report);
-    }
+    const reviews = [];
+    if (a.review_issues > 0)
+      reviews.push({ state: "review", kind: "report_issue", count: a.review_issues });
+    if (a.reports > 0)
+      reviews.push({ state: "review", kind: "report", count: a.reports });
+    if (urgent) records.push(...reviews);
+    else records.unshift(...reviews);
     const first = records[0];
-    if (urgent || first.kind === "report") {
-      const incident = urgent
-        ? [state, a.turn, a.permissions, a.reports].join("/")
-        : "report/" + first.count;
+    if (urgent || reviews.length) {
+      const incident = [urgent && state, urgent && a.turn, a.permissions, a.reports,
+        a.review_issues].join("/");
       if (agentWait.get(key)?.incident !== incident)
         agentWait.set(key, { incident, since: Date.now() });
     } else agentWait.delete(key);
@@ -208,6 +209,8 @@
   };
   function recordLabel(record) {
     const kind = record?.kind;
+    if (record?.state === "review" && kind === "report_issue")
+      return tr("评审未完成") + (record.count > 1 ? " · " + record.count : "");
     if (record?.state === "review" && kind === "report")
       return tr("报告待审") + (record.count > 1 ? " · " + record.count : "");
     if (record?.state === "done" && kind === "ended") return tr("已结束");
