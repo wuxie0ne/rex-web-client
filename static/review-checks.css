@@ -89,6 +89,21 @@
 .reviewRun footer button {
   flex: none;
 }
+.checkLocalNote {
+  margin-block: 4px;
+}
+.checkLocalNote summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.checkLocalNote textarea {
+  display: block;
+  width: 100%;
+  min-height: 4.5em;
+  resize: vertical;
+  margin-block: 5px;
+  font: inherit;
+}
 .reviewChecks textarea,
 .reviewRun textarea {
   resize: vertical;

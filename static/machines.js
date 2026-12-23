@@ -105,6 +105,11 @@ function setFleet(data) {
     else p.title();
   }
   updateBackgroundTabs((target) => target && !machine(target.host)?.available);
+  for (const prior of priorHosts) {
+    const next = machine(prior.id);
+    if (prior.runtime === "ade" && (next?.runtime !== prior.runtime || next.address !== prior.address))
+      reviewNotes.forgetHost(prior.id);
+  }
   // Resetting the pane above detaches its draft. A temporary disable keeps
   // the pairing, but removal or a different address ends that association.
   forgetTerminalDrafts((target) => {

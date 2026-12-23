@@ -790,11 +790,13 @@ window.agents = (() => {
     async function submit(action, extra) {
       if (!valid() || draft.pending || !host.online) return;
       const mode = draft.mode, recipient = draft.peer;
+      const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
       draft.pending = true;
       draft.error = "";
       render();
       try {
         await agentStore.post(host, { action, id, ...extra });
+        delivery?.();
         if (["prompt", "delegate", "request_report"].includes(action) &&
             draft.text === extra.text && draft.mode === mode && draft.peer === recipient) {
           draft.text = "";
@@ -803,6 +805,7 @@ window.agents = (() => {
         }
         if (action === "remove" && !host.lifetime.signal.aborted) forget(target);
       } catch (reason) {
+        delivery?.(reason);
         draft.error = reason.message === "review_limit"
           ? tr("已有 6 份报告待审或在途，请先审阅。")
           : reason.message === "reports_too_large"
@@ -945,6 +948,7 @@ window.agents = (() => {
     },
     stop() {
       agentStore.stop();
+      reviewNotes.clear();
       drafts.clear();
       renderList();
     },

@@ -100,6 +100,8 @@ When the reviewers disagree, you can check the code they read, even if the autho
 4. **View output** shows the last 60 lines. **No check attached** is the default. To include one completed run, select it by ID, time and exit code. Read the current worktree status separately. A change since the run cannot alter its recorded result. To include text, select it in **View output**, choose **Use selection** and edit the optional note of up to 2,000 characters.
 5. **Summarize with check** sends the selected reports, run ID, name, paths, commits, time, exit code and note to the lead in one new turn. The command, full log and unsent conversation draft stay out of the request. Choose **No check attached** to summarize the reports alone.
 
+Closing the dialog or a rejected request leaves the note on this page. Select that same run to edit it again. If delivery is uncertain, open **Summary unconfirmed** under that check in the task and choose **Find summary receipt**. This checks the original request without starting another turn. If it is still unconfirmed, inspect the lead conversation before trying again. You can copy or clear a local note even after the conversation disappears. Confirmation, reloading, signing out or removing the host clears the note.
+
 The task keeps the result after closing the output. **Open check folder** opens the files on the original host. New worktrees stay available for inspection and reuse, including after a partial failure. Before removing one yourself, check for active processes and inspect ignored and untracked files with `git status --ignored=matching --untracked-files=all` in that directory. Save anything you need first.
 
 ### Hand an excerpt to another conversation

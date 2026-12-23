@@ -131,6 +131,7 @@ const taskChecks = (() => {
     };
     const note = reviewNote(run);
     if (note) element("small", note, section);
+    reviewNotes.show(section, run, range);
     const linked = () => taskStore.find(run.source)?.id === task.id &&
       window.agents?.info(run.source)?.cwd === r.source;
     if (linked()) {

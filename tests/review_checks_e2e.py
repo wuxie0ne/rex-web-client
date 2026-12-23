@@ -138,6 +138,7 @@ async def verify(pg, root):
     )
     assert isinstance(attempts[0]["check"], str) and "exit_code" not in attempts[0]
     await pg.click("#contextTask")
+    await expect(pg.locator(".checkLocalNote")).to_have_count(0)
     await expect(pg.locator(".checkReviewRange").first).to_have_attribute(
         "title", f"{author['base']} → {head}"
     )
@@ -183,6 +184,86 @@ async def recover(pg, root):
         assert actions == ["run", "lookup"]
 
 
+async def note_recovery(pg, root):
+    _, reviewers, _ = await setup(pg, root)
+    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    summary = await reports(pg, reviewers[:1])
+    await summary.locator(".reviewVerify").press("Enter")
+    form = pg.locator("dialog.reviewRun")
+    await form.locator(".reviewCommand").fill("true")
+    await expect(form.locator(".reviewStart")).to_be_enabled()
+    await form.locator(".reviewStart").press("Enter")
+    results = summary.locator(".reviewResults")
+    await expect(results).to_be_visible()
+    await results.select_option(index=1)
+    run = await results.input_value()
+    note = summary.locator(".reviewNote")
+    await note.fill("my local observations")
+    await pg.keyboard.press("Escape")
+    await expect(summary).to_have_count(0)
+    assert "my local observations" not in (root / "tasks.json").read_text()
+    assert await pg.evaluate(
+        "!JSON.stringify([localStorage,sessionStorage]).includes('my local observations')"
+    )
+    pane = chat(pg)
+    local = pg.locator(".checkLocalNote")
+    await pg.click("#contextTask")
+    await local.locator("summary").click()
+    await expect(local.locator("textarea")).to_have_value("my local observations")
+    await local.get_by_role("button", name="Clear local note").press("Enter")
+    await local.locator(".confirmation .primary").press("Enter")
+    await expect(local).to_have_count(0)
+    await expect(pg.locator(".checkReviewRange")).to_be_focused()
+    await pg.locator("#taskClose").press("Enter")
+    await pane.locator(".agentSummarize").press("Enter")
+    await results.select_option(run)
+    await expect(note).to_have_value("")
+    await note.fill("my local observations")
+    await pg.keyboard.press("Escape")
+    await expect(summary).to_have_count(0)
+    requests = []
+
+    async def interrupt(route):
+        if route.request.method == "POST":
+            body = route.request.post_data_json
+            if body["action"] in ("summarize_checked", "lookup_summary"):
+                requests.append(body)
+                if len(requests) == 1:
+                    return await route.fulfill(status=409, json={"error": "stale"})
+                if len(requests) < 4:
+                    assert (await route.fetch()).ok
+                    return await route.abort()
+        await route.continue_()
+
+    await pg.route("**/api/ade/*/agents", interrupt)
+    for attempt in range(2):
+        await pane.locator(".agentSummarize").press("Enter")
+        await expect(results).to_have_value("")
+        await expect(results.locator("option").last).to_contain_text("Local note")
+        await results.select_option(run)
+        await expect(note).to_have_value("my local observations")
+        await expect(summary.locator(".agentSummaryStart")).to_be_enabled()
+        await summary.locator(".agentSummaryStart").press("Enter")
+        await expect(summary).to_have_count(0)
+        if not attempt:
+            await expect(pane.locator(".agentSummarize")).to_be_enabled()
+            assert (await turns(host))["Author"] == 0
+    await expect(pane.locator("[data-kind=agent]")).to_contain_text(
+        "my local observations"
+    )
+    await expect(pane.locator(".agentInput")).to_be_editable()
+    await expect(pane.locator(".agentInput")).to_have_value("Still drafting")
+    await pg.click("#contextTask")
+    await local.locator("summary").click()
+    await expect(local.locator("textarea")).to_have_value("my local observations")
+    await local.locator(".checkFindSummary").click()
+    await expect(local).to_have_count(0)
+    assert len(requests) == 4
+    assert requests[1]["key"] != requests[0]["key"]
+    assert requests[2] == requests[3] == dict(requests[1], action="lookup_summary")
+    assert (await turns(host))["Author"] == 1
+
+
 async def main():
     errors = []
     echo = echo_profiles()["Echo"]
@@ -190,7 +271,7 @@ async def main():
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
     ):
-        for scenario in (verify, recover):
+        for scenario in (verify, recover, note_recovery):
             async with (
                 web_ade(dict.fromkeys(ROLES, echo)) as (root, _),
                 await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,

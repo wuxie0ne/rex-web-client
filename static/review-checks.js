@@ -8,7 +8,9 @@ const reviewChecks = (() => {
     "附验证结果汇总": "Summarize with check",
     "不附验证结果": "No check attached",
     "附上验证结果": "Attach check result",
-    "结果未确认，请先到任务中查找终端。": "Result unconfirmed. Find the terminal in the task before retrying.",
+    "结果未确认，请先查找终端。": "Result unconfirmed. Find the terminal before retrying.",
+    "汇总回执未确认，请先在任务的验证记录中核对。":
+      "Summary unconfirmed. Look up the receipt in the task’s check history first.",
     "无法核对工作树，请检查主机连接。": "Could not verify this checkout. Check the host connection.",
     "工作树不在评审提交上，请选择其他目录或新建工作树。":
       "This checkout is on a different commit. Choose another or create a worktree.",
@@ -258,7 +260,7 @@ const reviewChecks = (() => {
     });
     const find = action(bar, "reviewFind", "查找终端", "refresh", async () => {
       const run = latest;
-      if (run?.state !== "unknown" || run.target || !current(selection.ids)) return;
+      if (!selection || run?.state !== "unknown" || run.target || !current(selection.ids)) return;
       find.disabled = true;
       try {
         await taskStore.check(run.task_id, { action: "recover", id: run.id });
@@ -282,9 +284,13 @@ const reviewChecks = (() => {
       if (chosen?.target && !chosen.closed && !child?.open) child = outputDialog(chosen, note);
     });
     node(detail, "small", "", tr("将附上记录编号、名称、版本、路径、时间、退出码和备注。"));
-    const notes = new Map();
+    const retention = node(detail, "small", "");
     let selection, chosen, latest, started, child, options, checking;
-    note.oninput = () => { if (chosen) notes.set(chosen.id, note.value); };
+    note.oninput = () => {
+      if (!chosen || note.readOnly) return;
+      reviewNotes.edit(chosen, note.value);
+      options = null;
+    };
     choices.onchange = refresh;
     window.addEventListener("ade-tasks-changed", refresh);
 
@@ -320,7 +326,11 @@ const reviewChecks = (() => {
         options = keys;
         const prior = choices.value;
         choices.replaceChildren(new Option(tr("不附验证结果"), ""));
-        for (const run of completed) choices.add(new Option(resultName(run), run.id));
+        for (const run of completed) {
+          const entry = reviewNotes.get(run);
+          const suffix = entry ? " · " + reviewNotes.label(entry) : "";
+          choices.add(new Option(resultName(run) + suffix, run.id));
+        }
         choices.value = completed.some((r) => r.id === prior) ? prior : "";
       }
       choices.hidden = !completed.length;
@@ -329,18 +339,23 @@ const reviewChecks = (() => {
       verify.disabled = !enabled;
       choices.disabled = !enabled;
       peek.hidden = !last?.target || last.closed || !!choices.value;
-      find.hidden = last?.state !== "unknown" || last.target || !!choices.value;
+      find.hidden = last?.state !== "unknown" || !!last.target || !!choices.value;
       peek.disabled = !host.online;
       peek.title = last?.target ? [displayHost(host.id), last.cwd, last.name].join(" · ") : "";
       state.textContent = !last || choices.value ? "" : last.state === "unknown"
-        ? tr("结果未确认，请先到任务中查找终端。")
+        ? tr("结果未确认，请先查找终端。")
         : last.reason ? reason(last.reason) : [last.name, taskChecks.status(last),
             Number.isInteger(last.exit_code) ? tr("退出码 ") + last.exit_code : ""].filter(Boolean).join(" · ");
       const result = completed.find((r) => r.id === choices.value);
       detail.hidden = !result;
       if (result?.id !== chosen?.id) {
         chosen = result;
-        note.value = notes.get(result?.id) || "";
+        const entry = result && reviewNotes.get(result);
+        note.value = entry?.text || "";
+        note.readOnly = !!entry?.receipt;
+        retention.textContent = tr(note.readOnly
+          ? "汇总回执未确认，请先在任务的验证记录中核对。" : "仅保存在本页，汇总确认后清除。");
+        retention.classList.toggle("error", note.readOnly);
         checking = null;
         if (chosen) {
           path.textContent = displayHost(host.id) + " · " + chosen.cwd;
@@ -359,8 +374,8 @@ const reviewChecks = (() => {
         }
       } else chosen = result;
       if (!chosen) choices.title = tr("附上验证结果");
-      view.disabled = !chosen || chosen.closed || !host.online;
-      return !!checking;
+      view.disabled = !chosen || chosen.closed || !host.online || note.readOnly;
+      return !!checking || note.readOnly;
     }
     return {
       update,
@@ -368,7 +383,6 @@ const reviewChecks = (() => {
       close() {
         window.removeEventListener("ade-tasks-changed", refresh);
         child?.close();
-        notes.clear();
       },
     };
   }

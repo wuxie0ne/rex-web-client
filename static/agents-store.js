@@ -107,7 +107,8 @@ const agentStore = (() => {
     const closed = host.lifetime.signal;
     const discovery = action.action === "discover";
     const preview = action.action === "preview_review";
-    const key = crypto.randomUUID();
+    // A manual lookup can only read the receipt of the original submission.
+    const key = action.action === "lookup_summary" ? action.key : crypto.randomUUID();
     const unavailable = discovery ? "history_unavailable" : preview ? "review_unavailable" : "unconfirmed";
     async function request(kind) {
       const signals = [closed, AbortSignal.timeout(kind.startsWith("lookup_") ? 5000 : 30000)];
@@ -137,9 +138,12 @@ const agentStore = (() => {
       return await request(action.action);
     } catch (err) {
       if (err.message !== "unconfirmed" || !["request_review", "summarize_checked"].includes(action.action) ||
-          !host.capabilities.review_receipts || closed.aborted) throw err;
+          !host.capabilities.review_receipts) throw err;
       // Only the exact same payload and key can identify this recipient.
       // Missing receipts never authorize a second turn.
+      if (action.action === "summarize_checked")
+        err.receipt = { ...action, action: "lookup_summary", key };
+      if (closed.aborted) throw err;
       try {
         return await request(action.action === "summarize_checked" ? "lookup_summary" : "lookup_review");
       } catch {
