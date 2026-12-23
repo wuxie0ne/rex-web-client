@@ -60,6 +60,8 @@ The browser requires the host's `fixed_review` capability. Each preview checks s
 
 For two immutable endpoints the gateway uses a separate private host route. An older host would otherwise ignore `head` and return live changes. The host checks that both full object IDs name commits and reads attributes at H. The browser checks the returned root, object IDs and file before displaying a patch. Object availability still depends on the repository and Git retention.
 
+The browser declares `X-ADE-Layout: commit-ranges` when it can preserve both commits. Older scripts silently drop the second commit, display a working tree diff and may save the altered layout back. The gateway returns 412 for incompatible shared layouts, including conflict responses. It omits only fixed references from legacy task responses since edits preserve references on the server. Separate browser storage keys protect pinned layouts and presets if an old tab falls back to its own cache. Remove this guard once the oldest supported client preserves both endpoints.
+
 ### Recovering an ACP conversation
 
 An interrupted task launch can leave the conversation running. **Find and link conversation** checks the request key and the original create payload against the host's in-memory receipts. It can attach an existing conversation, preserving the checkout baseline, only while the task version, authorization, endpoint and target ownership still agree. A missing receipt is inconclusive. The lookup never retries creation or infers identity from a name or directory.

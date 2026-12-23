@@ -10,6 +10,11 @@ from aiohttp import web
 import files
 
 
+def supports_commit_ranges(request):
+    # Older clients discard the second commit and display a working diff.
+    return request.headers.get("X-ADE-Layout") == "commit-ranges"
+
+
 class SharedState:
     def __init__(self, path, default):
         self.path = path

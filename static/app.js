@@ -1106,7 +1106,7 @@ function makePane(root) {
     panel.transfer.bind(isTerminal(target) ? target : null);
     if (active === panel && isTerminal(target)) window.followFiles?.();
     saveLayout();
-    if (active === panel) sessionStorage.pane = JSON.stringify(target);
+    if (active === panel) saveActiveTarget(target);
     highlight();
     const { host, session_id, block_id, label } = target;
     panel.title();

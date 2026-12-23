@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests.git_fixture import git
 from tests.resources_e2e import environment, focused
-from tests.ui import browser_env
+from tests.ui import browser_env, tab_buttons
 
 
 def commits(root):
@@ -20,6 +20,84 @@ async def compare(pg, root, base, *head):
         "([root, ...ids]) => openResource(active, 'changes', root, 'studio', ...ids)",
         [str(root), base, *head],
     )
+
+
+async def preset(pg, name):
+    await pg.evaluate("openPresetDialog()")
+    await pg.fill("#presetName", name)
+    await pg.click("#presetSave")
+
+
+async def shared_layout(browser):
+    async with environment(browser) as (pg, root):
+        base, head = await asyncio.to_thread(commits, root)
+        await compare(pg, root, base)
+        await pg.wait_for_function("() => sessionStorage.rexPendingRevision == null")
+        await preset(pg, "Working")
+        await pg.keyboard.press("Escape")
+        # This browser's old script could read and save the initial layout.
+        previous = await pg.evaluate(
+            "async () => (await fetch('/api/workspaces')).json()"
+        )
+        assert (
+            previous["workspaces"][0]["tabs"][0]["layout"]["target"]["view"]["base"]
+            == base
+        )
+        await compare(pg, root, base, head)
+        await pg.wait_for_function("() => sessionStorage.rexPendingRevision == null")
+        await preset(pg, "Pinned")
+        await expect(pg.locator(".presetRow b")).to_have_text(["Pinned", "Working"])
+        await pg.keyboard.press("Escape")
+        # An old tab falls back to these precise storage keys on HTTP failure.
+        assert await pg.evaluate(
+            """async previous => {
+                const read = await fetch('/api/workspaces');
+                const write = await fetch('/api/workspaces', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify(previous),
+                });
+                return read.status === 412 && write.status === 412 &&
+                    !localStorage.rexLayout && !sessionStorage.layout && !sessionStorage.pane &&
+                    JSON.parse(localStorage.rexWorkspacePresets).map(p => p.name).join() === "Working";
+            }""",
+            previous,
+        )
+        # A second current browser, with no layout cache, edits the shared
+        # tab while the first keeps its selected comparison and presets.
+        cookies = await pg.context.cookies()
+        async with await browser.new_page(storage_state={"cookies": cookies}) as other:
+            await other.goto(pg.url)
+            label = f"{base[:10]} → {head[:10]}"
+            await expect(other.locator(".resourceRange")).to_have_text(label)
+            await tab_buttons(other).first.press("F2")
+            await other.locator("#tabBar input").fill("Reviewed")
+            await other.keyboard.press("Enter")
+            await expect(tab_buttons(pg)).to_have_text("Reviewed")
+            await expect(focused(pg).locator(".resourceRange")).to_have_text(label)
+        # Early versions saved both preset formats under one key.
+        await pg.evaluate(
+            """() => {
+                const [{index, ...pinned}] = JSON.parse(localStorage.rexCommitPresets);
+                const plain = JSON.parse(localStorage.rexWorkspacePresets);
+                localStorage.rexWorkspacePresets = JSON.stringify([pinned, ...plain]);
+                delete localStorage.rexCommitPresets;
+            }"""
+        )
+        await pg.reload()
+        await expect(focused(pg).locator(".resourceRange")).to_have_text(label)
+        assert not await pg.evaluate(
+            "h => localStorage.rexWorkspacePresets.includes(h)", head
+        )
+        await pg.evaluate("openPresetDialog()")
+        await expect(pg.locator(".presetRow b")).to_have_text(["Pinned", "Working"])
+        await pg.keyboard.press("Escape")
+        await pg.evaluate("closePane(active)")
+        await pg.wait_for_function("() => sessionStorage.rexPendingRevision == null")
+        assert await pg.evaluate(
+            """async () => !localStorage.rexCommitLayout && !sessionStorage.rexCommitLayout &&
+                !!localStorage.rexLayout && !!sessionStorage.layout &&
+                (await fetch("/api/workspaces")).ok"""
+        )
 
 
 async def revisions(browser):
@@ -67,7 +145,9 @@ async def revisions(browser):
         ).to_have_count(0)
         await pg.wait_for_function(
             """async head => {
-                const { workspaces } = await (await fetch('/api/workspaces')).json();
+                const { workspaces } = await (await fetch('/api/workspaces', {
+                    headers: {'X-ADE-Layout': 'commit-ranges'}
+                })).json();
                 return workspaces?.[0].tabs[0].layout.target?.view?.head === head;
             }""",
             arg=head,
@@ -85,9 +165,7 @@ async def revisions(browser):
         assert await pg.evaluate("active.target") == original
         await expect(pg.locator(".resourceRange")).to_have_count(2)
 
-        await pg.evaluate("openPresetDialog()")
-        await pg.fill("#presetName", "Revisions")
-        await pg.click("#presetSave")
+        await preset(pg, "Revisions")
         await expect(pg.locator("#presetList")).to_contain_text(short)
         await pg.click("#presetList .primary")
         await expect(pg.locator(".resourceRange")).to_have_text(
@@ -165,6 +243,7 @@ async def main():
         await p.chromium.launch(env=browser_env()) as browser,
     ):
         await revisions(browser)
+        await shared_layout(browser)
         await unverified(browser)
 
 

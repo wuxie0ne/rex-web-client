@@ -17,7 +17,7 @@ from file_worker import validate
 from git_review import COMMIT
 from machines import HOST_ID, REGISTRY
 from rexapi import Rex
-from shared_state import SharedState
+from shared_state import SharedState, supports_commit_ranges
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 PROGRAMS = ("shell", "codex", "claude", "pi", "omp", "gemini")
@@ -310,6 +310,19 @@ async def start(request, task, argv, endpoint):
     return "ready" if verified else "directory"
 
 
+def visible_task(request, task):
+    # Edits preserve references on the server. Older clients can still work
+    # with the rest of the task without misreading a pinned comparison.
+    if supports_commit_ranges(request) or not task.get("references"):
+        return task
+    return {
+        **task,
+        "references": [
+            ref for ref in task["references"] if "head" not in ref["source"]
+        ],
+    }
+
+
 class Tasks(SharedState):
     def __init__(self, path):
         super().__init__(path, {"revision": 0, "tasks": {}})
@@ -397,7 +410,8 @@ class Tasks(SharedState):
             refs = [*refs, {**ref, "created": int(time.time() * 1000)}]
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
-        return web.json_response(await self.save({**task, "references": refs}))
+        record = await self.save({**task, "references": refs})
+        return web.json_response(visible_task(request, record))
 
     async def recover(self, request):
         """Reconcile a lost acknowledgement. Only the task record may change."""
@@ -462,11 +476,20 @@ class Tasks(SharedState):
             for item in task["launches"]
         ]
         record = await self.save({**task, "targets": targets, "launches": launches})
-        return web.json_response(record)
+        return web.json_response(visible_task(request, record))
 
     async def api(self, request):
         if request.method == "GET":
-            return web.json_response(self.snapshot)
+            snapshot = self.snapshot
+            if not supports_commit_ranges(request):
+                snapshot = dict(
+                    snapshot,
+                    tasks={
+                        key: visible_task(request, value)
+                        for key, value in snapshot["tasks"].items()
+                    },
+                )
+            return web.json_response(snapshot)
         try:
             data = await request.clone(client_max_size=65536).json()
             check_task(data)
@@ -529,7 +552,7 @@ class Tasks(SharedState):
             record = await self.save(task)
             if not request[files.AUTHORIZED]():
                 raise web.HTTPUnauthorized()
-        return web.json_response(record)
+        return web.json_response(visible_task(request, record))
 
 
 def register(app, path):

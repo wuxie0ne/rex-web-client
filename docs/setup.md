@@ -35,6 +35,8 @@ Each preview fixes its loopback address and ignores the standard profile's `orig
 
 To open the workspace from another device, give the [Web gateway a private HTTPS address](#private-https-for-ade-web). To run terminals and agents on another machine, [connect its ADE host over HTTPS](host.md#connect-a-remote-host-over-https). These are separate addresses. Adding an execution host leaves the browser address unchanged.
 
+After updating the gateway, refresh old pages before working on a two-commit comparison. An older page can still use ordinary layouts and tasks. It cannot synchronize a workspace that contains a fixed comparison or see fixed comparisons in task references. Keep any unsent drafts before refreshing.
+
 ### Private HTTPS for ade-web
 
 The independent gateway accepts one optional HTTPS address alongside loopback. Use a private reverse proxy that preserves `Host` (including the port) and `Origin` and supports WebSocket upgrades. For example, run [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) on the gateway computer and keep it running.

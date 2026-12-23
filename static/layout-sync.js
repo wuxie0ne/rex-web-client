@@ -72,13 +72,29 @@ const layoutSync = (() => {
     busy = false,
     latest = 0;
   let socket, retry, pending, warning;
-  const local = () =>
-    storedJSON(sessionStorage.layout) ?? storedJSON(localStorage.rexLayout);
+  const tabCache = () => sessionStorage.rexCommitLayout ?? sessionStorage.layout;
+  const deviceCache = () => storedJSON(localStorage.rexCommitLayout ?? localStorage.rexLayout);
+  const local = () => storedJSON(tabCache()) ?? deviceCache();
+
+  function remember(snapshot) {
+    // An older tab falls back to its browser cache when the server refuses
+    // an unsupported layout. Never leave a two-commit pane under its key.
+    const pinned = snapshot.workspaces.some((group) =>
+      group.tabs.some((tab) => tabLeaves(tab.layout).some((leaf) => leaf.target?.view?.head)),
+    );
+    const value = JSON.stringify(snapshot);
+    for (const [store, plain] of [[sessionStorage, "layout"], [localStorage, "rexLayout"]]) {
+      const key = pinned ? "rexCommitLayout" : plain;
+      if (store[key] !== value) store[key] = value;
+      store.removeItem(pinned ? plain : "rexCommitLayout");
+    }
+  }
 
   async function request(options) {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(10000),
       ...options,
+      headers: { "X-ADE-Layout": "commit-ranges", ...options?.headers },
     });
     if (res.status === 401) login();
     if (!res.ok && res.status !== 409) throw Error();
@@ -115,7 +131,7 @@ const layoutSync = (() => {
         }
         return personalize(
           snapshot.workspaces,
-          saved?.workspaces ? saved : storedJSON(localStorage.rexLayout),
+          saved?.workspaces ? saved : deviceCache(),
         );
       }
     } catch {
@@ -125,7 +141,7 @@ const layoutSync = (() => {
   }
 
   function conflict() {
-    sessionStorage.rexLayoutConflict = sessionStorage.layout;
+    sessionStorage.rexLayoutConflict = tabCache();
     undoNotice(
       tr("工作区有冲突，已加载服务端布局，本地副本保留在此标签页"),
       null,
@@ -261,6 +277,7 @@ const layoutSync = (() => {
   }
 
   function save(snapshot) {
+    remember(snapshot);
     const next = sharedLayout(snapshot);
     if (next === desired) return;
     const [first] = snapshot.workspaces;

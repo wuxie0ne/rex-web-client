@@ -398,17 +398,32 @@ function renderWorkspaces() {
     saveBtn = $("#presetSave"),
     list = $("#presetList"),
     empty = $("#presetEmpty");
+  function storedPresets(key) {
+    const value = storedJSON(localStorage[key]);
+    return Array.isArray(value) ? value : [];
+  }
   function loadPresets() {
-    try {
-      const value = JSON.parse(localStorage.rexWorkspacePresets || "[]");
-      return Array.isArray(value) ? value : [];
-    } catch {
-      return [];
-    }
+    const items = storedPresets("rexWorkspacePresets");
+    for (const item of storedPresets("rexCommitPresets"))
+      items.splice(item.index, 0, item);
+    return items;
   }
+  const pinnedPreset = (item) =>
+    Array.isArray(item?.slots) && item.slots.some((slot) => slot?.view?.head);
   function savePresets(items) {
-    localStorage.rexWorkspacePresets = JSON.stringify(items);
+    // Hide only incompatible presets from old pages. Keep the display
+    // order without changing the existing format for ordinary presets.
+    const plain = [], pinned = [];
+    items.forEach((item, index) => {
+      if (pinnedPreset(item)) pinned.push({ ...item, index });
+      else plain.push(item);
+    });
+    localStorage.rexWorkspacePresets = JSON.stringify(plain);
+    if (pinned.length) localStorage.rexCommitPresets = JSON.stringify(pinned);
+    else localStorage.removeItem("rexCommitPresets");
   }
+  // Migrate presets saved before the two formats were separated.
+  if (storedPresets("rexWorkspacePresets").some(pinnedPreset)) savePresets(loadPresets());
   function currentSlots() {
     const layout = mapLayout(selectedTab.layout, (item) =>
       item.target && !isAgent(item.target) ? item : null,

@@ -355,6 +355,12 @@ function hardwareWebGL() {
   } catch {}
   return accelerated;
 }
+function saveActiveTarget(target) {
+  // A duplicated tab can inherit the pre-layout fallback, even when it has
+  // outdated scripts and cannot read the shared commit comparison.
+  if (target.view?.head) sessionStorage.removeItem("pane");
+  else sessionStorage.pane = JSON.stringify(target);
+}
 function focusPane(p) {
   const changed = active !== p;
   // A pointer action or a layout change can select a pane without moving DOM
@@ -363,7 +369,7 @@ function focusPane(p) {
   active = p;
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
-  if (p.target) sessionStorage.pane = JSON.stringify(p.target);
+  if (p.target) saveActiveTarget(p.target);
   if (changed && (isAgent(p.target) || (p.target && p.term && p.socket?.readyState === 1)))
     rememberPane(p.target);
   updateLayoutControls();

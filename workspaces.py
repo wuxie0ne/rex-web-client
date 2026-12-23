@@ -5,7 +5,7 @@ from aiohttp import web
 from file_worker import validate as validate_path
 from git_review import COMMIT
 from machines import HOST_ID
-from shared_state import SharedState
+from shared_state import SharedState, supports_commit_ranges
 
 
 def validate(groups):
@@ -95,6 +95,21 @@ def validate(groups):
             require(leaves(tab.get("layout"), index) <= 4)
 
 
+def require_layout_support(request, groups):
+    # Old clients can silently turn a commit comparison into working changes
+    # on display and then save that interpretation over the shared layout.
+    if supports_commit_ranges(request):
+        return
+
+    def pinned(node):
+        if "children" in node:
+            return any(pinned(child) for child in node["children"])
+        return "head" in node.get("target", {}).get("view", {})
+
+    if any(pinned(tab["layout"]) for group in groups or [] for tab in group["tabs"]):
+        raise web.HTTPPreconditionFailed(text="Reload to use commit comparisons")
+
+
 class Workspaces(SharedState):
     def __init__(self, path):
         super().__init__(path, {"revision": 0, "workspaces": None})
@@ -103,6 +118,7 @@ class Workspaces(SharedState):
 
     async def api(self, request):
         if request.method == "GET":
+            require_layout_support(request, self.snapshot["workspaces"])
             return web.json_response(self.snapshot)
         try:
             body = await request.clone(client_max_size=1024 * 1024).json()
@@ -112,10 +128,13 @@ class Workspaces(SharedState):
             raise web.HTTPBadRequest()
         # No await between compare and replace. The single service process
         # serializes writers, including concurrent first-time imports.
+        # Check after the body read and before disclosing a conflict snapshot.
+        require_layout_support(request, self.snapshot["workspaces"])
         if body["revision"] != self.snapshot["revision"]:
             return web.json_response(self.snapshot, status=409)
         groups = body.get("workspaces")
         validate(groups)
+        require_layout_support(request, groups)
         revision = body["revision"] + 1
         snapshot = {"revision": revision, "workspaces": groups}
         await self.replace(snapshot)

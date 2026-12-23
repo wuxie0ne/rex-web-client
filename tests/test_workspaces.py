@@ -19,10 +19,11 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             {"id": "unassigned", "members": [], "tabs": [{"id": "one", "layout": {}}]}
         ]
 
-    async def save(self, revision, groups):
+    async def save(self, revision, groups, *, ranges=False):
         return await self.client.post(
             "/api/workspaces",
-            headers=self.headers,
+            headers=self.headers
+            | ({"X-ADE-Layout": "commit-ranges"} if ranges else {}),
             json={"revision": revision, "workspaces": groups},
         )
 
@@ -42,6 +43,51 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.path.stat().st_mode & 0o077, 0)
         self.assertEqual((await self.save(0, [])).status, 409)
+
+    async def test_fixed_ranges_protect_reads_writes_and_conflict_snapshots(self):
+        path = "/api/workspaces"
+        updated = self.headers | {"X-ADE-Layout": "commit-ranges"}
+        view = {"kind": "changes", "path": "/work", "base": "a" * 40, "head": "b" * 40}
+        target = {
+            "host": "studio",
+            "session_id": "view:id",
+            "block_id": "id",
+            "view": view,
+        }
+        split = {
+            "direction": "horizontal",
+            "ratio": 1,
+            "children": [{}, {"target": target}],
+        }
+        pinned = [
+            dict(
+                self.groups[0],
+                tabs=[*self.groups[0]["tabs"], {"id": "two", "layout": split}],
+            )
+        ]
+        self.assertEqual((await self.save(0, pinned)).status, 412)
+        self.assertEqual((await self.save(0, pinned, ranges=True)).status, 200)
+        # A legacy tab may know even the latest revision from a WS notification.
+        for response in (
+            await self.client.get(path, headers=self.headers),
+            await self.save(0, self.groups),
+            await self.save(1, self.groups),
+        ):
+            self.assertEqual(response.status, 412)
+            self.assertNotIn(view["head"], await response.text())
+        conflict = await self.save(0, self.groups, ranges=True)
+        self.assertEqual(conflict.status, 409)
+        snapshot = {"revision": 1, "workspaces": pinned}
+        self.assertEqual(await conflict.json(), snapshot)
+        self.assertEqual(
+            await (await self.client.get(path, headers=updated)).json(), snapshot
+        )
+        self.assertEqual(Workspaces(self.path).snapshot, snapshot)
+        self.assertEqual((await self.save(1, self.groups, ranges=True)).status, 200)
+        self.assertEqual(
+            (await self.client.get(path, headers=self.headers)).status, 200
+        )
+        self.assertEqual((await self.save(2, self.groups)).status, 200)
 
     async def test_invalid_and_private_fields(self):
         tab = self.groups[0]["tabs"][0]
@@ -95,7 +141,9 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             base = {"kind": "changes", "path": "/work", "base": "f" * size}
             for view in (base, dict(base, head="a" * size)):
                 leaf["target"] = dict(target, view=view)
-                self.assertEqual((await self.save(revision, self.groups)).status, 200)
+                self.assertEqual(
+                    (await self.save(revision, self.groups, ranges=True)).status, 200
+                )
                 self.assertEqual(
                     Workspaces(self.path).snapshot["workspaces"], self.groups
                 )

@@ -47,6 +47,7 @@ const taskStore = (() => {
   async function read(current) {
     try {
       const response = await fetch("/api/tasks", {
+        headers: { "X-ADE-Layout": "commit-ranges" },
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(10000)]),
       });
       if (current.signal.aborted) return;
@@ -97,7 +98,7 @@ const taskStore = (() => {
       const response = await fetch(url, {
         method: "POST",
         signal: AbortSignal.any([current.signal, AbortSignal.timeout(95000)]),
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-ADE-Layout": "commit-ranges" },
         body: JSON.stringify(body),
       });
       if (current.signal.aborted) return;

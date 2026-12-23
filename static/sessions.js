@@ -213,7 +213,7 @@ async function changeSession(host, session, label, destroy = false) {
       } else {
         p.target.label = label;
         p.title();
-        if (p === active) sessionStorage.pane = JSON.stringify(p.target);
+        if (p === active) saveActiveTarget(p.target);
       }
     }
   updateBackgroundTabs(matches, destroy ? null : label);

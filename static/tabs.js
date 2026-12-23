@@ -162,9 +162,6 @@ function saveLayout() {
     })),
     current: workspaces.indexOf(currentWorkspace),
   };
-  const value = JSON.stringify(snapshot);
-  if (sessionStorage.layout !== value) sessionStorage.layout = value;
-  if (localStorage.rexLayout !== value) localStorage.rexLayout = value;
   renderTabs();
   layoutSync.save(snapshot);
 }

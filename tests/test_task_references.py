@@ -109,8 +109,21 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
     async def test_commit_pair_is_distinct_from_a_live_patch(self):
         await self.post(add(source=DIFF, format="diff"))
         pinned = dict(DIFF, head="d" * 40)
+        self.headers["X-ADE-Layout"] = "commit-ranges"
         record = await self.post(add(2, source=pinned, format="diff"))
         self.assertEqual(record["references"][-1]["source"], pinned)
+        del self.headers["X-ADE-Layout"]
+        async with self.client.get("/api/tasks", headers=self.headers) as response:
+            legacy = (await response.json())["tasks"][self.task["id"]]
+            self.assertEqual(legacy["references"], record["references"][:1])
+        edited = await self.post(
+            dict(self.task, version=3, goal="Recheck"), url="/api/tasks"
+        )
+        self.assertEqual(edited["references"], record["references"][:1])
+        self.assertEqual(
+            Tasks(self.path).snapshot["tasks"][self.task["id"]]["references"],
+            record["references"],
+        )
         self.remote.request.assert_not_called()
 
     async def test_only_exact_supported_sources_are_accepted(self):
