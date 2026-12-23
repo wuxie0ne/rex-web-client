@@ -9,6 +9,8 @@ const agentReports = (() => {
     "回复包含非文本内容，请在评审者对话中查看。":
       "The reply includes non-text content. Inspect the reviewer’s conversation.",
     "本轮没有返回文本报告。": "This turn returned no text report.",
+    "评审期间工作目录已变更或不可用。请在评审者对话里核对。":
+      "The working directory changed or became unavailable during review. Check the reviewer’s conversation.",
     "评审已取消，未收到完整报告。": "The review was canceled before a complete report arrived.",
     "评审中断，未收到完整报告。": "The review stopped before a complete report arrived.",
     "选择报告汇总…": "Choose reports to summarize…",
@@ -44,6 +46,7 @@ const agentReports = (() => {
       too_long: "回复超出报告长度限制，请在评审者对话中查看。",
       non_text: "回复包含非文本内容，请在评审者对话中查看。",
       empty: "本轮没有返回文本报告。",
+      cwd_changed: "评审期间工作目录已变更或不可用。请在评审者对话里核对。",
       cancelled: "评审已取消，未收到完整报告。",
     };
     return tr(Object.hasOwn(reasons, reason) ? reasons[reason] : "评审中断，未收到完整报告。");

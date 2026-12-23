@@ -110,6 +110,23 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             (await self.ready(restored))["messages"][-1]["text"], "restored"
         )
 
+    async def test_replacing_a_directory_invalidates_its_cursor_and_restore_token(self):
+        path = self.root / "work"
+        path.mkdir()
+        page = await self.post(cwd=str(path))
+        path.rename(self.root / "elsewhere")
+        path.mkdir()
+        self.assertEqual(
+            await self.post(status=409, cwd=str(path), cursor=page["cursor"]), "stale"
+        )
+        self.assertEqual(
+            await self.post(
+                "restore", status=409, cwd=str(path), token=page["sessions"][0]["token"]
+            ),
+            "cwd_changed",
+        )
+        self.assertEqual((await self.state())["agents"], [])
+
     async def test_discovery_is_scoped_paginated_and_has_no_live_agent(self):
         self.assertTrue((await self.state())["capabilities"]["recovery"])
         alias = self.root / "alias"

@@ -35,6 +35,8 @@ Start the host with `mise run ade-host` in the checkout or use `mise exec -- pyt
 
 A lost acknowledgement means delivery is uncertain. Reopen the conversation and check the last turn before submitting anything again. The host deduplicates the latest 2,048 successful operations by request key and rejects stale turn numbers. Reconnecting only refreshes state. The host never automatically resubmits a prompt or approval.
 
+If the working directory has moved or been replaced, check the original path before continuing. A running agent can still be in the old directory even when a clean checkout of the same commit is available at that path. You can reject a pending permission, stop the turn or end the agent. Restore the original directory or start a new conversation in the intended checkout. A response from a reviewer whose directory has changed appears as an incomplete review.
+
 ### Follow a plan
 
 Programs that publish an [ACP plan](https://agentclientprotocol.com/protocol/v1/agent-plan) can show the current step just above the conversation. Press Enter on **Current plan** to expand it. In the sidebar and Overview the count covers complete checklists from the active parent turn. Subagent plans have their own labels. Missing or truncated steps suppress the count.

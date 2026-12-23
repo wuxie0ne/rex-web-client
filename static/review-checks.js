@@ -14,7 +14,8 @@ const reviewChecks = (() => {
       "This checkout is on a different commit. Choose another or create a worktree.",
     "目录中有未提交的改动，请选择其他目录或新建工作树。":
       "This checkout has uncommitted changes. Choose another or create a worktree.",
-    "目录已移除，请核对作者和验证工作树。": "A directory is missing. Check the author and verification worktrees.",
+    "目录已移走、被替换或不可用，请核对作者和验证工作树。":
+      "A directory moved, was replaced or is unavailable. Check the author and verification worktrees.",
     "目录不是同一仓库中已登记的工作树。": "This directory is not a registered worktree of the same repository.",
     "目录已存在，未覆盖任何文件。": "That directory already exists. No files were overwritten.",
     "创建工作树失败，请检查保留的目录。": "Creation failed. Check the worktree directory for partial results.",
@@ -52,7 +53,7 @@ const reviewChecks = (() => {
     review_git: "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
     review_range: "工作树不在评审提交上，请选择其他目录或新建工作树。",
     review_dirty: "目录中有未提交的改动，请选择其他目录或新建工作树。",
-    review_missing: "目录已移除，请核对作者和验证工作树。",
+    review_missing: "目录已移走、被替换或不可用，请核对作者和验证工作树。",
     review_worktree: "目录不是同一仓库中已登记的工作树。",
     review_exists: "目录已存在，未覆盖任何文件。",
     review_create: "创建工作树失败，请检查保留的目录。",

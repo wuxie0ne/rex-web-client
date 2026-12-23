@@ -145,6 +145,10 @@ class Agent:
         if type(turn) is not int or self.turn != turn:
             raise Rejected("stale")
 
+    def require_directory(self):
+        if not self.client.directory.current():
+            raise Rejected("cwd_changed")
+
     def check_target(self, target, turn, *, manual=False):
         target.require_turn(turn)
         if (
@@ -163,6 +167,8 @@ class Agent:
         # Reserve a place for each requested report before starting its turn.
         if manual and sum(self.unread()) + len(self.outgoing) >= MAX_OPEN_REPORTS:
             raise Rejected("review_limit")
+        self.require_directory()
+        target.require_directory()
 
     @contextmanager
     def sending(self):
@@ -242,8 +248,10 @@ class Agent:
         if option is not None and not choice:
             raise Rejected("bad_request", 400)
         # Earlier browsers cannot display the origin of a child request.
-        if choice and choice["kind"] == "allow_once" and child is not ("child" in item):
-            raise Rejected("stale")
+        if choice and choice["kind"] == "allow_once":
+            if child is not ("child" in item):
+                raise Rejected("stale")
+            self.require_directory()
         self.client.permission(number, option)
         # A submitted permission and the outcome of the requested operation
         # are different events. Retain both for other connected views.
@@ -379,6 +387,7 @@ class Agent:
             )
         # Use the host's bounded report, never client-supplied report text.
         # An uncertain write must not leave a second submit button active.
+        self.require_directory()
         self.receiving = reports
         for report in reports:
             report["status"] = "running"
@@ -468,6 +477,9 @@ class Delegation:
         self.worker.incoming = None
         if status != "completed":
             self.issue = "cancelled" if status == "cancelled" else "failed"
+        elif not self.worker.client.directory.current():
+            self.issue = "cwd_changed"
+            status = "failed"
         elif self.issue or not self.answer.strip():
             self.issue = self.issue or "empty"
             status = "failed"
@@ -627,6 +639,7 @@ class Agents:
                 # legacy action could silently start a paid follow-up.
                 Delegation(actor, target, task, manual=action == "request_report")
             else:
+                actor.require_directory()
                 actor.prompt(task, grant)
                 actor.history.append("user", task)
         elif action == "acknowledge_review":

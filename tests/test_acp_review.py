@@ -42,12 +42,90 @@ class FixedReviews(AgentFixture):
     def checkout(self, path):
         git(self.source, "worktree", "add", "-q", "--detach", path, self.head)
 
+    async def test_replaced_reviewer_at_identical_head_cannot_receive_a_turn(self):
+        request = await self.confirm()
+        old = self.directory / "old"
+        git(self.source, "worktree", "move", self.worker, old)
+        self.checkout(self.worker)
+        (old / "app.py").write_text("value = 99\n")
+        # The original ACP process still lives in old. Checking Git at the
+        # displayed path alone sees a clean checkout at the expected HEAD.
+        self.assertEqual(git(self.worker, "status", "--porcelain"), "")
+        self.assertEqual(git(self.worker, "rev-parse", "HEAD"), request["head"])
+        self.assertEqual(
+            await self.post("request_review", 409, **request), "cwd_changed"
+        )
+        self.assertEqual(
+            await self.post("prompt", 409, id=self.target, turn=0, text="check"),
+            "cwd_changed",
+        )
+        for actor in (self.target, self.lead):
+            self.assertEqual((await self.wait(actor, "idle", 0))["messages"], [])
+        fresh = await self.agent(self.worker)
+        await self.post("prompt", id=fresh, turn=0, text="new checkout")
+        await self.wait(fresh, "idle", 1)
+
     async def test_old_git_reports_missing_capability_before_worktree_validation(self):
         with patch("git_review.run_git", return_value=(129, b"")) as run:
             result = await self.post("preview_review", 409, **self.question)
             self.assertEqual(result, "review_git")
             run.assert_awaited_once()
             self.assertIn("--attr-source=HEAD", run.await_args.args)
+
+    async def test_moving_a_worker_keeps_rejection_but_blocks_approval_and_report(self):
+        await self.post(
+            "request_report",
+            id=self.lead,
+            turn=0,
+            target=self.target,
+            target_turn=0,
+            text="permission",
+        )
+        pending = await self.wait(self.target, "waiting")
+        reply = {"id": self.target, "permission": pending["permissions"][0]["id"]}
+        git(self.source, "worktree", "move", self.worker, self.directory / "other")
+        self.assertEqual(
+            await self.post("reply", 409, option="yes", **reply), "cwd_changed"
+        )
+        self.assertEqual(pending, await self.wait(self.target, "waiting"))
+        await self.post("reply", option="no", **reply)
+        await self.wait(self.target, "idle", 1)
+        author = await self.wait(self.lead, "idle", 0)
+        self.assertEqual(author["messages"][-1]["kind"], "report_issue")
+        self.assertEqual(author["messages"][-1]["reason"], "cwd_changed")
+        self.assertEqual(author["reports"], 0)
+        await self.post("end", id=self.target, turn=1)
+
+    async def test_changed_author_cannot_consume_a_summary_or_delegate(self):
+        await self.post("request_review", **await self.confirm())
+        await self.wait(self.target, "idle", 1)
+        before = await self.wait(self.lead, "idle", 0)
+        report = before["messages"][-1]["id"]
+        moved = self.directory / "moved"
+        self.source.rename(moved)
+        self.source.mkdir()
+        self.assertEqual(
+            await self.post("summarize", 409, id=self.lead, turn=0, report=report),
+            "cwd_changed",
+        )
+        for action in ("delegate", "prompt", "request_report"):
+            self.assertEqual(
+                await self.post(
+                    action,
+                    409,
+                    id=self.lead,
+                    turn=0,
+                    target=self.target,
+                    target_turn=1,
+                    text="inspect",
+                ),
+                "cwd_changed",
+            )
+        self.assertEqual(before, await self.wait(self.lead, "idle", 0))
+        self.source.rmdir()
+        moved.rename(self.source)
+        await self.post("summarize", id=self.lead, turn=0, report=report)
+        await self.wait(self.lead, "idle", 1)
 
     async def agent(self, path):
         key = await self.post("create", profile="Echo", cwd=str(path), name=path.name)

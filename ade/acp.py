@@ -21,9 +21,40 @@ class ProtocolError(Exception):
     pass
 
 
+class WorkingDirectory:
+    """A running process keeps its old cwd after a rename. Pin it for comparison."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.fd = os.open(path, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            raise ProtocolError("cwd_changed") from None
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def current(self):
+        if self.fd is None:
+            return False
+        try:
+            return os.path.samestat(
+                os.fstat(self.fd), os.stat(self.path, follow_symlinks=False)
+            )
+        except OSError:
+            return False
+
+    def check(self):
+        if not self.current():
+            raise ProtocolError("cwd_changed")
+
+
 class Connection:
-    def __init__(self, argv, cwd):
-        self.argv, self.cwd = argv, cwd
+    def __init__(self, argv, directory):
+        self.argv, self.directory = argv, directory
+        self.cwd = directory.path
         self.process = self.session = self.pending = None
         self.seq = 0
 
@@ -35,10 +66,13 @@ class Connection:
         executable = shutil.which(self.argv[0], path=env.get("PATH"))
         if not executable:
             raise FileNotFoundError
+        self.directory.check()
         self.process = await asyncio.create_subprocess_exec(
             os.path.abspath(executable),
             *self.argv[1:],
-            cwd=self.cwd,
+            # Linux resolves chdir before exec closes the non-inheritable
+            # descriptor. ACP itself always sees the canonical path.
+            cwd=f"/proc/self/fd/{self.directory.fd}",
             env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
@@ -187,7 +221,7 @@ class Replay:
 
 class Client(Connection):
     def __init__(self, agent, argv, socket, session=None):
-        super().__init__(argv, agent.cwd)
+        super().__init__(argv, WorkingDirectory(agent.cwd))
         self.agent = agent
         self.socket = socket
         self.route = secrets.token_urlsafe(24)
@@ -195,6 +229,7 @@ class Client(Connection):
         self.session = session
         self.closed = False
         self.task = asyncio.create_task(self.run())
+        self.task.add_done_callback(lambda _: self.directory.close())
 
     def stop(self):
         if not self.closed:
@@ -211,6 +246,7 @@ class Client(Connection):
 
     async def open_session(self):
         await self.initialize(recovery=self.session is not None)
+        self.directory.check()
         tools = {
             "name": "ade",
             "command": sys.executable,
@@ -249,6 +285,7 @@ class Client(Connection):
                 return
             async with asyncio.timeout(30):
                 await self.open_session()
+            self.directory.check()
             self.agent.ready()
             while True:
                 answer = await self.response(self.agent)

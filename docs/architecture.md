@@ -36,6 +36,10 @@ Disabling a paired host in the gateway and revoking a grant on the host are inde
 
 ### Pane identity and agent execution
 
+An ACP process can keep its original working directory after a rename. A second worktree at the old path can even pass every Git check at the same commit. Each live client holds a Linux `O_PATH` descriptor and uses `/proc/self/fd` to start the program in that directory. The adapter receives the canonical path through ACP. Before a prompt, approval, delegation or summary the host compares the named directory with its open descriptor. History selections keep a descriptor for the lifetime of their page of results. Closing the client or dropping that page releases it.
+
+These checks cover requests at dispatch and the directory of a returning reviewer. They cannot freeze files, prevent a later rename, or supervise every directory a tool chooses. Refusing a permission, cancelling work and reading a conversation stay possible. Revisit the launch method if the execution host supports a platform without Linux procfs.
+
 A shared split tree contains typed leaves. A terminal, conversation or resource has a stable host, session and block identity. Independent targets use distinct `term:`, `agent:` and `view:` prefixes. Resources also store a validated kind and absolute path. A view stays on that path when another pane changes directory. Its title is localized on each device. The same layout operations work on all three, while only terminals open a PTY stream or request keyboard access. Unsaved text, focus, selections and grants stay on the device. A preset saves terminal directories, resources and split geometry, excluding agents and their work.
 
 Git panes can pin the full starting commit of a task worktree. The host, path and optional base identify a comparison. This lets the ordinary uncommitted view coexist with a task diff even after an agent commits the change. Both the list and each file read use the same base and verify the expected repository root. A shared checkout inherits the start only through an unambiguous launch on the same task and host. A pinned pane retains the comparison if that task is later archived.

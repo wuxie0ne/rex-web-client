@@ -112,6 +112,8 @@ def install(app, agents, terminals):
                 or not lead.matches_review(reports, scope)
             ):
                 raise web.HTTPConflict(reason="review_stale")
+            if not lead.client.directory.current():
+                raise web.HTTPConflict(reason="review_missing")
 
         authorize()
         try:

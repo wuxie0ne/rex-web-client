@@ -227,6 +227,15 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run["reason"], "review_dirty")
         self.assertFalse((await self.host.request("terminals"))["terminals"])
 
+    async def test_recreated_author_path_cannot_authorize_a_command(self):
+        body = self.command(create=True)
+        self.repo.rename(self.root / "elsewhere")
+        self.repo.mkdir()
+        result = await self.send(body)
+        self.assertEqual(result["state"], "skipped")
+        self.assertEqual(result["reason"], "review_missing")
+        self.assertFalse(Path(body["cwd"]).exists())
+
     async def test_new_tree_checks_original_commit_after_author_advances(self):
         git(self.repo, "worktree", "remove", self.peer)
         app = self.repo / "app.py"

@@ -4,7 +4,7 @@ import asyncio
 import secrets
 from datetime import datetime
 
-from .acp import Connection, ProtocolError
+from .acp import Connection, ProtocolError, WorkingDirectory
 from .acp_history import child_session
 
 DISCOVERY_TIMEOUT = 15
@@ -30,6 +30,8 @@ class Page:
         self.waiters = 0
         self.closing = False
         self.clients = clients
+        # Tokens outlive the list process. Retain the directory alone.
+        self.directory = WorkingDirectory(scope[1])
         self.task = asyncio.create_task(self.discover(cursor))
 
     def active(self, session):
@@ -42,14 +44,16 @@ class Page:
 
     async def discover(self, cursor):
         _, cwd = self.scope
-        probe = Connection(self.argv, cwd)
+        probe = Connection(self.argv, self.directory)
         try:
             async with asyncio.timeout(DISCOVERY_TIMEOUT):
                 await probe.start()
                 await probe.initialize(recovery=True)
+                self.directory.check()
                 params = {"cursor": cursor} if cursor else {}
                 probe.request("session/list", cwd=cwd, **params)
                 data = await probe.response()
+                self.directory.check()
                 if not data or not isinstance(data.get("sessions"), list):
                     raise ProtocolError("history_unavailable")
                 return self.results(data)
@@ -144,13 +148,20 @@ class Recovery:
         self.clients = clients
         self.pages = {}
 
+    def drop(self, key):
+        page = self.pages.pop(key)
+        page.timer.cancel()
+        page.directory.close()
+
     def begin(self, key, scope, argv, cursor):
         if cursor is not None:
             cursor = next(
                 (
                     page.next_cursor
                     for page in self.pages.values()
-                    if page.scope == scope and page.cursor == cursor
+                    if page.scope == scope
+                    and page.cursor == cursor
+                    and page.directory.current()
                 ),
                 None,
             )
@@ -162,10 +173,10 @@ class Recovery:
             raise ProtocolError("stale")
         if len(self.pages) >= 16:
             oldest = next(k for k, page in self.pages.items() if page.task.done())
-            self.pages.pop(oldest).timer.cancel()
+            self.drop(oldest)
         page = self.pages[key] = Page(scope, argv, cursor, self.clients)
         page.timer = asyncio.get_running_loop().call_later(
-            SELECTION_TTL, self.pages.pop, key, None
+            SELECTION_TTL, self.drop, key
         )
 
     async def read(self, key, request):
@@ -178,6 +189,7 @@ class Recovery:
         for page in self.pages.values():
             if scope != page.scope or token not in page.tokens:
                 continue
+            page.directory.check()
             session = page.tokens.pop(token)
             if page.active(session):
                 raise ProtocolError("already_active")
@@ -191,4 +203,5 @@ class Recovery:
             page.stop()
             tasks.append(page.task)
         await asyncio.gather(*tasks, return_exceptions=True)
-        self.pages.clear()
+        for key in list(self.pages):
+            self.drop(key)

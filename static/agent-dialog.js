@@ -52,6 +52,8 @@ const agentUI = (() => {
     "该对话已在此主机打开，请从会话列表进入。":
       "This conversation is already open on this host. Open it from the agent list.",
     "选择已失效，请重新查找。": "Selection expired. Find conversations again.",
+    "工作目录已移走、被替换或不可用。请恢复原目录，或核对路径后另开对话。":
+      "Working directory moved, was replaced or is unavailable. Restore it or check the path and start a new conversation.",
   });
   const errors = {
     launch_failed: "启动失败，请检查这项配置", auth_required: "请先在目标主机上登录该程序",
@@ -60,6 +62,7 @@ const agentUI = (() => {
     cancel_timeout: "停止超时，Agent 已结束", unknown_agent: "Agent 已不可用",
     unavailable: "Agent 已不可用", busy: "此 Agent 正忙，请稍后重试",
     stale: "对话已更新，请核对后再操作", invalid_cwd: "请检查主机上的目录",
+    cwd_changed: "工作目录已移走、被替换或不可用。请恢复原目录，或核对路径后另开对话。",
     unknown_profile: "未找到所选配置", bad_request: "请检查输入内容和长度",
     limit: "已达上限，请清理已结束的对话",
     history_unsupported: "此程序不支持查找和恢复对话。",
