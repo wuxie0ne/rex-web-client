@@ -470,13 +470,95 @@ window.agents = (() => {
     updateBackgroundTabs(matches);
   }
 
+  // A permission dialog and the full conversation share a single submission
+  // lock and receipt history, including when one of the views goes away.
+  function subscribe(host, target, view) {
+    const id = view.id;
+    const key = paneKey(target);
+    const draft = drafts.get(key) || { text: "", mode: "prompt" };
+    drafts.set(key, draft);
+    const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
+    const detach = agentStore.subscribe(host, view);
+    function unsubscribe() {
+      detach();
+      if (!draft.text && !draft.error && !draft.pending && !draft.deliveries?.length &&
+          ![...host.views].some((other) => other.id === id) && drafts.get(key) === draft)
+        drafts.delete(key);
+    }
+    function refresh() {
+      if (!host.lifetime.signal.aborted)
+        for (const other of host.views)
+          if (other.id === id) other.render();
+    }
+
+    async function submit(action, extra, decision) {
+      if (!valid() || draft.pending || !host.online) return;
+      const attempt = agentDelivery.record(host, id, draft, action, extra, decision);
+      if (attempt && agentDelivery.blocked(draft, extra.permission)) return;
+      const mode = draft.mode, recipient = draft.peer;
+      const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
+      draft.pending = true;
+      draft.error = "";
+      refresh();
+      try {
+        await agentStore.post(host, { action, id, ...extra });
+        delivery?.();
+        if (["prompt", "delegate", "request_report"].includes(action) &&
+            draft.text === extra.text && draft.mode === mode && draft.peer === recipient)
+          agentDelivery.clearDraft(draft);
+        if (action === "remove" && !host.lifetime.signal.aborted) forget(target);
+        return true;
+      } catch (reason) {
+        delivery?.(reason);
+        if (attempt && reason.message === "unconfirmed") {
+          agentDelivery.hold(draft, attempt, reason.receipt);
+          return;
+        }
+        draft.error = reason.message === "review_limit"
+          ? tr("已有 6 份报告待审或在途，请先审阅。")
+          : reason.message === "reports_too_large"
+            ? tr("原始任务与报告合计不能超过 64 KiB，请减少选择。")
+            : failure(reason.message);
+      } finally {
+        draft.pending = false;
+        refresh();
+      }
+    }
+
+    const reply = ({ id: permission, title }, option, child, label) =>
+      submit("reply", { permission, option, ...(child && { child }) }, { title, label });
+    return { draft, valid, submit, reply, unsubscribe };
+  }
+
+  function permissionButton(parent, target, compact = false) {
+    const host = hosts.get(target.host);
+    if (host?.rows.get(target.block_id)?.permissions !== 1) return;
+    const button = action(parent, compact ? "attentionPeek permissionPeek" : "desktop permissionPeek",
+      compact ? "" : "核对授权", "lock", () => {
+        if (!small.matches && button.isConnected && !host.lifetime.signal.aborted)
+          agentPermission(host, target, subscribe, permissionCards);
+      });
+    button.setAttribute("aria-haspopup", "dialog");
+    // Let the browser restore the field and selection that preceded the
+    // pointer click. Keyboard users return to the button if it still exists.
+    button.onmousedown = (event) => event.preventDefault();
+  }
+
   function mount(panel, target) {
     const host = hosts.get(target.host);
     if (!host) return;
     const id = target.block_id;
-    const key = paneKey(target);
-    const draft = drafts.get(key) || { text: "", mode: "prompt" };
-    drafts.set(key, draft);
+    const view = {
+      id, render,
+      showReport() {
+        if (view.detail) return conversation.showReport();
+        // A stopped lead has no composer. Anchor focus in this pane while
+        // loading and relinquish it if the reader moves on before the reply.
+        revealReport = true;
+        conversation.scroller.focus({ preventScroll: true });
+      },
+    };
+    const { draft, valid, submit, reply, unsubscribe } = subscribe(host, target, view);
     panel.root.classList.add("agentPane");
     const root = node(panel.root, "div", "agentChat");
     const top = node(root, "div", "agentMeta");
@@ -528,18 +610,6 @@ window.agents = (() => {
     const send = node(controls, "button", "agentSend primary");
     icon(send, "up");
     let revealReport = false, picker;
-    const view = {
-      id, render,
-      showReport() {
-        if (view.detail) return conversation.showReport();
-        // A stopped lead has no composer. Anchor focus in this pane while
-        // loading and relinquish it if the reader moves on before the reply.
-        revealReport = true;
-        conversation.scroller.focus({ preventScroll: true });
-      },
-    };
-    const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
-    const unsubscribe = agentStore.subscribe(host, view);
     function taskChanged() {
       if (!draft.quote) return;
       renderControls();
@@ -802,45 +872,6 @@ window.agents = (() => {
       });
     }
 
-    // Pending operations belong to this host and agent, including when
-    // another tab has replaced the original visual pane.
-    async function submit(action, extra, decision) {
-      if (!valid() || draft.pending || !host.online) return;
-      const attempt = agentDelivery.record(host, id, draft, action, extra, decision);
-      if (attempt && agentDelivery.blocked(draft, extra.permission)) return;
-      const mode = draft.mode, recipient = draft.peer;
-      const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
-      draft.pending = true;
-      draft.error = "";
-      render();
-      try {
-        await agentStore.post(host, { action, id, ...extra });
-        delivery?.();
-        if (["prompt", "delegate", "request_report"].includes(action) &&
-            draft.text === extra.text && draft.mode === mode && draft.peer === recipient)
-          agentDelivery.clearDraft(draft);
-        if (action === "remove" && !host.lifetime.signal.aborted) forget(target);
-      } catch (reason) {
-        delivery?.(reason);
-        if (attempt && reason.message === "unconfirmed") {
-          agentDelivery.hold(draft, attempt, reason.receipt);
-          return;
-        }
-        draft.error = reason.message === "review_limit"
-          ? tr("已有 6 份报告待审或在途，请先审阅。")
-          : reason.message === "reports_too_large"
-            ? tr("原始任务与报告合计不能超过 64 KiB，请减少选择。")
-            : failure(reason.message);
-      } finally {
-        draft.pending = false;
-        if (!host.lifetime.signal.aborted)
-          for (const pane of host.views)
-            if (pane.id === id) pane.render();
-      }
-    }
-
-    const reply = ({ id: permission, title }, option, child, label) =>
-      submit("reply", { permission, option, ...(child && { child }) }, { title, label });
     async function stopTurn() {
       const agent = host.rows.get(id);
       if (!agent) return;
@@ -930,8 +961,6 @@ window.agents = (() => {
       picker?.close();
       unsubscribe();
       conversation.dispose();
-      if (!draft.text && !draft.error && !draft.pending && !draft.deliveries?.length)
-        drafts.delete(key);
       root.remove();
       panel.root.classList.remove("agentPane");
     };
@@ -980,7 +1009,7 @@ window.agents = (() => {
       visitPane(target);
       if (!samePane(active?.target, target)) return;
       for (const view of hosts.get(target.host)?.views || [])
-        if (view.id === target.block_id) view.showReport();
+        if (view.id === target.block_id) view.showReport?.();
     },
     stop() {
       agentStore.stop();
@@ -988,6 +1017,6 @@ window.agents = (() => {
       drafts.clear();
       renderList();
     },
-    mount, create, highlight,
+    mount, create, highlight, permissionButton,
   };
 })();

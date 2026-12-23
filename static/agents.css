@@ -575,7 +575,20 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   color: var(--sub);
   padding-block: 5px;
 }
-.agentChat pre {
+.agentDialog.agentPermission {
+  width: min(580px, 94vw);
+  overflow-wrap: anywhere;
+}
+.agentPermission output {
+  display: block;
+  margin-top: 12px;
+  color: var(--sub);
+}
+.agentPermission .agentRequest {
+  margin-block: 14px 0;
+}
+.agentChat pre,
+.agentPermission pre {
   font: 12px/1.5 "JetBrains Mono", monospace;
   white-space: pre-wrap;
   unicode-bidi: plaintext;

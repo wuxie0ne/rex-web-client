@@ -58,7 +58,7 @@ const agentDelivery = (() => {
     draft.peer = null;
   }
 
-  function mount(parent, draft, host, id, finished) {
+  function mount(parent, draft, host, id, finished, permission) {
     const box = node(parent, "div", "agentDelivery");
     const cards = new Map();
 
@@ -117,7 +117,8 @@ const agentDelivery = (() => {
       return { card, render };
     }
     return () => {
-      const items = draft.deliveries || [];
+      const items = (draft.deliveries || []).filter((item) =>
+        permission === undefined || item.permission === permission);
       box.hidden = !items.length;
       for (const [item, { card }] of cards) {
         if (items.includes(item)) continue;

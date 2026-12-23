@@ -10,7 +10,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | --- | --- |
 | Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
 | Split views, keyboard focus and references | `pane-identity`, `pane-return`, `tab-preview`, `inspector`, `inline-comments`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
-| ACP, collaboration and recovery | `agents`, `prompt-receipt`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
+| ACP, collaboration and recovery | `agents`, `prompt-receipt`, `permission-peek`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | All three groups above | `independent` |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | Opt-in official Rex actions, desktop chooser, partial execution and lost replies | `rex-actions` with a private Rex server. Use `tests.test_rex_actions` for scope and ticket checks. |
@@ -85,6 +85,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - The [review-record scenario](../tests/review_record_e2e.py) restarts a private ADE host, verifies a dirty check directory, interrupts navigation and moves both recorded worktrees. It checks the original two commits, fallback to the check folder and rejection of an unrelated repository at the old path.
 - The `report-handoff` scenario checks an editable quotation between two private hosts. It verifies the combined draft, no prompt on confirmation, explicit sending and stale source and target handling.
 - [Prompt receipts](../tests/prompt_receipt_e2e.py) drops acknowledgements for a grant, a permission answer and an ordinary prompt. It checks repeated read-only lookups, missing requests, identical edits and task switches while a reply is in flight.
+- [In-place permission review](../tests/permission_peek_e2e.py) checks a competing browser, a child request, lost acknowledgements and an incomplete proposal. It returns to an inline comment selection without writing the shared layout, resizing either PTY or sending input.
 - [Quote return](../tests/quote_return_e2e.py) changes the receiving conversation after the excerpt reaches the draft and again during review. It covers one-time delegation, reconnection and exact message delivery.
 - The `task-agent` scenario starts ACP from the task form, verifies the checkout and two independent unsent drafts, and closes the dialog while a response is still pending.
 - The `prompts` scenario checks Ghostty result numbering, split and cancelled OSC 133 sequences, read-only navigation, full-screen application keys and marker loss after reconnection on a private PTY.

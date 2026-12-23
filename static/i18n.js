@@ -1,5 +1,9 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  "核对授权": "Review permission",
+  "授权请求已变化或不可用，请核对原对话。":
+    "The request changed or is unavailable. Check the original conversation.",
+  "主机已收到本次授权回复": "Host accepted this permission reply",
   "在窗格中打开文件树": "Open file tree in pane",
   "在窗格中打开 Git 变更": "Open Git changes in pane",
   "在窗格中打开当前工作树变更": "Open working tree changes in pane",

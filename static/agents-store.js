@@ -51,13 +51,17 @@ const agentStore = (() => {
         wait && host.online ? host.revision : null,
       );
       const rows = new Map(snapshot.agents.map((a) => [a.id, a]));
+      // An open conversation and its permission dialog can observe the
+      // same agent. Use one detail read per revision in this poll.
+      const reads = new Map();
       const details = await Promise.all(
         views.map(async (view) => {
           const row = rows.get(view.id);
           if (!row) return null;
           if (view.detail && host.rows.get(view.id)?.revision === row.revision)
             return view.detail;
-          const { detail } = await read(host, view.id, signal);
+          if (!reads.has(view.id)) reads.set(view.id, read(host, view.id, signal));
+          const { detail } = await reads.get(view.id);
           if (detail && detail.id !== view.id) throw Error();
           return detail;
         }),

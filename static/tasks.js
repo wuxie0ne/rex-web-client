@@ -398,6 +398,7 @@ window.ade = (() => {
     if (isAgent(target)) {
       if (info.state !== "review")
         action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
+      if (info.state === "blocked") window.agents.permissionButton(buttons, live);
       const incomplete = info.records.some((record) => record.kind === "report_issue");
       if (incomplete || info.records.some((record) => record.kind === "report"))
         action(

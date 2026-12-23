@@ -118,6 +118,8 @@
     const name = element("b", "", body);
     const summary = element("small", "", body);
     const item = group.urgent[0];
+    if (!group.multiple && isAgent(item) && item.state === "blocked")
+      window.agents.permissionButton(wrap, targetOf(item), true);
     const cancel = item && !group.multiple && !isAgent(item)
       ? addPeek(wrap, item)
       : null;
@@ -154,7 +156,7 @@
     };
     const peek = wrap.querySelector(".attentionPeek");
     if (peek) {
-      peek.title = tr("预览终端尾部");
+      peek.title = tr(isAgent(item) ? "核对授权" : "预览终端尾部");
       peek.setAttribute("aria-label", peek.title);
     }
   }
