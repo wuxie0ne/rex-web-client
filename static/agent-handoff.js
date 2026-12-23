@@ -1,7 +1,7 @@
 // A quote belongs to this browser's composer. Never put it in the target
 // descriptor (shared with other devices), a delivery queue, or an ACP call.
 const agentHandoff = (() => {
-  const { node, action, title } = agentUI;
+  const { node, action, title, displayName } = agentUI;
   const { hosts } = agentStore;
   Object.assign(messages, {
     "引用到其他对话…": "Quote in another conversation…",
@@ -41,7 +41,7 @@ const agentHandoff = (() => {
 
   function open(source, report, drafts, current) {
     const task = taskStore.find(source);
-    const lead = hosts.get(source.host).rows.get(source.block_id);
+    const originHost = hosts.get(source.host);
     const targets = (task?.targets || []).filter((t) => isAgent(t) && !samePane(t, source));
     const dialog = node($("main"), "dialog", "agentDialog agentHandoff");
     title(dialog, "引用到其他对话");
@@ -51,8 +51,9 @@ const agentHandoff = (() => {
     title(close, "关闭");
     const origin = node(dialog, "div", "handoffOrigin");
     node(origin, "small", "", tr("报告来源"));
-    node(origin, "bdi", "", [displayHost(source.host), report.peer_name, report.cwd].join(" · "));
-    node(origin, "small", "", [task?.title, lead.name].filter(Boolean).join(" · "));
+    const peer = displayName(originHost, report.peer, report.peer_name);
+    node(origin, "bdi", "", [displayHost(source.host), peer, report.cwd].join(" · "));
+    node(origin, "small", "", [task?.title, displayName(originHost, source.block_id)].filter(Boolean).join(" · "));
     const field = node(dialog, "label", "", tr("接收对话"));
     const choose = node(field, "select");
     choose.add(new Option(tr("请选择同一任务中的对话"), ""));
@@ -64,8 +65,11 @@ const agentHandoff = (() => {
     for (const [i, label] of labels.entries()) {
       const unique = labels.indexOf(label) === labels.lastIndexOf(label);
       const target = targets[i];
-      const row = hosts.get(target.host)?.rows.get(target.block_id);
-      const text = unique ? label : [label, target.block_id.slice(0, 8), row?.cwd].filter(Boolean).join(" · ");
+      const host = hosts.get(target.host);
+      const row = host?.rows.get(target.block_id);
+      const name = unique ? displayName(host, target.block_id, label)
+        : "#" + target.block_id.slice(0, 8) + " · " + label;
+      const text = name !== label && row ? name + " · " + row.cwd : name;
       choose.add(new Option(text, String(i)));
     }
     const recipient = node(dialog, "bdi", "handoffTarget");

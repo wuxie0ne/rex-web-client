@@ -71,6 +71,18 @@ const agentUI = (() => {
   const destination = (host, agent) =>
     agentTarget(host.id, agent.id, agent.name);
 
+  // Names are user-editable at creation. Keep the canonical target untouched
+  // and put the distinguishing prefix first, even in a clipped sidebar.
+  function displayName(host, id, label) {
+    const row = host?.rows.get(id);
+    if (!row) return label && id ? "#" + id.slice(0, 8) + " · " + label : label;
+    label ??= row.name;
+    for (const other of host.rows.values())
+      if (other.id !== id && other.name === row.name)
+        return "#" + id.slice(0, 8) + " · " + label;
+    return label;
+  }
+
   function node(parent, tag, cls, text = "") {
     const child = element(tag, text, parent);
     if (cls) child.className = cls;
@@ -288,7 +300,8 @@ const agentUI = (() => {
       dialog.close();
       if (currentWorkspace !== group || active !== origin ||
           origin?.generation !== generation) {
-        undoNotice(tr("已新建会话 · ") + displayHost(host.id) + " / " + started.name, null, 5000);
+        undoNotice(tr("已新建会话 · ") + displayHost(host.id) + " / " +
+          displayName(host, started.id, started.name), null, 5000);
         return;
       }
       if (selectPeer) selectPeer(started);
@@ -298,5 +311,5 @@ const agentUI = (() => {
     if (!small.matches) name.focus();
   }
 
-  return { node, action, title, destination, failure, create };
+  return { node, action, title, destination, displayName, failure, create };
 })();

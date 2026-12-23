@@ -89,7 +89,7 @@ window.agents = (() => {
     interrupted: "本轮已中断", rejected: "Agent 未接受请求",
   };
   const { hosts } = agentStore;
-  const { node, action, title, destination, failure, create } = agentUI;
+  const { node, action, title, destination, displayName, failure, create } = agentUI;
   const sidebar = $("#agents");
   const drafts = new Map();
   const finished = (a) => a.state === "ended" || a.state === "failed";
@@ -169,12 +169,13 @@ window.agents = (() => {
         if (row.parentNode !== group || row.previousElementSibling === past)
           group.insertBefore(row, group === list ? past : null);
         const status = host.online ? stateLabel(agent) : tr("暂时不可用");
-        row.title = [agent.name, agent.profile, hostLabel, agent.cwd, status].join(" · ");
+        const name = displayName(host, agent.id);
+        row.title = [name, agent.profile, hostLabel, agent.cwd, status].join(" · ");
         row.hidden = !!q && ![row.title, workspaceOf(target)?.name, window.ade?.find(target)?.title]
           .some((value) => value?.toLowerCase().includes(q));
         row.dataset.state = !host.online ? "offline" :
           agent.state === "idle" && agent.delegated_to ? "running" : agent.state;
-        row.querySelector("bdi").textContent = agent.name;
+        row.querySelector("bdi").textContent = name;
         const detail = row.dataset.state === "running" && agent.plan_total
           ? status + " · " + agent.plan_done + "/" + agent.plan_total
           : row.dataset.state === "idle" && !agent.reports && !agent.review_issues
@@ -205,11 +206,11 @@ window.agents = (() => {
 
   function peer(parent, host, id, name) {
     const other = host.rows.get(id);
-    if (!other) return node(parent, "bdi", "", name || tr("Agent 已不可用"));
+    if (!other) return node(parent, "bdi", "", displayName(host, id, name) || tr("Agent 已不可用"));
     const button = action(parent, "agentPeer", "", "chip", () =>
       visitPane(destination(host, other)),
     );
-    node(button, "bdi", "", other.name);
+    node(button, "bdi", "", displayName(host, id));
     button.title = [displayHost(host.id), other.profile, other.cwd].join(" · ");
     return button;
   }
@@ -307,7 +308,7 @@ window.agents = (() => {
         const old = row?.message;
         const stamp = JSON.stringify([
           language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason, m.review,
-          m.peer && host.rows.has(m.peer), m.child?.title,
+          m.peer && displayName(host, m.peer), m.child?.title,
         ]);
         if (old?.stamp === stamp && old.detail === m.detail) {
           if (old.text === m.text) continue;
@@ -604,13 +605,14 @@ window.agents = (() => {
       const peers = [...host.rows.values()].filter((a) =>
         a.id !== id && a.state === "idle" && !a.from && !a.delegated_to && !a.grant_to,
       );
-      const stamp = JSON.stringify([document.documentElement.lang, peers.map((a) => a.id)]);
+      const options = peers.map((a) => [a.id, displayName(host, a.id) + " · " + a.cwd, a.profile]);
+      const stamp = JSON.stringify([document.documentElement.lang, options]);
       if (choose.stamp === stamp) return;
       choose.stamp = stamp;
       choose.replaceChildren(new Option(tr("选择空闲的 Agent"), ""));
-      for (const a of peers) {
-        const option = new Option(a.name + " · " + a.cwd, a.id);
-        option.title = a.profile;
+      for (const [key, label, profile] of options) {
+        const option = new Option(label, key);
+        option.title = profile;
         choose.add(option);
       }
       if (draft.peer) choose.value = draft.peer;
@@ -633,7 +635,7 @@ window.agents = (() => {
           : agent ? stateLabel(agent) : tr("上次对话已被移除");
       if (state.textContent !== label) state.textContent = label;
       top.dataset.state = online ? agent?.state || "" : "offline";
-      const path = agent ? [agent.profile, agent.cwd].join(" · ") : "";
+      const path = agent ? displayName(host, id, agent.profile) + " · " + agent.cwd : "";
       location.title = location.textContent = path;
       end.hidden = !agent;
       end.disabled = !online || !!draft.pending;
@@ -641,7 +643,7 @@ window.agents = (() => {
       plan(view.detail, agent);
       welcome.hidden = !live || !view.detail || !!view.detail.messages.length;
       if (!welcome.hidden) {
-        greeting.textContent = agent.name;
+        greeting.textContent = displayName(host, id);
         hint.textContent = tr("发送消息，或把任务交给同一主机上的其他 Agent。");
       }
       if (!agentReports.activity(activity, host, agent, peer, stateLabel)) {
@@ -663,7 +665,7 @@ window.agents = (() => {
         }
       }
       const requests = view.detail?.permissions || [];
-      const scope = agent && displayHost(host.id) + " · " + agent.cwd;
+      const scope = agent && displayName(host, id, displayHost(host.id) + " · " + agent.cwd);
       const stamp = JSON.stringify([document.documentElement.lang, scope, requests]);
       if (permissions.stamp !== stamp) {
         permissions.stamp = stamp;
@@ -824,7 +826,7 @@ window.agents = (() => {
       const agent = host.rows.get(id);
       if (!agent) return;
       if (agent.delegated_to && !(await askConfirm(stop, {
-        title: tr("停止本轮") + " · " + agent.name, accept: tr("停止本轮"),
+        title: tr("停止本轮") + " · " + displayName(host, id), accept: tr("停止本轮"),
         detail: tr(agent.manual_pending
           ? "协作对象会继续工作，但不再回报。已收到的报告会保留。"
           : "协作对象将继续工作，结果不再自动发送。"),
@@ -843,7 +845,7 @@ window.agents = (() => {
           ? "协作对象会继续工作，但不再回报。已收到的报告会保留。"
           : "协作对象将继续工作，结果不再自动发送。"),
       ].filter(Boolean).join(" · ");
-      if (await askConfirm(end, { title: accept + " · " + agent.name, detail, accept, danger: true }))
+      if (await askConfirm(end, { title: accept + " · " + displayName(host, id), detail, accept, danger: true }))
         await submit(remove ? "remove" : "end", { turn: agent.turn });
     }
     mode.onchange = () => {
@@ -904,7 +906,11 @@ window.agents = (() => {
   return {
     info(target) {
       if (!isAgent(target)) return null;
-      return hosts.get(target.host)?.rows.get(target.block_id) || null;
+      const host = hosts.get(target.host);
+      const row = host?.rows.get(target.block_id);
+      if (!row) return null;
+      const name = displayName(host, row.id);
+      return name === row.name ? row : { ...row, name };
     },
     targets() {
       return [...hosts.values()].flatMap((host) =>

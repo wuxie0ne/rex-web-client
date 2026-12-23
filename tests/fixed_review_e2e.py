@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+from uuid import uuid4
 
 from playwright.async_api import async_playwright, expect
 
@@ -221,6 +222,103 @@ async def uncertain(pg, root):
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
 
 
+async def namesakes(pg, root):
+    _, reviewers, _ = await setup(pg, root)
+    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    first = reviewers[0]["target"]["block_id"]
+    cwd = reviewers[0]["cwd"]
+    pane = chat(pg)
+    mode = pane.locator(".agentMode")
+    choose = pane.locator(".agentChoose")
+    await mode.select_option("request_report")
+    await choose.select_option(label=f"Logic · {cwd}")
+    # A second client starts a namesake while the first recipient is selected.
+    duplicate = await host.request(
+        "agents",
+        {
+            "action": "create",
+            "key": str(uuid4()),
+            "name": "Logic",
+            "profile": "Logic",
+            "cwd": cwd,
+        },
+    )
+    second = duplicate["id"]
+    await expect(pane.locator(".agentRecipient")).to_contain_text(first[:8])
+    await expect(choose).to_have_value(first)
+    for key in (first, second):
+        await expect(choose.locator(f'option[value="{key}"]')).to_contain_text(key[:8])
+        await expect(
+            pg.locator(".agentRow bdi").filter(has_text=key[:8])
+        ).to_be_visible()
+    await pg.click("#byWorkspace")
+    for key in (first, second):
+        await expect(
+            pg.locator(".workspaceSession b").filter(has_text=key[:8])
+        ).to_be_visible()
+    await pg.click("#byHost")
+    await expect(pg.locator(".agentRow bdi").filter(has_text="Author")).to_have_text(
+        "Author"
+    )
+    assert (
+        await pg.evaluate("agents.targets().filter(t => t.label === 'Logic').length")
+        == 2
+    )
+
+    await mode.select_option("fixed_review")
+    await send(pg, "Check compatibility")
+    dialog = pg.locator(".agentFixedReview")
+    for key in (first, second):
+        peer = dialog.locator(f'.fixedPeer:has(input[value="{key}"])')
+        await expect(peer).to_contain_text(key[:8])
+        await peer.locator("input").check()
+    await expect(dialog.locator(".fixedPreview")).to_be_disabled()
+    await dialog.locator(f'.fixedPeer input[value="{first}"]').uncheck()
+    await dialog.locator(".fixedPreview").click()
+    await expect(dialog.locator(".fixedConfirm")).to_be_visible()
+    await expect(dialog.locator(".fixedPeer:visible")).to_contain_text(second[:8])
+    await dialog.locator(".fixedConfirm").press("Enter")
+    reports = pane.locator("[data-kind=report] .agentPeer")
+    await expect(reports).to_contain_text(second[:8])
+    counts = {a["id"]: a["turn"] for a in (await host.request("agents"))["agents"]}
+    assert counts[first] == 0 and counts[second] == 1
+
+    # Only the first namesake is a destination on this task.
+    await pane.locator(".agentQuote").click()
+    handoff = pg.locator(".agentHandoff")
+    await expect(handoff.locator(".handoffOrigin")).to_contain_text(second[:8])
+    option = handoff.locator("option").filter(has_text=first[:8])
+    await expect(option).to_contain_text(cwd)
+    await pg.keyboard.press("Escape")
+
+    await mode.select_option("request_report")
+    await choose.select_option(first)
+    await send(pg, "Independent assessment")
+    await expect(reports).to_have_count(2)
+    await pane.locator(".agentSummarize").last.click()
+    summary = pg.locator(".agentSummaryDialog")
+    await expect(summary.locator(".agentSummaryNames")).to_contain_text(first[:8])
+    await summary.locator("input").first.check()
+    await expect(summary.locator(".agentSummaryNames")).to_contain_text(second[:8])
+    await pg.keyboard.press("Escape")
+    for count, action, key, text in (
+        (3, "grant", first, "delegate Check coverage"),
+        (4, "delegate", second, "Check again"),
+    ):
+        await mode.select_option(action)
+        await choose.select_option(key)
+        await expect(choose.locator("option:checked")).to_contain_text(key[:8])
+        await send(pg, text)
+        await expect(reports).to_have_count(count)
+        await expect(reports.last).to_contain_text(key[:8])
+        await expect(pane.locator(".agentMeta")).to_have_attribute("data-state", "idle")
+    await reports.last.press("Enter")
+    await expect(pane.locator(".agentMeta")).to_contain_text(second[:8])
+    await expect(pane.locator("[data-kind=delegate]").last).to_contain_text(
+        "Check again"
+    )
+
+
 async def main():
     errors = []
     echo = echo_profiles()["Echo"]
@@ -228,7 +326,7 @@ async def main():
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
     ):
-        for exercise in (review, uncertain):
+        for exercise in (review, uncertain, namesakes):
             async with (
                 web_ade(dict.fromkeys(ROLES, echo)) as (root, _),
                 await browser.new_page(viewport={"width": 1440, "height": 880}) as pg,

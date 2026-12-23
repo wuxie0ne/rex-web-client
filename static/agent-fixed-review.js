@@ -44,7 +44,7 @@ const agentFixedReview = (() => {
     "查看送审变更": "View requested changes",
     "查看评审工作树": "View reviewer worktree",
   });
-  const { node, action, title, failure } = agentUI;
+  const { node, action, title, displayName, failure } = agentUI;
   const stale = "工作树或会话已变化，请关闭后重新选择。";
   const errors = {
     review_worktree: "请选择同一仓库的其他独立工作树根目录。",
@@ -97,7 +97,7 @@ const agentFixedReview = (() => {
     node(header, "h2", "", caption);
     title(action(header, "", "", "x", () => dialog.close()), "关闭");
     node(dialog, "bdi", "agentSummaryTarget",
-      [displayHost(host.id), lead.name, lead.cwd].join(" · "));
+      [displayHost(host.id), displayName(host, lead.id), lead.cwd].join(" · "));
     const range = node(dialog, "small", "fixedRange");
     const help = node(dialog, "small", "fixedHelp");
     const list = node(dialog, "div", "agentReportChoices");
@@ -113,8 +113,8 @@ const agentFixedReview = (() => {
           update();
         };
         const name = node(label, "div");
-        node(name, "bdi", "", peer.name === peer.profile ? peer.name :
-          peer.name + " · " + peer.profile);
+        const display = displayName(host, peer.id);
+        node(name, "bdi", "", peer.name === peer.profile ? display : display + " · " + peer.profile);
         node(name, "small", "", peer.cwd);
         if (lead.cwd === peer.cwd) node(name, "small", "agentShared", tr("与作者共用工作树"));
         return { peer, row, box };
@@ -253,6 +253,7 @@ const agentFixedReview = (() => {
   // unknown outcome never retries the entire batch or clears the draft.
   async function dispatch(host, prepared) {
     const results = await Promise.all(prepared.map(async ({ peer, review, args }) => {
+      const name = displayName(host, peer.id, peer.name);
       let error;
       try {
         const ack = await agentStore.post(host, { action: "request_review", ...args });
@@ -260,14 +261,14 @@ const agentFixedReview = (() => {
       } catch (err) {
         error = err.message;
       }
-      return { peer, error };
+      return { peer, name, error };
     }));
     return {
       complete: results.every((r) => !r.error),
       retry: results.every((r) => r.error && r.error !== "unconfirmed"),
-      message: results.map(({ peer, error }) => {
+      message: results.map(({ peer, name, error }) => {
         const shared = results.some((r) => r.peer !== peer && r.peer.name === peer.name);
-        return [peer.name, shared && peer.cwd, error ? problem(error) : tr("已派发")]
+        return [name, shared && peer.cwd, error ? problem(error) : tr("已派发")]
           .filter(Boolean).join(" · ");
       }).join("\n"),
     };

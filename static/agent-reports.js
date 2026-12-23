@@ -36,7 +36,7 @@ const agentReports = (() => {
     "请先等待当前协作结束，或打开协作对象停止其本轮。":
       "Wait for the current reviews or open a collaborator to stop its turn.",
   });
-  const { node, action, title } = agentUI;
+  const { node, action, title, displayName } = agentUI;
 
   function issue(reason) {
     const reasons = {
@@ -69,7 +69,7 @@ const agentReports = (() => {
     effect.textContent = tr("只启动协作对象，可能产生费用。汇总由你另行发起。");
     if (!worker) return;
     node(effect, "bdi", "agentRecipient",
-      [displayHost(host.id), worker.name, worker.cwd].join(" · "));
+      [displayHost(host.id), displayName(host, worker.id), worker.cwd].join(" · "));
     if (worker.cwd === lead?.cwd || reviewers(host, lead).some((a) => a.cwd === worker.cwd))
       node(effect, "span", "agentShared", tr("共用工作目录，文件修改不会隔离。"));
   }
@@ -95,7 +95,9 @@ const agentReports = (() => {
       chip.dataset.reviewer = worker.id;
       const status = chip.querySelector("small") || node(chip, "small");
       status.textContent = stateLabel(worker);
-      title(chip, [worker.name, status.textContent, displayHost(host.id), worker.cwd, hint].join(" · "));
+      const name = displayName(host, worker.id);
+      chip.querySelector("bdi").textContent = name;
+      title(chip, [name, status.textContent, displayHost(host.id), worker.cwd, hint].join(" · "));
     }
     for (const el of remaining.values()) el.remove();
     return true;
@@ -114,7 +116,7 @@ const agentReports = (() => {
     node(header, "h2", "", heading);
     title(action(header, "", "", "x", () => dialog.close()), "取消");
     node(dialog, "bdi", "agentSummaryTarget",
-      [displayHost(host.id), lead.name, lead.cwd].join(" · "));
+      [displayHost(host.id), displayName(host, lead.id), lead.cwd].join(" · "));
     node(dialog, "small", "", tr("所选原始任务和报告会发给此 Agent，启动一轮汇总，可能产生费用。草稿不会发送。"));
     const list = node(dialog, "div", "agentReportChoices");
     const encoder = new TextEncoder();
@@ -126,7 +128,8 @@ const agentReports = (() => {
       box.value = report.id;
       box.checked = report.id === first;
       const name = node(label, "div");
-      node(name, "bdi", "", report.peer_name);
+      const reviewer = displayName(host, report.peer, report.peer_name);
+      node(name, "bdi", "", reviewer);
       node(name, "small", "", displayHost(host.id) + " · " + report.cwd);
       node(name, "span", "", report.detail);
       const details = node(row, "details");
@@ -136,7 +139,7 @@ const agentReports = (() => {
       node(details, "strong", "", tr("协作回报"));
       node(details, "div", "", report.text);
       const bytes = encoder.encode(report.detail).length + encoder.encode(report.text).length;
-      return { report, box, bytes };
+      return { report, reviewer, box, bytes };
     });
     const footer = node(dialog, "footer");
     const names = node(footer, "small", "agentSummaryNames");
@@ -155,7 +158,7 @@ const agentReports = (() => {
         : !ids.length || ids.length > 3 ? "请选择 1 至 3 份报告。"
         : ids.length > 1 && bytes > 65536 ? "原始任务与报告合计不能超过 64 KiB，请减少选择。"
         : "";
-      names.textContent = names.title = selected.map(({ report }) => report.peer_name).join(" · ");
+      names.textContent = names.title = selected.map(({ reviewer }) => reviewer).join(" · ");
       names.hidden = !!error;
       warning.textContent = tr(error);
       confirm.disabled = !!error;
