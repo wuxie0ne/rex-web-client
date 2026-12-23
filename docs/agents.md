@@ -73,6 +73,12 @@ In the automatic modes, a complete text result starts one follow-up turn on the 
 
 Up to six manual reviews can be in progress or unread in one conversation. **Mark reviewed** frees a slot. Older hosts can collect one report at a time.
 
+### Hand an excerpt to another conversation
+
+On a received or reviewed report, choose **Quote in another conversation…**. Select an existing idle ACP conversation linked to the same task. Check the host, profile, directory and existing draft. Select part of the report and choose **Keep selection**, or edit the excerpt directly. The preview shows the combined draft, including the unverified quotation label. Keep the total within 32 KiB.
+
+**Append to draft** changes this browser page only. **Open draft** lets you inspect and send it separately. The handoff does not copy a checkout, transmit a file, mark a report reviewed or invoke a model. Across hosts, verify the version and remove any text that the recipient should not see. If the target disconnects, select it again. Resolve a pending delivery or a delegation draft in that conversation before adding an excerpt.
+
 ## Reopen history saved by a program
 
 After a host restart, or to pick up a past conversation, open **Agents → New agent → From history**. Choose the original host, profile and directory. Enter an absolute path or `~` and choose **Find conversations**. This runs the configured program. It may show sessions created in other clients in that directory. Only programs advertising both ACP v1 [session listing](https://agentclientprotocol.com/protocol/v1/session-list) and [session loading](https://agentclientprotocol.com/protocol/v1/session-setup) are supported.

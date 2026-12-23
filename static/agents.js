@@ -274,6 +274,9 @@ window.agents = (() => {
       }
       action(buttons, "agentSummarize", "新一轮汇总", "", () =>
         send("summarize"));
+      action(buttons, "agentQuote", "引用到其他对话…", "", () => {
+        if (row.isConnected) respond("quote", m.id);
+      });
     }
     function showReport() {
       const row = feed.querySelector("[data-pending=true]");
@@ -341,7 +344,7 @@ window.agents = (() => {
         } else row.append(document.createTextNode(m.text));
       }
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
-      for (const button of feed.querySelectorAll(".agentReview"))
+      for (const button of feed.querySelectorAll(".agentReview, .agentQuote"))
         button.disabled = !canReview;
       const multiple = host.capabilities.parallel_reports &&
         messages.filter(agentReports.eligible).length > 1;
@@ -522,25 +525,31 @@ window.agents = (() => {
       if (!lead || !valid() || active !== panel || panel.target !== target || picker?.dialog.open) return;
       const turn = lead.turn;
       const reports = view.detail?.messages.filter(agentReports.eligible) || [];
-      if (!reports.some((m) => m.id === report)) return;
+      const selected = reports.find((m) => m.id === report);
+      if (!selected) return;
       if (action === "review_report") return submit(action, { report, turn });
-      if (!canSummarize(lead)) return;
-      if (!host.capabilities.parallel_reports || reports.length < 2)
-        return submit("summarize", { report, turn });
 
       const generation = panel.generation;
-      const current = (ids) => {
-        const latest = host.rows.get(id);
-        return valid() && page === "panes" && active === panel && panel.target === target &&
-          panel.generation === generation && host.capabilities.parallel_reports &&
-          canSummarize(latest) && latest.turn === turn &&
+      const here = () => valid() && page === "panes" && active === panel &&
+        panel.target === target && panel.generation === generation && host.online &&
+        host.rows.get(id)?.turn === turn && !draft.pending;
+      if (action === "quote") {
+        picker = agentHandoff.open(target, selected, drafts, () =>
+          here() && view.detail?.messages.some((m) =>
+            m.id === report && m.text === selected.text && agentReports.eligible(m)));
+      } else {
+        if (!canSummarize(lead)) return;
+        if (!host.capabilities.parallel_reports || reports.length < 2)
+          return submit("summarize", { report, turn });
+        const current = (ids) => here() && host.capabilities.parallel_reports &&
+          canSummarize(host.rows.get(id)) &&
           ids.every((key) => view.detail?.messages.some((m) =>
             m.id === key && agentReports.eligible(m)));
-      };
-      picker = agentReports.choose(host, lead, reports, report, current, (ids) =>
-        ids.length === 1
-          ? submit("summarize", { report: ids[0], turn })
-          : submit("summarize_reports", { reports: ids, turn }));
+        picker = agentReports.choose(host, lead, reports, report, current, (ids) =>
+          ids.length === 1
+            ? submit("summarize", { report: ids[0], turn })
+            : submit("summarize_reports", { reports: ids, turn }));
+      }
       picker.dialog.addEventListener("close", (event) => {
         if (event.currentTarget === picker?.dialog) picker = null;
       });
