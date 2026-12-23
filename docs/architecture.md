@@ -72,6 +72,10 @@ At launch the host checks a registered checkout at the requested head. The user 
 
 The gateway reserves the run before asking the host to act. The host derives a terminal key from the run ID, conversation, reports, directory and requested commits. Its usual launch digest also covers the command. An explicit receipt lookup needs only the first set of fields. It can recover a matching terminal without retaining or resending an unsaved command. A missing receipt leaves delivery uncertain.
 
+An attached result uses a separate summary route. The browser chooses a run ID and can add a note. The gateway resolves a completed run for this host and lead, then the host matches its revision against each selected report. The task record supplies the facts. A summary receipt can be checked without starting another turn. The command, output and conversation draft are outside this exchange.
+
+Keep the detached checkout when the terminal closes. Even a clean Git status can hide ignored files and a process still using that directory. Reuse requires another inspection and explicit launch. Revisit cleanup when the host can distinguish disposable directories, show their local data and account for running users of the path.
+
 ### Recovering an ACP conversation
 
 An interrupted task launch can leave the conversation running. **Find and link conversation** checks the request key and the original create payload against the host's in-memory receipts. It can attach an existing conversation, preserving the checkout baseline, only while the task version, authorization, endpoint and target ownership still agree. A missing receipt is inconclusive. The lookup never retries creation or infers identity from a name or directory.

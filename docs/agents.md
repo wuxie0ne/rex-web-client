@@ -88,6 +88,18 @@ Use **Review commits…** when you want two reviewers to examine the same change
 
 Requests have separate outcomes. If one reply is lost, a host with receipt support can confirm acceptance without repeating the request. If delivery remains uncertain, check the named conversation before sending again. A partial result keeps the draft and offers no batch retry. A report records the requested range. Inspect the change and run checks before relying on the review.
 
+### Verify a reviewed commit
+
+When the reviewers disagree, you can check the code they read, even if the author has moved on. This needs the task linked to the author, a current independent host and Git 2.41 or later.
+
+1. Choose **Verify and summarize…** on a returned report. Select reports for the same commit range, then **Check this commit…**. Opening the picker starts neither a command nor a model turn.
+2. Check the host, task, commits and full path. An author, reviewer or **Previous check** directory must still be a clean worktree at the reviewed commit. Ignored files can affect the result. Check for other active commands before reusing it.
+3. If the checkout has changed, select **New detached worktree**. Inspect the proposed sibling directory, supply a check name and command, then choose **Create and run**. The host runs your command in a separate terminal under its own account. Existing branches stay in place. If the launch is unconfirmed, **Find terminal** looks up the original request without running it again.
+4. **View output** shows the last 60 lines. **No check attached** is the default. To include one completed run, select it by ID, time and exit code. Read the current worktree status separately. A change since the run cannot alter its recorded result. To include text, select it in **View output**, choose **Use selection** and edit the optional note of up to 2,000 characters.
+5. **Summarize with check** sends the selected reports, run ID, name, paths, commits, time, exit code and note to the lead in one new turn. The command, full log and unsent conversation draft stay out of the request. Choose **No check attached** to summarize the reports alone.
+
+The task keeps the result after closing the output. **Open check folder** opens the files on the original host. New worktrees stay available for inspection and reuse, including after a partial failure. Before removing one yourself, check for active processes and inspect ignored and untracked files with `git status --ignored=matching --untracked-files=all` in that directory. Save anything you need first.
+
 ### Hand an excerpt to another conversation
 
 On a received or reviewed report, choose **Quote in another conversation…**. Select an existing idle ACP conversation linked to the same task. Check the host, profile, directory and existing draft. Select part of the report and choose **Keep selection**, or edit the excerpt directly. The preview shows the combined draft, including the unverified quotation label. Keep the total within 32 KiB.

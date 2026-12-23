@@ -46,12 +46,12 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty prompt jumps, read-only reconnect, stable grids on brief interruptions, retained screen and draft recovery over private WSS | Distinguish temporary interruption from rejected host credentials without losing a draft or a working sibling. |
-| Pane navigation | Previous pane, host and name in narrow titles, distinct conversations, local reading positions, Quick Look and fixed Git comparisons | Keep the original pane, selection and evidence available while verifying reports. |
-| Attention and review | One count per waiting target, check previews, child program status and references with change detection | Keep evidence tied to the verified revision across subsequent edits and host changes. |
-| Collaboration | Task launch into a selected checkout, live ACP plans, parallel reviews at two fixed commits and one chosen summary | Connect conflicting reports to a verification run on the requested revision. Preserve partial results and distinguish changed work. |
-| Recovery | Read-only lookup of uncertain ACP starts and review requests, history replay, distinct lost and exited terminals | Identify an unavailable checkout and retain its evidence and unsent work. |
-| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review, receipt recovery and explicit report excerpts in a second host's draft | Repeat the revision check and summary over the same transport and test stale targets. |
+| Terminal continuity | Ghostty prompt jumps, stable grids on brief interruptions, read-only recovery, separate handling of rejected credentials | Verify which surface receives the next key after switching, reordering or closing a pane with a draft open. |
+| Pane navigation | Previous pane, host and name in narrow titles, distinct conversations, local reading positions, Quick Look and fixed Git comparisons | Read several files beside a running terminal without disturbing its grid or the shared arrangement. |
+| Attention and review | One count per waiting target, check previews, child program status and references with change detection | Make it easy to find the right pane across similarly named tabs without interrupting work. |
+| Collaboration | Task launch, ACP plans, parallel reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit) and one selective summary | Preserve review evidence and the user's own work when an author or reviewer becomes unavailable. |
+| Recovery | Read-only lookup of uncertain starts, reviews, checks and summaries, history replay, distinct lost and exited terminals | Identify an unavailable checkout and retain its evidence and unsent work. |
+| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review through summary, receipt recovery and explicit cross-host draft excerpts | Check stale targets during a multi-step handoff and recovery after a longer interruption. |
 | Rex interoperability | Explicitly allowed named actions on a verified official Rex block | Evaluate additional capabilities against a specific plugin and a repeatable workflow. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.

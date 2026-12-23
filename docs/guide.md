@@ -68,6 +68,8 @@ On desktop, a red **Checks** button opens the recorded failure or uncertain resu
 4. **View output** shows the last 60 lines of a snapshot. Refresh it or download the available history. **Open terminal** follows a running check. **Stop check** terminates its terminal and discards that output. After completion, **Close output** removes the retained terminal while preserving the result. These actions ask for confirmation and leave sibling blocks alone.
 5. The latest run for each name, host and directory appears first. Expand **History** for earlier runs. Failed and uncertain checks enter the inbox. Choose **Mark as read** to acknowledge one, or fix the issue and open **Run again…** for that destination. For an unconfirmed launch, inspect the named session before retrying. A new request can execute the command again.
 
+[Checks on a reviewed commit](agents.md#verify-a-reviewed-commit) also group runs by requesting conversation and commit range. Use **Find terminal** on an unconfirmed launch to look up its receipt. **Open requester** takes you back to the conversation where you can select reports and check the same revision again.
+
 Keep secrets out of commands and output. Commands may be visible to other processes. By default Rex Web stores the name, directory, destination, times and result. To reuse a command across devices, explicitly save it on submission. **Rerun…** opens an editable form. **Forget command** removes that run's saved command from the shared record. The host retains its own output until you close the check terminal. Results describe past runs, with no guarantee that files have remained unchanged.
 
 ### Review a task
