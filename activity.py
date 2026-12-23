@@ -152,6 +152,14 @@ class Watch:
 
     async def run(self, registry, h, snapshot):
         try:
+            if endpoint := registry.ade.get(h):
+                async with endpoint.stream("terminals/events") as feed:
+                    async for event in feed:
+                        if event.type != web.WSMsgType.TEXT:
+                            break
+                        state = await snapshot(event.json())
+                        self.publish(json.dumps(state, ensure_ascii=False))
+                return
             async with Rex(await registry.path(h)) as r:
                 r.on_event = self.invalidate
                 version, capabilities = await asyncio.gather(

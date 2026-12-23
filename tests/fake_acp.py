@@ -1,0 +1,188 @@
+"""Offline ACP v1 subprocess for host and browser tests. Needs no user config."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HELPER = """
+import signal
+from pathlib import Path
+signal.signal(signal.SIGTERM, lambda *args: Path("stopped").touch())
+signal.alarm(5)
+print("ready", flush=True)
+signal.pause()
+"""
+
+
+def rpc(**fields):
+    return json.dumps({"jsonrpc": "2.0", **fields})
+
+
+def emit(**fields):
+    print(rpc(**fields), flush=True)
+
+
+def update(event, **values):
+    emit(
+        method="session/update",
+        params={"sessionId": "s", "update": {"sessionUpdate": event, **values}},
+    )
+
+
+def say(text):
+    update("agent_message_chunk", content={"type": "text", "text": text})
+
+
+def mcp(server, turn, text):
+    # Keep this test fixture from becoming an arbitrary subprocess launcher.
+    script = Path(__file__).resolve().parents[1] / "ade/acp_delegate.py"
+    assert server["command"] == sys.executable
+    assert server["args"][:2] == ["-I", str(script)]
+    assert len(server["args"]) == 4
+    payload = {"name": "delegate", "arguments": {"turn": turn, "task": text}}
+    commands = [
+        rpc(id=1, method="initialize", params={"protocolVersion": "2025-11-25"}),
+        rpc(method="notifications/initialized"),
+        rpc(id=2, method="tools/list"),
+        rpc(id=3, method="tools/call", params=payload),
+        rpc(id=4, method="tools/call", params=payload),
+    ]
+    result = subprocess.run(
+        [sys.executable, *server["args"]],
+        input="\n".join(commands) + "\n",
+        capture_output=True,
+        timeout=10,
+        text=True,
+        check=True,
+    )
+    hello, tools, first, second = map(json.loads, result.stdout.splitlines())
+    assert hello["result"]["capabilities"] == {"tools": {}}
+    assert tools["result"]["tools"][0]["name"] == "delegate"
+    assert second["result"]["isError"]
+    return "Denied" if first["result"].get("isError") else "Delegated"
+
+
+def main():
+    servers = []
+    prompt = permission = None
+    for line in sys.stdin:
+        msg = json.loads(line)
+        assert msg["jsonrpc"] == "2.0"
+        method, params = msg.get("method"), msg.get("params")
+        if method == "initialize":
+            assert params["protocolVersion"] == 1
+            version = 2 if "unsupported" in sys.argv else 1
+            emit(
+                id=msg["id"],
+                result={"protocolVersion": version, "agentCapabilities": {}},
+            )
+        elif method == "session/new":
+            assert params["cwd"] == os.getcwd()
+            servers = params["mcpServers"]
+            if "tree" in sys.argv:
+                # This child has independent pipes and outlives the adapter.
+                helper = subprocess.Popen(
+                    [sys.executable, "-I", "-c", HELPER],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                )
+                assert helper.stdout.readline() == b"ready\n"
+            if "auth" in sys.argv:
+                emit(id=msg["id"], error={"code": -32000, "message": "auth required"})
+            else:
+                emit(id=msg["id"], result={"sessionId": "s"})
+        elif method == "session/prompt":
+            assert params["sessionId"] == "s" and prompt is None
+            prompt = msg["id"]
+            blocks = params["prompt"]
+            text = blocks[0]["text"]
+            if text in ("wait", "ignore cancel"):
+                say("Waiting")
+                continue
+            if text == "exit":
+                return
+            if text == "reject":
+                emit(id=prompt, error={"code": -32602, "message": "private error"})
+                prompt = None
+                continue
+            if text in (
+                "permission",
+                "permission large",
+                "permission delegate",
+                "permission diff",
+                "permission extra",
+            ):
+                tool = {"toolCallId": "x", "title": "Write file", "kind": "edit"}
+                tool["rawInput"] = {"path": "./example.txt", "text": "hello"}
+                if text == "permission large":
+                    tool["rawInput"]["text"] = "x" * 9000
+                if text == "permission diff":
+                    del tool["rawInput"]
+                    tool["content"] = [
+                        {
+                            "type": "diff",
+                            "path": "guide.md",
+                            "oldText": "hello",
+                            "newText": "<img src=x>\nnew line",
+                        }
+                    ]
+                if text == "permission extra":
+                    tool["rawInput"]["replaceAll"] = True
+                update("tool_call", **tool, status="pending")
+                options = [
+                    {"kind": "allow_once", "optionId": "yes", "name": "Allow once"},
+                    {"kind": "reject_once", "optionId": "no", "name": "Reject once"},
+                    {"kind": "allow_always", "optionId": "all", "name": "Always"},
+                ]
+                permission = "confirm"
+                emit(
+                    id=permission,
+                    method="session/request_permission",
+                    params={
+                        "sessionId": "s",
+                        "toolCall": {"toolCallId": "x"},
+                        "options": options,
+                    },
+                )
+                continue
+            if text.startswith("delegate "):
+                turn = json.loads(blocks[-1]["text"])["turn"] if len(blocks) > 1 else 0
+                say(mcp(servers[0], turn, text.removeprefix("delegate ")))
+            elif text == "malformed":
+                say({"wrong": 1})
+            elif text == "large":
+                say("x" * 150000)
+            else:
+                say("Echo: ")
+                say(text)
+            emit(id=prompt, result={"stopReason": "end_turn"})
+            prompt = None
+        elif method == "session/cancel":
+            assert params["sessionId"] == "s"
+            if text == "ignore cancel":
+                continue
+            if permission is None:
+                emit(id=prompt, result={"stopReason": "cancelled"})
+                prompt = None
+        elif method is None and msg["id"] == permission:
+            permission = None
+            outcome = msg["result"]["outcome"]
+            if outcome["outcome"] == "cancelled":
+                emit(id=prompt, result={"stopReason": "cancelled"})
+            else:
+                assert outcome["outcome"] == "selected"
+                allow = outcome["optionId"] == "yes"
+                update("tool_call_update", toolCallId="x", status="completed")
+                if allow and text == "permission delegate":
+                    turn = json.loads(blocks[-1]["text"])["turn"]
+                    say(mcp(servers[0], turn, "review"))
+                else:
+                    say("Allowed" if allow else "Rejected")
+                emit(id=prompt, result={"stopReason": "end_turn"})
+            prompt = None
+
+
+if __name__ == "__main__":
+    main()

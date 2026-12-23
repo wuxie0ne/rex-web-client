@@ -21,6 +21,7 @@
     owner = null,
     base = null,
     opened = null,
+    selectedHost = null,
     selectedRoot = null,
     notifyTimer = null,
     scope = "pane",
@@ -64,7 +65,11 @@
   function identity(target) {
     return target && JSON.stringify([paneKey(target), window.ade.find(target)?.id]);
   }
-  const viewedKey = (root, file) => JSON.stringify([owner, root, file, base]);
+  // Same paths on different machines are distinct reviews. Preserve the
+  // original keys for files on the focused pane's own host.
+  const viewedKey = (root, file, host = selectedHost) =>
+    JSON.stringify(host === current?.host ? [owner, root, file, base] :
+      [owner, root, file, base, host]);
   const viewed = (key, stamp) => !!stamp && viewedFiles.get(key) === stamp;
   function taskLaunch(target) {
     const task = window.ade.find(target);
@@ -82,6 +87,7 @@
   }
 
   function updateBadge(count) {
+    window.syncInspectorPane?.();
     if (!changesTab) return;
     if (count > 0) changesTab.dataset.count = String(count);
     else delete changesTab.dataset.count;
@@ -91,9 +97,16 @@
     return selectedRoot || changesState?.root || null;
   }
 
+  window.reviewLocation = () => {
+    if (scope === "pane" && changesState && !base)
+      return { kind: "changes", host: changesState.host, path: changesState.root };
+  };
+
   function commentsForRoot(rootDir) {
     if (!rootDir || !owner) return [];
-    return reviewComments.filter((c) => c.root === rootDir && c.owner === owner);
+    const host = selectedHost || changesState?.host;
+    return reviewComments.filter((c) =>
+      c.host === host && c.root === rootDir && c.owner === owner);
   }
 
   function renderReviewBar() {
@@ -110,11 +123,13 @@
       }
     }
     const pane = window.activePane();
-    const same = pane?.target && owner === identity(pane.target);
-    const key = !same ? "原终端不可用" : acceptsPaths(pane) ? "汇总到草稿" : "开启输入";
+    const same = pane?.target && pane.target.host === items[0]?.host &&
+      !isResource(pane.target) && owner === identity(pane.target) &&
+      (!isAgent(pane.target) || acceptsDraft(pane));
+    const key = !same ? "原终端不可用" : acceptsDraft(pane) ? "汇总到草稿" : "开启输入";
     reviewSend.disabled = !same;
     reviewSend.replaceChildren(tr(key));
-    icon(reviewSend, acceptsPaths(pane) ? "pencil" : "unlock");
+    icon(reviewSend, acceptsDraft(pane) ? "pencil" : "unlock");
     reviewSend.title = same ? [displayHost(pane.target.host), pane.target.label].join(" / ") : tr(key);
   }
   window.updateReviewPermission = () => {
@@ -144,8 +159,9 @@
     const items = commentsForRoot(root);
     const pane = window.activePane();
     const target = pane?.target;
-    if (!target || !items.length || owner !== identity(target)) return;
-    if (!acceptsPaths(pane)) {
+    if (!target || !items.length || owner !== identity(target) ||
+        items.some((item) => item.host !== target.host)) return;
+    if (!acceptsDraft(pane)) {
       if (pane.reusable()) pane.permission(true);
       return;
     }
@@ -154,7 +170,7 @@
     reviewSend.disabled = true;
     try {
       const cwd = await terminalDirectory(target, AbortSignal.timeout(5000));
-      if (active !== pane || generation !== pane.generation || !acceptsPaths(pane) ||
+      if (active !== pane || generation !== pane.generation || !acceptsDraft(pane) ||
           key !== owner || key !== identity(current) || targetRootForReview() !== root ||
           $("#filesDialog").hidden || $("#changesPane").hidden ||
           JSON.stringify(commentsForRoot(root)) !== original ||
@@ -169,7 +185,7 @@
       }
       if (page !== "panes") navigate("panes");
       window.revealTerminal();
-      if (pane.draft.append(lines.join("\n") + "\n")) {
+      if (addToDraft(pane, lines.join("\n") + "\n")) {
         discard(items);
         undoNotice(tr("已将审阅意见加入草稿"), () => {
           reviewComments.push(...items);
@@ -492,7 +508,7 @@
         code.textContent = raw;
       }
       row.append(code);
-      if (commentLine && owner) {
+      if (commentLine && owner && current?.host === hostId && !isResource(current)) {
         const addBtn = element("button", "+", code);
         addBtn.type = "button";
         addBtn.className = "diffCommentBtn";
@@ -504,7 +520,7 @@
         };
         const existing = reviewComments.filter(
           (c) =>
-            c.owner === owner && !!c.old === row.classList.contains("del") &&
+            c.host === hostId && c.owner === owner && !!c.old === row.classList.contains("del") &&
             c.root === rootDir &&
             c.file === relPath &&
             c.startLine === commentLine,
@@ -528,7 +544,7 @@
     sinceViewed.replaceChildren(tr(opened?.comparing ? "查看完整变更" : "仅看上次审阅后的修改"));
     icon(sinceViewed, "previous");
     for (const button of changesList.querySelectorAll("button[data-file]")) {
-      if (button.dataset.root !== selectedRoot || button.dataset.file !== selectedFile) continue;
+      if (button.dataset.host !== selectedHost || button.dataset.root !== selectedRoot || button.dataset.file !== selectedFile) continue;
       button.classList.toggle("viewed", checked);
       button.classList.toggle("revised", !checked && viewedFiles.has(key));
     }
@@ -536,7 +552,8 @@
 
   function clearDiff() {
     diffController?.abort();
-    selectedRoot = selectedFile = opened = activeForm = null;
+    selectedHost = selectedRoot = selectedFile = opened = activeForm = null;
+    window.syncInspectorPane?.();
     diffView.hidden = true;
     diffLines.replaceChildren();
     renderReviewBar();
@@ -547,13 +564,14 @@
     diffController = new AbortController();
     const { signal } = diffController;
     selectedFile = item.path;
+    selectedHost = hostId;
     selectedRoot = rootDir;
     opened = null;
-    const key = viewedKey(rootDir, item.path);
+    const key = viewedKey(rootDir, item.path, hostId);
     for (const el of changesList.querySelectorAll("button[data-file]"))
       el.classList.toggle(
         "active",
-        el.dataset.file === item.path && el.dataset.root === rootDir,
+        el.dataset.host === hostId && el.dataset.file === item.path && el.dataset.root === rootDir,
       );
     diffView.hidden = false;
     diffFile.textContent = item.path;
@@ -596,6 +614,7 @@
     const btn = element("button", "", parent);
     btn.type = "button";
     btn.dataset.file = item.path;
+    btn.dataset.host = hostId;
     btn.dataset.root = rootDir;
     const badge = element("span", item.status.trim() || "M", btn);
     badge.className =
@@ -611,9 +630,9 @@
     btn.title = item.path;
     btn.classList.toggle(
       "active",
-      selectedRoot === rootDir && selectedFile === item.path,
+      selectedHost === hostId && selectedRoot === rootDir && selectedFile === item.path,
     );
-    const key = viewedKey(rootDir, item.path);
+    const key = viewedKey(rootDir, item.path, hostId);
     btn.classList.toggle("viewed", viewed(key, item.stamp));
     if (viewedFiles.has(key) && !viewed(key, item.stamp)) {
       btn.classList.add("revised");
@@ -678,7 +697,7 @@
       changesNotice.hidden = false;
       return;
     }
-    const sameRoot = changesState?.root === data.root;
+    const sameRoot = changesState?.host === targetHost && changesState.root === data.root;
     if (!sameRoot) clearDiff();
     changesState = { host: targetHost, root: data.root };
     updateBadge(data.items.length);
@@ -708,21 +727,12 @@
 
   async function refreshWorkspaceChanges(quiet) {
     const group = currentWorkspace;
-    const targets = new Map();
-    for (const row of document.querySelectorAll("#hosts .paneRow")) {
-      const btn = row.querySelector("button[data-session]");
-      const hostId = row.parentElement.id;
-      if (!machine(hostId)?.files) continue;
-      const target = { host: hostId, session_id: btn.dataset.session };
-      if (workspaceOf(target) !== group) continue;
-      const cwd = btn.dataset.cwd || "";
-      targets.set(hostId + ":" + cwd, { host: hostId, cwd });
-    }
+    const targets = workspaceDirectories(group);
     changesList.replaceChildren();
     changesNotice.hidden = true;
-    if (!targets.size) {
+    if (!targets.length) {
       changesBranch.textContent = workspaceLabel(group);
-      changesNotice.textContent = tr("工作区中暂无本机终端");
+      changesNotice.textContent = tr("工作区中没有可检查的目录");
       changesNotice.hidden = false;
       updateBadge(0);
       return;
@@ -731,7 +741,7 @@
     const { signal } = changesController;
     if (!quiet) changesBranch.textContent = tr("读取中…");
     const results = await Promise.allSettled(
-      [...targets.values()].map(async ({ host: h, cwd }) => {
+      targets.map(async ({ host: h, cwd }) => {
         const data = await fetchStatus(h, cwd, signal);
         return { host: h, data };
       }),
@@ -741,20 +751,20 @@
     for (const r of results) {
       if (r.status !== "fulfilled" || !r.value.data?.repo) continue;
       const { host: h, data } = r.value;
-      if (!repos.has(data.root)) repos.set(data.root, { host: h, data });
+      repos.set(h + ":" + data.root, { host: h, data });
     }
     let total = 0;
-    for (const { host: h, data } of repos.values()) {
+    for (const [repo, { host: h, data }] of repos) {
       total += data.items.length;
       if (!data.items.length) continue;
       const head = element("button", "", changesList);
       head.type = "button";
       head.className = "changesRepoHead";
-      const collapsed = collapsedRepos.has(data.root);
+      const collapsed = collapsedRepos.has(repo);
       icon(head, collapsed ? "right" : "down");
       element(
         "span",
-        (data.branch || tr("游离 HEAD")) +
+        displayHost(h) + " · " + (data.branch || tr("游离 HEAD")) +
           " · " +
           data.root.split("/").filter(Boolean).at(-1) +
           " (" +
@@ -763,8 +773,8 @@
         head,
       );
       head.onclick = () => {
-        if (collapsedRepos.has(data.root)) collapsedRepos.delete(data.root);
-        else collapsedRepos.add(data.root);
+        if (collapsedRepos.has(repo)) collapsedRepos.delete(repo);
+        else collapsedRepos.add(repo);
         window.refreshChanges(true);
       };
       if (!collapsed) renderRepoItems(data.items, h, data.root, changesList);
@@ -833,7 +843,7 @@
       updateBadge(0);
       renderReviewBar();
       changesBranch.textContent = displayHost(targetHost) || "";
-      changesNotice.textContent = tr("Git 变更预览仅支持本机主机");
+      changesNotice.textContent = tr("此主机不提供 Git 变更");
       changesNotice.hidden = false;
       return;
     }
@@ -924,28 +934,27 @@
   };
 
   const primeTimestamps = new Map();
-  function localCwdsForWorkspace(group) {
+  function workspaceDirectories(group) {
     const targets = new Map();
+    function add(target, cwd) {
+      if (cwd && machine(target.host)?.files && workspaceOf(target) === group)
+        targets.set(target.host + ":" + cwd, { host: target.host, cwd });
+    }
     for (const row of document.querySelectorAll("#hosts .paneRow")) {
       const btn = row.querySelector("button[data-session]");
-      const hostId = row.parentElement.id;
-      if (!machine(hostId)?.files) continue;
-      const target = { host: hostId, session_id: btn.dataset.session };
-      if (workspaceOf(target) !== group) continue;
-      const cwd = btn.dataset.cwd || "";
-      if (!targets.has(hostId + ":" + cwd))
-        targets.set(hostId + ":" + cwd, { host: hostId, cwd });
+      add({ host: row.parentElement.dataset.host, session_id: btn.dataset.session }, btn.dataset.cwd);
     }
+    for (const target of window.agents.targets()) add(target, workInfo(target)?.cwd);
+    for (const { target } of openResources()) add(target, resourceInfo(target).cwd);
     return [...targets.values()];
   }
 
   window.workspaceGitSummary = (group) => {
     if (!group) return null;
     const repos = new Map();
-    for (const { host: h, cwd } of localCwdsForWorkspace(group)) {
+    for (const { host: h, cwd } of workspaceDirectories(group)) {
       const entry = cachedFor(h, cwd);
-      if (entry?.repo && entry.root && !repos.has(entry.root))
-        repos.set(entry.root, entry);
+      if (entry?.repo && entry.root) repos.set(h + ":" + entry.root, entry);
     }
     if (!repos.size) return null;
     const first = [...repos.values()][0];
@@ -963,7 +972,7 @@
     const key = group.id || group.name || "unassigned";
     const last = primeTimestamps.get(key) || 0;
     if (Date.now() - last < 30000) return;
-    const targets = localCwdsForWorkspace(group).slice(0, 3);
+    const targets = workspaceDirectories(group).slice(0, 3);
     if (!targets.length) return;
     primeTimestamps.set(key, Date.now());
     Promise.allSettled(

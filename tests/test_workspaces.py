@@ -56,3 +56,28 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             tab["layout"] = layout
             self.assertEqual((await self.save(0, self.groups)).status, 400)
         self.assertFalse(self.path.exists())
+
+    async def test_view_persists_only_an_explicit_host_resource(self):
+        target = {
+            "host": "studio",
+            "block_id": "node",
+            "session_id": "view:node",
+            "view": {"kind": "preview", "path": "/work/README.md"},
+        }
+        leaf = self.groups[0]["tabs"][0]["layout"]
+        leaf["target"] = target
+        self.assertEqual((await self.save(0, self.groups)).status, 200)
+        self.assertEqual(Workspaces(self.path).snapshot["workspaces"], self.groups)
+        for view in [
+            {"kind": "preview", "path": "https://example.invalid"},
+            {"kind": "preview", "path": "/work/../private"},
+            {"kind": "files", "path": "/", "body": "private"},
+            {"kind": "terminal", "path": "/"},
+            None,
+        ]:
+            leaf["target"] = dict(target, view=view)
+            self.assertEqual((await self.save(1, self.groups)).status, 400)
+        leaf["target"] = dict(target, session_id="other")
+        self.assertEqual((await self.save(1, self.groups)).status, 400)
+        leaf["target"] = {k: v for k, v in target.items() if k != "view"}
+        self.assertEqual((await self.save(1, self.groups)).status, 400)

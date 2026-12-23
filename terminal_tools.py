@@ -11,6 +11,7 @@ from aiohttp import ClientError, WSMsgType, web
 
 import file_worker
 import native_files
+from ade import gateway
 from machines import REGISTRY
 from rexapi import TERM, Rex, TerminalGone, attach
 
@@ -233,6 +234,38 @@ async def handle(request):
         raise web.HTTPNotFound()
     sid = request.query.get("session_id", "")
     bid = request.query.get("block_id", "")
+    if endpoint := registry.ade.get(h):
+        action = request.match_info["action"]
+        tid = gateway.terminal_id(sid, bid)
+        if SLOTS.locked():
+            raise web.HTTPTooManyRequests()
+        try:
+            async with SLOTS:
+                if action == "info":
+                    await gateway.describe(endpoint, sid, bid)
+                    return web.json_response({})
+                if (
+                    action == "capture"
+                    and request.query.get("format", "text") == "text"
+                ):
+                    data = await endpoint.request(f"terminals/{tid}/capture")
+                    return web.Response(
+                        body=data["text"].encode(),
+                        content_type="application/octet-stream",
+                        headers={
+                            "Content-Disposition": 'attachment; filename="terminal.txt"',
+                            "X-Content-Type-Options": "nosniff",
+                            "X-Capture-Complete": "1" if data["complete"] else "0",
+                        },
+                    )
+                if action in ("tree", "preview", "download"):
+                    from ade.proxy import forward
+
+                    await gateway.describe(endpoint, sid, bid)
+                    return await forward(request, endpoint, action)
+                raise web.HTTPBadRequest()
+        except (OSError, ClientError, RuntimeError, ValueError, KeyError):
+            raise web.HTTPBadGateway()
     if not sid.startswith("session:") or not bid.startswith("block:"):
         raise web.HTTPBadRequest()
     op = request.match_info["action"]

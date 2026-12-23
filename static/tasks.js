@@ -77,9 +77,11 @@ window.ade = (() => {
   $("#contextGoal").onclick = () => {
     const task = find(current);
     if (!task?.goal || !samePane(task.targets[0], current)) return;
-    if (!acceptsPaths(active))
+    if (isAgent(current) && !acceptsDraft(active))
+      return undoNotice(tr("此对话暂时无法编辑"), null, 3000);
+    if (!acceptsDraft(active))
       return active.notice(tr("请先开启当前终端输入后再引用"), "lock", 3000);
-    active.draft.append(task.goal);
+    addToDraft(active,task.goal);
   };
   $("#contextCheck").onclick = () => {
     const task = find(current);
@@ -248,7 +250,7 @@ window.ade = (() => {
       hostBadge(element("i", "", head), machine(target.host));
     const name = terminalName(info?.session || target.label, info);
     element("bdi", displayHost(target.host) + " / " + name, head);
-    if (!index) element("small", tr("主终端"), head);
+    if (!index) element("small", tr(isAgent(target) ? "主 Agent" : "主终端"), head);
     element(
       "p",
       info
@@ -277,6 +279,12 @@ window.ade = (() => {
     const buttons = element("div", "", box);
     buttons.className = "taskActions";
     const live = { ...target, label: info.session };
+    if (isAgent(target)) {
+      action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
+      if (machine(target.host)?.files)
+        action(buttons, "审阅变更", "code", () => review(live), "taskReview");
+      return;
+    }
     action(buttons, "打开终端", "terminal", () => visitPane(live), "primary");
     const reply = action(
       buttons,
@@ -402,7 +410,7 @@ window.ade = (() => {
       buttons.className = "taskLaunchActions";
       action(
         buttons,
-        targets.length ? "添加终端" : "启动新终端或 Agent",
+        targets.length ? (targets.some(isAgent) ? "添加窗格" : "添加终端") : "启动新终端或 Agent",
         "plus",
         () => window.taskForm.open(task, task.targets[0] || current, true),
         "taskStart",

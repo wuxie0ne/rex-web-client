@@ -1,4 +1,4 @@
-// Membership is per Rex session. A split may span several sessions, so a
+// Membership is per session or view. A split may span several sessions, so a
 // transfer partitions the tree and collapses only the now-empty branches.
 function appendWorkspaceTab(group, tab) {
   const only = group.tabs[0];
@@ -288,6 +288,7 @@ function renderWorkspaces() {
   workspacePicker.title = workspaceLabel(currentWorkspace);
   const opened = show || $("#search").value ? openPaneLabels() : undefined;
   if ($("#search").value) filterSessions(opened);
+  const views = resourceRows(show);
   if (!show) return;
   const groups = new Map();
   for (const group of [...workspaces.slice(1), unassigned]) {
@@ -336,14 +337,16 @@ function renderWorkspaces() {
   for (const group of workspaces)
     for (const t of group.members) owners.set(sessionKey(t), group);
   const seen = new Set();
-  for (const source of document.querySelectorAll("#hosts .paneRow")) {
-    const btn = source.querySelector("button[data-session]");
-    const t = {
-      host: source.parentElement.id,
+  const sources = [...document.querySelectorAll("#hosts .paneRow,#agents .agentRow"), ...views];
+  for (const source of sources) {
+    const btn = source.querySelector?.("button[data-session]");
+    const t = source.target || {
+      host: source.parentElement.dataset.host,
       session_id: btn.dataset.session,
       block_id: source.dataset.block,
       label: btn.dataset.label,
     };
+    if (isAgent(t) && window.agents.info(t)?.state === "ended" && !opened.has(paneKey(t))) continue;
     const key = paneKey(t);
     const ui = groups.get(owners.get(sessionKey(t)) || unassigned);
     ui.ids.add(sessionKey(t));
@@ -351,7 +354,7 @@ function renderWorkspaces() {
     groupedRows.set(key, item);
     seen.add(key);
     const { row, open, title, detail, target } = item;
-    item.more.title = tr("管理会话");
+    item.more.title = tr(isResource(t) ? "管理视图" : "管理会话");
     item.more.setAttribute("aria-label", item.more.title);
     target.label = t.label;
     row.hidden =
@@ -368,7 +371,7 @@ function renderWorkspaces() {
       displayHost(t.host),
       tab !== caption && tab,
       name !== t.label ? t.label : !tab && info?.work !== "~" && info?.work,
-      btn.dataset.window,
+      btn?.dataset.window || t.view?.path,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -407,26 +410,61 @@ function renderWorkspaces() {
     localStorage.rexWorkspacePresets = JSON.stringify(items);
   }
   function currentSlots() {
-    const order = [...document.querySelectorAll("#terminalPanel article")];
-    const mounted = order
-      .map((el) => [...panels].find((p) => p.root === el))
-      .filter((p) => p?.target);
-    return mounted.map((p, i) => ({
-      host: p.target.host,
-      cwd: workInfo(p.target)?.cwd || "",
-      split: i === 0 ? undefined : i % 2 === 1 ? "horizontal" : "vertical",
-    }));
+    const layout = mapLayout(selectedTab.layout, (item) =>
+      item.target && !isAgent(item.target) ? item : null,
+    );
+    if (!layout) return [];
+    // Each split creates its right/bottom child first, then the two sides
+    // can be split independently. Never replay a process or an ACP turn.
+    const slots = [{}];
+    function collect(node, index) {
+      if (node.children) {
+        const next = slots.length;
+        slots.push({ parent: index, split: node.direction, ratio: node.ratio });
+        collect(node.children[0], index);
+        collect(node.children[1], next);
+        return;
+      }
+      const t = node.target;
+      slots[index].host = t.host;
+      if (isResource(t)) slots[index].view = t.view;
+      else slots[index].cwd = workInfo(t)?.cwd || "";
+    }
+    collect(layout, 0);
+    return slots;
   }
   async function applyPreset(preset) {
     dialog.close();
-    if (!preset?.slots?.length) return;
+    if (!preset?.slots?.length || small.matches || !layoutReady) return;
+    if (preset.slots.some(({host, view}) => !machine(host)?.available ||
+      (view && (!machine(host).files || !validResource(view.kind, view.path)))))
+      return undoNotice(tr("预设中的机器或路径不可用"), null, 4000);
+    const group = currentWorkspace, opened = [];
     for (const [index, slot] of preset.slots.entries()) {
-      if (!machine(slot.host)?.available) continue;
-      await createSession(slot.host, {
-        cwd: slot.cwd || undefined,
-        split: index === 0 ? undefined : slot.split || "horizontal",
-        newTab: index === 0,
-      });
+      if (currentWorkspace !== group || small.matches || !layoutReady || !form.hidden)
+        return;
+      const { host, view, ratio } = slot;
+      const split = index ? slot.split || "horizontal" : undefined;
+      if (index) {
+        const parent = opened[slot.parent ?? index - 1];
+        const panel = [...panels].find((p) => samePane(p.target, parent));
+        if (!panel || panels.size >= 4) return;
+        focusPane(panel);
+      }
+      if (view) {
+        const target = resourceTarget(host, view.kind, view.path);
+        assignSession(group, target);
+        if (split) splitPane(active, split, false, false, ratio);
+        if (!index && panels.size > 1) openNewTab(target, false);
+        else openPane(target);
+        opened.push(target);
+      } else {
+        const target = await createSession(host, {
+          cwd: slot.cwd || undefined, split, ratio, newTab: !index,
+        });
+        if (!target) return;
+        opened.push(target);
+      }
     }
   }
   function render() {
@@ -441,7 +479,10 @@ function renderWorkspaces() {
       element(
         "small",
         preset.slots
-          .map((s) => displayHost(s.host) + (s.cwd ? " · " + s.cwd : ""))
+          .map((s) => [
+            displayHost(s.host), s.view ? tr(resourceKinds[s.view.kind][0]) : tr("终端"),
+            s.view?.path || s.cwd,
+          ].filter(Boolean).join(" · "))
           .join("  /  "),
         meta,
       );

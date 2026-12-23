@@ -138,6 +138,14 @@ function saveLayout() {
     };
   }
   selectedTab.layout = read($("#terminalPanel").firstElementChild);
+  // File views have no background process. Remove membership once their
+  // final leaf has gone, keeping terminal and agent memberships intact.
+  for (const group of workspaces) {
+    const liveViews = new Set(group.tabs.flatMap((tab) => tabLeaves(tab.layout)
+      .map((leaf) => leaf.target?.session_id)));
+    group.members = group.members.filter((m) =>
+      !m.session_id.startsWith("view:") || liveViews.has(m.session_id));
+  }
   currentWorkspace.selected = selectedTab;
   const snapshot = {
     workspaces: workspaces.map((group) => ({
@@ -200,6 +208,7 @@ function restoreLayout(saved, live = false) {
         name: typeof name === "string" ? name : undefined,
       }));
     if (!tabs.length) continue;
+    localizeResources(tabs);
     restored = true;
     const group = index
       ? { id: entry.id, name: entry.name, members: [] }
@@ -273,6 +282,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     if (item) mounted.set(item, p);
     else if (
       !closing &&
+      p.term &&
       p.reusable() &&
       tabForTarget(p.target, workspaceOf(p.target))
     )
@@ -464,11 +474,25 @@ function tabMenu(tab) {
       index < terminalTabs.length - 1 && (() => moveTab(tab, index + 1)),
     ],
     null,
-    [tr("关闭标签页，保留会话"), "x", () => closeTab(tab)],
+    terminalInTab(tab)
+      ? [tr("隐藏，保持后台运行"), "minus", () => closeTab(tab)]
+      : [tr("关闭标签页，保留会话"), "x", () => closeTab(tab)],
+    terminalInTab(tab) && [tr("结束终端…"), "x", () => requestTabClose(tab), true],
   ];
 }
 let draggingTab,
   nextTabID = 0;
+function terminalInTab(tab) {
+  const target = tab.layout.target;
+  return isHostTerminal(target) ? target : null;
+}
+function requestTabClose(tab) {
+  // A split layout can contain several unrelated hosts and agent sessions.
+  // Only a tab representing one terminal has a single destructive target.
+  const target = terminalInTab(tab);
+  if (target) return endTerminal(target, tab.close);
+  closeTab(tab);
+}
 function buildTab(tab) {
   const row = (tab.row = element("div", "", tabStrip));
   const button = (tab.button = element("button", "", row));
@@ -480,7 +504,7 @@ function buildTab(tab) {
   const showMenu = contextActions(row, () => tabMenu(tab));
   const close = (tab.close = element("button", "", row));
   icon(close, "x");
-  close.onclick = () => closeTab(tab);
+  close.onclick = () => requestTabClose(tab);
   button.onclick = () => {
     button.blur();
     if (tab === selectedTab) active.focus();
@@ -511,7 +535,7 @@ function buildTab(tab) {
       selectTab(adjacentTab(tab, step));
     } else if (e.key === "Home") selectTab(terminalTabs[0]);
     else if (e.key === "End") selectTab(terminalTabs.at(-1));
-    else if (e.key === "Delete") closeTab(tab);
+    else if (e.key === "Delete") requestTabClose(tab);
     else if (e.key === "F2") return renameTab(tab);
     else return;
     e.preventDefault();
@@ -571,8 +595,9 @@ function renderTabs() {
         .filter(Boolean)
         .join(" · "),
     );
-    close.title = tr("关闭标签页，保留会话");
-    close.setAttribute("aria-label", tr("关闭标签页") + " · " + title);
+    const ends = terminalInTab(tab);
+    close.title = tr(ends ? "结束终端" : "关闭标签页，保留会话");
+    close.setAttribute("aria-label", tr(ends ? "结束终端" : "关闭标签页") + " · " + title);
     if (tabStrip.children[index] !== row)
       tabStrip.insertBefore(row, tabStrip.children[index] || null);
   });
@@ -581,4 +606,7 @@ function renderTabs() {
   drawRecent();
 }
 $("#addTab").onclick = () => createSession(undefined, { newTab: true });
-window.addEventListener("rex-language", renderTabs);
+window.addEventListener("rex-language", () => {
+  for (const group of workspaces) localizeResources(group.tabs);
+  renderTabs();
+});

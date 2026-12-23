@@ -1,4 +1,4 @@
-"""Local Rex socket and server-authorized HTTPS destinations."""
+"""Operator-defined ADE hosts, the local Rex socket and authorized Rex origins."""
 
 import asyncio
 import json
@@ -12,6 +12,8 @@ from pathlib import Path
 
 from aiohttp import ClientError, web
 
+from ade.endpoint import Endpoint
+from ade.settings import default_dir
 from rexapi import HttpsEndpoint, RevisionError, Rex
 
 # Stable identifiers shared with the appearance picker. Never accept CSS or SVG.
@@ -117,6 +119,19 @@ def label(value):
 
 
 class Machines:
+    @classmethod
+    def preview(cls, config, *, standalone):
+        """Use the same discovery and state for the gateway and diagnostics."""
+        settings = dict(config)
+        root = default_dir().parent
+        if standalone:
+            settings.update(rex_local=False, https_targets=[])
+            root /= "standalone"
+        sock = default_dir() / "host.sock"
+        if not settings.get("ade_hosts") and (standalone or sock.is_socket()):
+            settings["ade_hosts"] = {"studio": {"label": "Studio", "socket": str(sock)}}
+        return cls(settings, root / "machines.json")
+
     def __init__(self, config, state=None):
         self.https = HttpsTargets(config.get("https_targets", []))
         self.state = (
@@ -128,22 +143,40 @@ class Machines:
             )
             / "machines.json"
         )
-        self.local = config.get("local_id", "local")
-        if not HOST_ID.fullmatch(self.local):
+        self.local = (
+            config.get("local_id", "local") if config.get("rex_local", True) else None
+        )
+        if self.local is not None and not HOST_ID.fullmatch(self.local):
             raise ValueError("invalid local id")
         self.socket = config.get(
             "local_socket", f"/run/user/{os.getuid()}/rex/server.sock"
         )
         labels = config.get("labels", {})
-        self.rows = {
-            self.local: {
+        saved = json.loads(self.state.read_text()) if self.state.exists() else {}
+        self.rows = {}
+        self.ade = {}
+        self.inactive = {}
+        for h, settings in config.get("ade_hosts", {}).items():
+            if not HOST_ID.fullmatch(h) or h == self.local or "url" in saved.get(h, {}):
+                raise ValueError("invalid or conflicting ADE host id")
+            self.ade[h] = Endpoint.from_config(settings)
+            self.rows[h] = {
+                "label": label(saved.get(h, {}).get("label", settings.get("label", h))),
+                "enabled": True,
+                "runtime": "ade",
+            }
+        if self.local:
+            self.rows[self.local] = {
                 "label": labels.get(self.local, socket.gethostname()),
                 "enabled": True,
             }
-        }
-        saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.needs_backup = False
         for h, row in saved.items():
+            if h in self.ade:
+                continue
+            if row.get("runtime") == "ade" or self.local is None:
+                self.inactive[h] = row
+                continue
             if h == self.local:
                 self.rows[h]["label"] = label(row["label"])
                 continue
@@ -178,14 +211,18 @@ class Machines:
         self.lock = asyncio.Lock()
 
     def available(self, h):
-        return h == self.local or (
-            h in self.rows
-            and self.rows[h]["enabled"]
-            and self.rows[h]["url"] in self.https
+        return (
+            h in self.ade
+            or (self.local is not None and h == self.local)
+            or (
+                h in self.rows
+                and self.rows[h]["enabled"]
+                and self.rows[h]["url"] in self.https
+            )
         )
 
     async def path(self, h):
-        if not self.available(h):
+        if not self.available(h) or h in self.ade:
             raise web.HTTPGone()
         if h == self.local:
             return self.socket
@@ -200,10 +237,12 @@ class Machines:
                 dict(
                     id=h,
                     **row,
-                    fixed=h == self.local,
+                    fixed=h == self.local or h in self.ade,
                     available=self.available(h),
-                    files=h == self.local,
-                    transport="local" if h == self.local else "https",
+                    files=h == self.local or h in self.ade,
+                    transport="ade"
+                    if h in self.ade
+                    else ("local" if h == self.local else "https"),
                 )
                 for h, row in self.rows.items()
             ],
@@ -214,7 +253,7 @@ class Machines:
         with tempfile.NamedTemporaryFile(
             dir=self.state.parent, delete_on_close=False, mode="w"
         ) as f:
-            json.dump(rows, f)
+            json.dump({**self.inactive, **rows}, f)
             f.close()
             if self.needs_backup:
                 try:
@@ -274,7 +313,7 @@ class Machines:
                 rows[h] = dict(
                     rows[h], **appearance(data, rows[h]["color"], rows[h]["icon"])
                 )
-            elif h == self.local:
+            elif h == self.local or h in self.ade:
                 raise web.HTTPForbidden(text="本机不支持此操作")
             elif op == "remove":
                 del rows[h]
@@ -296,6 +335,19 @@ class Machines:
             raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
         h = data.get("id")
         url = data.get("url")
+        if isinstance(h, str) and h in self.ade:
+            async with self.checks:
+                start = time.monotonic()
+                try:
+                    snapshot = await self.ade[h].request("terminals")
+                    return {
+                        "version": snapshot["version"],
+                        "revision": 1,
+                        "count": len(snapshot["terminals"]),
+                        "rpcMs": round((time.monotonic() - start) * 1000),
+                    }
+                except (OSError, RuntimeError, KeyError, ValueError, ClientError):
+                    raise web.HTTPBadGateway(text="无法连接 ADE 主机")
         if isinstance(h, str) and self.available(h):
             path = await self.path(h)
         elif (

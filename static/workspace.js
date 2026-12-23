@@ -45,6 +45,7 @@ const icons = {
   terminal: "M5 6l6 6-6 6m8 0h6",
   search: "M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
   plus: "M5 12h14M12 5v14",
+  minus: "M4 12h16",
   x: "M6 6l12 12M18 6 6 18",
   refresh: "M20 10a8 8 0 1 0-1 6M20 4v6h-6",
   activity: "M2 12h5l3-9 4 18 3-9h5",
@@ -115,12 +116,22 @@ function storedJSON(raw) {
     return null;
   }
 }
+function agentTarget(host, id, label) {
+  return { host, session_id: "agent:" + id, block_id: id, label };
+}
+function isAgent(target) {
+  return !!target && target.session_id === "agent:" + target.block_id;
+}
+function isHostTerminal(target) {
+  return !!target && target.session_id === "term:" + target.block_id;
+}
 function validTarget(t) {
   return (
     t &&
     ["host", "session_id", "block_id"].every(
       (key) => typeof t[key] === "string" && t[key].length > 0,
     ) &&
+    ((!t.view && !t.session_id.startsWith("view:")) || isResource(t)) &&
     (t.label == null || typeof t.label === "string")
   );
 }
@@ -349,7 +360,7 @@ function focusPane(p) {
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
   if (p.target) sessionStorage.pane = JSON.stringify(p.target);
-  if (changed && p.target && p.term && p.socket?.readyState === 1)
+  if (changed && (isAgent(p.target) || (p.target && p.term && p.socket?.readyState === 1)))
     rememberPane(p.target);
   updateLayoutControls();
   highlight();
@@ -384,7 +395,7 @@ function splitGroup(direction, first, second, ratio = 1) {
   group.append(second);
   return group;
 }
-function splitPane(p, direction, showSessions = true, before = false) {
+function splitPane(p, direction, showSessions = true, before = false, ratio = 1) {
   if (!layoutReady || small.matches || panels.size >= 4 || !panels.has(p))
     return;
   const blank = {};
@@ -393,7 +404,7 @@ function splitPane(p, direction, showSessions = true, before = false) {
       ? item
       : {
           direction,
-          ratio: 1,
+          ratio,
           children: before ? [blank, item] : [item, blank],
         },
   );
@@ -482,7 +493,9 @@ function samePane(a, b) {
     !!b &&
     a.host === b.host &&
     a.session_id === b.session_id &&
-    a.block_id === b.block_id
+    a.block_id === b.block_id &&
+    a.view?.kind === b.view?.kind &&
+    a.view?.path === b.view?.path
   );
 }
 function visitPane(target, writable = false) {

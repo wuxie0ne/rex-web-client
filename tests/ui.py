@@ -27,7 +27,7 @@ def tab_buttons(pg):
 
 
 def session_button(pg, sid, host="local"):
-    return pg.locator(f'#{host} button[data-session="{sid}"]')
+    return pg.locator(f'#hosts > [data-host="{host}"] button[data-session="{sid}"]')
 
 
 async def select_session(pg, sid, *, host="local", locked=False):
@@ -86,6 +86,9 @@ async def sign_in(pg, lang):
     server.codes[code] = float("inf")
     await pg.fill("#login input", code)
     await pg.click("#login button")
+    # Sign-in triggers an asynchronous reload. The new page can expose
+    # window.activePane before tabs.js has even defined layoutReady.
+    await pg.locator("main").wait_for(state="visible")
 
 
 @asynccontextmanager

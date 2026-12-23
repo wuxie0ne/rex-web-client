@@ -100,7 +100,7 @@ class Activity(unittest.IsolatedAsyncioTestCase):
         watch = activity.Watch()
         calls = []
         ready = asyncio.Event()
-        registry = SimpleNamespace(path=AsyncMock(return_value="fake"))
+        registry = SimpleNamespace(path=AsyncMock(return_value="fake"), ade={})
 
         async def read(r, version, previous, dirty):
             calls.append(dirty)

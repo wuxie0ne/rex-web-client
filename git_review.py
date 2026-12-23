@@ -16,11 +16,29 @@ DIFF_LIMIT = 256 * 1024
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
 MAX_FILES = 500
 
+# Git hooks export repository bindings which override the user's selected
+# working directory, even with git -C. Keep ordinary user configuration.
+REPO_ENV = {
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE",
+    "GIT_QUARANTINE_PATH",
+}
+
 
 async def run_git(*args, timeout=5, data=None, limit=4 << 20):
     # Disable implicit index refreshes and pathspec magic for literal filenames
     # such as "[v1]" or ":(glob)*". Keep a large diff off the service heap.
     try:
+        env = {k: v for k, v in os.environ.items() if k not in REPO_ENV}
+        env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
         proc = await asyncio.create_subprocess_exec(
             "git",
             "--no-optional-locks",
@@ -33,7 +51,7 @@ async def run_git(*args, timeout=5, data=None, limit=4 << 20):
             else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"},
+            env=env,
         )
     except FileNotFoundError:
         return None, b""
@@ -230,8 +248,12 @@ async def diff(root, rel, base, previous):
 
 
 async def git_request(request):
-    files.command(request)
     action = request.match_info["action"]
+    if endpoint := files.remote(request):
+        from ade.proxy import forward
+
+        return await forward(request, endpoint, action)
+    files.command(request)
     base = request.query.get("base")
     if base is not None and not COMMIT.fullmatch(base):
         raise web.HTTPBadRequest()

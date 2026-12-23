@@ -11,9 +11,6 @@ from pathlib import Path
 
 from PIL import Image
 
-import native_files
-from rexapi import TERM, HttpsEndpoint
-
 LIMIT = 12 << 20
 LOCAL_ROOT = Path(f"/run/user/{os.getuid()}/rex-web-attachments")
 
@@ -30,13 +27,19 @@ def verify(data):
         raise ValueError("invalid PNG") from exc
 
 
+def supported_app(name, argv0):
+    if name == "node" and argv0.split("/")[-1] == "pi":
+        return "pi"
+    return name if name in ("codex", "pi", "agy") else None
+
+
 async def recipient(r, ref):
+    from rexapi import TERM
+
     proc = await r.call(TERM + ".process", **ref, args={})
     fg = proc.get("foreground") or {}
-    app = fg.get("name")
-    if app == "node" and fg.get("argv0", "").split("/")[-1] == "pi":
-        app = "pi"
-    if app not in ("codex", "pi", "agy"):
+    app = supported_app(fg.get("name"), fg.get("argv0", ""))
+    if not app:
         return None
     modes = await r.call(TERM + ".modes", **ref, args={})
     if any(m["name"] == "bracketed_paste" and m["set"] for m in modes["modes"]):
@@ -44,8 +47,8 @@ async def recipient(r, ref):
     return None
 
 
-def store_local(data):
-    root = LOCAL_ROOT
+def store_local(data, root=None):
+    root = LOCAL_ROOT if root is None else root
     root.mkdir(mode=0o700, exist_ok=True)
     info = root.lstat()
     if (
@@ -75,6 +78,9 @@ def store_local(data):
 
 
 async def store(endpoint, data, authorized):
+    import native_files
+    from rexapi import HttpsEndpoint
+
     await asyncio.to_thread(verify, data)
     if not authorized():
         raise PermissionError

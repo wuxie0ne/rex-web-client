@@ -12,7 +12,7 @@ function filterSessions(opened) {
       .includes(q);
     for (const row of section.querySelectorAll(".paneRow,.ended")) {
       const target = {
-        host: section.id,
+        host: section.dataset.host,
         session_id: row.dataset.sessionId,
         block_id: row.dataset.block,
       };
@@ -71,6 +71,11 @@ function terminalURL(target, action, args = {}) {
   );
 }
 async function terminalDirectory(target, signal) {
+  if (!isTerminal(target)) {
+    const cwd = workInfo(target)?.cwd;
+    if (!cwd || signal?.aborted) throw Error(tr("无法获取当前目录"));
+    return cwd;
+  }
   const res = await fetch(terminalURL(target, "cwd", { strict: 1 }), {
     signal,
     cache: "no-store",
@@ -102,6 +107,7 @@ async function createSession(
     target,
     cwd,
     split,
+    ratio,
     newTab,
     key = crypto.randomUUID(),
     label = nextTerminalLabel(),
@@ -115,6 +121,7 @@ async function createSession(
     group = currentWorkspace,
     oldPage = page;
   const unchanged = () =>
+    currentWorkspace === group &&
     active === pane &&
     pane.target === previous &&
     pane.generation === generation &&
@@ -142,9 +149,10 @@ async function createSession(
       assignSession(group, { host, ...item });
       saveLayout();
     }
-    if (unchanged()) {
+    const opened = unchanged();
+    if (opened) {
       $("#search").value = "";
-      if (split) splitPane(pane, split, false);
+      if (split) splitPane(pane, split, false, false, ratio);
       // The tab bar + always starts a separate layout, even from an empty split.
       const open = newTab && panels.size > 1 ? openNewTab : openPane;
       open({ host, ...item }, cwd_verified !== false);
@@ -163,6 +171,7 @@ async function createSession(
     }
     list(host);
     updateActivity();
+    if (opened && cwd_verified !== false) return { host, ...item };
   } catch (e) {
     if (!unchanged()) return;
     const anchor =
@@ -172,7 +181,7 @@ async function createSession(
       title: tr("新建失败 · ") + displayHost(host),
       detail: e.message,
       accept: tr("重试"),
-      run: () => createSession(host, { target, cwd, split, newTab, key, label }),
+      run: () => createSession(host, { target, cwd, split, ratio, newTab, key, label }),
     });
   } finally {
     creating = false;
@@ -194,8 +203,14 @@ async function changeSession(host, session, label, destroy = false) {
   for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
   for (const p of panels)
     if (matches(p.target)) {
-      if (destroy) p.reset("会话已删除");
-      else {
+      if (destroy) {
+        const remove = isHostTerminal(p.target);
+        p.reset("会话已删除");
+        if (remove) {
+          closePane(p);
+          break;
+        }
+      } else {
         p.target.label = label;
         p.title();
         if (p === active) sessionStorage.pane = JSON.stringify(p.target);
@@ -207,8 +222,7 @@ async function changeSession(host, session, label, destroy = false) {
     forgetTerminalDrafts(matches);
     list(host);
   } else {
-    for (const row of document
-      .getElementById(host)
+    for (const row of hostSection(host)
       ?.querySelectorAll(".paneRow,.ended") || []) {
       if (row.dataset.sessionId === session_id) row.applyLabel(label);
     }
@@ -216,7 +230,28 @@ async function changeSession(host, session, label, destroy = false) {
   }
   updateActivity();
 }
-// Rex orders sessions, even when several visible rows belong to one session.
+// A view can disappear while the confirmation is open. Never substitute
+// the newly focused pane, even if its display name is identical.
+async function endTerminal(target, anchor) {
+  if (!isHostTerminal(target)) return;
+  const original = { ...target };
+  const info = workInfo(original);
+  const details = [original.label, info?.program, info?.cwd].filter(Boolean);
+  if (!await askConfirm(anchor, {
+    title: tr("结束终端") + " · " + displayHost(original.host),
+    detail: details.join(" · ") + "\n" + tr("终止进程并删除输出。要保留进程，请选择隐藏。"),
+    accept: tr("结束终端"),
+    danger: true,
+  })) return;
+  if (!form.hidden || !machine(original.host)?.available) return;
+  try {
+    await changeSession(original.host, original, null, true);
+  } catch (error) {
+    undoNotice(error.message || tr("结果未确认，请先刷新会话列表"), null, 6500);
+  }
+}
+
+// Session order is shared by all clients of the host.
 function sessionOrder(section) {
   return [
     ...new Set(
@@ -231,13 +266,13 @@ async function moveSession(section, id, before) {
   if (section.hasAttribute("aria-busy") || !section.isConnected) return;
   section.setAttribute("aria-busy", "true");
   try {
-    await sessionRequest(section.id, {
+    await sessionRequest(section.dataset.host, {
       action: "move",
       session_id: id,
       before_session_id: before ?? null,
     });
     // The shared event feed publishes the new order to all clients.
-    window.refreshSessionOrder(section.id);
+    window.refreshSessionOrder(section.dataset.host);
   } catch (error) {
     undoNotice(error.message, null, 4500);
   } finally {
@@ -372,6 +407,19 @@ function sessionActions(
   trigger,
   { target, host = target.host, session = target, order = [] },
 ) {
+  if (isResource(target)) return [
+    [tr("打开视图"), resourceKinds[target.view.kind][1], () => visitPane(target)],
+    [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
+    sessionPlacementAction(target),
+    !small.matches && [tr("移至工作区"), "folder", () => workspaceDialog(null, target)],
+  ];
+  if (isAgent(target)) return [
+    [tr("打开对话"), "chip", () => visitPane(target)],
+    [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
+    sessionPlacementAction(target),
+    !small.matches && [tr("移至工作区"), "folder", () => workspaceDialog(null, target)],
+    [tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"), "tasks", () => window.ade.forPane(target)],
+  ];
   return [
     target && [tr("打开终端"), "terminal", () => openPane(target, true)],
     target && [tr("只读打开"), "eye", () => openPane(target, false)],
@@ -381,6 +429,7 @@ function sessionActions(
       () => createHere(target),
     ],
     null,
+    isHostTerminal(target) && [tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)],
     sessionPlacementAction(target),
     !small.matches &&
       target && [
@@ -392,7 +441,7 @@ function sessionActions(
     [tr("重命名"), "pencil", () => renameSession(row, trigger, host, session)],
     [tr("新建会话"), "plus", () => createSession(host)],
     null,
-    target && [
+    target && !isHostTerminal(target) && [
       tr("关闭会话…"),
       "x",
       () => {
@@ -411,7 +460,9 @@ function sessionActions(
         });
       },
     ],
-    [
+    isHostTerminal(target)
+      ? [tr("结束终端…"), "x", () => endTerminal(target, trigger), true]
+      : [
       tr("删除会话…"),
       "x",
       () => {
@@ -483,7 +534,7 @@ function undoNotice(message, undo, ms, onDismiss) {
   return remove;
 }
 function rememberClosedView(pane) {
-  const originalTab = selectedTab;
+  const originalTab = selectedTab, originalGroup = currentWorkspace;
   const target = { ...pane.target },
     group = pane.root.parentElement;
   const split = group.classList.contains("split");
@@ -504,17 +555,19 @@ function rememberClosedView(pane) {
       undoNotice(tr("无法恢复，请刷新会话列表"), null, 3500);
       return;
     }
+    const owner = isResource(target) && workspaces.includes(originalGroup)
+      ? originalGroup : workspaceOf(target);
     if (
       split &&
       !small.matches &&
-      workspaceOf(target) === currentWorkspace &&
+      owner === currentWorkspace &&
       terminalTabs.includes(originalTab) &&
       !tabForTarget(target)
     )
       selectTab(originalTab);
     if (
       split &&
-      workspaceOf(target) === currentWorkspace &&
+      owner === currentWorkspace &&
       selectedTab === originalTab &&
       !small.matches &&
       panels.size < 4 &&
@@ -528,9 +581,13 @@ function rememberClosedView(pane) {
       parent.firstElementChild.style.flexGrow = ratio;
       parent.lastElementChild.style.flexGrow = 2 - ratio;
     }
+    if (isResource(target)) assignSession(owner, target);
     visitPane({ ...target, label: workInfo(target).session });
   };
-  const remove = undoNotice(tr("已关闭视图 · ") + target.label, restore, 5200);
+  const remove = undoNotice(
+    tr(isHostTerminal(target) ? "已隐藏 · " : "已关闭视图 · ") + target.label,
+    restore, 5200,
+  );
   closedViews.unshift({ target, restore });
   if (closedViews.length > 8) closedViews.pop();
 }

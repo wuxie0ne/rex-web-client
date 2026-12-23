@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from aiohttp import web
+from aiohttp import WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
@@ -40,6 +40,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         script = Path(server.__file__).resolve()
         daily = {
             "origin": "https://daily.test",
+            "ade_web_origin": "https://studio.test:9443",
             "port": 17832,
             "local_socket": "/test.sock",
         }
@@ -62,10 +63,126 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(registry.socket, "/test.sock")
             self.assertEqual(preview["origin"], "http://127.0.0.1:17834")
             self.assertEqual(preview["cookie"], "rwp-17834")
+            self.assertNotIn(preview["ADE_WEB_ORIGIN"], app)
             self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
             self.assertEqual(listen.call_args.kwargs["port"], 17834)
             self.assertTrue(app[preview["SERVICE"]])
             self.assertEqual(server.local_login.ADDRESS, server.local_login.ADE_ADDRESS)
+
+    def test_standalone_profile_has_own_origin_state_and_login(self):
+        script = Path(server.__file__).resolve()
+        with (
+            tempfile.TemporaryDirectory() as root,
+            chdir(root),
+            patch.dict(os.environ, HOME=root, REX_WEB_STATE_DIR=root + "/daily"),
+            patch.object(server.local_login, "ADDRESS", "\0daily"),
+            patch("sys.argv", ["server.py", "--standalone", "--service"]),
+            patch("builtins.print"),
+            patch.object(web, "run_app") as listen,
+        ):
+            daily = {
+                "origin": "https://daily.test",
+                "port": 17832,
+                "https_targets": ["https://other.test"],
+            }
+            Path("config.json").write_text(json.dumps(daily))
+            profile = runpy.run_path(str(script), run_name="__main__")
+            registry = listen.call_args.args[0][server.REGISTRY]
+            base = Path(root) / ".local/state/rex-web-ade"
+            self.assertEqual(registry.state, base / "standalone/machines.json")
+            self.assertEqual(registry.ade["studio"].socket, base / "host/host.sock")
+            self.assertEqual(list(registry.rows), ["studio"])
+            self.assertEqual(registry.view()["httpsTargets"], [])
+            self.assertEqual(profile["origin"], "http://127.0.0.1:17835")
+            self.assertEqual(profile["cookie"], "rwp-17835")
+            self.assertNotIn(profile["ADE_WEB_ORIGIN"], listen.call_args.args[0])
+            self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
+            self.assertEqual(listen.call_args.kwargs["port"], 17835)
+            self.assertEqual(
+                server.local_login.ADDRESS, server.local_login.STANDALONE_ADDRESS
+            )
+
+    def test_ade_web_origin_requires_one_https_site(self):
+        self.assertEqual(
+            server.ade_web_origin("https://studio.test:443/"), "https://studio.test"
+        )
+        for value in (
+            None,
+            "",
+            "http://studio.test",
+            "https://*.test",
+            "https://studio.test:65536",
+            "https://user@studio.test",
+            "https://studio.test/path",
+            "https://studio.test/?port=9443",
+        ):
+            with self.subTest(value=value), self.assertRaises((TypeError, ValueError)):
+                server.ade_web_origin(value)
+
+    async def test_standalone_https_and_loopback_logins(self):
+        script = Path(server.__file__).resolve()
+        remote = {"Host": "studio.test:9443", "Origin": "https://studio.test:9443"}
+        local = {"Host": "127.0.0.1:17835", "Origin": "http://127.0.0.1:17835"}
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch("builtins.print"))
+        with (
+            chdir(root),
+            patch.dict(os.environ, HOME=root),
+            patch.object(server.local_login, "ADDRESS", "\0test"),
+            patch("sys.argv", ["server.py", "--standalone"]),
+            patch.object(web, "run_app") as listen,
+        ):
+            settings = {
+                "origin": "https://daily.test",
+                "port": 17832,
+                "ade_web_origin": remote["Origin"] + "/",
+            }
+            Path("config.json").write_text(json.dumps(settings))
+            profile = runpy.run_path(str(script), run_name="__main__")
+        app = listen.call_args.args[0]
+        client = await self.enterAsyncContext(TestClient(TestServer(app)))
+        for host in (
+            "studio.test",
+            "studio.test:8443",
+            "daily.test",
+            "other.test:9443",
+        ):
+            headers = {"Host": host, "X-Forwarded-Host": remote["Host"]}
+            self.assertEqual((await client.get("/", headers=headers)).status, 403)
+        for site, other, name, secure in (
+            (local, remote, "rwp-17835", False),
+            (remote, local, "__Host-rwp-9443", True),
+        ):
+            self.assertEqual((await client.get("/", headers=site)).status, 200)
+            code = next(iter(profile["codes"]))
+            mixed = {**site, "Origin": other["Origin"]}
+            denied = await client.post("/api/login", headers=mixed, data=code)
+            self.assertEqual(denied.status, 403)
+            res = await client.post("/api/login", headers=site, data=code)
+            self.assertEqual(res.status, 200)
+            cookie = res.cookies[name]
+            self.assertEqual(bool(cookie["secure"]), secure)
+            self.assertTrue(cookie["httponly"])
+            self.assertEqual(cookie["samesite"], "Strict")
+            self.assertEqual(cookie["path"], "/")
+            site["Cookie"] = f"{name}={cookie.value}"
+            self.assertEqual((await client.get("/api/auth", headers=site)).status, 204)
+            route = "/api/sync/workspaces/events"
+            with self.assertRaises(WSServerHandshakeError) as denied:
+                await client.ws_connect(route, headers={**site, **mixed})
+            self.assertEqual(denied.exception.status, 403)
+            async with client.ws_connect(route, headers=site) as ws:
+                self.assertEqual(await ws.receive_json(timeout=2), 0)
+
+        # Even a renamed cookie must stay bound to its original entry point.
+        copied = local["Cookie"].replace("rwp-17835", "__Host-rwp-9443")
+        res = await client.get("/api/auth", headers={**remote, "Cookie": copied})
+        self.assertEqual(res.status, 401)
+        res = await client.post("/api/logout", headers=remote)
+        self.assertEqual(res.status, 204)
+        self.assertEqual(res.cookies["__Host-rwp-9443"]["max-age"], "0")
+        self.assertEqual((await client.get("/api/auth", headers=remote)).status, 401)
+        self.assertEqual((await client.get("/api/auth", headers=local)).status, 204)
 
     async def test_input_batches_keep_boundaries_and_limit(self):
         inbox = asyncio.Queue(1)

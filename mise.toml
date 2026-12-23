@@ -31,6 +31,30 @@ run = "python server.py"
 description = "Start the ADE preview on 127.0.0.1:17834 with separate Web state"
 run = "python server.py --ade --service"
 
+[tasks.ade-setup]
+description = "Prepare the execution host and its private terminal runtime"
+run = """
+uv venv --allow-existing --python "$(mise which python)" .venv
+uv pip install --python .venv/bin/python -r requirements-host.txt
+.venv/bin/python scripts/install_hc.py
+"""
+
+[tasks.ade-host]
+description = "Serve terminals and ACP sessions on a private Unix socket"
+run = "python -m ade.host"
+
+[tasks.ade-web]
+description = "Start the independent ADE workspace without Rex on 127.0.0.1:17835"
+run = "python server.py --standalone --service"
+
+[tasks.ade-web-login]
+description = "Get a one-use login code for the independent workspace"
+run = "python local_login.py --standalone"
+
+[tasks.ade-doctor]
+description = "Check independent ADE hosts without contacting Rex"
+run = "python doctor.py --standalone"
+
 [tasks.ade-login]
 description = "Get a one-use login code for the running ADE preview"
 run = "python local_login.py --ade"

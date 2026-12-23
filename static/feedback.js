@@ -1,4 +1,4 @@
-// Measure on the attached control connection, independently of terminal writes.
+// Measure the host round trip independently of terminal writes.
 function paneFeedback(term, ws, badge) {
   const cursor = term.bindPaint?.();
   let started = false,
@@ -28,7 +28,7 @@ function paneFeedback(term, ws, badge) {
   function configure() {
     badge.hidden = !started || prefs.latencyMode !== "show";
     badge.title = tr(
-      "经服务端到目标 Rex 的控制连接往返时间，不含按键回显和绘制时间",
+      "经 Web 网关到目标主机的往返时间，不含按键回显和绘制时间",
     );
     if (badge.hidden || !visible || document.hidden) {
       stop();

@@ -1,0 +1,203 @@
+"""Translate the browser's existing addresses at the ADE host boundary."""
+
+import asyncio
+
+from aiohttp import ClientError, WSServerHandshakeError, web
+
+import files
+from machines import REGISTRY
+
+from .endpoint import HostError
+from .terminals import ID
+
+
+def terminal_id(sid, bid=None):
+    if (
+        not isinstance(sid, str)
+        or not sid.startswith("term:")
+        or not ID.fullmatch(sid[5:])
+    ):
+        raise web.HTTPBadRequest()
+    if bid is not None and bid != sid[5:]:
+        raise web.HTTPBadRequest()
+    return sid[5:]
+
+
+def target(row):
+    return {
+        "block_id": row["id"],
+        "session_id": "term:" + row["id"],
+        "label": row["label"],
+    }
+
+
+def snapshot(payload):
+    tree, blocks = [], []
+    for terminal in payload["terminals"]:
+        ref = target(terminal)
+        bid = ref["block_id"]
+        heading = terminal["title"] or terminal["program"]
+        tree.append(
+            {
+                "session_id": ref["session_id"],
+                "label": ref["label"],
+                "items": [
+                    {
+                        "window_id": bid,
+                        "block_id": bid,
+                        "window": ref["label"],
+                        "label": heading,
+                    }
+                ],
+            }
+        )
+        blocks.append(
+            {
+                "block_id": bid,
+                "session_id": ref["session_id"],
+                "session": ref["label"],
+                "window": ref["label"],
+                "block": heading,
+                "program": terminal["program"],
+                "cwd": terminal["cwd"],
+                "records": [terminal["status"]] if terminal.get("status") else [],
+                "exit_code": terminal["exit_code"],
+                "live": terminal["live"],
+            }
+        )
+    return {
+        "tree": tree,
+        "blocks": blocks,
+        "version": payload["version"],
+        "revision": 1,
+        "signals": {},
+        "capabilities": ["format"],
+    }
+
+
+async def describe(endpoint, sid, bid):
+    tid = terminal_id(sid, bid)
+    data = await endpoint.request("terminals")
+    for row in data["terminals"]:
+        if row["id"] == tid:
+            return row
+    raise web.HTTPNotFound()
+
+
+async def change(endpoint, data, *, argv=None):
+    if not isinstance(data, dict):
+        raise web.HTTPBadRequest()
+    action = data.get("action")
+    if action == "create":
+        body = {k: data[k] for k in ("action", "key", "cwd", "label") if k in data}
+        if argv is not None:
+            body["argv"] = argv
+        result = await endpoint.request("terminals", body)
+        ref = target(result)
+        if "cwd" in body:
+            ref["cwd_verified"] = result["cwd"] == body["cwd"]
+        return ref
+    sid = data.get("session_id")
+    body = {"action": action, "id": terminal_id(sid)}
+    if action == "move" and "before_session_id" in data:
+        before = data["before_session_id"]
+        body["before"] = terminal_id(before) if before is not None else None
+    elif action in ("rename", "destroy"):
+        body.update({k: data[k] for k in ("expected", "confirm", "label") if k in data})
+    else:
+        raise web.HTTPBadRequest()
+    await endpoint.request("terminals", body)
+    return {"session_id": sid}
+
+
+async def bridge(ws, endpoint, h, sid, bid):
+    tid = terminal_id(sid, bid)
+
+    async def browser_to_host(upstream):
+        async for frame in ws:
+            if frame.type == web.WSMsgType.BINARY:
+                await upstream.send_bytes(frame.data)
+            elif frame.type == web.WSMsgType.TEXT:
+                msg = frame.json()
+                if not isinstance(msg, dict):
+                    raise ValueError("input")
+                if msg.get("type") == "access":
+                    if msg.get("target") != {
+                        "host": h,
+                        "session_id": sid,
+                        "block_id": bid,
+                    }:
+                        await ws.close(code=1008)
+                        return
+                    msg["target"] = tid
+                    await upstream.send_json(msg)
+                else:
+                    await upstream.send_str(frame.data)
+
+    async def host_to_browser(upstream):
+        async for frame in upstream:
+            if frame.type == web.WSMsgType.BINARY:
+                await ws.send_bytes(frame.data)
+            elif frame.type == web.WSMsgType.TEXT:
+                await ws.send_str(frame.data)
+        if upstream.close_code == 1008:
+            await ws.close(code=1008)
+
+    try:
+        async with endpoint.stream(f"terminals/{tid}/stream") as upstream:
+            jobs = [
+                asyncio.create_task(fn(upstream))
+                for fn in (browser_to_host, host_to_browser)
+            ]
+            try:
+                done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+                for job in done:
+                    job.result()
+            finally:
+                for job in jobs:
+                    job.cancel()
+                await asyncio.gather(*jobs, return_exceptions=True)
+    except WSServerHandshakeError as exc:
+        if exc.status not in (404, 410):
+            raise
+        if exc.status == 410:
+            row = await describe(endpoint, sid, bid)
+            capture = await endpoint.request(f"terminals/{tid}/capture")
+            await ws.send_json(
+                {"type": "resize", "cols": row["cols"], "rows": row["rows"]}
+            )
+            # Render a finished check as literal text. Do not process escape
+            # sequences a second time when replaying a text-only capture.
+            text = "".join(c for c in capture["text"] if c in "\n\t" or c.isprintable())
+            await ws.send_bytes(b"V" + text.replace("\n", "\r\n").encode())
+            await ws.send_json({"type": "exit", "code": row["exit_code"]})
+        else:
+            await ws.send_json({"type": "exit", "missing": True})
+
+
+async def agents(request):
+    endpoint = request.app[REGISTRY].ade.get(request.match_info["host"])
+    if not endpoint:
+        raise web.HTTPNotFound()
+    try:
+        if request.method == "POST":
+            body = await request.clone(client_max_size=128 << 10).json()
+            if not isinstance(body, dict):
+                raise web.HTTPBadRequest()
+            if not request[files.AUTHORIZED]():
+                raise web.HTTPUnauthorized()
+            result = await endpoint.request("agents", body)
+        else:
+            query = {k: request.query[k] for k in ("id", "since") if k in request.query}
+            result = await endpoint.request("agents", **query)
+    except HostError as exc:
+        if exc.status in (400, 404, 409, 429, 422, 413, 503):
+            return web.json_response({"error": exc.error}, status=exc.status)
+        raise web.HTTPBadGateway()
+    except (ValueError, RecursionError):
+        raise web.HTTPBadRequest()
+    except (OSError, ClientError):
+        raise web.HTTPBadGateway()
+    if not request[files.AUTHORIZED]():
+        raise web.HTTPUnauthorized()
+    return web.json_response(result)

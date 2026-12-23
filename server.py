@@ -23,6 +23,7 @@ import task_checks
 import tasks
 import terminal_tools
 import workspaces
+from ade import gateway
 from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
@@ -50,6 +51,13 @@ def login_cookie(browser_origin):
     return secure, name
 
 
+def ade_web_origin(value):
+    # Accept a copied Serve URL and match the browser's serialized Origin.
+    if not isinstance(value, str):
+        raise TypeError("expected an HTTPS origin")
+    return HttpsEndpoint(value.removesuffix("/")).origin.removesuffix(":443")
+
+
 config = json.loads(
     Path(
         "config.json" if Path("config.json").exists() else "config.example.json"
@@ -65,14 +73,18 @@ codes = {}
 temporary = set()
 SERVICE = web.AppKey("service", bool)
 TEMPORARY_HOSTS = web.AppKey("temporary_hosts", list)
+ADE_WEB_ORIGIN = web.AppKey("ade_web_origin", str)
+LOGIN_COOKIE = web.RequestKey("login_cookie", tuple)
+LOGIN_KEY = web.RequestKey("login_key", str)
 REX_ERRORS = (OSError, ClientError, ValueError, TypeError, RuntimeError, KeyError)
 
 
 class IdleLock:
     """Only explicit browser activity can postpone the idle deadline."""
 
-    def __init__(self, key, minutes):
+    def __init__(self, key, minutes, host):
         self.key = key
+        self.host = host
         # A public generation marker keeps delayed updates from a previous
         # login from changing a new login that shares the browser cookie.
         self.tag = secrets.token_hex(12)
@@ -106,18 +118,28 @@ def authorized(key):
 
 @web.middleware
 async def guard(request, handler):
-    if request.host != urlsplit(origin).netloc:
-        raise web.HTTPForbidden()
+    # The proxy must preserve Host. Never derive an allowed origin from
+    # forwarded headers or mix the HTTPS and loopback login contexts.
+    if request.host == urlsplit(origin).netloc:
+        expected, is_secure, name = origin, secure, cookie
+    else:
+        expected = request.app.get(ADE_WEB_ORIGIN)
+        if not expected or request.host != urlsplit(expected).netloc:
+            raise web.HTTPForbidden()
+        is_secure, name = login_cookie(expected)
     if request.path.startswith("/api/"):
         if (
             request.method != "GET"
             or request.path.endswith(("/terminal", "/write", "/events"))
-        ) and request.headers.get("Origin") != origin:
+        ) and request.headers.get("Origin") != expected:
             raise web.HTTPForbidden()
+        request[LOGIN_COOKIE] = is_secure, name
         if request.path != "/api/login":
-            key = request.cookies.get(cookie)
-            if not authorized(key):
+            key = request.cookies.get(name)
+            idle = idle_locks.get(key)
+            if not authorized(key) or (idle and idle.host != request.host):
                 raise web.HTTPUnauthorized()
+            request[LOGIN_KEY] = key
             deadline = sessions[key]
             request[files.AUTHORIZED] = lambda: (
                 sessions.get(key) == deadline and authorized(key)
@@ -143,6 +165,15 @@ async def guard(request, handler):
                 streams.pop(key, None)
     else:
         response = await handler(request)
+    # A slow host read can outlive a browser login. Streaming handlers have
+    # their own revocation checks after response headers have been sent.
+    if (
+        request.method in ("GET", "HEAD")
+        and not response.prepared
+        and files.AUTHORIZED in request
+        and not request[files.AUTHORIZED]()
+    ):
+        raise web.HTTPUnauthorized()
     response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
@@ -151,12 +182,12 @@ async def guard(request, handler):
 
 
 async def auth(request):
-    idle = idle_locks.get(request.cookies[cookie])
+    idle = idle_locks.get(request[LOGIN_KEY])
     return web.Response(status=204, headers=idle.headers() if idle else None)
 
 
 async def idle_activity(request):
-    key = request.cookies[cookie]
+    key = request[LOGIN_KEY]
     try:
         body = await request.json()
     except (ValueError, LookupError):
@@ -208,10 +239,11 @@ async def login(request):
             revoke(old)
     key = secrets.token_urlsafe()
     sessions[key] = time.monotonic() + 8 * 3600
-    idle = idle_locks[key] = IdleLock(key, minutes)
+    idle = idle_locks[key] = IdleLock(key, minutes, request.host)
     resp = web.json_response(True, headers=idle.headers())
+    is_secure, name = request[LOGIN_COOKIE]
     resp.set_cookie(
-        cookie, key, secure=secure, httponly=True, samesite="Strict", max_age=28800
+        name, key, secure=is_secure, httponly=True, samesite="Strict", max_age=28800
     )
     return resp
 
@@ -241,7 +273,7 @@ async def password_settings(request):
         or not isinstance(data.get("current", ""), str)
     ):
         raise web.HTTPBadRequest()
-    key = request.cookies[cookie]
+    key = request[LOGIN_KEY]
     async with store.acquire():
         current = data.get("current", "")
         if store.configured() and not consume_code(current):
@@ -264,10 +296,10 @@ async def password_settings(request):
 
 
 async def logout(request):
-    key = request.cookies[cookie]
-    revoke(key)
+    revoke(request[LOGIN_KEY])
     resp = web.Response(status=204)
-    resp.del_cookie(cookie, secure=secure, httponly=True, samesite="Strict")
+    is_secure, name = request[LOGIN_COOKIE]
+    resp.del_cookie(name, secure=is_secure, httponly=True, samesite="Strict")
     return resp
 
 
@@ -327,13 +359,19 @@ def tree_rows(views):
 async def tree(request):
     h = host(request)
     try:
-        async with asyncio.timeout(20), Rex(await request.app[REGISTRY].path(h)) as r:
-            result = tree_rows([pair async for pair in session_views(r)])
-            resp = web.json_response(result)
-            resp.headers["X-Host-Label"] = json.dumps(
-                request.app[REGISTRY].rows[h]["label"], ensure_ascii=True
-            )
-            return resp
+        if endpoint := request.app[REGISTRY].ade.get(h):
+            result = gateway.snapshot(await endpoint.request("terminals"))["tree"]
+        else:
+            async with (
+                asyncio.timeout(20),
+                Rex(await request.app[REGISTRY].path(h)) as r,
+            ):
+                result = tree_rows([pair async for pair in session_views(r)])
+        resp = web.json_response(result)
+        resp.headers["X-Host-Label"] = json.dumps(
+            request.app[REGISTRY].rows[h]["label"], ensure_ascii=True
+        )
+        return resp
     except REX_ERRORS as exc:
         print(h, "tree", type(exc).__name__, flush=True)
         raise web.HTTPServiceUnavailable()
@@ -399,6 +437,12 @@ async def cwd(request):
     h = host(request)
     sid = request.query.get("session_id", "")
     bid = request.query.get("block_id", "")
+    if endpoint := request.app[REGISTRY].ade.get(h):
+        try:
+            row = await gateway.describe(endpoint, sid, bid)
+            return web.json_response({"cwd": row["cwd"]})
+        except REX_ERRORS:
+            raise web.HTTPServiceUnavailable()
     if not sid.startswith("session:") or not bid.startswith("block:"):
         raise web.HTTPBadRequest()
     try:
@@ -485,9 +529,28 @@ async def host_snapshot(checks, h, r, version, previous=None, dirty=None, scope=
     return data
 
 
+async def ade_snapshot(checks, h, endpoint, payload=None):
+    tracked = checks.tracked(h)
+    # A pushed snapshot may have been queued before a check was launched.
+    # Only a fresh read started after tracking that check can prove it gone.
+    if payload is not None and tracked:
+        present = {row["id"] for row in payload["terminals"]}
+        if any(run["target"]["block_id"] not in present for run in tracked):
+            payload = None
+    if payload is None:
+        payload = await endpoint.request("terminals")
+    data = gateway.snapshot(payload)
+    await checks.observe(tracked, data["blocks"], full=True)
+    return data
+
+
 async def events(request):
     h = host(request)
-    read = partial(host_snapshot, request.app[task_checks.CHECKS], h)
+    checks = request.app[task_checks.CHECKS]
+    if endpoint := request.app[REGISTRY].ade.get(h):
+        read = partial(ade_snapshot, checks, h, endpoint)
+    else:
+        read = partial(host_snapshot, checks, h)
     return await activity.subscribe(request, h, read, REX_ERRORS)
 
 
@@ -495,6 +558,10 @@ async def overview(request):
     h = host(request)
     label = request.app[REGISTRY].rows[h]["label"]
     try:
+        if endpoint := request.app[REGISTRY].ade.get(h):
+            data = await ade_snapshot(request.app[task_checks.CHECKS], h, endpoint)
+            del data["tree"]
+            return web.json_response({"label": label, **data})
         async with asyncio.timeout(15), Rex(await request.app[REGISTRY].path(h)) as r:
             version = await r.call("server.version")
             data = await host_snapshot(
@@ -802,7 +869,10 @@ def log_stream_error(host, operation, exc):
 async def terminal(request):
     h = host(request)
     sid, bid = request.query.get("session_id", ""), request.query.get("block_id", "")
-    if not sid.startswith("session:") or not bid.startswith("block:"):
+    ade_endpoint = request.app[REGISTRY].ade.get(h)
+    if ade_endpoint:
+        gateway.terminal_id(sid, bid)
+    elif not sid.startswith("session:") or not bid.startswith("block:"):
         raise web.HTTPBadRequest()
     ws = web.WebSocketResponse(
         heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=False
@@ -813,9 +883,12 @@ async def terminal(request):
     clients = registry.clients.setdefault(h, set())
     clients.add(ws)
     try:
+        if ade_endpoint:
+            await gateway.bridge(ws, ade_endpoint, h, sid, bid)
+            return ws
         endpoint = await registry.path(h)
         connection = request.query.get("connection", "")
-        route = (request.cookies[cookie], h, sid, bid, endpoint, connection)
+        route = (request[LOGIN_KEY], h, sid, bid, endpoint, connection)
         # A failed dial has not consumed the token. Keep it until a welcome
         # arrives or its original expiry elapses, even across several retries.
         previous = reconnects.get(route)
@@ -867,6 +940,12 @@ async def assets(request):
     if name in (
         "index.html",
         "app.js",
+        "agents.js",
+        "agents-store.js",
+        "agents.css",
+        "views.js",
+        "resources.js",
+        "resources.css",
         "links.js",
         "terminal.js",
         "feedback.js",
@@ -1000,6 +1079,8 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_get("/api/{host}/events", events)
     app.on_shutdown.append(activity.shutdown)
     app.on_cleanup.append(machines.cleanup)
+    app.router.add_get("/api/ade/{host}/agents", gateway.agents, allow_head=False)
+    app.router.add_post("/api/ade/{host}/agents", gateway.agents)
     app.router.add_get("/api/machines", machines.api)
     app.router.add_post("/api/machines", machines.api)
     files.register(app)
@@ -1030,26 +1111,39 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--temporary", nargs="+", default=[])
     p.add_argument("--service", action="store_true")
-    p.add_argument(
+    profiles = p.add_mutually_exclusive_group()
+    profiles.add_argument(
         "--ade", action="store_true", help="Use the local ADE preview profile"
+    )
+    profiles.add_argument(
+        "--standalone", action="store_true", help="Use only independent ADE hosts"
     )
     args = p.parse_args()
     registry = None
-    if args.ade:
-        # Keep the configured Rex endpoints but isolate all Web state, even
-        # when the parent shell sets REX_WEB_STATE_DIR for a daily instance.
-        config["port"] = 17834
+    if args.ade or args.standalone:
+        # Separate origins keep first-time layout imports, pending edits and
+        # browser drafts from crossing between the two server-side profiles.
+        config["port"] = 17835 if args.standalone else 17834
         origin = config["origin"] = f"http://127.0.0.1:{config['port']}"
         secure, cookie = login_cookie(origin)
-        registry = Machines(
-            config, Path.home() / ".local/state/rex-web-ade/machines.json"
+        registry = Machines.preview(config, standalone=args.standalone)
+        local_login.ADDRESS = (
+            local_login.STANDALONE_ADDRESS
+            if args.standalone
+            else local_login.ADE_ADDRESS
         )
-        local_login.ADDRESS = local_login.ADE_ADDRESS
         if args.service:
+            task = "ade-web-login" if args.standalone else "ade-login"
             print(
-                "Get a one-use login code in another terminal with: mise run ade-login"
+                f"Get a one-use login code in another terminal with 'mise run {task}'"
             )
     app = make_app(args.temporary, args.service, registry)
+    if args.standalone and "ade_web_origin" in config:
+        try:
+            app[ADE_WEB_ORIGIN] = ade_web_origin(config["ade_web_origin"])
+        except (TypeError, ValueError) as exc:
+            p.error(f"ade_web_origin: {exc}")
+        print("Private HTTPS access enabled via ade_web_origin", flush=True)
     web.run_app(
         app, host="127.0.0.1", port=config["port"], access_log=None, shutdown_timeout=2
     )

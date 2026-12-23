@@ -30,7 +30,7 @@
       (supportsTerminal(id, "list_dir") &&
         supportsTerminal(id, "download_begin") &&
         (window.current?.host === id ||
-          !!document.getElementById(id)?.querySelector(".paneRow")))
+          !!hostSection(id)?.querySelector(".paneRow")))
     );
   }
   async function canDrop(t) {
@@ -59,7 +59,7 @@
   function terminalSource(id) {
     if (machine(id)?.transport !== "https" || machine(id).files) return null;
     if (window.current?.host === id) return window.current;
-    const row = document.getElementById(id)?.querySelector(".paneRow");
+    const row = hostSection(id)?.querySelector(".paneRow");
     if (!row) throw Error(tr("请先在这台机器上打开一个终端"));
     return {
       host: id,
@@ -115,8 +115,8 @@
       notifyFile(tr("请先在目标机器上打开终端"));
       return;
     }
-    if (!acceptsPaths(pane)) {
-      pane.notice(tr("请先开启当前终端输入后再引用"), "lock", 2600);
+    if (!acceptsDraft(pane)) {
+      pane.notice(tr(isAgent(pane.target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用"), "lock", 2600);
       return;
     }
     quoteRequest?.abort();
@@ -128,7 +128,7 @@
     const live = () =>
       !signal.aborted && pane === window.activePane() && page === source &&
       target === pane.target && generation === pane.generation &&
-      task === window.ade.find(target)?.id && acceptsPaths(pane);
+      task === window.ade.find(target)?.id && acceptsDraft(pane);
     try {
       // The overview abbreviates HOME and can be stale after a foreground
       // process change. Never use it to compute a relative file reference.
@@ -143,7 +143,7 @@
           : "";
       if (page !== "panes") navigate("panes");
       window.revealTerminal?.();
-      pane.draft.insert("@" + safe + range + " ");
+      addToDraft(pane, "@" + safe + range + " ", true);
     } catch (e) {
       if (live()) pane.notice(e.message || tr("无法获取当前目录"), "error", 3000);
     }
@@ -283,6 +283,7 @@
   function status(t) {
     t.label?.classList.toggle("dirty", !!dirty(t));
     if (t !== tab) return;
+    syncInspectorPane();
     info.textContent = t.note
       ? tr(t.note) + (t.note === "已保存 · " ? t.path : "")
       : t.meta?.() || tr("读取中…");
@@ -505,6 +506,10 @@
   }
   window.openFileAt = async (hostId, filePath, lineNumber) => {
     if (!machine(hostId)?.available) return;
+    if (active && host !== hostId) {
+      window.activePane()?.notice(tr("请等待当前文件操作完成"), "error", 3000);
+      return;
+    }
     shown = true;
     activeInspector = "files";
     if (small.matches) {
@@ -512,8 +517,6 @@
     } else {
       navigate("panes");
     }
-    host = hostId;
-    if (picker.value !== hostId) picker.value = hostId;
     let source;
     try {
       source = terminalSource(hostId);
@@ -523,6 +526,10 @@
       else notifyFile(e.message);
       return;
     }
+    // Switching via an editor link must also cancel the previous machine's
+    // directory read and invalidate its tree, selection and write destination.
+    lastPane = window.current;
+    if (host !== hostId || !folder) openPath(parent(filePath), hostId);
     syncFiles();
     await select(filePath, hostId, source, lineNumber);
   };
@@ -819,6 +826,13 @@
       }
     }
     return [
+      editable && [
+        tr(directory ? "在窗格中打开文件树" : "在窗格中预览"),
+        directory ? "folder" : "eye",
+        valid() && (() => {
+          if (valid()) openInPane(directory ? "files" : "preview", child, id);
+        }),
+      ],
       null,
       directory && [
         tr("新建目录"),
@@ -1079,6 +1093,7 @@
   );
   function destination(path, branch) {
     folder = path;
+    syncInspectorPane();
     box = branch;
     if (document.activeElement !== address) address.value = path;
     if (treeSource && !$("#nativeTransfer").open) nativeDir.value = path;
@@ -1364,6 +1379,7 @@
     delete tree.dataset.msg;
     const follow = path === null;
     tree.inert = true;
+    syncInspectorPane();
     tree.setAttribute("aria-busy", "true");
     $("#upload").disabled = $("#mkdir").disabled = true;
     result.textContent = "";
@@ -1399,6 +1415,7 @@
     } finally {
       if (!signal.aborted) {
         tree.inert = false;
+        syncInspectorPane();
         tree.removeAttribute("aria-busy");
         $("#upload").disabled = $("#mkdir").disabled = !folder;
       }
@@ -1453,6 +1470,7 @@
     detailsPane = $("#detailsPane");
   window.inspectorTab = () => activeInspector;
   window.openInspector = (tabName = "files") => {
+    const opening = panel.hidden;
     activeInspector = tabName;
     shown = true;
     if (small.matches) {
@@ -1462,7 +1480,8 @@
       navigate("panes");
     }
     syncFiles();
-    if (tabName === "files") followFiles(true);
+    // Returning to the same pane should keep the folder the user browsed to.
+    if (tabName === "files") followFiles(opening || !folder);
     else if (tabName === "changes") window.refreshChanges?.();
   };
   for (const btn of inspectorTabs) {
@@ -1476,6 +1495,31 @@
       }
     };
   }
+  function openInPane(kind, path, id) {
+    const pane = window.activePane();
+    if (!pane || !layoutReady || !form.hidden || !machine(id)?.files) return;
+    closeFiles();
+    openResource(pane, kind, path, id);
+  }
+  function inspectorLocation() {
+    if (activeInspector === "changes") return window.reviewLocation?.();
+    if (activeInspector !== "files") return;
+    if (reading) {
+      if (tab?.loaded && !dirty(tab) && !tab.saving)
+        return { kind: "preview", path: tab.path, host: tab.host };
+    } else if (!tree.inert) return { kind: "files", path: folder, host };
+  }
+  function syncInspectorPane() {
+    const location = inspectorLocation();
+    $("#inspectorPane").hidden = !location?.path?.startsWith("/") ||
+      !machine(location.host)?.files;
+  }
+  window.syncInspectorPane = syncInspectorPane;
+  $("#inspectorPane").onclick = () => {
+    const location = inspectorLocation();
+    if (location?.path?.startsWith("/"))
+      openInPane(location.kind, location.path, location.host);
+  };
   $("#inspectorClose").onclick = closeFiles;
   $("#quoteToDraft").onclick = () => {
     if (tab) quoteFileToDraft(tab.host, tab.path, ...currentSelectionRange(tab));
@@ -1522,19 +1566,18 @@
     changesPane.hidden = tabKey !== "changes";
     detailsPane.hidden = tabKey !== "details";
     dock.hidden = !visible || tabKey !== "files" || (phone && reading);
-    panel.classList.toggle("paired", !phone && tabKey === "files" && reading);
+    // Keep the inspector's footprint across tabs so switching never resizes the PTY.
+    panel.classList.toggle("paired", !phone && reading);
     panel.hidden = !visible;
     panel.classList.toggle("showReader", tabKey === "files" && reading);
     panel.dataset.inspector = tabKey;
     if (visible && tabKey === "changes") window.syncReviewTarget?.();
+    syncInspectorPane();
     $("#openTabs").hidden = !tab || reading;
     $("#openTabs").textContent =
       tr("已打开 · ") + countLabel(tabs.length, " 个文件");
     document.body.classList.toggle("filesOpen", visible);
-    document.body.classList.toggle(
-      "fullReader",
-      visible && full && !phone && tabKey === "files" && reading,
-    );
+    document.body.classList.toggle("fullReader", visible && full && !phone && reading);
     $("#filesButton").classList.toggle("selected", visible);
     const dark = document.documentElement.dataset.theme === "dark";
     if (dark !== darkMode) {
@@ -1581,16 +1624,7 @@
       closeFiles();
       return;
     }
-    activeInspector = "files";
-    shown = true;
-    if (small.matches) {
-      reading = false;
-      navigate("filesDialog");
-    } else {
-      navigate("panes");
-    }
-    followFiles(true);
-    syncFiles();
+    window.openInspector("files");
   }
   $("#openTabs").onclick = () => activate(tab);
   $("#hideReader").onclick = $("#fileBack").onclick = () => {

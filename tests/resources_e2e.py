@@ -1,0 +1,289 @@
+"""Read-only files, changes and preview panes against a disposable ADE host."""
+
+import asyncio
+import base64
+from contextlib import asynccontextmanager
+
+from playwright.async_api import async_playwright, expect
+
+from tests.ade_fixture import web_ade
+from tests.arrange_e2e import drag
+from tests.git_fixture import repository
+from tests.ui import browser_env, create_workspace, pane_action, phone_back, sign_in
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+    "/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+)
+
+
+def samples(root):
+    repository(root)
+    docs = root / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "# Review\n\n[Source](source%20file.py)\n\n"
+        "<script>window.untrusted=true</script>\n\n"
+        "![hidden](https://example.invalid/remote.png)\n"
+    )
+    (docs / "source file.py").write_text("print('sample')\n")
+    (root / "blocked").symlink_to("docs")
+    (root / "binary").write_bytes(b"\0\xff")
+    (root / "image.png").write_bytes(PNG)
+    with (root / "large.png").open("wb") as image:
+        image.write(PNG)
+        image.truncate((12 << 20) + 1)
+    (root / "large.txt").write_text("a" * (128 << 10) + "omitted")
+
+
+@asynccontextmanager
+async def environment(browser, *, touch=False):
+    errors, streams = [], []
+    async with (
+        web_ade() as (work, _),
+        await browser.new_page(
+            viewport={"width": 390 if touch else 1570, "height": 850},
+            is_mobile=touch,
+            has_touch=touch,
+        ) as pg,
+    ):
+        root = work / "sample"
+        await asyncio.to_thread(samples, root)
+        pg.set_default_timeout(6500)
+        pg.on("pageerror", errors.append)
+        pg.on(
+            "websocket",
+            lambda ws: streams.append(ws.url) if "/terminal?" in ws.url else None,
+        )
+        await sign_in(pg, "zh-CN" if touch else "en")
+        await pg.wait_for_function("() => window.activePane && layoutReady")
+        yield pg, root
+    assert not errors, errors
+    assert not streams, "Opening a resource must not open a PTY"
+
+
+async def open_pane(pg, kind, path):
+    await pg.evaluate(
+        "([kind, path]) => openResource(active, kind, path, 'studio')",
+        [kind, str(path)],
+    )
+
+
+def focused(pg):
+    return pg.locator("article.focused .resourceBody")
+
+
+async def members(pg, count):
+    await expect(pg.locator(".resourceBody")).to_have_count(count)
+    assert await pg.evaluate(
+        """count => currentWorkspace.name === 'Review' &&
+        currentWorkspace.members.length === count &&
+        currentWorkspace.members.every(m => m.host === 'studio' &&
+          m.session_id.startsWith('view:') &&
+          currentWorkspace.tabs.some(t => tabLeaves(t.layout).some(l => sameSession(l.target, m)))) &&
+        workspaces.filter(w => w !== currentWorkspace).every(w => !w.members.length)""",
+        count,
+    )
+
+
+async def files_and_reload(browser):
+    async with environment(browser) as (pg, root):
+        await pg.locator("#byWorkspace").click()
+        await create_workspace(pg, "Review")
+        await open_pane(pg, "files", root)
+        tree = pg.get_by_role("tree")
+        await expect(focused(pg).locator(".resourceHost")).to_have_text("Studio")
+        await expect(focused(pg).locator(".resourcePath")).to_have_text(str(root))
+        await expect(tree.get_by_role("treeitem", name="blocked")).to_be_disabled()
+        folder = tree.get_by_role("treeitem", name="docs", exact=True)
+        await folder.press("ArrowRight")
+        guide = tree.get_by_role("treeitem", name="guide.md")
+        await expect(guide).to_be_visible()
+        await folder.press("ArrowRight")
+        await expect(guide).to_be_focused()
+        await guide.press("ArrowLeft")
+        await expect(folder).to_be_focused()
+        await folder.press("ArrowLeft")
+        await expect(guide).not_to_be_visible()
+        await folder.press("Enter")
+        await guide.press("Enter")
+        await expect(focused(pg).get_by_role("heading", name="Review")).to_be_visible()
+        rendered = pg.locator(".resourceMarkdown")
+        await expect(rendered.locator("img,script")).to_have_count(0)
+        assert not await pg.evaluate("Boolean(window.untrusted)")
+        await expect(pg.locator("#filesDialog")).to_be_hidden()
+        await focused(pg).get_by_role("button", name="Source").click()
+        await expect(focused(pg).locator(".cm-content")).to_have_attribute(
+            "contenteditable", "false"
+        )
+        await focused(pg).get_by_role("button", name="Source").click()
+        await rendered.get_by_role("link", name="Source").click()
+        await expect(focused(pg).locator(".cm-content")).to_contain_text("sample")
+        await members(pg, 3)
+        panes = pg.locator("article.resourcePane")
+        await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
+        await expect(panes.first.locator(".cm-content")).to_contain_text("sample")
+        await expect(panes.last.get_by_role("tree")).to_be_visible()
+        await pg.reload()
+        await pg.wait_for_function("() => layoutReady")
+        await members(pg, 3)
+        await expect(pg.locator(".resourceMarkdown")).to_contain_text("Review")
+        await expect(focused(pg).locator(".cm-content")).to_contain_text("sample")
+        await pane_action(pg, "Close view")
+        await members(pg, 2)
+        # Turning the inspector's current file into a pane preserves the tree.
+        path = root / "app.py"
+        await pg.evaluate("path => openFileAt('studio', path)", str(path))
+        await expect(pg.locator("#fileName")).to_have_text(str(path))
+        await pg.locator("#inspectorPane").click()
+        await expect(focused(pg).locator(".cm-content")).to_contain_text("value = 2")
+        await expect(pg.locator("#filesDialog")).to_be_hidden()
+        await members(pg, 3)
+        await focused(pg).get_by_role("button", name="Open in editor").click()
+        await expect(pg.locator("#fileName")).to_have_text(str(path))
+        await pg.locator("#edit").click()
+        await pg.keyboard.insert_text("draft-")
+        await expect(pg.locator("#inspectorPane")).to_be_hidden()
+        await focused(pg).get_by_role("button", name="Refresh").click()
+        await expect(focused(pg).locator(".cm-content")).to_have_text("value = 2")
+        await expect(pg.locator("#editor .cm-content")).to_contain_text("draft-")
+        await pg.locator("#discard").click()
+        await pg.locator(".confirmation .danger").click()
+        await pg.locator("#inspectorPane").click()
+        await members(pg, 3)
+        for remaining in (2, 1, 0):
+            await pane_action(pg, "Close view")
+            await members(pg, remaining)
+
+
+async def review(browser):
+    async with environment(browser) as (pg, root):
+        await open_pane(pg, "changes", root)
+        await expect(focused(pg).locator(".resourceRepo")).to_contain_text("main")
+        items = focused(pg).locator(".resourceList button")
+        app = items.filter(has_text="app.py")
+        await app.click()
+        diff = focused(pg).get_by_role("region", name="File diff")
+        await expect(diff).to_contain_text("-value = 1")
+        await expect(diff).to_contain_text("+value = 2")
+        (root / "app.py").write_text("value = 3\n")
+        await focused(pg).get_by_role("button", name="Refresh").click()
+        await expect(diff).to_contain_text("+value = 3")
+        await focused(pg).get_by_role("button", name="Close diff").click()
+        await expect(app).to_be_focused()
+        await app.press("ArrowDown")
+        await expect(items.nth(1)).to_be_focused()
+        # Hold an old response across a change of selection. The new diff
+        # must win even if the first response has already reached the client.
+        held, release = asyncio.Event(), asyncio.Event()
+
+        async def delay(route):
+            reply = await route.fetch()
+            held.set()
+            await release.wait()
+            await route.fulfill(response=reply)
+
+        route = "**/api/studio/files/git-diff?*file=app.py"
+        await pg.route(route, delay)
+        try:
+            await app.click()
+            await asyncio.wait_for(held.wait(), timeout=5)
+            await items.filter(has_text="docs/guide.md").click()
+            await expect(diff).to_contain_text("+# Review")
+        finally:
+            release.set()
+            await pg.unroute_all(behavior="wait")
+        await expect(diff).not_to_contain_text("value = 3")
+        await focused(pg).get_by_role("button", name="Preview in pane").click()
+        await expect(focused(pg).get_by_role("heading", name="Review")).to_be_visible()
+        await expect(pg.locator(".resourcePatch")).to_contain_text("+# Review")
+
+
+async def presets(browser):
+    async with environment(browser) as (pg, root):
+        await open_pane(pg, "files", root)
+        await open_pane(pg, "preview", root / "app.py")
+        await open_pane(pg, "changes", root)
+        await expect(focused(pg).locator(".resourceRepo")).to_contain_text("main")
+        await open_pane(pg, "preview", root / "unsupported\\name")
+        await expect(pg.locator("#undoNotices")).to_contain_text(
+            "Cannot open this path"
+        )
+        assert await pg.evaluate("panels.size") == 3
+        shape = """() => {
+            const describe = n => n.children ?
+              [n.direction, n.ratio, ...n.children.map(describe)] :
+              [n.target.host, n.target.view.kind, n.target.view.path];
+            return describe(selectedTab.layout);
+        }"""
+        original = await pg.evaluate(shape)
+        await pg.evaluate("openPresetDialog()")
+        await pg.fill("#presetName", "Review files")
+        await pg.click("#presetSave")
+        await expect(pg.locator("#presetList")).to_contain_text("app.py")
+        await pg.click("#presetList .primary")
+        await expect(pg.locator("article.resourcePane")).to_have_count(3)
+        assert await pg.evaluate(shape) == original
+        assert await pg.evaluate(
+            """() => new Set(terminalTabs.flatMap(t => tabLeaves(t.layout)
+            .map(item => item.target.session_id))).size === 6"""
+        )
+        # Only the raw view descriptor is shared. Another locale can restore it.
+        await pg.evaluate("localStorage.rexLanguage='zh-CN'")
+        await pg.reload()
+        await expect(pg.locator("article.resourcePane")).to_have_count(3)
+        assert await pg.evaluate(shape) == original
+        assert await pg.evaluate(
+            """() => openResources().filter(row => row.target.label.startsWith('文件树')).length === 2"""
+        )
+
+
+async def phone(browser):
+    async with environment(browser, touch=True) as (pg, root):
+        await open_pane(pg, "files", root)
+        image = pg.get_by_role("treeitem", name="image.png")
+        await expect(image).to_be_visible()
+        assert await image.evaluate("el => el.clientHeight >= 44")
+        await image.tap()
+        await expect(focused(pg).locator("img")).to_be_visible()
+        await focused(pg).locator(".resourceImage").tap()
+        await expect(focused(pg).locator(".resourceImage")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        refresh = focused(pg).get_by_role("button", name="刷新")
+        assert await refresh.evaluate(
+            "el => el.clientWidth >= 44 && el.clientHeight >= 44"
+        )
+        await refresh.tap()
+        await expect(focused(pg).locator("img")).to_be_visible()
+        await phone_back(pg).tap()
+        views = pg.locator("#openViews button")
+        await expect(views).to_have_count(2)
+        tree = views.filter(has_text="文件树")
+        await expect(tree).to_contain_text(str(root))
+        assert await tree.evaluate("el => el.clientHeight >= 44")
+        await tree.tap()
+        await expect(image).to_be_visible()
+        await pg.get_by_role("treeitem", name="large.png").tap()
+        await expect(focused(pg)).to_contain_text("超过 12 MiB")
+        await open_pane(pg, "preview", root / "binary")
+        await expect(focused(pg)).to_contain_text("二进制")
+        await open_pane(pg, "preview", root / "large.txt")
+        await expect(focused(pg)).to_contain_text("仅前 128 KiB")
+        await expect(focused(pg).locator(".cm-content")).not_to_contain_text("omitted")
+        assert await focused(pg).evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+
+async def main():
+    async with (
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        await files_and_reload(browser)
+        await review(browser)
+        await presets(browser)
+        await phone(browser)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

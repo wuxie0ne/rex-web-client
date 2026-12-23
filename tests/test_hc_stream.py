@@ -1,0 +1,332 @@
+"""Verify the Web protocol against real, disposable herdr-core PTYs."""
+
+import asyncio
+import io
+import sys
+import threading
+import unittest
+import uuid
+from unittest.mock import patch
+
+from aiohttp import WSMsgType, web
+from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
+
+import attachments
+from ade.hc import HcClient
+from ade.stream import Hub
+from tests.hc_fixture import isolated_hc
+
+
+class HcWebStream(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.path = await self.enterAsyncContext(isolated_hc())
+        self.hc = await self.enterAsyncContext(HcClient(self.path))
+
+    async def start(self, argv=None):
+        tid = str(uuid.uuid4())
+        record = await self.hc.call(
+            "terminal.run",
+            argv=argv or ["/bin/cat"],
+            labels={"ade.id": tid},
+            cwd=str(self.path.parent),
+            no_parent=True,
+            size=[84, 26],
+        )
+        hub = Hub(
+            self.path, record["address"], tid, image_root=self.path.parent / "images"
+        )
+        app = web.Application()
+        app.router.add_get("/stream", hub.serve)
+        self.addAsyncCleanup(hub.shutdown)
+        client = await self.enterAsyncContext(TestClient(TestServer(app)))
+        return hub, client
+
+    async def open(self, client, owner="free"):
+        ws = await client.ws_connect("/stream")
+        async with asyncio.timeout(4):
+            grid = await ws.receive_json()
+            self.assertEqual(grid["type"], "resize")
+            self.assertTrue((await ws.receive_bytes()).startswith(b"V\x18\x1b["))
+            self.assertEqual(
+                await ws.receive_json(),
+                {
+                    "type": "ready",
+                    "owner": owner,
+                    "writable": False,
+                    "resizable": False,
+                },
+            )
+        return ws
+
+    async def until(self, ws, event):
+        async with asyncio.timeout(4):
+            output = bytearray()
+            async for frame in ws:
+                if frame.type == WSMsgType.BINARY:
+                    self.assertEqual(frame.data[:1], b"D")
+                    output.extend(frame.data[1:])
+                    if isinstance(event, bytes) and event in output:
+                        return
+                elif frame.type == WSMsgType.TEXT:
+                    msg = frame.json()
+                    if msg["type"] == event:
+                        return msg
+        self.fail(f"Socket closed before {event!r}")
+
+    async def access(self, ws, hub, enabled=True):
+        await ws.send_json(
+            {
+                "type": "access",
+                "target": hub.terminal_id,
+                "enabled": enabled,
+                "epoch": 0,
+            }
+        )
+        self.assertIs((await self.until(ws, "access"))["writable"], enabled)
+
+    async def test_shared_input_independent_grid_and_release(self):
+        hub, client = await self.start()
+        desktop = await self.open(client)
+        await self.access(desktop, hub)
+        await desktop.send_json({"type": "fit", "cols": 104, "rows": 34})
+        self.assertEqual((await self.until(desktop, "owner"))["value"], "self")
+        phone = await self.open(client, owner="other")
+        await self.access(phone, hub)
+        await phone.send_json({"type": "fit", "cols": 50, "rows": 20})
+        await self.until(phone, "occupied")
+        await phone.send_json({"type": "input", "data": "手机回复\r"})
+        await self.until(desktop, "手机回复".encode())
+        row = await self.hc.call("terminal.get", terminal=hub.address)
+        self.assertEqual((row["cols"], row["rows"]), (104, 34))
+
+        await phone.send_json({"type": "take", "cols": 50, "rows": 20})
+        self.assertEqual((await self.until(desktop, "owner"))["value"], "other")
+        self.assertEqual((await self.until(phone, "owner"))["value"], "self")
+        await phone.send_json({"type": "release"})
+        self.assertEqual((await self.until(desktop, "owner"))["value"], "free")
+        await desktop.send_json({"type": "fit", "cols": 100, "rows": 32})
+        await self.until(desktop, "owner")
+        await self.access(desktop, hub, False)
+        self.assertIsNone(hub.owner)
+
+    async def test_history_is_painted_before_enabling_input(self):
+        program = (
+            "print(('x' * 76 + '\\n') * 700); print('PAINTED', flush=True); input()"
+        )
+        hub, client = await self.start([sys.executable, "-I", "-c", program])
+        async with asyncio.timeout(5):
+            while True:
+                snap = await self.hc.call("terminal.read", terminal=hub.address)
+                if "PAINTED" in snap["text"]:
+                    break
+                await asyncio.sleep(0.02)
+            ws = await client.ws_connect("/stream")
+            self.assertEqual((await ws.receive_json())["type"], "resize")
+            first = await ws.receive_bytes()
+            self.assertEqual(first[:1], b"V")
+            paint = bytearray(first[1:])
+            async for frame in ws:
+                if frame.type == WSMsgType.TEXT:
+                    self.assertEqual(frame.json()["type"], "ready")
+                    break
+                self.assertEqual(frame.data[:1], b"D")
+                paint.extend(frame.data[1:])
+            self.assertGreater(len(paint), 32768)
+            self.assertIn(b"PAINTED", paint)
+            self.assertIn(b"\x1b[?9001l", paint)
+
+    async def test_read_only_reconnect_and_terminal_isolation(self):
+        hub, client = await self.start()
+        other, _ = await self.start()
+        first = await self.open(client)
+        await self.access(first, hub)
+        await first.send_json({"type": "input", "data": "first-only\r"})
+        await self.until(first, b"first-only")
+        await first.close()
+        async with asyncio.timeout(4):
+            while not hub.empty:
+                await asyncio.sleep(0.01)
+        for message in (
+            {"type": "input", "data": "unexpected\r"},
+            {
+                "type": "access",
+                "enabled": True,
+                "epoch": 0,
+                "target": other.terminal_id,
+            },
+            {"type": "access", "enabled": True, "epoch": 1, "target": hub.terminal_id},
+        ):
+            ws = await self.open(client)
+            await ws.send_json(message)
+            self.assertEqual((await ws.receive(timeout=4)).data, 1008)
+        text = (await self.hc.call("terminal.read", terminal=hub.address))["text"]
+        self.assertIn("first-only", text)
+        self.assertNotIn("unexpected", text)
+        self.assertNotIn(
+            "first-only",
+            (await self.hc.call("terminal.read", terminal=other.address))["text"],
+        )
+
+    async def test_native_grid_survives_mobile_reply_and_transport_loss(self):
+        hub, client = await self.start()
+        native = await self.hc.attach(hub.address, 99, 37)
+        await anext(native)
+        ws = await self.open(client)
+        await self.access(ws, hub)
+        await ws.send_json({"type": "automatic", "data": "query\r"})
+        await self.until(ws, b"query")
+        await native.resize(108, 49)
+        self.assertEqual((await self.until(ws, "resize"))["cols"], 108)
+        await ws.send_json({"type": "input", "data": "mobile\r"})
+        await self.until(ws, b"mobile")
+        row = await self.hc.call("terminal.get", terminal=hub.address)
+        self.assertEqual((row["cols"], row["rows"]), (108, 49))
+
+        # Drop only this hub's transport. No replay and no inherited write
+        # grant on a new connection to the same, still-running terminal.
+        hub._hc._writer.transport.abort()
+        async with asyncio.timeout(4):
+            while not ws.closed:
+                await ws.receive()
+        self.assertEqual(ws.close_code, 1011)
+        reopened = await self.open(client)
+        await reopened.close()
+        await native.close()
+
+    async def test_automatic_only_from_authorized_grid_owner(self):
+        hub, client = await self.start()
+        owner, peer = await self.open(client), await self.open(client)
+        await self.access(owner, hub)
+        await owner.send_json({"type": "fit", "cols": 92, "rows": 28})
+        await self.until(owner, "owner")
+        await self.access(peer, hub)
+        await peer.send_json({"type": "automatic", "data": "duplicate\r"})
+        await peer.send_json({"type": "ping", "seq": 1})
+        self.assertEqual((await self.until(peer, "pong"))["seq"], 1)
+        await owner.send_json({"type": "automatic", "data": "primary\r"})
+        await self.until(peer, b"primary")
+        text = (await self.hc.call("terminal.read", terminal=hub.address))["text"]
+        self.assertNotIn("duplicate", text)
+        await owner.send_bytes(b"invalid")
+        await self.until(owner, "imageError")
+        await owner.close()
+        self.assertEqual((await self.until(peer, "owner"))["value"], "free")
+        await hub.shutdown()
+        self.assertEqual(
+            (await self.hc.call("terminal.get", terminal=hub.address))["state"], "live"
+        )
+
+    async def test_wrong_identity_never_paints_and_command_exit_has_code(self):
+        hub, client = await self.start(["/bin/sh", "-c", "read x; exit 17"])
+        tid = hub.terminal_id
+        hub.terminal_id = str(uuid.uuid4())
+        denied = await client.ws_connect("/stream")
+        self.assertEqual(await denied.receive_json(timeout=4), {"type": "exit"})
+        await denied.close()
+
+        hub.terminal_id = tid
+        ws = await self.open(client)
+        await self.access(ws, hub)
+        await ws.send_json({"type": "input", "data": "finish\r"})
+        self.assertEqual((await self.until(ws, "exit"))["code"], 17)
+
+    async def image_tui(self):
+        if not sys.platform.startswith("linux"):
+            self.skipTest("the ADE host verifies image recipients with Linux procfs")
+        # Give a disposable PTY program the comm of a supported TUI. It can
+        # change app or modes without changing pid, and records exact input.
+        program = r"""
+import ctypes, os, tty
+tty.setraw(0)
+prctl = ctypes.CDLL(None).prctl
+prctl(15, b"codex", 0, 0, 0)
+os.write(1, b"\x1b[?2004hREADY")
+while data := os.read(0, 65536):
+    if data == b"mode":
+        os.write(1, b"\x1b[?2004lDISABLED")
+    elif data == b"app":
+        prctl(15, b"sh", 0, 0, 0)
+        os.write(1, b"CHANGED")
+    else:
+        with open("keys", "ab") as f:
+            f.write(data)
+        os.write(1, b"RECEIVED")
+"""
+        hub, client = await self.start([sys.executable, "-I", "-c", program])
+        async with asyncio.timeout(4):
+            while True:
+                row = await self.hc.call("terminal.get", terminal=hub.address)
+                if (row.get("foreground") or {}).get("name") == "codex":
+                    break
+                await asyncio.sleep(0.05)
+        ws = await self.open(client)
+        await self.access(ws, hub)
+        buf = io.BytesIO()
+        Image.new("RGB", (3, 2)).save(buf, "PNG")
+        return hub, ws, buf.getvalue()
+
+    async def test_image_staging_and_bracketed_path_without_enter(self):
+        hub, ws, data = await self.image_tui()
+        keys = self.path.parent / "keys"
+        await ws.send_bytes(b"bad PNG")
+        self.assertEqual((await self.until(ws, "imageError"))["reason"], "upload")
+        await ws.send_bytes(data)
+        self.assertEqual((await self.until(ws, "staged"))["app"], "codex")
+        self.assertFalse(keys.exists())
+        (image,) = hub.image_root.glob("clip-*.png")
+        self.assertEqual(image.read_bytes(), data)
+        self.assertEqual(image.stat().st_mode & 0o777, 0o600)
+        await ws.send_json({"type": "paste"})
+        self.assertEqual((await self.until(ws, "pasted"))["app"], "codex")
+        expected = b"\x1b[200~" + bytes(image) + b"\x1b[201~"
+        async with asyncio.timeout(4):
+            while not keys.exists() or keys.stat().st_size < len(expected):
+                await asyncio.sleep(0.01)
+        self.assertEqual(keys.read_bytes(), expected)
+
+    async def test_image_dropped_if_mode_or_process_changes(self):
+        for command, marker in (("mode", b"DISABLED"), ("app", b"CHANGED")):
+            hub, ws, data = await self.image_tui()
+            await ws.send_bytes(data)
+            await self.until(ws, "staged")
+            await ws.send_json({"type": "input", "data": command})
+            await self.until(ws, marker)
+            await ws.send_json({"type": "paste"})
+            await self.until(ws, "imageError")
+            self.assertFalse((self.path.parent / "keys").exists())
+            self.assertFalse(list(hub.image_root.glob("clip-*.png")))
+            await ws.close()
+
+    async def test_image_cancel_and_revocation_during_upload(self):
+        hub, ws, data = await self.image_tui()
+        await ws.send_bytes(data)
+        await self.until(ws, "staged")
+        await ws.send_json({"type": "cancelPaste"})
+        await ws.send_json({"type": "paste"})
+        await self.until(ws, "imageError")
+        self.assertFalse(list(hub.image_root.glob("clip-*.png")))
+
+        started, resume = threading.Event(), threading.Event()
+        store = attachments.store_local
+
+        def delayed(*args):
+            started.set()
+            if not resume.wait(4):
+                raise OSError("aborted test upload")
+            return store(*args)
+
+        with patch.object(attachments, "store_local", delayed):
+            await ws.send_bytes(data)
+            self.assertTrue(await asyncio.to_thread(started.wait, 4))
+            try:
+                await self.access(ws, hub, False)
+                await self.access(ws, hub)
+            finally:
+                resume.set()
+            await ws.close()
+            async with asyncio.timeout(4):
+                while not hub.empty:
+                    await asyncio.sleep(0.01)
+        self.assertFalse(list(hub.image_root.glob("clip-*.png")))
+        self.assertFalse((self.path.parent / "keys").exists())

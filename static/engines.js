@@ -56,7 +56,8 @@ async function mountTerminal(engine, screen, options, current) {
     // Both paths require the same WASM binary. Retry only before attaching
     // input listeners or consuming output, and only on the same connection.
     if (!current()) return;
-    if (engine !== "ghostty" || wasm !== terminalModule) throw error;
+    if (!options.snapshot || engine !== "ghostty" || wasm !== terminalModule)
+      throw error;
     return mount("xterm");
   }
 }

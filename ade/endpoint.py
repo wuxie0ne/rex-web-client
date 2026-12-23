@@ -1,0 +1,90 @@
+"""The Web gateway's only route to an independent ADE host."""
+
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import aiohttp
+
+from ade.settings import read_token
+from https_endpoint import HttpsEndpoint, reject_redirect
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    """Never serialize connection details into the public machine registry."""
+
+    origin: str
+    socket: Path | None
+    token_file: str | None
+
+    @classmethod
+    def from_config(cls, row):
+        if (
+            not isinstance(row, dict)
+            or row.keys() - {"label", "socket", "url", "token_file"}
+            or ("socket" in row) == ("url" in row)
+        ):
+            raise ValueError("Select one ADE socket or HTTPS origin")
+        key = row.get("token_file")
+        if "socket" in row:
+            path = Path(row["socket"]).expanduser()
+            if not path.is_absolute():
+                raise ValueError("Use an absolute ADE socket path")
+            return cls("http://localhost", path, key)
+        if not key:
+            raise ValueError("Remote ADE hosts require a token_file")
+        return cls(HttpsEndpoint(row["url"]).origin, None, key)
+
+    @asynccontextmanager
+    async def connection(self):
+        trace = aiohttp.TraceConfig()
+        trace.on_request_redirect.append(reject_redirect)
+        token = read_token(self.token_file)
+        async with aiohttp.ClientSession(
+            base_url=self.origin,
+            connector=aiohttp.UnixConnector(path=self.socket)
+            if self.socket
+            else aiohttp.TCPConnector(),
+            cookie_jar=aiohttp.DummyCookieJar(),
+            timeout=aiohttp.ClientTimeout(total=30, sock_connect=5),
+            headers={"Authorization": token} if token else {},
+            trace_configs=[trace],
+        ) as client:
+            yield client
+
+    async def request(self, path, /, body=None, **query):
+        async with (
+            self.connection() as client,
+            client.request(
+                "GET" if body is None else "POST",
+                "/v1/" + path,
+                json=body,
+                params=query,
+                timeout=aiohttp.ClientTimeout(
+                    total=70 if path == "worktree" else 30, sock_connect=5
+                ),
+                allow_redirects=False,
+            ) as response,
+        ):
+            data = await response.json()
+            if response.status != 200:
+                raise HostError(response.status, data.get("error"))
+            return data
+
+    @asynccontextmanager
+    async def stream(self, path):
+        async with (
+            self.connection() as client,
+            client.ws_connect(
+                "/v1/" + path, heartbeat=20, max_msg_size=17 << 20, compress=0
+            ) as ws,
+        ):
+            yield ws
+
+
+class HostError(RuntimeError):
+    def __init__(self, status, error):
+        self.status = status
+        self.error = error
+        super().__init__(error)

@@ -60,7 +60,7 @@ const taskPanes = (() => {
         title: tr("并排打开") + " · " + workspaceLabel(group),
         detail:
           tr(
-            "将这些终端移到同一标签页，保留其他窗格和进程。布局会同步到其他设备。",
+            "将所选窗格移到同一标签页，保留其他窗格和进程。布局会同步到其他设备。",
           ) +
           " " +
           task.targets
@@ -90,8 +90,8 @@ const taskPanes = (() => {
       taskStore.find(target)?.id !== task.id
     )
       return;
-    if (!acceptsPaths(active))
-      return active.notice(tr("请先开启当前终端输入后再引用"), "lock", 3000);
+    if (!acceptsDraft(active))
+      return active.notice(tr(isAgent(target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用"), "lock", 3000);
     const runs = taskChecks.summary(task).latest;
     const lines = runs.map((run) => {
       const status =
@@ -103,7 +103,7 @@ const taskPanes = (() => {
       );
     });
     if (lines.length)
-      active.draft.append(
+      addToDraft(active,
         [tr("验证结果") + " · " + task.title, ...lines].join("\n"),
       );
   }
@@ -121,7 +121,7 @@ const taskPanes = (() => {
           " / " +
           terminalName(info?.session || t.label, info);
         const hint = [
-          !i && tr("主终端"),
+          !i && tr(isAgent(t) ? "主 Agent" : "主终端"),
           info?.progressLabel,
           info?.cwd,
           !info && tr("暂时不可用"),
@@ -130,7 +130,7 @@ const taskPanes = (() => {
           .join(" · ");
         return [
           title,
-          samePane(t, source) ? "check" : "terminal",
+          samePane(t, source) ? "check" : isAgent(t) ? "chip" : "terminal",
           info
             ? () => {
                 const next = destination(t);
@@ -151,7 +151,7 @@ const taskPanes = (() => {
           () => together(task, button),
         ],
         task.targets.length < 32 && [
-          tr("添加终端"),
+          tr(task.targets.some(isAgent) ? "添加窗格" : "添加终端"),
           "plus",
           () => {
             if (latest(task) && samePane(current, source))

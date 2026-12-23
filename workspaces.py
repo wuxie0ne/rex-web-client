@@ -2,6 +2,7 @@
 
 from aiohttp import web
 
+from file_worker import validate as validate_path
 from machines import HOST_ID
 from shared_state import SharedState
 
@@ -41,11 +42,22 @@ def validate(groups):
         fields(node, "target")
         if "target" in node:
             target = node["target"]
-            fields(target, "host", "session_id", "block_id", "label")
+            fields(target, "host", "session_id", "block_id", "label", "view")
             require(isinstance(target.get("label", ""), str))
             block = target.get("block_id")
             require(isinstance(block, str) and block)
             pair = session(target)
+            if pair[1].startswith("view:") or "view" in target:
+                require(pair[1] == "view:" + block)
+                view = target.get("view")
+                fields(view, "kind", "path")
+                require(view.get("kind") in ("files", "changes", "preview"))
+                path = view.get("path")
+                require(isinstance(path, str) and path.startswith("/"))
+                try:
+                    validate_path(path)
+                except ValueError:
+                    raise web.HTTPBadRequest()
             require(owners.get(pair, 0) == index and (pair, block) not in panes)
             panes.add((pair, block))
         return 1

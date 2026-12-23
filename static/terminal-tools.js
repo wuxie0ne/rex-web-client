@@ -148,7 +148,7 @@ function downloadCapture(data, target, format) {
     ports.replaceChildren();
     portHint.hidden = !info.ports?.length;
     if (!info.ports)
-      return element("p", tr("需要支持此功能的 Rex 版本"), ports);
+      return element("p", tr(isHostTerminal(pane.target) ? "此主机不支持端口发现" : "需要支持此功能的 Rex 版本"), ports);
     if (info.partial) element("p", tr("部分进程不可见"), ports);
     if (!info.ports.length) element("p", tr("无监听端口"), ports);
     for (const { name, cwd, address, port } of info.ports) {
@@ -243,7 +243,8 @@ function downloadCapture(data, target, format) {
     for (const button of detailsContent.querySelectorAll(
       "[data-capture]:not([data-capture=screen])",
     ))
-      button.hidden = !supportsTerminal(target.host, "format");
+      button.hidden = !supportsTerminal(target.host, "format") ||
+         (isHostTerminal(target) && ["html", "vt"].includes(button.dataset.capture));
     drawFacts(pane);
     const detailsPane = $("#detailsPane");
     if (!small.matches && detailsPane && window.openInspector) {

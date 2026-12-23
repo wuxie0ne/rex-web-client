@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/tools.css" />
   <link rel="stylesheet" href="/tasks.css" />
+  <link rel="stylesheet" href="/agents.css" />
+  <link rel="stylesheet" href="/resources.css" />
   <body>
     <form id="login" hidden>
       <div class="mark" data-icon="terminal"></div>
@@ -72,6 +74,8 @@
         <div id="workspaceList" hidden></div>
         <button id="createWorkspace" data-icon="newDir" hidden>新建工作区</button>
         <div id="hosts"></div>
+        <section id="openViews" class="mobile" aria-label="已打开的视图" hidden></section>
+        <section id="agents" hidden></section>
         <div id="recent" hidden></div>
         <div id="sideActions">
           <button id="terminalHome" data-icon="terminal">终端</button
@@ -204,6 +208,12 @@
                   ></button>
                   <button type="button" title="取消" data-icon="x"></button>
                 </div>
+                <button
+                  id="hidePane"
+                  data-icon="minus"
+                  title="隐藏，保持后台运行"
+                  hidden
+                ></button>
                 <button
                   id="closePane"
                   data-icon="x"
@@ -399,6 +409,7 @@
                 <button role="tab" data-tab="changes" aria-selected="false">变更</button>
                 <button role="tab" data-tab="details" aria-selected="false">详情</button>
               </div>
+              <button id="inspectorPane" data-icon="split" title="在独立窗格中打开" hidden></button>
               <button id="inspectorClose" data-icon="x" title="收起面板"></button>
             </div>
             <div id="filesPane">
@@ -708,14 +719,14 @@
                   <option value="50000">50,000</option>
                 </select></label
               >
-              <label
+              <label class="rexSetting"
                 >终端引擎<select id="engine" aria-describedby="engineHint">
                   <option value="ghostty">Ghostty</option>
                   <option value="xterm">xterm.js</option>
                 </select></label
               >
-              <div id="engineHint">新连接生效。已打开的终端可在窗格菜单中选择“重新连接”切换。</div>
-              <label
+              <div id="engineHint" class="rexSetting">新连接生效。已打开的终端可在窗格菜单中选择“重新连接”切换。</div>
+              <label class="rexSetting"
                 >光标动效<select id="cursorMotion">
                   <option value="smooth">平滑</option>
                   <option value="spring">弹性</option>
@@ -728,7 +739,7 @@
                   <option value="hide">隐藏延迟</option>
                 </select></label
               >
-              <label
+              <label class="rexSetting"
                 >渲染器<select id="renderer">
                   <option value="auto">自动 · 检测硬件</option>
                   <option value="webgl">WebGL</option>
@@ -751,11 +762,11 @@
                 </select></label
               >
               <label>字号<select id="fontSize"></select></label>
-              <label>行高<select id="leading"></select></label>
+              <label class="rexSetting">行高<select id="leading"></select></label>
               <label class="desktop auto"
                 ><input type="checkbox" id="autoFit" />桌面自动适应窗口</label
               >
-              <label class="auto"
+              <label class="auto rexSetting"
                 ><input
                   type="checkbox"
                   id="syncTheme"
@@ -772,6 +783,7 @@
             </div>
             <output id="machineNotice" role="status"></output>
             <div id="machineBody">
+              <p id="adeHostHint" hidden>ADE 主机使用 Ghostty。在网关的 config.json 中配置 ade_hosts，在执行主机的 ade-host.json 中配置 agent_profiles，重启对应服务后生效。</p>
               <details id="addMachine">
                 <summary>添加机器</summary>
                 <p>
@@ -828,6 +840,7 @@
           </div>
           <p id="presetEmpty" hidden>暂无保存的布局预设</p>
           <div id="presetList"></div>
+          <p>预设会按布局新建终端并打开文件视图，跳过智能体会话。</p>
         </div>
       </dialog>
       <dialog id="arrangeDialog" aria-labelledby="arrangeTitle">
@@ -1030,7 +1043,7 @@
                 <small>空格分隔参数，带空格的参数请加引号。不展开变量或管道。参数不会保存在任务中。</small>
               </div>
               <label>工作目录<input id="taskCwd" placeholder="绝对路径，Shell 可留空" spellcheck="false" autocomplete="off" /></label>
-              <label id="isolateLabel"><input type="checkbox" id="taskIsolate" />在本机新建 Git 工作树</label>
+              <label id="isolateLabel"><input type="checkbox" id="taskIsolate" />在目标主机新建 Git 工作树</label>
               <div id="taskCheckout" hidden>
                 <label>新分支<input id="taskBranch" maxlength="128" spellcheck="false" autocomplete="off" /></label>
                 <button type="button" id="taskInspect" data-icon="refresh">检查仓库</button>
@@ -1048,6 +1061,7 @@
     <script src="/i18n.js"></script>
     <script src="/engines.js"></script>
     <script src="/images.js"></script>
+    <script src="/views.js"></script>
     <script src="/workspace.js"></script>
     <script src="/history.js"></script>
     <script src="/feedback.js"></script>
@@ -1066,6 +1080,9 @@
     <script src="/files.js"></script>
     <script src="/changes.js"></script>
     <script src="/machines.js"></script>
+    <script src="/agents-store.js"></script>
+    <script src="/agents.js"></script>
+    <script src="/resources.js"></script>
     <script src="/triage.js"></script>
     <script src="/overview.js"></script>
     <script src="/task-store.js"></script>

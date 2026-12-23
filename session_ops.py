@@ -5,6 +5,9 @@ import re
 
 from aiohttp import ClientError, web
 
+import files
+from ade import gateway
+from ade.endpoint import HostError
 from machines import REGISTRY
 from rexapi import TERM, Rex
 
@@ -126,9 +129,21 @@ async def manage(request):
         data = await request.clone(client_max_size=32768).json()
     except ValueError:
         raise web.HTTPBadRequest()
+    if not request[files.AUTHORIZED]():
+        raise web.HTTPUnauthorized()
     try:
+        if endpoint := registry.ade.get(h):
+            return web.json_response(await gateway.change(endpoint, data))
         async with asyncio.timeout(25), Rex(await registry.path(h)) as r:
             return web.json_response(await change(r, data))
+    except HostError as exc:
+        if exc.status == 404:
+            raise web.HTTPNotFound(text="会话已不存在，请刷新列表")
+        if exc.status == 400:
+            raise web.HTTPBadRequest(text="请检查终端名称和目录")
+        if exc.error == "changed_label":
+            raise web.HTTPConflict(text="会话名称已变化，请刷新后再操作")
+        raise web.HTTPConflict(text="结果未确认，请先刷新会话列表")
     except RuntimeError:
         raise web.HTTPConflict(text="Rex 未接受操作，请核对会话名称及状态")
     except (OSError, KeyError, ValueError, IndexError, ClientError):
@@ -137,11 +152,9 @@ async def manage(request):
 
 async def close_with_undo(request):
     """A single undo lease holds the Rex client that performed the close."""
-    import files
-
     registry = request.app[REGISTRY]
     h = request.match_info["host"]
-    if not registry.available(h):
+    if not registry.available(h) or h in registry.ade:
         raise web.HTTPNotFound()
     ws = web.WebSocketResponse(heartbeat=15, max_msg_size=2048, compress=False)
     request[files.STREAM] = ws

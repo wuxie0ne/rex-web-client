@@ -1,0 +1,141 @@
+"""Forward only the registered disk routes to the selected execution host."""
+
+import asyncio
+from urllib.parse import quote
+
+import aiohttp
+from aiohttp import web
+
+import files
+
+# Match the largest metadata line accepted from the host's file worker.
+_MAX_METADATA = 16 << 20
+
+
+async def forward(request, endpoint, action):
+    if action not in {
+        "tree",
+        "preview",
+        "download",
+        "save",
+        "rename",
+        "delete",
+        "git-status",
+        "git-diff",
+        "task-repo",
+    }:
+        raise web.HTTPNotFound()
+    payload = None
+    request_headers = {}
+    if request.method == "POST":
+        payload = await request.clone(client_max_size=1 << 20).read()
+        request_headers["Content-Type"] = (
+            "application/octet-stream" if action == "git-diff" else "application/json"
+        )
+    if action == "download":
+        request_headers["Accept-Encoding"] = "identity"
+    timeout = aiohttp.ClientTimeout(
+        total=None, sock_connect=5, sock_read=130 if action == "delete" else 35
+    )
+    response = None
+    try:
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
+        async with (
+            endpoint.connection() as client,
+            client.request(
+                request.method,
+                "/v1/files/" + action,
+                params=request.query,
+                data=payload,
+                allow_redirects=False,
+                timeout=timeout,
+                headers=request_headers,
+            ) as upstream,
+        ):
+            if not request[files.AUTHORIZED]():
+                raise web.HTTPUnauthorized()
+            if upstream.status != 200:
+                if upstream.status not in {*files.ERRORS, 413, 429}:
+                    raise web.HTTPBadGateway()
+                headers = {}
+                if (state := upstream.headers.get("X-Delete-State")) in (
+                    "partial",
+                    "unstarted",
+                ):
+                    headers["X-Delete-State"] = state
+                return web.Response(status=upstream.status, headers=headers)
+            if action != "download":
+                if upstream.content_type != "application/json":
+                    raise web.HTTPBadGateway()
+                body = bytearray()
+                async for chunk in upstream.content.iter_chunked(65536):
+                    if not request[files.AUTHORIZED]():
+                        raise web.HTTPUnauthorized()
+                    if len(body) + len(chunk) > _MAX_METADATA:
+                        raise web.HTTPBadGateway()
+                    body.extend(chunk)
+                # Reading a large directory or diff can outlive this login.
+                if not request[files.AUTHORIZED]():
+                    raise web.HTTPUnauthorized()
+                return web.Response(body=body, content_type="application/json")
+            # A reverse proxy may still compress the response. aiohttp
+            # decodes it, but Content-Length counts the encoded bytes.
+            encoding = upstream.headers.get("Content-Encoding", "identity").lower()
+            if upstream.content_type != "application/octet-stream" or encoding not in (
+                "identity",
+                "gzip",
+                "deflate",
+                "zstd",
+            ):
+                raise web.HTTPBadGateway()
+            name = request.query.get("path", "").rsplit("/", 1)[-1]
+            response = web.StreamResponse(
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Content-Disposition": "attachment; filename*=UTF-8''"
+                    + quote(name, safe=""),
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                }
+            )
+            if encoding == "identity" and upstream.content_length is not None:
+                response.content_length = upstream.content_length
+            await response.prepare(request)
+            async for chunk in upstream.content.iter_chunked(65536):
+                if not request[files.AUTHORIZED]():
+                    raise ConnectionError()
+                await response.write(chunk)
+            return response
+    except (OSError, ValueError, aiohttp.ClientError) as exc:
+        if response is not None and response.prepared:
+            if request.transport:
+                request.transport.close()
+            return response
+        raise web.HTTPBadGateway() from exc
+
+
+async def write(ws, endpoint, authorized):
+    """Keep the existing chunk acknowledgement and explicit final commit."""
+    try:
+        async with endpoint.stream("files/write") as upstream:
+            while authorized():
+                async with asyncio.timeout(35):
+                    item = await ws.receive()
+                    if not authorized():
+                        return
+                    if item.type == web.WSMsgType.TEXT:
+                        await upstream.send_str(item.data)
+                    elif item.type == web.WSMsgType.BINARY:
+                        await upstream.send_bytes(item.data)
+                    else:
+                        return
+                    reply = await upstream.receive_json()
+                    if not authorized():
+                        return
+                    await ws.send_json(reply)
+                    if "received" not in reply:
+                        return
+    except (aiohttp.ClientError, OSError, ValueError, TypeError):
+        if not ws.closed and authorized():
+            await ws.send_json({"error": 502})

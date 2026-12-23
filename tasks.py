@@ -1,17 +1,18 @@
-"""Shared ADE task metadata. Rex owns processes and Git owns working trees."""
+"""Shared ADE task metadata across the configured execution hosts."""
 
 import asyncio
 import os
 import re
 import shlex
 import time
-from pathlib import Path
 
 from aiohttp import ClientError, web
 
 import files
-import git_review
 import session_ops
+import worktrees
+from ade import gateway
+from ade.endpoint import HostError
 from file_worker import validate
 from machines import HOST_ID, REGISTRY
 from rexapi import Rex
@@ -53,32 +54,17 @@ def check_task(data):
         )
         host, sid, bid = target_key(target)
         host_id(host)
-        require(isinstance(sid, str) and session_ops.SID.fullmatch(sid))
+        require(isinstance(sid, str) and isinstance(bid, str))
         require(
-            isinstance(bid, str) and bid.startswith("block:") and ID.fullmatch(bid[6:])
+            (
+                session_ops.SID.fullmatch(sid)
+                and bid.startswith("block:")
+                and ID.fullmatch(bid[6:])
+            )
+            or (ID.fullmatch(bid) and sid in ("term:" + bid, "agent:" + bid))
         )
         require(isinstance(target["label"], str) and len(target["label"]) <= 256)
     require(len({target_key(t) for t in targets}) == len(targets))
-
-
-async def repository(directory):
-    code, out = await git_review.run_git(
-        "-C", directory, "rev-parse", "--show-toplevel", "HEAD"
-    )
-    if code != 0:
-        raise web.HTTPBadRequest(text="请选择有提交记录的本机 Git 仓库")
-    path, _, base = out.decode("utf-8", "replace").rstrip("\n").rpartition("\n")
-    require(path.startswith("/") and git_review.COMMIT.fullmatch(base))
-    return {"root": path, "base": base}
-
-
-async def repo_info(request):
-    files.command(request)
-    try:
-        directory = git_review.directory(request.query.get("path", ""))
-    except ValueError:
-        raise web.HTTPBadRequest()
-    return web.json_response(await repository(directory))
 
 
 async def prepare(registry, task, options):
@@ -117,24 +103,28 @@ async def prepare(registry, task, options):
     label = "ade-" + task["id"][:8] + suffix
     launch = {**options, "state": "starting", "label": label}
     if "branch" in options:
-        require(host == registry.local and cwd)
-        branch = options["branch"]
-        require(isinstance(branch, str) and 0 < len(branch) <= 128)
-        require(
-            not branch.startswith("-") and "@{" not in branch and "\0" not in branch
-        )
-        code, _ = await git_review.run_git("check-ref-format", "--branch", branch)
-        if code != 0:
-            raise web.HTTPBadRequest(text="分支名称无效")
-        repo = await repository(cwd)
-        if options["base"] != repo["base"] or repo["root"] != cwd:
-            raise web.HTTPConflict(text="仓库已变化，请重新检查")
-        root = Path(cwd)
-        require(root.name)
-        dest = root.with_name(root.name + "-" + label)
-        if os.path.lexists(dest):
-            raise web.HTTPConflict(text="工作树目录已存在")
-        launch.update(source=cwd, cwd=str(dest))
+        require((host == registry.local or host in registry.ade) and cwd)
+        details = {
+            "cwd": cwd,
+            "base": options["base"],
+            "branch": options["branch"],
+            "label": label,
+        }
+        if endpoint := registry.ade.get(host):
+            try:
+                response = await endpoint.request(
+                    "worktree", {**details, "create": False}
+                )
+            except HostError as exc:
+                if exc.status == 409:
+                    raise web.HTTPConflict(text="仓库已变化，请重新检查")
+                raise web.HTTPBadRequest(text="请检查仓库和分支名称")
+            except (OSError, ClientError):
+                raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+            dest = response["cwd"]
+        else:
+            dest = await worktrees.destination(**details)
+        launch.update(source=cwd, cwd=dest)
     return launch, argv
 
 
@@ -148,38 +138,40 @@ async def start(request, task, argv):
 
     if not permitted():
         return "stopped"
+    endpoint = registry.ade.get(host)
     if "branch" in launch:
-        # Never check out files in the user's current tree, reset an existing
-        # branch, carry uncommitted changes across, or remove partial results.
-        code, _ = await git_review.run_git(
-            "-C",
-            launch["source"],
-            "-c",
-            "core.hooksPath=/dev/null",
-            "worktree",
-            "add",
-            "-b",
-            launch["branch"],
-            "--",
-            cwd,
-            launch["base"],
-            timeout=60,
-        )
-        if code != 0:
+        if endpoint:
+            origin = {key: launch[key] for key in ("branch", "base", "label")}
+            result = await endpoint.request(
+                "worktree",
+                {
+                    **origin,
+                    "cwd": launch["source"],
+                    "create": True,
+                },
+            )
+            created = result["created"]
+        else:
+            created = await worktrees.create(
+                launch["source"], launch["branch"], cwd, launch["base"]
+            )
+        if not created:
             return "worktree"
-    async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
+    data = {
+        "action": "create",
+        "key": task["id"] + "-" + str(task["version"]),
+        "label": launch["label"],
+        **({"cwd": cwd} if cwd else {}),
+    }
+    if endpoint:
         if not permitted():
             return "stopped"
-        result = await session_ops.change(
-            r,
-            {
-                "action": "create",
-                "key": task["id"] + "-" + str(task["version"]),
-                "label": launch["label"],
-                **({"cwd": cwd} if cwd else {}),
-            },
-            argv=argv,
-        )
+        result = await gateway.change(endpoint, data, argv=argv)
+    else:
+        async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
+            if not permitted():
+                return "stopped"
+            result = await session_ops.change(r, data, argv=argv)
     verified = result.pop("cwd_verified", True)
     launch["target"] = {"host": host, **result}
     task["targets"].append(launch["target"])
@@ -262,7 +254,7 @@ class Tasks(SharedState):
             data["launches"] = [*history, launch]
         elif history:
             data["launches"] = history
-        # Reserve this start durably before either Git or Rex can have effects.
+        # Reserve this start durably before either Git or a terminal launch can have effects.
         record = await self.save(data)
         if launching:
             task = {
@@ -292,6 +284,8 @@ def register(app, path):
     app.router.add_get("/api/tasks", store.api, allow_head=False)
     app.router.add_post("/api/tasks", store.api)
     app.router.add_get("/api/sync/tasks/events", store.events)
-    app.router.add_get("/api/{host}/files/task-repo", repo_info, allow_head=False)
+    app.router.add_get(
+        "/api/{host}/files/task-repo", worktrees.repo_info, allow_head=False
+    )
     app.on_shutdown.append(store.shutdown)
     return store

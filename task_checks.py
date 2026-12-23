@@ -1,4 +1,4 @@
-"""Run explicit checks in independent Rex blocks. Never send keys to task panes."""
+"""Run explicit checks in independent terminals. Never send keys to task panes."""
 
 import asyncio
 import time
@@ -7,6 +7,7 @@ from aiohttp import ClientError, web
 
 import files
 import session_ops
+from ade import gateway
 from file_worker import validate
 from machines import REGISTRY
 from rexapi import TERM, Rex, attach
@@ -83,7 +84,7 @@ class Checks:
             item = live.get((sid, bid))
             if item and type(code := item.get("exit_code")) is int:
                 updates.append({**run, **outcome(code)})
-            elif full and not item:
+            elif full and (not item or item.get("live") is False):
                 updates.append({**run, "state": "unknown", "finished": now()})
         if updates:
             await self.save(*updates)
@@ -152,35 +153,67 @@ class Checks:
         await self.save(run)
         sent = False
         try:
-            async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                await attach(r, sid, bid)
+            if endpoint := registry.ade.get(host):
+                args = {
+                    "action": "create",
+                    "label": run["label"],
+                    "key": "check-" + key,
+                    "cwd": cwd,
+                    "argv": options(cwd, command)["command"],
+                }
+                if sid == "agent:" + bid:
+                    agents = (await endpoint.request("agents"))["agents"]
+                    if not any(a["id"] == bid for a in agents):
+                        raise RuntimeError()
+                else:
+                    args["source"] = gateway.terminal_id(sid, bid)
                 if (
                     not request[files.AUTHORIZED]()
-                    or not registry.available(host)
                     or self.store.snapshot["tasks"][task["id"]] is not task
                 ):
                     raise RuntimeError()
-                block = {"flavor": TERM + ".shell", "options": options(cwd, command)}
                 sent = True
-                created = await r.call(
-                    "session.create",
-                    label=run["label"],
-                    idempotency_key="rex-check-" + key,
-                    initial_windows=[{"layout": {"block": block}}],
-                )
-                ref = {
-                    "session_id": created["session_id"],
-                    "block_id": created["initial_windows"][0]["block_ids"][0],
-                }
-                target = {"host": host, **ref, "label": run["label"]}
+                created = await endpoint.request("terminals", args)
+                target = {"host": host, **gateway.target(created)}
                 run = {**run, "target": target, "state": "running"}
                 await self.save(run)
-                # A short check may have exited before we stored its block ID.
-                await attach(r, ref["session_id"], ref["block_id"])
-                process = await r.call(TERM + ".process", **ref, args={})
-                code = exit_code(process)
-                if code is not None and self.store.snapshot["checks"][key] is run:
-                    await self.save({**run, **outcome(code)})
+                row = await gateway.describe(
+                    endpoint, target["session_id"], target["block_id"]
+                )
+                code = row["exit_code"]
+            else:
+                async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
+                    await attach(r, sid, bid)
+                    if (
+                        not request[files.AUTHORIZED]()
+                        or not registry.available(host)
+                        or self.store.snapshot["tasks"][task["id"]] is not task
+                    ):
+                        raise RuntimeError()
+                    block = {
+                        "flavor": TERM + ".shell",
+                        "options": options(cwd, command),
+                    }
+                    sent = True
+                    created = await r.call(
+                        "session.create",
+                        label=run["label"],
+                        idempotency_key="rex-check-" + key,
+                        initial_windows=[{"layout": {"block": block}}],
+                    )
+                    ref = {
+                        "session_id": created["session_id"],
+                        "block_id": created["initial_windows"][0]["block_ids"][0],
+                    }
+                    target = {"host": host, **ref, "label": run["label"]}
+                    run = {**run, "target": target, "state": "running"}
+                    await self.save(run)
+                    # A short check may have exited before we stored its block ID.
+                    await attach(r, ref["session_id"], ref["block_id"])
+                    process = await r.call(TERM + ".process", **ref, args={})
+                    code = exit_code(process)
+            if type(code) is int and self.store.snapshot["checks"][key] is run:
+                await self.save({**run, **outcome(code)})
         except ERRORS:
             if run["state"] == "starting":
                 state = "unknown" if sent else "skipped"
@@ -195,22 +228,42 @@ class Checks:
         if not registry.available(host):
             raise web.HTTPNotFound()
         try:
-            async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                view = (await r.call("session.attach", session_id=sid))["view"]
-                if view["label"] != run["label"]:
-                    raise web.HTTPConflict(text="会话名称已变化，请刷新后再操作")
-                ref = {"session_id": sid, "block_id": bid}
-                process = await r.call(TERM + ".process", **ref, args={})
-                code = exit_code(process)
+            if endpoint := registry.ade.get(host):
+                row = await gateway.describe(endpoint, sid, bid)
+                code = row["exit_code"]
                 if (
                     not request[files.AUTHORIZED]()
-                    or not registry.available(host)
+                    or row["label"] != run["label"]
                     or self.store.snapshot["checks"][run["id"]] is not run
                     or (run["state"] != "running" and code is None)
                 ):
                     raise web.HTTPConflict(text="验证状态已变化，请刷新")
-                # A user may have added siblings. Close only the original block.
-                await r.call("block.close", **ref)
+                await gateway.change(
+                    endpoint,
+                    {
+                        "action": "destroy",
+                        "session_id": sid,
+                        "expected": run["label"],
+                        "confirm": run["label"],
+                    },
+                )
+            else:
+                async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
+                    view = (await r.call("session.attach", session_id=sid))["view"]
+                    if view["label"] != run["label"]:
+                        raise web.HTTPConflict(text="会话名称已变化，请刷新后再操作")
+                    ref = {"session_id": sid, "block_id": bid}
+                    process = await r.call(TERM + ".process", **ref, args={})
+                    code = exit_code(process)
+                    if (
+                        not request[files.AUTHORIZED]()
+                        or not registry.available(host)
+                        or self.store.snapshot["checks"][run["id"]] is not run
+                        or (run["state"] != "running" and code is None)
+                    ):
+                        raise web.HTTPConflict(text="验证状态已变化，请刷新")
+                    # A user may have added siblings. Close only the original block.
+                    await r.call("block.close", **ref)
         except ERRORS:
             raise web.HTTPBadGateway(text="结果未确认，请先刷新会话列表")
         # An observer may have seen the exit while the RPC was in flight, or

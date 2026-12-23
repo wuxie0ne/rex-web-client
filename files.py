@@ -8,15 +8,29 @@ from urllib.parse import quote
 
 from aiohttp import WSMsgType, web
 
-import native_files
 from file_worker import validate
-from machines import REGISTRY
-from rexapi import HttpsEndpoint
+from https_endpoint import HttpsEndpoint
 
 LOCAL = (sys.executable, "-IBS", str(Path(__file__).with_name("file_worker.py")))
 
 
+# Only set when these handlers are mounted on the private ADE host.
+HOST = web.AppKey("ade_disk", bool)
+
+
+def remote(request):
+    if request.app.get(HOST):
+        return None
+    from machines import REGISTRY
+
+    return request.app[REGISTRY].ade.get(request.match_info["host"])
+
+
 def command(request):
+    if request.app.get(HOST):
+        return LOCAL
+    from machines import REGISTRY
+
     registry = request.app[REGISTRY]
     h = request.match_info["host"]
     if not registry.available(h):
@@ -43,6 +57,10 @@ ERRORS = {
 
 async def file_request(request):
     action = request.match_info["action"]
+    if endpoint := remote(request):
+        from ade.proxy import forward
+
+        return await forward(request, endpoint, action)
     path = request.query.get("path", "")
     try:
         validate(path)
@@ -166,6 +184,8 @@ def target(request):
 
 
 def native_endpoint(request):
+    from machines import REGISTRY
+
     registry = request.app[REGISTRY]
     h = request.match_info["host"]
     if not registry.available(h) or "url" not in registry.rows[h]:
@@ -174,6 +194,8 @@ def native_endpoint(request):
 
 
 async def native_download(request):
+    import native_files
+
     endpoint = native_endpoint(request)
     if slots.locked():
         raise web.HTTPTooManyRequests()
@@ -184,7 +206,10 @@ async def native_download(request):
 
 
 async def upload(request):
-    cmd = target(request)
+    from machines import REGISTRY
+
+    endpoint = remote(request) if request.path.endswith("/files/write") else None
+    cmd = endpoint or target(request)
     if slots.locked():
         raise web.HTTPTooManyRequests()
     ws = web.WebSocketResponse(max_msg_size=262145, compress=False)
@@ -200,12 +225,17 @@ async def upload(request):
             and request[AUTHORIZED]()
             and registry.clients.get(host) is clients
             and registry.available(host)
-            and target(request) == cmd
+            and (remote(request) == cmd if endpoint else target(request) == cmd)
         )
 
     try:
         await ws.prepare(request)
-        await receive_upload(ws, cmd, authorized)
+        if endpoint:
+            from ade.proxy import write
+
+            await write(ws, endpoint, authorized)
+        else:
+            await receive_upload(ws, cmd, authorized)
     finally:
         clients.discard(ws)
         if ws.prepared:
@@ -237,6 +267,8 @@ async def receive_upload(ws, cmd, authorized):
             if not authorized():
                 return
             if action == "download":
+                import native_files
+
                 return await native_files.stream_download(ws, cmd, path, authorized)
             data = {"path": path, "action": action, "size": size}
             if isinstance(cmd, HttpsEndpoint) and header.get("progress") is True:
@@ -249,6 +281,8 @@ async def receive_upload(ws, cmd, authorized):
 
 async def transfer(ws, cmd, header, authorized):
     if isinstance(cmd, HttpsEndpoint):
+        import native_files
+
         return await native_files.upload(ws, cmd, header, authorized)
     proc = await asyncio.create_subprocess_exec(
         *cmd,

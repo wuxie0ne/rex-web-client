@@ -103,7 +103,7 @@ window.taskForm = (() => {
       update();
     } catch {
       if (!signal.aborted)
-        error.textContent = tr("请选择有提交记录的本机 Git 仓库");
+        error.textContent = tr("请选择有提交记录的 Git 仓库");
     } finally {
       if (!signal.aborted) inspect.disabled = false;
     }
@@ -118,7 +118,12 @@ window.taskForm = (() => {
   }
 
   function loadChoices(preferred) {
-    primary.replaceChildren(new Option(tr("不关联终端"), ""));
+    const mixed = activeHosts().some((h) => h.runtime === "ade");
+    primary.parentElement.dataset.msg = mixed ? "主窗格" : "主终端";
+    $("#taskMore summary").dataset.msg = mixed ? "关联更多窗格" : "关联更多终端";
+    mode.querySelector('[value="link"]').dataset.msg = mixed ? "关联已有窗格" : "关联已有终端";
+    localizeTemplate(dialog);
+    primary.replaceChildren(new Option(tr(mixed ? "不关联窗格" : "不关联终端"), ""));
     others.replaceChildren();
     $("#taskMore").open = false;
     choices = new Map();
@@ -136,7 +141,9 @@ window.taskForm = (() => {
       const name = [
         displayHost(host),
         terminalName(label, info),
-        info?.conversation || info?.work || tr("暂时不可用"),
+        isAgent(t)
+          ? ["ACP", info?.program !== label && info?.program, info?.cwd].filter(Boolean).join(" · ")
+          : info?.conversation || info?.work || tr("暂时不可用"),
       ].join(" · ");
       primary.add(new Option(name, key));
       const row = element("label", "", others);

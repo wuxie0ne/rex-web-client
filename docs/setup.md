@@ -4,9 +4,9 @@
 
 ## Start locally
 
-For the ADE branch, follow the steps below through `mise run setup` and continue with the [ADE preview](#ade-preview). The ordinary `doctor` command checks the standard profile's hosts.
+To start without Rex, use the [independent quick start](../README.md#start-without-rex). To use an existing Rex installation alongside independent hosts, follow the steps below through `mise run setup` and continue with the [ADE preview](#ade-preview). The standard `doctor` command checks the standard profile's hosts.
 
-Use a Linux host with [mise](https://mise.jdx.dev/) and the official Rex Server running under your account. Rex Web requires API revision 31. Check out the project, review [mise.toml](../mise.toml) and run these commands from its root as the same user.
+For the standard Rex profile, use a Linux host with [mise](https://mise.jdx.dev/) and the official Rex Server running under your account. The Rex adapter requires API revision 31. Check out the project, review [mise.toml](../mise.toml) and run these commands from its root as the same user.
 
 ```sh
 mise trust ./mise.toml
@@ -22,13 +22,30 @@ Open [http://127.0.0.1:17832](http://127.0.0.1:17832) and enter a one-time code 
 
 ### ADE preview
 
-From the `feature/ade` checkout, start `mise run ade` and keep it running. In another terminal in this checkout, run `mise run ade-login` for a one-use code valid for five minutes. Sign in at [http://127.0.0.1:17834](http://127.0.0.1:17834). Press Ctrl+C in the first terminal to stop the foreground preview. Restarting it requires a fresh code.
+Choose a gateway in the `feature/ade` checkout. For independent hosts, [start the execution host](host.md#install-an-execution-host) first. Keep the gateway running and request a one-use code in another terminal in the same checkout. Sign in within five minutes. Ctrl+C stops the foreground gateway. Restarting requires a fresh code.
 
-This profile fixes the loopback address and port, uses a separate local login socket and stores hosts, layouts, tasks and the optional password under `~/.local/state/rex-web-ade`. It ignores the configured Web origin, port and `REX_WEB_STATE_DIR`. The local Rex socket and HTTPS allowlist still come from this checkout's configuration. Add remote hosts in **Settings → Hosts**. Each host needs its own checkout and tools.
+| Gateway | Address | Login | Hosts |
+| --- | --- | --- | --- |
+| `mise run ade-web` | [127.0.0.1:17835](http://127.0.0.1:17835) | `mise run ade-web-login` | Independent hosts only. Defaults to Studio, including when the host is temporarily offline. |
+| `mise run ade` | [127.0.0.1:17834](http://127.0.0.1:17834) | `mise run ade-login` | Rex hosts and any configured independent hosts. Detects Studio at startup if its default socket exists and no independent hosts are listed. |
 
-Both profiles can see the same Rex sessions and files. Commands, terminal closures and edits have real effects. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for an experiment. The preview is for local use. The ordinary `serve` and user service commands use the standard configuration described below.
+Run `mise run ade-doctor` to check independent hosts without contacting Rex. Use `mise exec -- python doctor.py --ade` for the mixed preview. Both checks use the same configuration and host registry as their gateway and can run while it is stopped.
 
-If the checkout is on a development server, you can forward this loopback port over an existing SSH connection. For example, run `ssh -N -L 127.0.0.1:17834:127.0.0.1:17834 user@host` on your computer, substituting your SSH destination. Open the same preview URL on your computer and get the code in the server checkout.
+Each preview fixes its loopback address and ignores the standard profile's `origin`, `port` and `REX_WEB_STATE_DIR`. The mixed preview stores host labels, layouts, tasks and an optional password under `~/.local/state/rex-web-ade`. The independent preview uses its own `standalone/` subdirectory. Each has a separate login socket. Profiles that point to the same host can affect the same terminals and files. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for experiments.
+
+If the gateway runs on a development server, forward its loopback port over SSH. Run `ssh -N -L 127.0.0.1:17835:127.0.0.1:17835 user@host` on your computer with your SSH destination. For the mixed preview use 17834 in both places. Open the same preview URL on your computer and get the code in the server checkout. To keep the gateway local and run terminals and agents remotely, [forward the host socket](host.md#reach-a-remote-machine-over-ssh).
+
+### Private HTTPS for ade-web
+
+The independent gateway accepts one optional HTTPS address alongside loopback. Use a private reverse proxy that preserves `Host` (including the port) and `Origin` and supports WebSocket upgrades. For example, run [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) on the gateway computer and keep it running.
+
+```sh
+tailscale serve --https=9443 http://127.0.0.1:17835
+```
+
+In this checkout's [`config.json`](#configuration), add `"ade_web_origin": "https://devbox.example.ts.net:9443"` to the existing object. Replace the example with the HTTPS address printed by Serve. Include the public port and use a lowercase DNS name without a path. A final slash is optional. Reserve this address for the independent gateway to keep browser drafts and preferences separate from other profiles.
+
+Restart only `mise run ade-web`, get a fresh code with `mise run ade-web-login` and open the HTTPS address. Loopback and HTTPS share the same workspace and require separate sign-ins. If the home page returns **403**, check the hostname and port in `ade_web_origin` and the `Host` header sent by the proxy. Remove the field and restart the gateway to return to loopback-only access.
 
 ## Configuration
 
@@ -37,16 +54,20 @@ Rex Web reads `config.json` from the working directory. If it is missing, Rex We
 | Field | When to set it | Meaning |
 | --- | --- | --- |
 | `port` | Required | Port on `127.0.0.1`, normally `17832` |
-| `origin` | Required | Exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
+| `origin` | Required | Standard profile's exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
+| `ade_web_origin` | Optional for `ade-web` | One extra [private HTTPS browser address](#private-https-for-ade-web). The other profiles ignore it. |
 | `https_targets` | For remote HTTPS | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote HTTPS. The Web UI's own address does not belong here. |
 | `local_socket` | For a custom socket | Overrides the local socket derived from the service user's UID. |
 | `local_id` | For migration | Defaults to `local`. Keep existing IDs stable so saved hosts and layouts still match. |
+| `ade_hosts` | For independent hosts | An operator-defined map of IDs to [private socket or HTTPS settings](host.md). Independent and Rex IDs must be distinct. |
 
-Manage hosts in **Settings → Hosts**. The registry lives in `~/.local/state/rex-web/machines.json`. Set `REX_WEB_STATE_DIR` to relocate the state directory. The optional `labels` mapping supplies an initial name for the local host.
+Check registered hosts in **Settings → Hosts**. The standard Rex profile uses `~/.local/state/rex-web/machines.json` and respects `REX_WEB_STATE_DIR`. The optional `labels` mapping supplies an initial name for the local Rex host. See [ADE preview](#ade-preview) for the independent and mixed state directories.
+
+Each gateway’s state directory holds `workspaces.json` and `tasks.json`. Back them up with `machines.json` so host IDs and layout references stay together. Stop Rex Web before restoring these files and reload the browsers after restarting. During an upgrade, [initialize the shared layout](guide.md#organize-sessions-in-workspaces) from the browser whose layout you want to keep.
 
 ## Run as a user service
 
-Stop any foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [rex-web.service](../deploy/rex-web.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
+The sample unit starts the standard Rex gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [rex-web.service](../deploy/rex-web.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
 
 ```sh
 systemctl --user daemon-reload
@@ -58,11 +79,9 @@ The service user can generate a one-time login code valid for five minutes. Rest
 
 ## Private HTTPS access
 
-To use another device, configure an authenticated private HTTPS endpoint that proxies to the local loopback port. Preserve `Host` and `Origin` and allow WebSocket upgrades. Set `origin` to the exact URL the browser uses, including the scheme and any nonstandard port. Restart Rex Web.
+For `mise run ade-web`, use [the independent gateway instructions](#private-https-for-ade-web). For the standard profile, configure an authenticated private HTTPS endpoint that proxies to the local loopback port. Preserve `Host` and `Origin` and allow WebSocket upgrades. Set `origin` to the exact URL the browser uses, including the scheme and any nonstandard port. Restart Rex Web.
 
 For example, a proxy can serve `https://work.example.com:8443/` from `http://127.0.0.1:17832`. Set `origin` to `https://work.example.com:8443` and keep `port` at `17832`. A **403 on the home page** usually means the incoming `Host` differs from the configured browser address. Check the public port, the proxy's host header and the working directory of the running server. After a change, restart Rex Web and open the public URL. Direct requests using the loopback address will now fail the host check.
-
-The same directory holds `workspaces.json` and `tasks.json`. Back them up with `machines.json` so host IDs and layout references stay together. Stop Rex Web before restoring these files and reload the browsers after restarting. During an upgrade, [initialize the shared layout](guide.md#organize-sessions-in-workspaces) from the browser whose layout you want to keep.
 
 When two trusted instances share a hostname, use distinct public ports, loopback ports and state directories. Rex Web includes the explicit public port in the login cookie name so signing in or out of one instance leaves the other session intact. [Cookies are shared across ports](https://www.rfc-editor.org/rfc/rfc6265#section-8.5). Use separate hostnames for services with different trust boundaries.
 
@@ -82,7 +101,9 @@ By default, terminals become read-only after 15 minutes of inactivity and the se
 
 ## Add a host
 
-The local host uses a Unix socket. Remote hosts connect through Rex HTTPS/WSS. Test latency measures one `server.version` RPC after connecting. It excludes TLS setup, terminal rendering and program echo.
+For an independent host, configure [a private socket, SSH forwarding or HTTPS](host.md) in `ade_hosts`. The browser can test a configured connection.
+
+On the standard and mixed gateways, the local Rex host uses a Unix socket. Remote Rex hosts connect through HTTPS/WSS. Test latency measures one `server.version` RPC after connecting. It excludes TLS setup, terminal rendering and program echo.
 
 ### Rex HTTPS
 

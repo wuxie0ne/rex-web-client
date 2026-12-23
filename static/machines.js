@@ -1,8 +1,17 @@
 // IDs come from the server. The server validates every HTTPS origin before connecting.
 let fleet = { hosts: [], httpsTargets: [] };
 const machine = (id) => fleet.hosts.find((h) => h.id === id);
+// Operator-defined host names can also be control IDs such as "agents".
+const hostSection = (id) => document.querySelector(
+  '#hosts > section[data-host="' + CSS.escape(id) + '"]',
+);
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
+function hostVersion(host, data) {
+  return machine(host)?.runtime === "ade"
+    ? "ADE · herdr-core " + data.version
+    : "Rex " + data.version + " · API " + data.revision;
+}
 const notice = $("#machineNotice");
 let checkNumber = 0;
 let editRevision;
@@ -29,14 +38,22 @@ let requestNumber = 0;
 function setFleet(data) {
   requestNumber++;
   fleet = data;
+  const independent = !data.httpsTargets.length &&
+    data.hosts.length > 0 && data.hosts.every((h) => h.runtime === "ade");
+  document.body.classList.toggle("independent", independent);
+  $("#addMachine").hidden = independent;
+  $("#adeHostHint").hidden = !data.hosts.some((h) => h.runtime === "ade");
+  window.agents?.watch?.();
   const root = $("#hosts");
-  const previous = new Map([...root.children].map((el) => [el.id, el]));
+  const previous = new Map([...root.children].map((el) => [el.dataset.host, el]));
   for (const [index, h] of data.hosts.entries()) {
     const box = previous.get(h.id) || element("section", "", root);
     previous.delete(h.id);
     if (root.children[index] !== box)
       root.insertBefore(box, root.children[index] || null);
-    box.id = h.id;
+    box.dataset.host = h.id;
+    // Retain existing Rex selectors for integrations that address the sidebar.
+    if (h.runtime !== "ade") box.id = h.id;
     if (h.available) list(h.id, null);
     else {
       box.replaceChildren();
@@ -104,16 +121,14 @@ async function check(button, out, params) {
   const seq = String(++checkNumber);
   out.dataset.seq = seq;
   button.disabled = true;
-  out.textContent = tr("正在验证 Rex API…");
+  const adeHost = machine(params.id)?.runtime === "ade";
+  out.textContent = tr(adeHost ? "正在验证 ADE 主机…" : "正在验证 Rex API…");
   out.classList.remove("off");
   try {
     const result = await machineRequest({ action: "check", ...params });
     if (out.dataset.seq === seq)
       out.textContent =
-        "Rex " +
-        result.version +
-        "  ·  API " +
-        result.revision +
+        hostVersion(params.id, result) +
         "  ·  " +
         countLabel(result.count, " 个会话") +
         "  ·  RPC " +
@@ -333,7 +348,7 @@ function renderManager() {
     element("strong", h.label, head);
     element(
       "small",
-      h.fixed
+      h.runtime === "ade" ? tr("ADE 主机") : h.fixed
         ? tr("本机 Rex")
         : h.available
           ? tr("已启用")

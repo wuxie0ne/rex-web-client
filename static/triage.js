@@ -96,6 +96,7 @@
           .filter(Boolean)
           .join(" · ");
         row.onclick = (e) => visitPane(targetOf(item), e.shiftKey);
+        if (isAgent(item)) continue;
         const peek = element("button", "", wrap);
         peek.type = "button";
         peek.className = "attentionPeek";

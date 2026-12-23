@@ -44,7 +44,7 @@
         ["只移动焦点", modKey + "←", modKey + "→"],
         ["打开标签页菜单", "Shift+F10"],
         ["标签页改名", "F2"],
-        ["关闭标签页，保留会话", "Delete"],
+        ["关闭标签页", "Delete"],
         ["激活标签页", "Enter"],
       ],
     ],
@@ -109,7 +109,7 @@
     const all = [];
     const opened = openPaneLabels();
     for (const host of activeHosts()) {
-      const section = document.getElementById(host.id);
+      const section = hostSection(host.id);
       for (const el of section?.querySelectorAll(".paneRow") || []) {
         const btn = el.querySelector("[data-session]");
         const t = {
@@ -176,6 +176,29 @@
         });
       }
     }
+    for (const t of window.agents.targets()) {
+      const info = workInfo(t);
+      if (!info || info.state === "done") continue;
+      const detail = [displayHost(t.host), info.program, info.cwd].join("  /  ");
+      const index = recent.findIndex((other) => samePane(other, t));
+      const here = samePane(t, current);
+      all.push({
+        target: t, title: t.label, detail, programDetail: detail,
+        programs: [info.program], state: info.state, hint: info.status,
+        text: [t.label, detail, t.host, "ACP", window.ade.find(t)?.title],
+        recentIndex: here ? -1 : index,
+        rank: here ? 100 : info.state === "blocked" ? -2 : index === -1 ? 9 : index,
+        run: () => visitPane(t),
+      });
+    }
+    for (const { target, detail } of openResources()) {
+      const title = target.label;
+      all.push({
+        target, title, detail, programs: [], text: [title, detail, target.host],
+        recentIndex: -1, rank: samePane(target, current) ? 100 : 10,
+        run: () => visitPane(target),
+      });
+    }
     return all.sort((a, b) => a.rank - b.rank);
   }
   function previous() {
@@ -216,6 +239,8 @@
     add("任务", "tasks", () => window.ade.open());
     add("任务收件箱", "inbox", () => window.ade.open("inbox"), "", altKey + "I");
     add("新建任务", "plus", () => window.taskForm.open());
+    if (activeHosts().some((h) => h.runtime === "ade"))
+      add("新建 Agent", "chip", () => window.agents.create(), "", "", "ACP");
     if (window.ade.find(target))
       add("任务详情", "tasks", () => window.ade.forPane(target), window.ade.find(target).title);
     const reopen = lastClosedView();
@@ -240,6 +265,10 @@
         .filter(Boolean)
         .join("  /  ");
       add("在当前目录新建终端", "folderTerm", () => createHere(target), here);
+      if (machine(target.host)?.files && inside) {
+        add("在窗格中打开文件树", "folder", () => openDirectoryView(pane, "files"), here);
+        add("在窗格中打开 Git 变更", "branch", () => openDirectoryView(pane, "changes"), here);
+      }
       if (canSplit) {
         add(
           "在当前目录左右分屏",
@@ -294,7 +323,7 @@
             "导出终端历史",
             "download",
             connected && (() => showTerminalDetails(pane, true)),
-            "TXT · HTML · VT",
+            isHostTerminal(target) ? "TXT" : "TXT · HTML · VT",
           );
         }
         add(
@@ -330,7 +359,7 @@
         add(
           "重新连接",
           "refresh",
-          () => pane.target === target && pane.open(target),
+          isTerminal(target) && (() => pane.target === target && pane.open(target)),
           target.label,
         );
       }
@@ -633,8 +662,16 @@
           !supportsTerminal(active.target.host, "list_dir"))
       )
         return;
+      // A conversation is focused like a terminal. Reserve explicit workspace
+      // navigation but leave composition, word selection and Option text alone.
+      const chatNavigation =
+        e.target.matches?.(".agentInput") &&
+        ((mod && ["k", "p"].includes(key)) ||
+          cycle ||
+          (!appleClipboard && (back || nextWait || inbox || zoomKey || paneDigit)));
       if (
         !composer &&
+        !chatNavigation &&
         !dialog.open &&
         e.target.closest?.(
           "input, select, textarea:not(.terminalInput), [contenteditable=true]:not(.terminalSurface)",
@@ -646,7 +683,7 @@
       if (e.repeat) return;
       if (unlock) {
         // Reserve repeats even after the grant so Enter never reaches the PTY.
-        if (!active.reusable()) return;
+        if (!active.term || !active.reusable()) return;
         if (e.target === selectedTab.button) e.target.blur();
         if (active.term.options.disableStdin) active.permission(true);
         else active.focus();

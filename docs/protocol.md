@@ -2,7 +2,7 @@
 
 [Architecture](architecture.md) · [Test results](results.md) · [Rex API](https://www.superlogical.com/rex/docs/reference/api)
 
-These notes distinguish Rex server capabilities from the subset used by Rex Web. The adapter resumes a lost data leg while the browser, parser and control connection survive. A new browser connection always receives a fresh snapshot.
+These notes apply to the official Rex adapter in the standard and mixed gateways. The [independent execution host](host.md) uses its own private API. The adapter resumes a lost data leg while the browser, parser and control connection survive. A new browser connection always receives a fresh snapshot.
 
 ## Control connection
 

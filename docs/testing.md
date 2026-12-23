@@ -8,6 +8,8 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
+| Independent host, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `agents`, `resources`, `targets` (group `independent`) |
+| Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
@@ -31,6 +33,21 @@ For shared code, choose representative scenarios for affected consumers or use a
 Browser checks require Playwright Chromium and its runtime libraries. Install the browser once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Build the editor with `mise run build` after changing `editor.js` or its dependencies. Checks using Rex need `rex` on PATH. The HTTPS fixture also needs OpenSSL.
 
 Both `mise run check` and `mise run check-local` ignore remote test overrides and use disposable hosts where needed. Each Rex daemon has a private socket, home and state. Hosts still share the local filesystem. The desktop and phone fixtures connect directly to private socket B and reach C through a loopback TLS bridge. The single-host `phone-layout` scenario belongs to both `arrange` and `mobile`. It verifies that a phone reply reaches just one pane and preserves the desktop split. Simulated touch and IME events cover specific sequences. Validate native keyboard behavior on a physical device when relevant.
+
+### Independent execution
+
+After the Web setup and Chromium installation, run `mise run ade-setup` to install the pinned core. The following checks run without an installed Rex server or a model account.
+
+```sh
+mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_ade_proxy tests.test_acp
+mise run check independent
+```
+
+The tests start private cores, hosts and a Web gateway in temporary directories. They use a disposable Git repository and [Echo](agents.md#try-without-a-model) over stdio. The HTTPS test uses a local test CA. The `host` scenario also checks Vim when available. For a compatible development build set `HC_TEST_BIN` to its absolute path. The full runner skips the independent browser group and the mixed check if no compatible executable can be found. Explicitly requesting the group fails in that case.
+
+With Rex on PATH, run `mise run check mixed` to verify that the two runtimes coexist and recover independently. For a headless measurement of PTY echo latency, burst throughput and Python CPU, use [the relay probe](results.md#relay-cost).
+
+For a remote smoke test, use a disposable account or private state directory, a dedicated core, an [SSH socket forward](host.md#reach-a-remote-machine-over-ssh) and a separate gateway profile. End only the temporary terminals. Interrupt the forward while a delayed command writes a unique marker. Restore it and check that the same terminal reattaches read-only with the marker present once. Stop the test host and its dedicated core before removing their temporary state.
 
 ### Broader checks
 

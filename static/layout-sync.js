@@ -9,7 +9,14 @@ function sharedTree(node) {
     };
   if (!node.target) return {};
   const { host, session_id, block_id, label } = node.target;
-  return { target: { host, session_id, block_id, label: label ?? undefined } };
+  const target = { host, session_id, block_id, label: label ?? undefined };
+  if (isResource(node.target)) {
+    // The generated caption belongs to the viewer's language.
+    delete target.label;
+    const { kind, path } = node.target.view;
+    target.view = { kind, path };
+  }
+  return { target };
 }
 function sharedLayout(snapshot) {
   return JSON.stringify(
@@ -138,8 +145,11 @@ const layoutSync = (() => {
     const focusedTab = terminalTabs.find(
       (tab) => tab.button === document.activeElement,
     )?.id;
-    const typing =
-      document.activeElement?.matches(".terminalInput") && current;
+    const field = document.activeElement;
+    const typing = field?.matches(".terminalInput, .agentInput") && current;
+    const selection = field?.matches(".agentInput") && [
+      field.selectionStart, field.selectionEnd, field.selectionDirection,
+    ];
     // A rename or reorder must not discard this client's input intent for
     // parked tabs. Reuse only trees whose terminal identities still match.
     const groups = personalize(snapshot.workspaces, local());
@@ -173,8 +183,15 @@ const layoutSync = (() => {
     revealTab();
     if (focusedTab)
       terminalTabs.find((tab) => tab.id === focusedTab)?.button.focus();
-    if (samePane(typing, current) && document.activeElement === document.body)
-      active.focus();
+    if (samePane(typing, current) && document.activeElement === document.body) {
+      if (selection) {
+        const input = active.root.querySelector(".agentInput");
+        if (input?.value === field.value) {
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(...selection);
+        }
+      } else active.focus();
+    }
   }
 
   function editing() {

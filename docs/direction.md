@@ -1,0 +1,44 @@
+# Product direction
+
+[Home](../README.md) · [User guide](guide.md) · [Architecture](architecture.md) · [Verification](testing.md)
+
+Rex Web ADE is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent from a phone and returning to the original prompt.
+
+## What takes priority
+
+1. **Trust the terminal.** Typing, composing text, selecting, copying and pasting must work in a shell and in full-screen programs. Only the focused writable surface can show a blinking cursor. Switching panes must leave the program's own cursor and input modes intact. Reconnection starts read-only and never replays uncertain input.
+2. **Arrange the work freely.** Users can put a directory tree, Git changes, a file preview or an agent conversation beside any terminal. Moving, resizing or maximizing a view should preserve the running work, its target and any draft. A workflow that requires a particular sidebar, repository or agent to open a terminal breaks this priority.
+3. **Make pending decisions easy to find.** Surface a question, a permission request, a failed check or a review without taking keyboard focus. On a phone, show one target clearly enough to read, decide and reply. Returning to the desktop should preserve its splits and terminal size.
+4. **Make delegation inspectable.** Show the host, directory, recipient, requested action and result. The user must be able to review changes, stop work and distinguish a failed action from one whose result is unknown.
+
+## How the workspace fits together
+
+| Concept | What the user controls |
+| --- | --- |
+| Host | Where a process runs and where a path resolves. Two identical paths on different hosts identify different resources. |
+| Workspace | A group of related sessions and tabs. It can span hosts and repositories. A user can also stay in **Unassigned**. |
+| Tab | A saved arrangement of panes. The preview supports up to four panes per tab. A browser keeps its own selected tab and keyboard focus. |
+| Pane | A view of a terminal, an ACP conversation, a file tree, Git changes or a preview. The same split, move, swap and maximize controls apply across kinds. Each kind owns its input and lifecycle. |
+| Inspector | A place to glance at **Files**, **Changes** or **Details** without resizing the terminal on every switch. Open a resource as a pane to keep its host and path in view while working elsewhere. |
+| Task | An optional goal linking terminals or conversations, a worktree, checks and review. A layout change must never implicitly launch a program, approve a tool or complete a task. |
+
+The sidebar helps find hosts, workspaces and pending work. The center belongs to the current tab. Keep titles short, show enough host and directory context to prevent a mistake, and reserve space for output. Make common actions available by keyboard as well as by pointer. See the [four-pane example](assets/ade-host.png) and the [phone approval example](assets/ade-agent-phone.png).
+
+## Closing, hiding and returning
+
+On an independent host, **×** on a terminal asks to end it and release its output. **−** hides it and keeps it running. This makes short-lived shells cheap to discard and long-running work easy to recover. A single-terminal tab follows the same rule. Closing a split tab removes the views together and keeps the processes running. Closing the browser also leaves the processes running.
+
+Closing a resource releases the view. Closing an agent pane hides the conversation. **End agent** and **Delete conversation** are separate actions. On official Rex hosts, preserve the distinction between [closing a block's view and ending an entire session](guide.md#open-a-terminal).
+
+## Execution and compatibility
+
+- **Ghostty** is the terminal engine for independent hosts and the default on Rex. New terminal work targets Ghostty. The existing Rex fallback is temporary.
+- **Independent execution** is the primary path. The browser uses a Web gateway. A private [ADE host](host.md) manages its own terminals through herdr-core and runs ACP clients near the checkout. The terminal runtime can change behind this boundary.
+- **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation is currently limited to one named collaborator on the same host, with a bounded report. A new agent, permission or retry requires a deliberate action.
+- **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. The independent host does not implement the Rex wire protocol or load Rex plugins.
+
+## What remains open
+
+Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. Durable agent history and delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
+
+When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a request from a phone and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.

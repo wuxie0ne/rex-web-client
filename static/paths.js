@@ -25,6 +25,25 @@ function acceptsPaths(pane) {
     !pane.term.options.disableStdin
   );
 }
+// An ACP composer is local text. Never unlock a terminal, submit a prompt
+// or change its delegation mode when adding context from another view.
+function acceptsDraft(pane) {
+  if (!isAgent(pane?.target)) return acceptsPaths(pane);
+  return !!pane.root.querySelector(".agentComposer:not([hidden]) .agentInput:not([readonly]):enabled");
+}
+function addToDraft(pane, text, insert = false) {
+  if (!acceptsDraft(pane)) return false;
+  if (!isAgent(pane.target))
+    return insert ? pane.draft.insert(text) : pane.draft.append(text);
+  const input = pane.root.querySelector(".agentInput");
+  const end = input.value.length;
+  if (!insert && end) text = "\n" + text;
+  input.setRangeText(text, insert ? input.selectionStart : end,
+    insert ? input.selectionEnd : end, "end");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus({ preventScroll: true });
+  return true;
+}
 function addPaths(pane, paths, draft) {
   if (!acceptsPaths(pane)) return false;
   const value = paths.map(quotePath).join(" ");
@@ -42,7 +61,12 @@ function pathActions(id, path) {
   const pane = active,
     target = pane.target,
     generation = pane.generation;
-  if (!acceptsPaths(pane) || target.host !== id) return [];
+  if (!acceptsDraft(pane) || target.host !== id) return [];
+  if (isAgent(target))
+    return [[tr("插入到输入框"), "pencil", () => {
+      if (active === pane && pane.generation === generation && pane.target === target)
+        window.quoteFileToDraft?.(id, path);
+    }]];
   const insert = (draft) => {
     if (
       pane !== active ||

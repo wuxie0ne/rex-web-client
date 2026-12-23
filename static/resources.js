@@ -1,0 +1,432 @@
+// Each read-only pane owns its requests and renders only its original host/path.
+// The editor remains the single owner of editable documents and unsaved changes.
+window.resources = (() => {
+  Object.assign(messages, {
+    在编辑器中打开: "Open in editor",
+    "二进制或非 UTF-8 文件，无法预览": "No preview for binary or non-UTF-8 files",
+    显示更多文件: "Show more files",
+    关闭差异: "Close diff",
+    文件差异: "File diff",
+    文件内容: "File contents",
+    切换图片原始尺寸: "Toggle actual size",
+  });
+
+  function node(parent, tag, cls, text = "") {
+    const el = element(tag, text, parent);
+    el.className = cls;
+    return el;
+  }
+
+  function action(parent, cls, label, glyph, run) {
+    const el = node(parent, "button", cls);
+    el.type = "button";
+    el.dataset.msgTitle = label;
+    el.title = tr(label);
+    icon(el, glyph);
+    el.onclick = run;
+    return el;
+  }
+
+  function note(parent, key) {
+    setMessage(node(parent, "div", "resourceNote"), key);
+  }
+
+  function url(host, method, path, file) {
+    const query = new URLSearchParams({ path });
+    if (file) query.set("file", file);
+    return "/api/" + encodeURIComponent(host) + "/files/" + method + "?" + query;
+  }
+
+  async function read(host, method, path, signal, file) {
+    const res = await fetch(url(host, method, path, file), { signal, cache: "no-store" });
+    if (res.status === 401 && !signal.aborted) login();
+    if (!res.ok) throw res;
+    const data = await res.json();
+    signal.throwIfAborted();
+    return data;
+  }
+
+  function loading(parent, signal, load) {
+    const message = node(parent, "div", "resourceNote");
+    message.role = "status";
+    setMessage(message, "读取中…");
+    load().then(() => message.remove(), (error) => {
+      if (signal.aborted) return;
+      setMessage(message, {
+        403: "不允许访问此路径",
+        404: "文件已移动或删除",
+        409: "文件已变化，请刷新后重新审阅",
+        413: "此目录条目过多",
+        429: "请求较多，请稍后重试",
+      }[error.status] || "读取失败，请重试");
+    });
+  }
+
+  const join = (folder, file) => folder === "/" ? "/" + file : folder + "/" + file;
+
+  function files({ host, path, area, panel, controls, signal, state }) {
+    area.role = "tree";
+    area.setAttribute("aria-label", tr("文件树"));
+    area.dataset.msgAriaLabel = "文件树";
+    const edit = action(controls, "resourceEdit", "在编辑器中打开", "pencil",
+      () => openFileAt(host, selected.dataset.path));
+    edit.disabled = true;
+    let selected;
+    const restore = state.selected;
+
+    function select(row) {
+      if (selected) {
+        selected.tabIndex = -1;
+        selected.ariaSelected = "false";
+      }
+      selected = row;
+      row.tabIndex = 0;
+      row.ariaSelected = "true";
+      edit.disabled = row.dataset.kind !== "file";
+      state.selected = row.dataset.path;
+    }
+
+    function expand(parent, folder, depth) {
+      loading(parent, signal, async () => {
+        const { items, truncated } = await read(host, "tree", folder, signal);
+        if (!items.length) return note(parent, "空目录");
+        let offset = 0;
+        function append() {
+          const page = items.slice(offset, offset + 100);
+          offset += page.length;
+          for (const item of page) {
+            const child = join(folder, item.name);
+            const dir = item.kind === "dir";
+            const row = node(parent, "button", "resourceEntry");
+            row.type = "button";
+            row.role = "treeitem";
+            row.ariaLevel = depth;
+            row.dataset.kind = item.kind;
+            icon(row, dir ? "folder" : item.kind === "file" ? "document" : "lock");
+            row.title = row.dataset.path = child;
+            node(row, "bdi", "", item.name);
+            row.tabIndex = -1;
+            row.disabled = !dir && item.kind !== "file";
+            if (row.disabled) {
+              row.title = tr("链接或特殊文件不可打开");
+              row.dataset.msgTitle = "链接或特殊文件不可打开";
+              continue;
+            }
+            row.onfocus = () => select(row);
+            if (child === restore || !selected) select(row);
+            if (dir) {
+              const branch = node(parent, "div", "resourceBranch");
+              branch.hidden = true;
+              row.ariaExpanded = "false";
+              const toggle = () => {
+                branch.hidden = !branch.hidden;
+                row.ariaExpanded = String(!branch.hidden);
+                if (branch.hidden) state.expanded.delete(child);
+                else {
+                  state.expanded.add(child);
+                  if (!branch.childElementCount) expand(branch, child, depth + 1);
+                }
+              };
+              if (state.expanded.has(child)) toggle();
+              row.onclick = () => {
+                select(row);
+                toggle();
+              };
+            } else {
+              row.onclick = () => {
+                select(row);
+                openResource(panel, "preview", child, host);
+              };
+            }
+          }
+          if (offset < items.length) {
+            const more = node(parent, "button", "resourceMore");
+            more.type = "button";
+            setMessage(more, "显示更多文件");
+            more.onclick = () => {
+              const last = more.previousElementSibling;
+              more.remove();
+              append();
+              last.nextElementSibling?.focus();
+            };
+          } else if (truncated) note(parent, "此目录条目过多");
+        }
+        append();
+      });
+    }
+
+    area.onkeydown = (event) => {
+      const row = event.target.closest(".resourceEntry");
+      if (event.target === area && event.key === "ArrowDown") {
+        event.preventDefault();
+        return selected?.focus();
+      }
+      if (!row || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
+        return;
+      const key = event.key;
+      if (!["ArrowUp", "ArrowDown", "Home", "End", "ArrowRight", "ArrowLeft"].includes(key))
+        return;
+      event.preventDefault();
+      if (key === "ArrowLeft") {
+        if (row.ariaExpanded === "true") row.click();
+        else row.closest(".resourceBranch")?.previousElementSibling.focus();
+      } else if (key === "ArrowRight") {
+        if (row.ariaExpanded === "false") row.click();
+        else if (row.ariaExpanded === "true")
+          row.nextElementSibling.querySelector("button:enabled")?.focus();
+      } else {
+        const rows = [...area.querySelectorAll(".resourceEntry:enabled")]
+          .filter((button) => !button.closest("[hidden]"));
+        const index = rows.indexOf(row);
+        const next = key === "Home" ? 0 : key === "End" ? rows.length - 1
+          : key === "ArrowDown" ? index + 1 : index - 1;
+        rows[next]?.focus();
+      }
+    };
+    expand(area, path, 1);
+  }
+
+  function patch(parent, data) {
+    if (!data.diff) return note(parent, "无文本差异");
+    const lines = data.diff.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    // The file and repository are already labeled. Keep metadata for binary
+    // and mode-only changes, where it can be the only meaningful result.
+    const start = Math.max(0, lines.findIndex((line) => line.startsWith("@@ ")));
+    const pre = node(parent, "pre", "resourcePatch");
+    pre.tabIndex = 0;
+    pre.role = "region";
+    pre.setAttribute("aria-label", tr("文件差异"));
+    pre.dataset.msgAriaLabel = "文件差异";
+    // Bound DOM work even for a 256 KiB diff made up of very short lines.
+    let before = 0, after = 0;
+    for (const line of lines.slice(start, start + 4000)) {
+      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+      if (hunk) {
+        before = Number(hunk[1]);
+        after = Number(hunk[2]);
+        node(pre, "span", "hunk", line + "\n");
+        continue;
+      }
+      const change = line[0];
+      const kind = change === "+" ? "add" : change === "-" ? "del" : "";
+      const row = node(pre, "span", kind, line + "\n");
+      if ((before || after) && change !== "\\") {
+        row.dataset.line = change === "-" ? before : after;
+        if (change !== "+") before++;
+        if (change !== "-") after++;
+      }
+    }
+    if (data.truncated || lines.length - start > 4000)
+      note(parent, "差异过长，已截断显示");
+  }
+
+  function changes({ host, path, area, signal, panel, state }) {
+    let pending;
+    loading(area, signal, async () => {
+      const data = await read(host, "git-status", path, signal);
+      if (!data.repo) return note(area, "当前目录不是 Git 仓库");
+      const { root, branch, items } = data;
+      const summary = node(area, "div", "resourceRepo");
+      icon(summary, "branch");
+      const name = node(summary, "bdi", "", branch);
+      if (!branch) setMessage(name, "游离 HEAD");
+      summary.title = root;
+      node(summary, "small", "", String(items.length) + (data.truncated ? "+" : ""));
+      if (!items.length) return note(area, "工作区干净，暂无变更");
+
+      const list = node(area, "div", "resourceList");
+      const detail = node(area, "div", "resourceDetail");
+      detail.hidden = true;
+      function select(row, item) {
+        pending?.abort();
+        pending = new AbortController();
+        const current = AbortSignal.any([signal, pending.signal]);
+        state.selected = item.path;
+        list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+        row.ariaCurrent = "true";
+        detail.hidden = false;
+        row.scrollIntoView({ block: "nearest" });
+        detail.replaceChildren();
+        const bar = node(detail, "div", "resourceBar");
+        const file = join(root, item.path);
+        node(bar, "bdi", "resourceName", item.path).title = file;
+        if (item.stamp !== "missing") {
+          action(bar, "resourcePreview", "在窗格中预览", "eye",
+            () => openResource(panel, "preview", file, host));
+          action(bar, "resourceEdit", "在编辑器中打开", "pencil",
+            () => openFileAt(host, file));
+        }
+        action(bar, "resourceClose", "关闭差异", "x", () => {
+          pending.abort();
+          detail.replaceChildren();
+          detail.hidden = true;
+          state.selected = null;
+          row.removeAttribute("aria-current");
+          row.focus();
+        });
+        loading(detail, current, async () => {
+          const diff = await read(host, "git-diff", root, current, item.path);
+          if (!diff.repo || diff.root !== root || diff.file !== item.path)
+            throw Error();
+          patch(detail, diff);
+        });
+      }
+
+      for (const item of items) {
+        const row = node(list, "button", "resourceEntry");
+        row.type = "button";
+        row.tabIndex = list.firstElementChild === row ? 0 : -1;
+        row.onfocus = () => {
+          list.querySelector("[tabindex='0']").tabIndex = -1;
+          row.tabIndex = 0;
+        };
+        const status = item.status;
+        const style = status.includes("D") ? "deleted"
+          : /[A?]/.test(status) ? "added" : "modified";
+        node(row, "span", "gitBadge " + style, status.trim());
+        node(row, "bdi", "", item.path);
+        row.title = join(root, item.path);
+        if (item.staged) setMessage(node(row, "small", ""), "已暂存");
+        row.onclick = () => select(row, item);
+        if (item.path === state.selected) select(row, item);
+      }
+      area.onkeydown = (event) => {
+        if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+        const current = event.target;
+        const first = current === area && event.key === "ArrowDown";
+        if (!first && !list.contains(current)) return;
+        const next = first ? list.querySelector("[tabindex='0']")
+          : event.key === "ArrowUp" ? current.previousElementSibling
+          : event.key === "ArrowDown" ? current.nextElementSibling : null;
+        if (next) {
+          event.preventDefault();
+          next.focus();
+        }
+      };
+      if (data.truncated) note(list, "变更条目过多，仅显示前 500 项");
+    });
+  }
+
+  async function image(area, host, path, data, signal) {
+    if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(data.image))
+      return note(area, "无法预览文件");
+    if (data.size > 12 << 20) return note(area, "超过 12 MiB，请下载查看");
+    const res = await fetch(url(host, "download", path), { signal });
+    if (res.status === 401 && !signal.aborted) login();
+    if (!res.ok || Number(res.headers.get("Content-Length")) !== data.size) {
+      await res.body?.cancel();
+      return note(area, "图片已变化或无法读取，请刷新");
+    }
+    const blob = await res.blob();
+    signal.throwIfAborted();
+    if (blob.size !== data.size) return note(area, "图片已变化或无法读取，请刷新");
+    const img = new Image();
+    img.alt = path.split("/").pop();
+    const src = URL.createObjectURL(blob.slice(0, blob.size, data.image));
+    signal.addEventListener("abort", () => URL.revokeObjectURL(src), { once: true });
+    img.src = src;
+    try {
+      await img.decode();
+    } catch {
+      URL.revokeObjectURL(src);
+      if (!signal.aborted) note(area, "图片已变化或无法读取，请刷新");
+      return;
+    }
+    signal.throwIfAborted();
+    const zoom = node(area, "button", "resourceImage");
+    zoom.type = "button";
+    zoom.dataset.msgTitle = "切换图片原始尺寸";
+    zoom.title = tr(zoom.dataset.msgTitle);
+    zoom.ariaPressed = "false";
+    zoom.onclick = () => {
+      zoom.ariaPressed = String(zoom.ariaPressed !== "true");
+    };
+    zoom.append(img);
+  }
+
+  function preview({ host, path, area, panel, controls, signal }) {
+    action(controls, "resourceEdit", "在编辑器中打开", "pencil",
+      () => openFileAt(host, path));
+    loading(area, signal, async () => {
+      const data = await read(host, "preview", path, signal);
+      if (data.image) return image(area, host, path, data, signal);
+      if (data.text == null) return note(area, "二进制或非 UTF-8 文件，无法预览");
+      const lib = await import("/editor.bundle.js");
+      signal.throwIfAborted();
+      const source = node(area, "div", "resourceSource");
+      const cm = lib.create(source, path, data.text, () => {}, () => {});
+      const theme = () => cm.dark(document.documentElement.dataset.theme === "dark");
+      const observer = new MutationObserver(theme);
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      signal.addEventListener("abort", () => {
+        observer.disconnect();
+        cm.destroy();
+      }, { once: true });
+      window.addEventListener("rex-language", () => cm.localize(), { signal });
+      theme();
+      const wrap = action(controls, "resourceWrap", "自动换行", "wrap", () => {
+        wrap.ariaPressed = String(wrap.ariaPressed !== "true");
+        cm.wrap(wrap.ariaPressed === "true");
+      });
+      wrap.ariaPressed = "false";
+      if (small.matches) wrap.click();
+
+      if (cm.language === "Markdown") {
+        const rendered = node(area, "div", "resourceMarkdown markdown");
+        rendered.tabIndex = 0;
+        lib.render(node(rendered, "div", ""), data.text, path,
+          (next) => openResource(panel, "preview", next, host));
+        const toggle = action(controls, "resourceSourceToggle", "源码", "code", () => {
+          rendered.hidden = !rendered.hidden;
+          source.hidden = wrap.hidden = !rendered.hidden;
+          toggle.ariaPressed = String(rendered.hidden);
+          if (rendered.hidden) cm.view.requestMeasure();
+        });
+        toggle.ariaPressed = "false";
+        source.hidden = wrap.hidden = true;
+      }
+      if (data.truncated) note(area, "仅前 128 KiB");
+    });
+  }
+
+  function mount(panel, target) {
+    const { host, view: { kind, path } } = target;
+    panel.root.classList.add("resourcePane");
+    const body = node(panel.root, "div", "resourceBody");
+    body.dataset.kind = kind;
+    const bar = node(body, "div", "resourceBar");
+    node(bar, "bdi", "resourceHost", displayHost(host)).title = displayHost(host);
+    const location = node(bar, "button", "resourcePath");
+    location.type = "button";
+    location.title = path;
+    location.ariaExpanded = "false";
+    node(node(location, "span", ""), "bdi", "", path).dir = "ltr";
+    location.onclick = () => {
+      location.ariaExpanded = String(location.ariaExpanded !== "true");
+    };
+    const controls = node(bar, "div", "resourceControls");
+    const area = node(body, "div", "resourceArea");
+    area.tabIndex = 0;
+    const state = { expanded: new Set() };
+    let task;
+    function refresh() {
+      task?.abort();
+      task = new AbortController();
+      controls.replaceChildren();
+      area.onkeydown = null;
+      area.replaceChildren();
+      const load = { files, changes, preview }[kind];
+      load({ host, path, panel, controls, area, signal: task.signal, state });
+    }
+    action(bar, "resourceRefresh", "刷新", "refresh", refresh);
+    refresh();
+    return () => {
+      task.abort();
+      body.remove();
+      panel.root.classList.remove("resourcePane");
+    };
+  }
+
+  return { mount };
+})();

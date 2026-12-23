@@ -1,6 +1,9 @@
-"""Read-only compatibility check for configured Rex endpoints."""
+"""Read-only compatibility checks for the selected gateway's hosts."""
 
+import argparse
 import asyncio
+
+from aiohttp import web
 
 from machines import Machines
 from native_files import FS
@@ -66,6 +69,15 @@ def mismatches(schema, remote=False):
 
 
 async def check(machines, h):
+    if h in machines.ade:
+        try:
+            async with asyncio.timeout(15):
+                result = await machines.check({"id": h})
+            print(h, "ADE host, herdr-core", result["version"], "OK")
+            return True
+        except (web.HTTPException, TimeoutError):
+            print(h, "ADE host unavailable. Check the private connection and core.")
+            return False
     try:
         async with asyncio.timeout(15), Rex(await machines.path(h)) as r:
             version = await r.call("server.version")
@@ -87,8 +99,7 @@ async def check(machines, h):
         return False
 
 
-async def main():
-    machines = Machines(config)
+async def main(machines):
     try:
         checks = [check(machines, h) for h in machines.rows if machines.available(h)]
         if not all(await asyncio.gather(*checks)):
@@ -98,4 +109,16 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--ade", action="store_true", help="Check the mixed preview")
+    profiles.add_argument(
+        "--standalone", action="store_true", help="Check independent hosts only"
+    )
+    args = parser.parse_args()
+    registry = (
+        Machines.preview(config, standalone=args.standalone)
+        if args.ade or args.standalone
+        else Machines(config)
+    )
+    asyncio.run(main(registry))

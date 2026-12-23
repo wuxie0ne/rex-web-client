@@ -1,0 +1,520 @@
+/* Live agents stay reachable when their pane is elsewhere or closed. */
+#agents {
+  border-top: 1px solid var(--rule);
+  padding-bottom: 0;
+  min-width: 0;
+}
+.agentHeading,
+.agentRow,
+.agentMeta,
+.agentTransfer,
+.agentActivity,
+.agentControls,
+.agentDialog :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agentToggle {
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  padding-inline: 7px;
+}
+.agentToggle b {
+  font-weight: 600;
+}
+.agentToggle small,
+.agentRow small,
+.agentHistory summary,
+.agentTransfer small,
+.agentDialog small,
+.agentEffect {
+  font-size: 12px;
+  color: var(--sub);
+}
+.agentToggle small.waiting,
+.agentRow[data-state="waiting"] small {
+  color: var(--amber);
+  font-weight: 600;
+}
+.agentRows {
+  overflow: auto;
+  max-height: 26dvh;
+  scrollbar-width: thin;
+}
+.agentRows.floating {
+  padding: 6px;
+  max-height: 60dvh;
+}
+/* Workspaces already list the same live agents alongside their terminals. */
+#workspaceList:not([hidden]) ~ #agents .agentRows > .agentRow,
+#workspaceList:not([hidden]) ~ #agents:has(.agentHistory[hidden]) .agentToggle {
+  display: none;
+}
+#workspaceList:not([hidden]) ~ #agents:has(.agentHistory[hidden]) .agentAdd {
+  width: 100%;
+  color: var(--accent);
+}
+#workspaceList:not([hidden]) ~ #agents:has(.agentHistory[hidden]) .agentAdd::after {
+  content: attr(aria-label);
+}
+.agentRow {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+.agentRow bdi,
+.agentRow small,
+.agentMeta bdi,
+.agentPeer bdi,
+.agentToggle small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentRow small {
+  margin-left: auto;
+  max-width: 46%;
+}
+.agentRow i,
+.agentMeta strong::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--indicator, var(--sub));
+}
+:is(.agentRow, .agentMeta)[data-state="idle"] {
+  --indicator: var(--green);
+}
+:is(.agentRow, .agentMeta):is([data-state="starting"], [data-state="running"]) {
+  --indicator: var(--accent);
+}
+:is(.agentRow, .agentMeta)[data-state="waiting"] {
+  --indicator: var(--amber);
+}
+:is(.agentRow, .agentMeta)[data-state="failed"] {
+  --indicator: var(--danger);
+}
+.agentHistory summary {
+  cursor: pointer;
+  padding: 7px;
+}
+.agentDialog {
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: 15px;
+  width: min(420px, 94vw);
+  padding: 16px 20px 20px;
+  box-shadow: var(--shade);
+}
+.agentDialog::backdrop {
+  background: #0b10294d;
+}
+.agentDialog form,
+.agentDialog fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.agentDialog button {
+  margin-left: auto;
+}
+.agentDialog output {
+  font-size: 13px;
+}
+
+article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
+  display: none;
+}
+.agentChat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  --chat-width: min(100% - 2 * var(--padding), 760px);
+}
+.agentMeta {
+  flex: none;
+  color: var(--sub);
+  padding: 2px 7px 2px 13px;
+  font-size: 12px;
+}
+.agentMeta strong {
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 54%;
+  gap: 7px;
+  font-weight: 550;
+}
+.agentMeta bdi {
+  flex: 1;
+  min-width: 0;
+}
+.agentEnd {
+  color: var(--sub);
+  font-size: inherit;
+  margin-left: auto;
+}
+.agentEnd:hover {
+  color: var(--danger);
+}
+.agentHistoryView {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.agentScroll,
+.agentWelcome {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.agentWelcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--sub);
+  text-align: center;
+  padding: 20px;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.agentWelcome strong {
+  color: var(--fg);
+  font-size: 19px;
+}
+.agentWelcome svg {
+  color: var(--accent);
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+.agentTranscript,
+.agentPermissions,
+.agentError,
+.agentActivity,
+.agentComposer {
+  margin-inline: auto;
+  width: var(--chat-width);
+  overflow-wrap: anywhere;
+}
+.agentTranscript {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  line-height: 1.6;
+  padding: 12px 5px 20px;
+}
+.agentTranscript:not([data-earlier=""])::before {
+  content: attr(data-earlier);
+  text-align: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+.agentTranscript > div {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.agentTranscript [data-kind="user"] {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 9px 14px;
+  border-radius: 13px 13px 3px;
+  background: var(--tint);
+}
+.agentTranscript [data-kind="status"] {
+  font-size: 12px;
+  color: var(--sub);
+}
+.agentTranscript :is([data-kind="delegate"], [data-kind="report"]),
+.agentTranscript details,
+.agentTool {
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+}
+.agentTranscript summary {
+  cursor: pointer;
+}
+.agentTranscript summary svg,
+.agentTool svg {
+  vertical-align: -.2em;
+  width: 15px;
+  height: 15px;
+  margin-right: 5px;
+  color: var(--amber);
+}
+.agentTranscript summary small,
+.agentTool small {
+  color: var(--sub);
+  margin-inline-start: 12px;
+  font-size: 12px;
+}
+.agentTransfer,
+.agentActivity {
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.agentPeer {
+  color: var(--accent);
+  background: var(--tint);
+  max-width: 100%;
+}
+.agentLatest {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--card);
+  border-radius: 50%;
+  box-shadow: var(--shade), 0 3px 9px #17245718;
+}
+.agentLatest:hover {
+  background: var(--bg);
+}
+.agentError {
+  color: var(--danger);
+  font-size: 13px;
+  padding: 5px;
+}
+.agentError:empty,
+.agentActivity:empty,
+.agentPermissions:empty {
+  display: none;
+}
+.agentPermissions {
+  flex: 0 1 auto;
+  max-height: 43%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.agentRequest {
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 36%, transparent);
+}
+.agentRequest strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.agentScope {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.agentRequest dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 7px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hover);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agentRequest dt {
+  color: var(--sub);
+}
+.agentRequest dd {
+  margin: 0;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  font-family: "JetBrains Mono", monospace;
+}
+.agentRequest details {
+  padding: 0;
+  border: none;
+}
+.agentRequest summary {
+  font-size: 12px;
+  color: var(--sub);
+  padding-block: 5px;
+}
+.agentChat pre {
+  font: 12px/1.5 "JetBrains Mono", monospace;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  padding: 9px;
+  border-radius: 6px;
+  margin: 7px 0;
+  background: var(--hover);
+}
+.agentRequest > div {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.agentRequest button {
+  white-space: normal;
+}
+.agentComposer {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: var(--shade);
+  padding: 7px;
+  margin-block: 3px var(--padding);
+}
+.agentComposer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.agentInput {
+  display: block;
+  width: 100%;
+  outline: none;
+  resize: none;
+  border: none;
+  padding: 5px 6px;
+  line-height: 1.45;
+  field-sizing: content;
+  min-height: 3.6em;
+  max-height: max(3.6em, 25cqh);
+  scrollbar-width: thin;
+}
+.agentEffect {
+  display: block;
+  padding: 4px 6px;
+  color: var(--text);
+}
+.agentControls {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.agentControls select {
+  font-size: 13px;
+  max-width: 100%;
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--text);
+  padding: 4px 6px;
+  min-height: 32px;
+}
+.agentMode {
+  field-sizing: content;
+}
+.agentChoose {
+  flex: 1;
+}
+.agentStop {
+  color: var(--danger);
+  margin-left: auto;
+}
+.agentSend {
+  margin-left: auto;
+  padding-inline: 8px;
+  border-radius: 9px;
+}
+.agentStop:not([hidden]) + .agentSend {
+  margin-left: 0;
+}
+.agentSend svg {
+  stroke-width: 2.3;
+}
+@container (max-width: 480px) {
+  .agentControls:has(.agentChoose:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .agentChoose {
+    order: -1;
+    grid-column: span 2;
+  }
+  .agentAddPeer {
+    order: -1;
+  }
+  .agentSend {
+    grid-column: 3;
+  }
+  .agentMode {
+    justify-self: start;
+  }
+}
+@container (max-height: 430px) {
+  .agentTranscript {
+    gap: 8px;
+    padding-block: 6px 10px;
+  }
+  .agentRequest {
+    padding: 10px;
+  }
+  .agentInput {
+    min-height: 2em;
+    max-height: 3.6em;
+  }
+  .agentMeta {
+    padding-block: 0;
+  }
+  .agentComposer {
+    padding: 4px;
+  }
+  .agentPermissions {
+    max-height: 65%;
+  }
+  .agentPermissions:not(:empty) + .agentComposer :is(.agentInput, .agentEffect, .agentControls > :not(.agentStop)) {
+    display: none;
+  }
+}
+@media (min-width: 761px) and (pointer: fine), (min-width: 961px) {
+  body:is([data-placement="top"], [data-placement="bottom"]) #agents {
+    border: none;
+    flex: none;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
+  #agents {
+    margin: 0 14px;
+  }
+  .agentChat {
+    --padding: 9px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .agentInput,
+  .agentControls select {
+    font-size: 16px;
+  }
+  .agentHistory summary,
+  .agentControls select {
+    min-height: 44px;
+  }
+  .agentHistory summary {
+    padding-block: 12px;
+  }
+  .agentRow {
+    font-size: 15px;
+  }
+  .agentTranscript {
+    font-size: 15px;
+    gap: 11px;
+  }
+  .agentWelcome strong {
+    font-size: 17px;
+  }
+}

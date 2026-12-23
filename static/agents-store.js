@@ -1,0 +1,153 @@
+// One watcher per ADE host, independent of terminal connections. A visible
+// conversation gets a transcript. Background agents only need summary rows.
+const agentStore = (() => {
+  const hosts = new Map();
+  const endpoint = (host) => "/api/ade/" + encodeURIComponent(host.id) + "/agents";
+
+  async function read(host, id, signal, since) {
+    const query = new URLSearchParams();
+    if (id) query.set("id", id);
+    if (since != null) query.set("since", since);
+    const res = await fetch(endpoint(host) + "?" + query, { signal });
+    if (res.status === 401 && !signal.aborted) login();
+    if (!res.ok) throw Error();
+    return res.json();
+  }
+
+  function refresh(host, delay = 0) {
+    if (host.lifetime.signal.aborted) return;
+    clearTimeout(host.timer);
+    host.poll?.abort();
+    host.timer = setTimeout(() => poll(host), delay);
+  }
+
+  async function poll(host) {
+    const controller = (host.poll = new AbortController());
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    const views = [...host.views];
+    // Many remote machines can exhaust the browser's per-origin HTTP pool
+    // with long polls. Leave room for desktop input and mobile replies.
+    const wait = hosts.size <= 2;
+    let redraw, summariesChanged;
+    const dirty = [];
+    try {
+      const snapshot = await read(
+        host,
+        null,
+        signal,
+        wait && host.online ? host.revision : null,
+      );
+      const rows = new Map(snapshot.agents.map((a) => [a.id, a]));
+      const details = await Promise.all(
+        views.map(async (view) => {
+          const row = rows.get(view.id);
+          if (!row) return null;
+          if (view.detail && host.rows.get(view.id)?.revision === row.revision)
+            return view.detail;
+          const { detail } = await read(host, view.id, signal);
+          if (detail && detail.id !== view.id) throw Error();
+          return detail;
+        }),
+      );
+      if (controller.signal.aborted) return;
+      // A stream token changes revision, but task pickers only depend on
+      // the list, metadata, permissions and state of each agent.
+      summariesChanged =
+        rows.size !== host.rows.size ||
+        snapshot.agents.some((row) => {
+          const old = host.rows.get(row.id);
+          return !old || Object.keys(row).some(
+            (key) => key !== "revision" && row[key] !== old[key],
+          );
+        });
+      redraw = !host.online || summariesChanged;
+      host.online = true;
+      host.revision = snapshot.revision;
+      host.profiles = snapshot.profiles;
+      host.rows = rows;
+      for (const [i, view] of views.entries()) {
+        if (view.detail !== details[i]) dirty.push(view);
+        view.detail = details[i];
+      }
+    } catch {
+      if (controller.signal.aborted) return;
+      redraw = host.online !== false;
+      host.online = false;
+    }
+    const streaming = views.some((view) => host.rows.get(view.id)?.state === "running");
+    refresh(host, !host.online ? 3000 : wait || streaming ? 160 : views.length ? 1000 : 3500);
+    if (redraw) host.update();
+    else for (const view of dirty) view.render();
+    if (summariesChanged) window.dispatchEvent(new Event("ade-agents-changed"));
+  }
+
+  // Key each user gesture once. A lost acknowledgement does not tell us
+  // whether an agent accepted the turn, so only the reads are retried.
+  async function post(host, action) {
+    const closed = host.lifetime.signal;
+    let res, data;
+    try {
+      res = await fetch(endpoint(host), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...action, key: crypto.randomUUID() }),
+        signal: AbortSignal.any([closed, AbortSignal.timeout(30000)]),
+      });
+      if (res.status === 401 && !closed.aborted) login();
+      data = await res.json();
+    } catch {
+      throw Error("unconfirmed");
+    } finally {
+      refresh(host);
+    }
+    if (!res.ok || !data.id || (action.id && data.id !== action.id))
+      throw Error(data.error || "unconfirmed");
+    return data;
+  }
+
+  function close(host) {
+    host.lifetime.abort();
+    clearTimeout(host.timer);
+    host.poll?.abort();
+    hosts.delete(host.id);
+  }
+
+  function watch(update) {
+    const enabled = new Set(activeHosts().filter((h) => h.runtime === "ade").map((h) => h.id));
+    for (const host of hosts.values()) if (!enabled.has(host.id)) close(host);
+    for (const id of enabled) {
+      if (hosts.has(id)) continue;
+      const host = {
+        id,
+        lifetime: new AbortController(),
+        rows: new Map(),
+        views: new Set(),
+        profiles: [],
+        update() {
+          update();
+          for (const view of host.views) view.render();
+        },
+      };
+      hosts.set(id, host);
+      refresh(host);
+    }
+    update();
+  }
+
+  function subscribe(host, view) {
+    host.views.add(view);
+    host.revision = null;
+    refresh(host);
+    return () => {
+      host.views.delete(view);
+      refresh(host);
+    };
+  }
+
+  return {
+    hosts, watch, post, subscribe,
+    stop() {
+      for (const host of hosts.values()) close(host);
+    },
+  };
+})();

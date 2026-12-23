@@ -1,0 +1,321 @@
+/* A resource keeps the shared pane title, layout controls and focus border. */
+article.resourcePane > :not(nav, .resourceBody) {
+  display: none;
+}
+.resourceBody,
+.resourceDetail,
+.resourceArea {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.resourceBody {
+  margin: 1px;
+  font-size: 13px;
+  --resource-size: 31px;
+}
+.resourceBar,
+.resourceControls,
+.resourceRepo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.resourceBar {
+  flex: none;
+  padding: 2px 5px 3px 12px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--sub);
+  font-size: 12px;
+}
+.resourceBar button {
+  min-height: var(--resource-size);
+  min-width: var(--resource-size);
+  padding: 0;
+  color: inherit;
+}
+.resourceBar button:hover,
+.resourceBar button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.resourceControls {
+  flex: none;
+}
+.resourceHost,
+.resourceName,
+.resourcePath span,
+.resourceEntry bdi,
+.resourceRepo bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resourceHost {
+  max-width: 28%;
+  color: var(--text);
+  font-weight: 550;
+}
+/* The pane title already identifies the host except on narrow desktop splits. */
+@container (min-width: 341px) {
+  .resourceHost {
+    display: none;
+  }
+}
+.resourceName,
+.resourceRepo bdi,
+.resourcePath {
+  flex: 1;
+  min-width: 0;
+}
+.resourceBar button.resourcePath {
+  min-width: 0;
+  justify-content: flex-start;
+  font: inherit;
+  padding-inline: 6px;
+  text-align: left;
+}
+.resourcePath span {
+  direction: rtl;
+}
+.resourcePath[aria-expanded="true"] span {
+  direction: ltr;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.resourceNote {
+  color: var(--sub);
+  padding: 10px 14px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.resourceArea,
+.resourceList,
+.resourceSource,
+.resourceMarkdown,
+.resourcePatch {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.resourceArea:focus-visible,
+.resourceMarkdown:focus-visible,
+.resourcePatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.resourceBody[data-kind="files"] .resourceArea,
+.resourceList {
+  display: block;
+  padding: 5px;
+}
+.resourceEntry {
+  display: flex;
+  width: 100%;
+  min-height: var(--resource-size);
+  justify-content: flex-start;
+  text-align: left;
+  gap: 7px;
+  font-size: inherit;
+  padding-block: 3px;
+}
+.resourceEntry svg {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}
+.resourceEntry[aria-current="true"],
+.resourceEntry[aria-selected="true"]:is(:focus, :hover),
+.resourceEntry[aria-selected="true"][data-kind="file"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.resourceEntry[data-kind="dir"] svg {
+  color: var(--accent);
+}
+.resourceEntry[data-kind]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+}
+.resourceEntry[data-kind="dir"]::before {
+  border: solid var(--sub);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  margin-left: -1px;
+  margin-right: 1px;
+}
+.resourceEntry[aria-expanded="true"]::before {
+  transform: rotate(135deg);
+}
+.resourceBranch {
+  border-left: 1px solid var(--rule);
+  margin-left: clamp(7px, 4cqw, 16px);
+}
+.resourceMore {
+  color: var(--accent);
+  margin-left: 10px;
+}
+.resourceRepo {
+  padding: 8px 13px 3px;
+  flex: none;
+  gap: 6px;
+  font-weight: 550;
+}
+.resourceRepo svg {
+  color: var(--sub);
+  width: 15px;
+  height: 15px;
+}
+.resourceRepo small {
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.resourceList {
+  min-height: 0;
+  flex: 1;
+}
+.resourceList:has(+ .resourceDetail:not([hidden])) {
+  flex: 0 1 35%;
+  min-height: var(--resource-size);
+}
+.resourceList .resourceEntry small {
+  color: var(--sub);
+  margin-left: auto;
+}
+.resourceList .gitBadge.deleted {
+  --red: var(--danger);
+}
+.resourceDetail {
+  border-top: 1px solid var(--rule);
+}
+.resourceName {
+  font-weight: 550;
+  color: var(--text);
+}
+.resourcePatch {
+  margin: 0;
+  padding-block: 6px;
+  flex: 1;
+  tab-size: 4;
+  font: 12px/1.65 "JetBrains Mono", monospace;
+}
+.resourcePatch span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding-inline: 12px;
+}
+.resourcePatch .add {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+}
+.resourcePatch .del {
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+}
+.resourcePatch .hunk {
+  background: var(--tint);
+  color: var(--accent);
+}
+.resourcePatch [data-line]::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 3ch;
+  padding-right: 1.25ch;
+  margin-right: 1.25ch;
+  border-right: 1px solid var(--rule);
+  text-align: right;
+  color: var(--sub);
+  user-select: none;
+}
+.resourceSource,
+.resourceMarkdown {
+  flex: 1;
+  min-height: 0;
+}
+.resourceSource .cm-editor {
+  height: 100%;
+  background: var(--card);
+  color: var(--fg);
+  outline-color: var(--accent);
+}
+.resourceSource .cm-scroller {
+  font: 13px/1.65 "JetBrains Mono", monospace;
+}
+.resourceSource .cm-gutters {
+  color: var(--sub);
+  background: var(--card);
+  border-color: var(--rule);
+}
+.resourceSource .cm-content {
+  padding-block: 12px;
+}
+.resourceSource .cm-line {
+  padding-inline: 10px;
+}
+.resourceSource .cm-activeLine,
+.resourceSource .cm-activeLineGutter {
+  background: var(--hover);
+}
+.resourceMarkdown {
+  padding: clamp(16px, 4cqw, 40px);
+  font-size: 15px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+.resourceMarkdown > div {
+  max-width: 830px;
+  margin-inline: auto;
+}
+.resourceImage {
+  min-width: var(--resource-size);
+  min-height: var(--resource-size);
+  margin: auto;
+  padding: 10px;
+  flex: none;
+  cursor: zoom-in;
+}
+.resourceImage[aria-pressed="false"] {
+  width: 100%;
+  height: 100%;
+}
+.resourceImage[aria-pressed="false"] img {
+  max-width: 100%;
+  max-height: 100%;
+}
+.resourceImage[aria-pressed="true"] {
+  width: max-content;
+  cursor: zoom-out;
+}
+.resourceImage:hover {
+  background: none;
+}
+@container (max-width: 320px) {
+  .resourceBar {
+    padding-inline: 5px;
+  }
+  .resourceHost {
+    max-width: 23%;
+  }
+  .resourceBar,
+  .resourceControls {
+    gap: 0;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .resourceBody {
+    --resource-size: 44px;
+    font-size: 14px;
+  }
+  .resourceBar {
+    padding-block: 0;
+    font-size: 13px;
+  }
+  .resourceEntry,
+  .resourceMore {
+    min-height: 44px;
+  }
+}

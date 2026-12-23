@@ -2,7 +2,32 @@
 
 [Home](../README.md) · [Reproduce the checks](testing.md) · [Protocol notes](protocol.md)
 
-These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
+These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
+
+## Independent ADE host · 2026-12-23
+
+The [independent checks](testing.md#independent-execution) exercised herdr-core 0.1.23 on Linux x86-64 and Ghostty in desktop and touch Chromium. A Vim Ctrl+V block selection removed the expected first column despite text on the clipboard. A phone could type without resizing the desktop grid. Reconnecting the desktop left it read-only and the prior write occurred once. Hiding a terminal preserved its process. Confirming the close removed only the chosen terminal. In a separate mixed split, both the Rex and independent shells restored read-only. Ending one left the other shell's environment intact.
+
+Two browsers changed one shared layout while a user selected text in an agent draft. Selection direction and caret position survived adding and removing another pane. Another pair of hosts had repositories at the same absolute path. Review markers, change lists and draft replies stayed with the selected host. Read-only file views restored in the viewer's language. Applying a layout preset recreated the directories and split geometry without starting any agents.
+
+### Remote and restart checks
+
+A desktop gateway reached a temporary Linux ARM64 execution host over SSH Unix socket forwarding. The browser created and ended a real shell, edited a file, loaded the file tree and diff, transferred binary data in both directions, created a branch and worktree and collected the exit result from a retained check. An interruption of the SSH forward for 2.5 seconds during a command preserved the terminal ID, output and read-only recovery. The command ran once. The host, core, tunnel and temporary files were removed after the exercise.
+
+Stopping a local host with an idle event stream initially took about eight seconds. Explicitly closing the sockets brought it down to about 0.05 seconds in a responsive loopback test. The [regression check](../tests/test_ade_host.py) also verifies that an uncommitted upload disappears. Restarting the execution host with the same private core and registry preserved the PTY and process identity. A separate startup check ran the independent gateway without Rex in its environment.
+
+An Echo permission request was answered from a Chinese phone viewport, including over the remote connection. A one-use delegation produced one report and one follow-up. See [the adapter probes](agents.md#adapter-interoperability) for results with OpenCode, Codex ACP and the official Python SDK. These checks used synthetic agent responses and no personal accounts.
+
+### Relay cost
+
+Run `mise exec -- python -m tests.ade_latency` after installing the pinned core and development dependencies. The [probe](../tests/ade_latency.py) alternates direct connections to the core and loopback WebSocket connections through the gateway and host. A raw 100 × 30 PTY echoes one byte at a time. Nine trials per path each discard 20 warm-ups and measure 200 round trips. Each trial also verifies the contents of a 1,048,564-byte burst. Python 3.14.10 on Linux x86-64 produced these results.
+
+| Path | Echo p50 / p95 (ms) | Median burst (MiB/s) | Median Python CPU per burst (ms) |
+| --- | ---: | ---: | ---: |
+| Direct Unix socket | 0.188 / 0.257 | 24.25 | 12.24 |
+| Gateway and host | 0.435 / 0.696 | 20.40 | 23.40 |
+
+A second run gave 0.189 / 0.248 ms direct and 0.438 / 0.671 ms through the gateway, with 24.57 and 20.43 MiB/s respectively. The Python process includes the measurement client and, on the relayed path, the Web gateway and host. CPU excludes the core and child process. The test excludes browser paint, WAN latency and SSH. Use it to track relay changes under the same workload. The Rex rendering results below use a different measurement.
 
 ## Ghostty default · 2026-12-23
 

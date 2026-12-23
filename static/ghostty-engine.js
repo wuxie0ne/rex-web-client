@@ -1,22 +1,36 @@
 import { Ghostty, SearchAddon, Terminal } from "./ghostty-web.js";
 
-// Rex already answers device queries. ghostty-web combines replies and user
-// input on onData. Filter the typed host events before that merge, preserving
-// focus reports and real keystrokes even when their bytes match a reply.
+// Split replies from keystrokes and focus reports before ghostty-web combines
+// them on onData. Rex answers queries itself. An ADE host elects one renderer
+// to send replies on its automatic channel.
 // Remove when upstream exposes a switch or separate channel for replies.
-class RexVT extends Ghostty {
-  restoreTerminal(snapshot, config) {
-    const vt = super.restoreTerminal(snapshot, config);
+class HostVT extends Ghostty {
+  routeReplies(vt) {
     const take = vt.takeHostEvents.bind(vt);
-    vt.takeHostEvents = () => take().filter((event) => event.type !== "reply");
+    vt.takeHostEvents = () =>
+      take().filter((event) => {
+        if (event.type !== "reply") return true;
+        this.reply?.(event.data);
+        return false;
+      });
     return vt;
+  }
+
+  createTerminal(...args) {
+    return this.routeReplies(super.createTerminal(...args));
+  }
+
+  restoreTerminal(...args) {
+    return this.routeReplies(super.restoreTerminal(...args));
   }
 }
 
-export function createTerminal(module, options) {
+export function createTerminal(module, { automaticReply, ...options }) {
+  const ghostty = new HostVT(new WebAssembly.Instance(module));
+  if (!options.snapshot) ghostty.reply = automaticReply;
   return new GhosttyTerminal({
     ...options,
-    ghostty: new RexVT(new WebAssembly.Instance(module)),
+    ghostty,
     autoFocus: false,
     copyOnSelect: false,
   });

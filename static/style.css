@@ -321,6 +321,29 @@ h3 button {
   overflow: auto;
   scrollbar-width: thin;
 }
+#openViews {
+  overflow: auto;
+  max-height: 26dvh;
+  border-top: 1px solid var(--rule);
+}
+#openViews button {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  justify-content: stretch;
+}
+#openViews :is(b, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#openViews small {
+  color: var(--sub);
+}
+#openViews .active {
+  background: var(--tint);
+}
 section {
   padding: 3px 2px 13px;
 }
@@ -956,6 +979,10 @@ summary {
 #addMachine {
   margin-bottom: 14px;
 }
+.independent .prefs .rexSetting {
+  display: none;
+}
+#adeHostHint,
 #addMachine p,
 .machineCard code {
   display: block;
@@ -1151,6 +1178,7 @@ summary {
       gap: 0;
       padding-inline: 3px;
     }
+    nav [data-part="hidePane"],
     nav [data-part="closePane"],
     nav [data-part="copy"],
     nav .paneHost {
@@ -1297,6 +1325,7 @@ summary {
   nav .paneGlyph,
   nav .paneGlyph.hostBadge,
   nav .paneTitle,
+  nav [data-part="hidePane"],
   nav [data-part="closePane"],
   nav [data-part="latency"] {
     display: none;
@@ -1614,6 +1643,7 @@ summary {
   background: color-mix(in srgb, var(--amber) 18%, transparent);
   color: var(--amber);
 }
+#inspectorPane,
 #inspectorClose {
   min-height: 26px;
   padding: 4px;
@@ -2028,8 +2058,10 @@ mark.diffWord {
   #filesDialog:not(.showReader) .reader {
     display: none;
   }
-  #filesDialog:not(.showReader) {
-    width: clamp(270px, var(--readerWidth, 26vw), 460px);
+  #filesDialog {
+    width: clamp(320px, var(--readerWidth, min(26vw, 460px)), calc(100% - 320px));
+    flex-shrink: 0;
+    max-width: var(--available, 100%);
   }
   #filesDialog.paired {
     width: clamp(520px, var(--readerWidth, 50%), 72%);
@@ -2043,15 +2075,6 @@ mark.diffWord {
     display: block;
     width: max(6px, var(--gap));
     cursor: col-resize;
-  }
-  #filesDialog {
-    width: clamp(320px, var(--readerWidth, 42%), calc(100% - 320px));
-    flex-shrink: 0;
-    max-width: var(--available, 100%);
-  }
-  #filesDialog[data-inspector="changes"],
-  #filesDialog[data-inspector="details"] {
-    width: clamp(320px, var(--readerWidth, 38%), calc(100% - 320px));
   }
   body.fullReader #panes,
   body.fullReader #readerGrip,
@@ -3635,7 +3658,7 @@ nav [data-part="historyBottom"] {
   .split
     article:not(.focused)
     nav:not(:hover, :focus-within)
-    :is([data-part="closePane"], [data-part="draftOpen"]:not(.hasDraft)),
+    :is([data-part="closePane"], [data-part="hidePane"], [data-part="draftOpen"]:not(.hasDraft)),
   #terminalTabs
     > div:not(.selected, :hover, :focus-within)
     > button:last-of-type,
@@ -3713,10 +3736,12 @@ aside:has(#workspaceList:not([hidden])) #recent {
   background: var(--bg);
   color: var(--fg);
 }
+#presetDialog .toolBody > p {
+  font-size: 13px;
+  color: var(--sub);
+}
 #presetEmpty {
   text-align: center;
-  color: var(--sub);
-  font-size: 13px;
   padding: 16px 0;
 }
 .presetRow {

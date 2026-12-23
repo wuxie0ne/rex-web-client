@@ -14,6 +14,7 @@ function login(keepDrafts = true) {
   layoutReady = false;
   layoutSync.stop();
   window.ade?.stop();
+  window.agents?.stop?.();
   window.stopReview?.();
   resumeInput = new WeakSet();
   transfers.reset();
@@ -233,7 +234,7 @@ function element(name, text, parent) {
   return n;
 }
 async function list(host, rows) {
-  const box = $("#" + host);
+  const box = hostSection(host);
   if (!box || !machine(host)?.available) return;
   const h = document.createElement("h3");
   h.textContent = machine(host).label;
@@ -334,6 +335,7 @@ async function list(host, rows) {
   }
 }
 function highlight() {
+  window.agents?.highlight?.();
   window.updateNewSession?.();
   window.ade?.context();
   for (const el of document.querySelectorAll(".paneRow"))
@@ -388,7 +390,7 @@ function drawRecent() {
   bar.hidden = !closed.length;
   for (const t of closed) {
     const btn = element("button", routeName(t), bar);
-    btn.title = tr("只读接回 ") + routeName(t);
+    btn.title = isAgent(t) ? routeName(t) : tr("只读接回 ") + routeName(t);
     btn.onclick = () => visitPane(t);
   }
 }
@@ -406,6 +408,7 @@ function makePane(root) {
   const $ = (selector) =>
     root.querySelector('[data-part="' + selector.slice(1) + '"]');
   let term,
+    disposeView,
     feedback,
     socket,
     cancelRetry,
@@ -522,6 +525,7 @@ function makePane(root) {
       } else resize(true, action === "take");
     },
     reusable() {
+      if (disposeView) return true;
       const access = $("#access");
       return (
         !!current &&
@@ -533,14 +537,25 @@ function makePane(root) {
       );
     },
     reply() {
+      if (disposeView) return panel.focus();
       if (panel.reusable() && !term.options.disableStdin) draft.show();
       else openDraftOnUnlock = true;
     },
     permission(writable) {
-      if (writable === term.options.disableStdin) $("#access").click();
+      if (term && writable === term.options.disableStdin) $("#access").click();
     },
     focus() {
-      if (!small.matches && !term?.options.disableStdin) term?.focus();
+      if (!small.matches) {
+        if (disposeView) {
+          const selector = isAgent(current) ? ".agentInput" : ".resourceArea";
+          root.querySelector(selector)?.focus({ preventScroll: true });
+        } else if (term && !term.options.disableStdin) term.focus();
+        // A loading view or read-only pane may have no working input. Do
+        // not leave keystrokes addressed to a previously focused split.
+        if (!root.contains(document.activeElement) &&
+            document.activeElement?.closest("#terminalPanel article"))
+          document.activeElement.blur();
+      }
       queueFit();
     },
     style() {
@@ -564,6 +579,12 @@ function makePane(root) {
       const info = current && window.workInfo?.(current);
       const name = current ? terminalName(current.label, info) : tr("终端");
       root.dataset.state = info?.state || "";
+      const owned = isHostTerminal(current);
+      $("#hidePane").hidden = !owned;
+      const close = $("#closePane");
+      close.dataset.msgTitle = owned ? "结束终端" : isResource(current) ? "关闭视图" : "关闭视图，保留会话";
+      close.title = tr(close.dataset.msgTitle);
+      close.setAttribute("aria-label", close.title);
       if (small.matches) {
         renderQuickChips();
         const nextBtn = root.querySelector(".phoneNextWaiting");
@@ -595,7 +616,7 @@ function makePane(root) {
       }
       if (current) {
         hostBadge(root.querySelector(".paneGlyph"), machine(current.host));
-        const detail = info?.work || info?.conversation;
+        const detail = isAgent(current) ? null : info?.work || info?.conversation;
         const showDetail = detail && detail !== current.label;
         const title = showDetail ? detail : name;
         const suffix = showDetail ? " · " + name : "";
@@ -609,7 +630,7 @@ function makePane(root) {
         route.title = [
           routeName(current),
           info?.cwd,
-          tr("点击改名"),
+          isTerminal(current) && tr("点击改名"),
           tr("拖动以移动窗格"),
         ]
           .filter(Boolean)
@@ -617,6 +638,8 @@ function makePane(root) {
       }
     },
     reset(message = "") {
+      disposeView?.();
+      disposeView = null;
       panel.transfer.bind(null);
       generation++;
       cancelRetry?.();
@@ -700,7 +723,7 @@ function makePane(root) {
     heading.hidden = false;
   }
   route.onclick = () => {
-    if (!current || rename.disabled) return;
+    if (!isTerminal(current) || rename.disabled) return;
     const target = current;
     rename.value = target.label;
     heading.hidden = true;
@@ -751,10 +774,13 @@ function makePane(root) {
   $("#start").onclick = () => createSession();
   $("#choose").onclick = () => showQuick();
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
-  $("#closePane").onclick = () => closePane(panel);
+  $("#hidePane").onclick = () => closePane(panel);
+  $("#closePane").onclick = () =>
+    isHostTerminal(current) ? endTerminal(current, $("#closePane")) : closePane(panel);
   contextActions(
     root,
     (e) => {
+      if (e?.target?.closest?.(".agentChat, .resourceBody")) return;
       const screen = e && $("#screen").contains(e.target);
       const terminal = term;
       if (!current && !terminal)
@@ -816,10 +842,20 @@ function makePane(root) {
           () => terminal === term && terminal.selectAll(),
         ],
         historyTools && [tr("搜索终端"), "search", historyTools.open],
-        target && [
+        target && !isResource(target) && [
           tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"),
           "tasks",
           () => valid() && window.ade.forPane(target),
+        ],
+        target && machine(target.host)?.files && target.view?.kind !== "files" && [
+          tr("在窗格中打开文件树"), "folder", () => valid() && openDirectoryView(panel, "files"),
+        ],
+        target && machine(target.host)?.files && target.view?.kind !== "changes" && [
+          tr("在窗格中打开 Git 变更"), "branch", () => valid() && openDirectoryView(panel, "changes"),
+        ],
+        isHostTerminal(target) && [
+          tr("在当前目录新建 Agent"), "chip",
+          () => valid() && window.agents.create(target.host, workInfo(target)?.cwd),
         ],
         terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
         writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
@@ -832,7 +868,7 @@ function makePane(root) {
                 $("#access").click();
             },
           ],
-        target && [tr("重新连接"), "refresh", () => valid() && connect(target)],
+        isTerminal(target) && [tr("重新连接"), "refresh", () => valid() && connect(target)],
         null,
         !small.matches &&
           writable &&
@@ -843,14 +879,14 @@ function makePane(root) {
           ],
         !screen &&
           !small.matches &&
-          target && [
+          isTerminal(target) && [
             tr("上传到当前目录"),
             "upload",
             () => valid() && panel.transfer.upload(),
           ],
         !screen &&
           !small.matches &&
-          target && [
+          isTerminal(target) && [
             tr("从当前目录下载"),
             "download",
             () => valid() && panel.transfer.download(),
@@ -863,7 +899,7 @@ function makePane(root) {
           ],
         null,
         !small.matches &&
-          target && [tr("重命名"), "pencil", () => route.click()],
+          isTerminal(target) && [tr("重命名"), "pencil", () => route.click()],
         (screen || small.matches) && [
           tr("命令面板"),
           "command",
@@ -892,7 +928,11 @@ function makePane(root) {
             "external",
             () => valid() && detachPane(panel),
           ],
-        [tr("关闭视图"), "x", $("#closePane").onclick],
+        isHostTerminal(target) && [tr("隐藏，保持后台运行"), "minus",
+          () => valid() && closePane(panel)],
+        isHostTerminal(target)
+          ? [tr("结束终端…"), "x", () => valid() && endTerminal(target, $("#paneMenu")), true]
+          : [tr("关闭视图"), "x", $("#closePane").onclick],
       ];
     },
     $("#paneMenu"),
@@ -1010,6 +1050,8 @@ function makePane(root) {
     $("#keybar").replaceChildren();
   }
   function connect(target, enableInput = false, attempt = 0) {
+    disposeView?.();
+    disposeView = null;
     if (!enableInput) resumeInput.delete(target);
     if (!samePane(target, current)) {
       connection = crypto.randomUUID();
@@ -1031,7 +1073,7 @@ function makePane(root) {
     socket?.close();
     graphics?.dispose();
     term?.dispose();
-    term = graphics = null;
+    term = graphics = socket = null;
     delete root.dataset.engine;
     delete root.dataset.renderer;
     $("#screen").replaceChildren();
@@ -1039,9 +1081,9 @@ function makePane(root) {
     endRename();
     program.title = program.textContent = "";
     current = target;
-    draft.restore();
-    panel.transfer.bind(current);
-    if (active === panel) window.followFiles?.();
+    if (isTerminal(target)) draft.restore();
+    panel.transfer.bind(isTerminal(target) ? target : null);
+    if (active === panel && isTerminal(target)) window.followFiles?.();
     saveLayout();
     if (active === panel) sessionStorage.pane = JSON.stringify(target);
     highlight();
@@ -1049,6 +1091,17 @@ function makePane(root) {
     panel.title();
     $("#access").hidden = true;
     $("#pasteStatus").textContent = "";
+    if (!isTerminal(target)) {
+      panel.lockInput = () => {};
+      panel.busy = () => false;
+      status("");
+      const provider = isAgent(target) ? window.agents :
+        machine(target.host)?.files && window.resources;
+      disposeView = provider?.mount?.(panel, target);
+      if (!disposeView) status("机器已停用或移除");
+      else if (isAgent(target) && active === panel) rememberPane(target);
+      return;
+    }
     status("同步中");
     const url = new URL("/api/" + host + "/terminal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1232,7 +1285,7 @@ function makePane(root) {
         }
       };
     }
-    function finishPane(code) {
+    function finishPane(code, missing = false) {
       if (parked.has(panel)) {
         dropParked(panel);
         list(host);
@@ -1251,6 +1304,16 @@ function makePane(root) {
       $("#hint").className = "ended";
       setMessage($("#hint"), "进程已退出，请选择其他窗格");
       $("#hint").hidden = false;
+      // A completed hc check still has a readable capture. Keep its identity
+      // until removed. A kill event may arrive before the destroy HTTP reply.
+      if (isHostTerminal(target) && !missing) {
+        resumeInput.delete(target);
+        panel.title();
+        $("#hint").hidden = !!term;
+        panel.transfer.bind(null);
+        ws.close();
+        return;
+      }
       recent = recent.filter((t) => t.host !== host || t.block_id !== block_id);
       drawRecent();
       if (active === panel) sessionStorage.removeItem("pane");
@@ -1287,7 +1350,7 @@ function makePane(root) {
       }
       return true;
     }
-    const engine = prefs.engine;
+    const engine = isHostTerminal(target) ? "ghostty" : prefs.engine;
     let size;
     async function openSnapshot(snapshot) {
       loadTerminalIcons();
@@ -1298,6 +1361,7 @@ function makePane(root) {
           ...size,
           ...appearance(),
           snapshot,
+          automaticReply: (data) => send({ type: "automatic", data }),
           disableStdin: true,
           cursorBlink: true,
           cursorStyle: "block",
@@ -1332,14 +1396,18 @@ function makePane(root) {
         delete term.initialOutput;
         await graphics.write(bytes);
       }
-      if (id === generation) graphics.restoreImages(snapshot);
+      if (id === generation && snapshot) graphics.restoreImages(snapshot);
     }
     async function handle(data) {
       if (id !== generation || failed || ended) return;
       if (typeof data !== "string") {
         const bytes = new Uint8Array(data, 1);
-        if (new Uint8Array(data)[0] === 83) await openSnapshot(bytes);
-        else await graphics.write(bytes);
+        const kind = new Uint8Array(data)[0];
+        if (kind === 83) await openSnapshot(bytes);
+        else {
+          if (kind === 86) await openSnapshot();
+          if (id === generation) await graphics.write(bytes);
+        }
         if (id !== generation) return;
         if (!$("#hint").hidden && !isBlank()) $("#hint").hidden = true;
         return;
@@ -1519,7 +1587,7 @@ function makePane(root) {
               : tr("粘贴失败，请确认前台为 Codex、Pi 或 agy"),
           m.type === "pasted" ? "check" : "error",
         );
-      } else if (m.type === "exit") finishPane(m.code);
+      } else if (m.type === "exit") finishPane(m.code, m.missing);
     }
     // Merge adjacent deltas while parsing or awaiting a split redraw. Never
     // batch across a snapshot, resize, permission change or exit message.

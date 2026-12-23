@@ -60,7 +60,30 @@
       work: [folder, app].filter(Boolean).join(" · "),
     };
   }
+  // Conversation identities are never passed to the terminal capture, input
+  // or reconnect transports. Only the presentation of activity is shared.
+  const agentWait = new Map();
+  function agentActivity(target) {
+    const a = window.agents?.info?.(target);
+    if (!a) return null;
+    const state = a.permissions ? "blocked"
+      : a.state === "failed" ? "error"
+      : a.state === "ended" ? "done"
+      : a.state === "idle" && !a.delegated_to ? "idle" : "working";
+    const record = { state, app: a.profile, kind: a.permissions ? "permission" : "" };
+    const key = paneKey(target);
+    if (a.permissions && !agentWait.has(key)) agentWait.set(key, Date.now());
+    if (!a.permissions) agentWait.delete(key);
+    return {
+      ...target, session: a.name, block: a.profile, program: a.profile, cwd: a.cwd,
+      conversation: a.name, work: a.cwd.split("/").filter(Boolean).at(-1) || "/",
+      state, records: [record], waitSince: agentWait.get(key),
+      status: recordLabel(record), progressLabel: recordLabel(record),
+    };
+  }
   window.workInfo = (target) => {
+    if (isAgent(target)) return agentActivity(target);
+    if (isResource(target)) return resourceInfo(target);
     const item = cache.get(target.host)?.get(target.block_id);
     return item?.session_id === target.session_id ? item : null;
   };
@@ -68,7 +91,7 @@
     meta.get(host)?.capabilities?.includes(method) ?? true;
   window.paintActivity = (host) => {
     const rows = cache.get(host);
-    for (const el of document.querySelectorAll("#" + host + " .paneRow")) {
+    for (const el of hostSection(host)?.querySelectorAll(".paneRow") || []) {
       const item = rows?.get(el.dataset.block);
       const records = item?.records || [];
       const btn = el.querySelector("button[data-session]");
@@ -166,10 +189,21 @@
     };
   }
   function allActivity() {
-    return activeHosts().flatMap(({ id }) => [
+    const terminals = activeHosts().flatMap(({ id }) => [
       ...(cache.get(id)?.values() || []),
     ]);
+    const agents = (window.agents?.targets?.() || [])
+      .map(agentActivity).filter((a) => a && a.state !== "done");
+    return terminals.concat(agents);
   }
+  window.addEventListener("ade-agents-changed", () => {
+    if (!form.hidden) return;
+    const ids = new Set(window.agents.targets().map(paneKey));
+    for (const key of agentWait.keys()) if (!ids.has(key)) agentWait.delete(key);
+    for (const pane of panels) if (isAgent(pane.target)) pane.title();
+    renderTabs();
+    renderView();
+  });
   window.allActivity = allActivity;
   window.activityLabel = recordLabel;
   window.waitingPanes = () =>
@@ -243,7 +277,7 @@
         window.refreshTerminalDetails?.(targetOf(item));
       if (changedSignal("bell") || changedSignal("desktop_notification")) {
         const row = Array.from(
-          document.getElementById(item.host)?.querySelectorAll(".paneRow") ||
+          hostSection(item.host)?.querySelectorAll(".paneRow") ||
             [],
         ).find((el) => el.dataset.block === id);
         if (row) {
@@ -418,7 +452,7 @@
     for (const record of item.records.length ? item.records : [{}])
       renderRecord(record, button);
     button.onclick = () => visitPane(targetOf(item));
-    if (!small.matches) {
+    if (!small.matches && !isAgent(item)) {
       const side = element("div", "", wrap);
       side.className = "overviewActions";
       const prevBtn = element("button", "", side);
@@ -455,11 +489,7 @@
         content,
       ).className = "off";
     else {
-      element(
-        "small",
-        "Rex " + data.version + " · API " + data.revision,
-        heading,
-      );
+      element("small", hostVersion(host, data), heading);
       if (!items.length) element("p", tr("暂无会话"), content);
     }
     for (const item of items) renderItemRow(item, content);
@@ -556,16 +586,17 @@
     const grid = $("#overviewGrid");
     const cards = activeHosts()
       .map(({ id }) => {
-        const rows = [...(cache.get(id)?.values() || [])].filter(
-          (t) => filter === "all" || t.state === filter,
+        const rows = items.filter(
+          (t) => t.host === id && (filter === "all" || t.state === filter),
         );
         rows.sort(
           (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
         );
-        let box = document.getElementById("overview" + id);
+        let box = [...grid.children].find((item) => item.dataset.host === id);
         if (!box) {
           box = element("div", "", grid);
-          box.id = "overview" + id;
+          box.dataset.host = id;
+          if (machine(id)?.runtime !== "ade") box.id = "overview" + id;
         }
         if (!changed || changed === id || !box.childElementCount)
           renderHost(box, id, rows);
@@ -697,7 +728,7 @@
   function paintTree(host, feed) {
     if (feeds.get(host) !== feed || !feed.data) return;
     const signature = JSON.stringify([machine(host).label, feed.data.tree]);
-    const box = document.getElementById(host);
+    const box = hostSection(host);
     if (signature === feed.tree && box.querySelector("h3 .online")) return;
     clearTimeout(feed.defer);
     if (

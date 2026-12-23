@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import os
 import shutil
 import sys
 import tempfile
@@ -35,6 +36,11 @@ CROSS_HOST = ("collaboration", "verification")
 PAIR = (*DESKTOP, *MOBILE, *CROSS_HOST)
 CASES = {"ade_e2e": ADE, "tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated": PAIR}
 STANDALONE = {
+    "host": "ade_host_e2e",
+    "mixed": "mixed_e2e",
+    "agents": "agents_e2e",
+    "resources": "resources_e2e",
+    "targets": "ade_targets_e2e",
     "input": "terminal_input_e2e",
     "appearance": "appearance_e2e",
     "files": "file_e2e",
@@ -54,6 +60,7 @@ INTEGRATION = {
     "tui": "tui_e2e",
 }
 GROUPS = {
+    "independent": ("host", "agents", "resources", "targets"),
     "ade": (*ADE, *CROSS_HOST),
     "tools": TOOLS,
     "arrange": ARRANGE,
@@ -90,11 +97,7 @@ async def check(name, root, cases=()):
     from tests.ui import browser_env
 
     env = browser_env()
-    for key in (
-        "REX_UI_CAPTURE",
-        "PI_MOTION",
-    ):
-        env.pop(key, None)
+    env.pop("PI_MOTION", None)
     env["REX_WEB_STATE_DIR"] = str(root / "web")
     print(f"\nRunning tests.{name}", *cases, flush=True)
     fixture = (
@@ -134,6 +137,16 @@ async def main():
         print(f"\nOther checks    {' '.join(STANDALONE)} {' '.join(INTEGRATION)}")
         return
     selected = only or names
+    if not (os.getenv("HC_TEST_BIN") or shutil.which("ade-hc") or shutil.which("hc")):
+        requires_core = (*GROUPS["independent"], "mixed")
+        if only and set(only).intersection({"independent", *requires_core}):
+            parser.error("run 'mise run ade-setup' or set HC_TEST_BIN first")
+        if not only:
+            for case in requires_core:
+                selected.remove(case)
+            print(
+                "Skipping independent and mixed host checks. Run 'mise run ade-setup' first."
+            )
     if "tui" in selected and not (shutil.which("vi") and shutil.which("tmux")):
         if only:
             parser.error("tui requires vi and tmux")
