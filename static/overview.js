@@ -99,7 +99,7 @@
     const first = records[0];
     if (urgent || first.kind === "report") {
       const incident = urgent
-        ? [state, a.turn, a.permissions].join("/")
+        ? [state, a.turn, a.permissions, a.reports].join("/")
         : "report/" + first.count;
       if (agentWait.get(key)?.incident !== incident)
         agentWait.set(key, { incident, since: Date.now() });
@@ -163,7 +163,7 @@
       const check = window.ade?.checkFor(item);
       if (check) {
         btn.querySelector("b").textContent = check.name;
-        btn.querySelector("small").textContent = label;
+        btn.querySelector("small").textContent = check.cwd || label;
         activity.className = "activity " + ({passed:"done",failed:"error",running:"working"}[check.state] || "unknown");
         activity.hidden = false;
         activity.textContent = window.ade.checkStatus(check);
@@ -582,17 +582,8 @@
     const totals = { all: items.length };
     for (const { state } of items) totals[state] = (totals[state] || 0) + 1;
     const count = totals.blocked || 0;
-    const open = $("#overviewOpen");
-    if (count) open.dataset.tasks = count;
-    else delete open.dataset.tasks;
-    open.setAttribute(
-      "aria-label",
-      tr("总览") + (count ? " · " + tr("待处理") + " " + count : ""),
-    );
-    window.triage?.render(items, count);
+    window.triage?.waiting(count);
     window.ade?.refresh();
-    const title = (count ? "(" + count + ") " : "") + tr("Rex · 工作台");
-    if (document.title !== title) document.title = title;
     window.updateQuick?.();
     if (page !== "overview") return;
     setToggle();
@@ -727,7 +718,10 @@
         const stamp = Date.parse(item.records[0]?.updated_at);
         item.waitSince =
           before?.state === item.state && before.session_id === item.session_id &&
-          before.records[0]?.id === item.records[0]?.id
+          before.records[0]?.id === item.records[0]?.id &&
+          before.records[0]?.kind === item.records[0]?.kind &&
+          before.records[0]?.title === item.records[0]?.title &&
+          before.records[0]?.msg === item.records[0]?.msg
             ? before.waitSince
             : Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now();
       }

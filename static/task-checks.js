@@ -35,12 +35,41 @@ const taskChecks = (() => {
       (seen.has(key) ? older : latest).push(run);
       seen.add(key);
     }
+    const alerts = latest.filter(needsAttention);
     return {
       all,
       latest,
       older,
-      alert: latest.find(needsAttention),
+      alerts,
+      alert: alerts[0],
       running: latest.some(waiting),
+    };
+  }
+
+  function digest(task, runs) {
+    // A check may run on a different host. Draft only its metadata, with
+    // no command, captured output or implicit input to the destination.
+    const lines = runs.map((run) => {
+      const status = tr(labels[run.state]) +
+        (Number.isInteger(run.exit_code) ? " (" + run.exit_code + ")" : "");
+      return "- " + [run.name, displayHost(run.source.host), run.cwd, status].join(" · ");
+    });
+    return [tr("验证结果") + " · " + task.title, ...lines].join("\n");
+  }
+
+  async function output(target, signal) {
+    const response = await fetch(
+      terminalURL(target, "terminal/capture", { format: "text" }),
+      { signal },
+    );
+    if (response.status === 401 && !signal.aborted) login();
+    if (!response.ok) throw Error();
+    const blob = await response.blob();
+    const lines = (await blob.text()).trimEnd().split("\n");
+    return {
+      blob,
+      text: lines.slice(-60).join("\n") || tr("无输出"),
+      more: lines.length > 60,
     };
   }
 
@@ -303,5 +332,5 @@ const taskChecks = (() => {
     for (const run of runs.older) item(run, false);
   }
 
-  return { open, summary, render, status: (run) => tr(labels[run.state]) };
+  return { open, summary, render, digest, output, status: (run) => tr(labels[run.state]) };
 })();

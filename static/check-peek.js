@@ -1,0 +1,157 @@
+// Inspect a recorded check while the terminal keeps its exact grid. Neither
+// the original run nor the receiving draft follows later focus changes.
+window.checkPeek = (() => {
+  Object.assign(messages, {
+    "验证输出": "Check output",
+    "此验证没有可用的输出": "No output is available for this check.",
+    "无法读取验证输出": "Could not load check output.",
+    "将摘要加入草稿": "Add summary to draft",
+    "仅附验证摘要，不含命令和输出": "Add only the result summary, without the command or output.",
+    "草稿目标": "Draft for",
+    "请先打开此任务中的可编辑窗格": "Open an editable pane in this task to add a draft.",
+    "草稿目标已变化，请重新打开验证结果": "Draft destination changed. Reopen this result.",
+  });
+
+  function button(parent, label, glyph, action, compact = false) {
+    const el = element("button", compact ? "" : tr(label), parent);
+    el.type = "button";
+    if (compact) el.title = tr(label);
+    if (glyph) icon(el, glyph);
+    el.onclick = action;
+    return el;
+  }
+
+  function show(task, run, panel, opener) {
+    if (!form.hidden || !task || !run || task.id !== run.task_id) return;
+    const target = panel?.target, generation = panel?.generation;
+    const destination = target && taskStore.find(target)?.id === task.id;
+    const same = () => page === "panes" && active === panel &&
+      panel?.generation === generation && samePane(current, target);
+    const canAppend = () => destination && same() && acceptsDraft(panel) &&
+      taskStore.find(target)?.id === task.id;
+    const card = element("section", "", $("main"));
+    card.className = "floating checkSnapshot";
+    card.popover = "auto";
+    card.role = "dialog";
+    card.setAttribute("aria-label", tr("验证结果") + " · " + run.name);
+    card.dataset.run = run.id;
+    card.dataset.state = run.state;
+    const header = element("header", "", card);
+    const state = taskChecks.status(run) +
+      (Number.isInteger(run.exit_code) ? " · " + run.exit_code : "");
+    element("strong", state, header);
+    element("bdi", run.name, header);
+    function close() {
+      card.hidePopover();
+      if (same()) panel.focus();
+      else if (opener?.isConnected) opener.focus({ preventScroll: true });
+    }
+    button(header, "关闭", "x", close, true);
+    const time = new Date(run.started).toLocaleString(document.documentElement.lang,
+      { dateStyle: "short", timeStyle: "short" });
+    const source = [displayHost(run.source.host), run.cwd, time];
+    element("bdi", source.join(" · "), card).className = "checkSource";
+    if (run.state === "unknown")
+      element("small", tr("请先核对会话列表，避免重复运行") + " · " + run.label, card);
+    const output = element("pre", "", card);
+    output.setAttribute("aria-label", tr("验证输出"));
+    output.tabIndex = 0;
+    const tools = element("div", "", card);
+    const caption = element("small", "", tools);
+    const download = button(tools, "下载输出", "download", () =>
+      downloadCapture(data, run.target, "text"), true);
+    download.hidden = true;
+    const refresh = button(tools, "刷新", "refresh", read, true);
+    const acknowledge = button(tools, "标记已读", "check", async () => {
+      acknowledge.disabled = true;
+      try {
+        await taskStore.check(task.id, { action: "acknowledge", id: run.id });
+        if (card.matches(":popover-open")) close();
+      } catch (error) {
+        acknowledge.disabled = false;
+        caption.textContent = error.message;
+      }
+    });
+    acknowledge.hidden = !taskChecks.summary(task).alerts.some((r) => r.id === run.id);
+    const footer = element("footer", "", card);
+    const to = element("div", "", footer);
+    if (destination) {
+      const hint = canAppend() ? "草稿目标"
+        : isAgent(target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用";
+      element("small", tr(hint), to);
+      const info = workInfo(target);
+      const name = terminalName(info?.conversation || info?.work || info?.session || target.label, info);
+      element("bdi", displayHost(target.host) + " / " + name, to);
+    } else element("small", tr("请先打开此任务中的可编辑窗格"), to);
+    const append = button(footer, "将摘要加入草稿", "pencil", () => {
+      if (!canAppend()) {
+        append.disabled = true;
+        to.textContent = tr("草稿目标已变化，请重新打开验证结果");
+        return;
+      }
+      card.hidePopover();
+      addToDraft(panel, taskChecks.digest(task, [run]));
+    });
+    append.className = "primary";
+    append.disabled = !canAppend();
+    append.title = tr("仅附验证摘要，不含命令和输出");
+    let request, data;
+    async function read() {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      download.hidden = true;
+      refresh.disabled = true;
+      caption.textContent = "";
+      output.textContent = tr("加载中…");
+      try {
+        const latest = await taskChecks.output(run.target,
+          AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+        if (signal.aborted) return;
+        data = latest.blob;
+        output.textContent = latest.text;
+        output.scrollTop = output.scrollHeight;
+        caption.textContent = tr(latest.more ? "最近 60 行" : "验证输出");
+        download.hidden = false;
+      } catch {
+        if (!signal.aborted) output.textContent = tr("无法读取验证输出");
+      } finally {
+        if (!signal.aborted) refresh.disabled = false;
+      }
+    }
+
+    const place = () => {
+      const rect = $("#terminalPanel").getBoundingClientRect();
+      const left = same() && panel.root.getBoundingClientRect().left - rect.left > card.offsetWidth;
+      positionPopup(card, left ? rect.left : innerWidth - card.offsetWidth - 12,
+        rect.height ? rect.top : 12);
+    };
+    const observer = new ResizeObserver(place);
+    card.onbeforetoggle = (e) => {
+      if (e.newState !== "closed") return;
+      request?.abort();
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+    card.ontoggle = () => {
+      if (!card.matches(":popover-open")) card.remove();
+    };
+    card.onkeydown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    card.showPopover();
+    observer.observe(card);
+    window.addEventListener("resize", place);
+    place();
+    output.focus({ preventScroll: true });
+    if (run.target && !run.closed && supportsTerminal(run.source.host, "format")) read();
+    else {
+      output.textContent = tr("此验证没有可用的输出");
+      refresh.hidden = true;
+    }
+  }
+  return { show };
+})();

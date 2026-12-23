@@ -27,7 +27,9 @@ Tasks and goals are stored on this Rex Web instance and shared across its logins
 
 ### Handle an interruption
 
-Each task has one inbox row. It names the pane waiting for you and its host. Pending panes appear first in the details, with questions and permission requests above errors. The primary pane and split layout stay the same.
+The inbox, **Needs attention** sidebar, Overview badge and page title count the same unsnoozed items. Each task counts once, even when several panes and checks need attention. Each unlinked pane counts separately.
+
+Choose a sidebar row to open a waiting pane or inspect a failed check. When several items need attention in one task, the row opens its inbox details. Pending panes and checks appear before the goal, with questions and permission requests above errors. The primary pane and split layout stay the same.
 
 Use Up and Down to select a row. Press Enter to focus the first action, then Enter again to follow it. **Open conversation** leaves approval to you. **Preview** reads a terminal snapshot without enabling input. **View check result** jumps to the failed or uncertain run.
 
@@ -45,7 +47,9 @@ A planned task can start a program later. Open the task and choose **Start a ter
 
 ### Verify a task on one or more hosts
 
-1. Link a terminal or conversation on each host to the task. Choose **Run check** in the task or **Checks** above a linked terminal. Enter a short name and the command you want to run. For example, use `mise run test` if the project defines that task and mise is on the server's PATH.
+On desktop, a red **Checks** button opens the recorded failure or uncertain result over your current split. You can also choose a single failed check under **Needs attention**. Read the source host, path and time above the output. Use **Add summary to draft** to append the check name, origin and status to the named terminal or agent. It preserves existing text and leaves out the command and log. The target must already be editable and linked to this task. Esc returns to the pane without resizing the terminal or requesting input.
+
+1. Link a terminal or conversation on each host to the task. Choose **Run check** in the task or in **Linked terminals and task actions** above a linked pane. **Checks** also opens the form when there is no outstanding failure. Enter a short name and the command you want to run. For example, use `mise run test` if the project defines that task and mise is on the server's PATH.
 2. Select the destinations and inspect each absolute directory. The initial path comes from the linked terminal's current process. You can change it without moving that terminal. Each checked row runs once with the target account's permissions, in a separate non-login `/bin/sh`. This can modify files in the selected checkout. No files or environment variables are copied between hosts.
 3. Choose **Run check**. Rex Web creates a separate terminal per destination and records the exit code on completion. Zero means the command passed. A program that prints success and exits nonzero still fails. An invalid working directory prevents the command from running. Closing the dialog or browser leaves the checks running. Reopen the task to pick up results after a disconnect.
 4. **View output** shows the last 60 lines of a snapshot. Refresh it or download the available history. **Open terminal** follows a running check. **Stop check** terminates its terminal and discards that output. After completion, **Close output** removes the retained terminal while preserving the result. These actions ask for confirmation and leave sibling blocks alone.
@@ -227,7 +231,7 @@ Use **Settings → Preferences → Scrollback lines** to request 5,000 (default)
 
 ### Overview and sizing
 
-**Overview** groups panes by host and puts blocked work first. Select a status to filter, then choose a pane or use **Next waiting pane**. The badge and page title count blocked panes, including those with a blocked child. Session order in the sidebar stays as you arranged it.
+**Overview** groups panes by host and puts blocked work first. Select a status to filter, then choose a pane or use **Next waiting pane**. **Awaiting reply** and Alt+N cycle through blocked panes, including snoozed ones. They skip reports, errors and failed checks. Session order in the sidebar stays as you arranged it.
 
 ![Activity by host with blocked work first and progress for running tasks](assets/activity.png)
 

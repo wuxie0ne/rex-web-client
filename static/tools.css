@@ -463,7 +463,8 @@ kbd {
 }
 .attentionWrap {
   display: grid;
-  grid-template-columns: 1fr auto;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
   border-top: 1px solid color-mix(in srgb, var(--amber) 18%, var(--rule));
 }
@@ -531,8 +532,8 @@ kbd {
   font-size: 11px;
   color: var(--sub);
 }
-.attentionRow[data-state="error"] small {
-  color: var(--red);
+.attentionRow:is([data-state="error"], [data-state="failed"]) small {
+  color: var(--danger);
 }
 #activityGroup {
   display: flex;

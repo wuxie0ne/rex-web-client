@@ -1,9 +1,7 @@
 // Owns persistent waiting-pane triage controls, the sidebar attention inbox
 // (with inline tail peek), and waiting-pane keyboard cycling.
 (() => {
-  const priorities = ["blocked", "error", "review", "working", "done", "idle", "unknown"];
-  let attentionCollapsed = false;
-  let lastItems = [];
+  Object.assign(messages, { "待回复": "Awaiting reply" });
 
   function targetOf(item) {
     return {
@@ -22,12 +20,13 @@
     visitPane(pending[(index + step + pending.length) % pending.length]);
   }
 
-  function renderBadges(count) {
+  // The shortcut cycles actual blocked panes, even when their task was snoozed.
+  function waiting(count) {
     const triage = $("#triageWaiting");
     if (triage) {
       triage.hidden = !count;
       if (count) {
-        const text = tr("待处理") + " " + count;
+        const text = tr("待回复") + " " + count;
         triage.title = tr("下一个待处理") + " · " + text;
         triage.setAttribute("aria-label", triage.title);
         const label =
@@ -45,124 +44,166 @@
     }
   }
 
-  function renderAttention(items) {
-    const box = $("#attentionBox");
-    if (!box) return;
-    const urgent = items
-      .filter((item) => item.waitSince)
-      .sort(
-        (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
-      );
-    const horizontal =
-      !small.matches && ["top", "bottom"].includes(prefs.placement);
-    const searching = !!$("#search")?.value?.trim();
-    if (!urgent.length || horizontal || searching || small.matches) {
-      box.hidden = true;
-      box.replaceChildren();
-      return;
-    }
-    box.hidden = false;
-    const frag = document.createDocumentFragment();
-    const head = element("button", "", frag);
-    head.className = "attentionHead";
-    head.setAttribute("aria-expanded", String(!attentionCollapsed));
-    icon(head, attentionCollapsed ? "right" : "down");
-    element("b", tr("需要关注"), head);
-    element("span", String(urgent.length), head).className = "attentionCount";
-    head.onclick = () => {
-      attentionCollapsed = !attentionCollapsed;
-      renderAttention(lastItems);
-    };
-    if (!attentionCollapsed) {
-      const listEl = element("div", "", frag);
-      listEl.className = "attentionList";
-      for (const item of urgent.slice(0, 6)) {
-        const wrap = element("div", "", listEl);
-        wrap.className = "attentionWrap";
-        const row = element("button", "", wrap);
-        row.className = "attentionRow";
-        row.dataset.state = item.state;
-        const badge = element("i", "", row);
-        hostBadge(badge, machine(item.host));
-        const body = element("div", "", row);
-        const task = window.ade?.find(item)?.title;
-        const title = item.conversation || (task && item.session) || item.work || item.session;
-        element("b", terminalName(title, item), body);
-        element(
-          "small",
-          [item.status, displayHost(item.host), task].filter(Boolean).join(" · "),
-          body,
-        );
-        row.title = [title, item.status, displayHost(item.host), item.cwd, task]
-          .filter(Boolean)
-          .join(" · ");
-        row.onclick = (e) => item.state === "review" && isAgent(item)
-          ? window.agents.showReport(targetOf(item)) : visitPane(targetOf(item), e.shiftKey);
-        if (isAgent(item)) continue;
-        const peek = element("button", "", wrap);
-        peek.type = "button";
-        peek.className = "attentionPeek";
-        peek.title = tr("预览终端尾部");
-        peek.setAttribute("aria-label", peek.title);
-        icon(peek, "eye");
-        let peekCtrl = null;
-        peek.onclick = async (e) => {
-          e.stopPropagation();
-          const existing = wrap.querySelector(".attentionSnippet");
-          if (existing) {
-            peekCtrl?.abort();
-            existing.remove();
-            return;
-          }
-          const pre = element("pre", tr("加载中…"), wrap);
-          pre.className = "attentionSnippet";
-          if (!supportsTerminal(item.host, "format")) {
-            pre.textContent = tr("需要支持此功能的 Rex 版本");
-            return;
-          }
-          peekCtrl = new AbortController();
-          try {
-            const res = await fetch(
-              terminalURL(targetOf(item), "terminal/capture", {
-                format: "text",
-              }),
-              { signal: peekCtrl.signal },
-            );
-            if (!res.ok) throw Error();
-            const text = await res.text();
-            if (peekCtrl.signal.aborted) return;
-            const lines = text
-              .split("\n")
-              .filter((line) => line.trim().length > 0);
-            pre.textContent = lines.length
-              ? lines.slice(-6).join("\n")
-              : tr("无输出");
-          } catch {
-            if (!peekCtrl.signal.aborted)
-              pre.textContent = tr("读取失败，请重试");
-          }
-        };
-      }
-    }
-    box.replaceChildren(frag);
+  const box = $("#attentionBox"),
+    head = element("button", "", box),
+    list = element("div", "", box);
+  head.className = "attentionHead";
+  list.className = "attentionList";
+  const heading = element("b", "", head),
+    count = element("span", "", head);
+  count.className = "attentionCount";
+
+  function collapse(value) {
+    list.hidden = value;
+    head.setAttribute("aria-expanded", String(!value));
+    head.querySelector("svg")?.remove();
+    icon(head, value ? "right" : "down");
+  }
+  collapse(false);
+  head.onclick = () => collapse(!list.hidden);
+
+  function visibility() {
+    box.hidden =
+      !list.childElementCount ||
+      small.matches ||
+      ["top", "bottom"].includes(prefs.placement) ||
+      !!$("#search").value.trim();
   }
 
-  function render(items, blockedCount) {
-    lastItems = items || [];
-    const count =
-      blockedCount ?? lastItems.filter((item) => item.state === "blocked").length;
-    renderBadges(count);
-    renderAttention(lastItems);
+  function addPeek(wrap, item) {
+    const peek = element("button", "", wrap);
+    peek.type = "button";
+    peek.className = "attentionPeek";
+    icon(peek, "eye");
+    let controller;
+    peek.onclick = async () => {
+      const existing = wrap.querySelector(".attentionSnippet");
+      if (existing) {
+        controller?.abort();
+        existing.remove();
+        return;
+      }
+      const pre = element("pre", tr("加载中…"), wrap);
+      pre.className = "attentionSnippet";
+      if (!supportsTerminal(item.host, "format")) {
+        pre.textContent = tr("需要支持此功能的 Rex 版本");
+        return;
+      }
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        const res = await fetch(
+          terminalURL(targetOf(item), "terminal/capture", { format: "text" }),
+          { signal },
+        );
+        if (!res.ok) throw Error();
+        const text = await res.text();
+        if (signal.aborted) return;
+        const lines = text.split("\n").filter((line) => line.trim().length > 0);
+        pre.textContent = lines.length ? lines.slice(-6).join("\n") : tr("无输出");
+      } catch {
+        if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
+      }
+    };
+    return () => controller?.abort();
+  }
+
+  function entry(group) {
+    const wrap = element("div", "", list);
+    wrap.className = "attentionWrap";
+    const row = element("button", "", wrap);
+    row.className = "attentionRow";
+    const badge = element("i", "", row);
+    const body = element("div", "", row);
+    const name = element("b", "", body);
+    const summary = element("small", "", body);
+    const item = group.urgent[0];
+    const cancel = item && !group.multiple && !isAgent(item)
+      ? addPeek(wrap, item)
+      : null;
+    return { wrap, row, badge, name, summary, cancel };
+  }
+
+  function update(view, group) {
+    const { wrap, row, badge, name, summary } = view;
+    const { title, label, alert, urgent, multiple, task } = group;
+    const item = urgent[0];
+    const host = alert?.source.host || item?.host || task?.targets[0]?.host;
+    row.dataset.state = group.state;
+    hostBadge(badge, host && machine(host));
+    name.textContent = [title, multiple].filter(Boolean).join(" · ");
+    const pane = item && terminalName(item.session, item);
+    summary.textContent = [
+      alert || !item ? label : item.status,
+      alert?.name || (pane !== title && pane),
+      host && displayHost(host),
+    ].filter(Boolean).join(" · ");
+    row.title = [
+      title,
+      ...urgent.map((i) => [i.status, terminalName(i.session, i), displayHost(i.host), i.cwd].join(" · ")),
+      ...group.runs.alerts.map((r) => [taskChecks.status(r), r.name, displayHost(r.source.host), r.cwd].join(" · ")),
+      !item && !alert && label,
+    ].filter(Boolean).join("\n");
+    row.onclick = (event) => {
+      if (multiple || (!alert && !item)) return window.ade.open("inbox", group.id);
+      if (alert)
+        return window.checkPeek.show(task, alert, page === "panes" ? active : null, row);
+      if (item.state === "review" && isAgent(item))
+        return window.agents.showReport(targetOf(item));
+      visitPane(targetOf(item), event.shiftKey);
+    };
+    const peek = wrap.querySelector(".attentionPeek");
+    if (peek) {
+      peek.title = tr("预览终端尾部");
+      peek.setAttribute("aria-label", peek.title);
+    }
+  }
+
+  const entries = new Map();
+  function render(groups) {
+    const total = groups.length;
+    const badge = $("#inboxOpen b");
+    badge.hidden = !total;
+    badge.textContent = String(total);
+    const open = $("#overviewOpen");
+    if (total) open.dataset.tasks = total;
+    else delete open.dataset.tasks;
+    open.setAttribute(
+      "aria-label",
+      tr("总览") + (total ? " · " + tr("需要关注") + " " + total : ""),
+    );
+    const title = (total ? "(" + total + ") " : "") + tr("Rex · 工作台");
+    if (document.title !== title) document.title = title;
+    heading.textContent = tr("需要关注");
+    box.setAttribute("aria-label", heading.textContent);
+    count.textContent = String(total);
+
+    // Keep focus, open inline previews and the check dialog's return target
+    // across background activity. A changed incident gets a fresh button.
+    const live = new Set(groups.map((group) => group.incident));
+    for (const [key, view] of entries) {
+      if (live.has(key)) continue;
+      view.cancel?.();
+      view.wrap.remove();
+      entries.delete(key);
+    }
+    groups.forEach((group, i) => {
+      const view = entries.get(group.incident) || entry(group);
+      entries.set(group.incident, view);
+      update(view, group);
+      if (list.children[i] !== view.wrap)
+        list.insertBefore(view.wrap, list.children[i]);
+    });
+    visibility();
   }
 
   function clear() {
-    lastItems = [];
-    renderBadges(0);
-    renderAttention([]);
+    waiting(0);
+    render([]);
   }
 
-  window.triage = { render, next, clear };
+  window.triage = { render, waiting, next, clear };
   window.nextWaitingPane = next;
-  if ($("#triageWaiting")) $("#triageWaiting").onclick = () => next(1);
-  $("#search")?.addEventListener("input", () => renderAttention(lastItems));
+  $("#triageWaiting").onclick = () => next(1);
+  $("#search").addEventListener("input", visibility);
 })();

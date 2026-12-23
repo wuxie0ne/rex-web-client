@@ -975,6 +975,8 @@ async def assets(request):
         "editor.bundle.js",
         "task-store.js",
         "task-checks.js",
+        "check-peek.js",
+        "check-peek.css",
         "task-panes.js",
         "tasks.js",
         "task-form.js",

@@ -1,0 +1,67 @@
+/* The check is a temporary overlay. Opening it cannot resize a running TUI. */
+.checkSnapshot.floating {
+  width: min(500px, 54vw);
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.checkSnapshot :is(header, footer),
+.checkSnapshot > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.checkSnapshot button {
+  font-size: 12px;
+  min-height: 30px;
+  flex: none;
+  padding-inline: 7px;
+}
+.checkSnapshot header strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  padding: 4px 7px;
+  border-radius: 6px;
+  flex: none;
+}
+.checkSnapshot[data-state="failed"] strong {
+  color: var(--danger);
+}
+.checkSnapshot header bdi {
+  font-weight: 600;
+}
+.checkSnapshot small,
+.checkSnapshot .checkSource {
+  font-size: 12px;
+  color: var(--sub);
+}
+.checkSnapshot pre {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  user-select: text;
+  font: 12.5px/1.6 "JetBrains Mono", monospace;
+  background: var(--bg);
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  overflow: auto;
+  min-height: 88px;
+  max-height: min(45dvh, 420px);
+  overscroll-behavior: contain;
+}
+.checkSnapshot header bdi,
+.checkSnapshot > div small,
+.checkSnapshot footer div {
+  flex: 1;
+  min-width: 0;
+}
+.checkSnapshot footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.checkSnapshot footer bdi {
+  display: block;
+  margin-top: 3px;
+}

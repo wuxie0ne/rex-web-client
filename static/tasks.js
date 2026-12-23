@@ -58,11 +58,16 @@ window.ade = (() => {
     $("#contextGoal").hidden =
       !task.goal || !samePane(task.targets[0], current);
     const checks = taskChecks.summary(task);
-    $("#contextCheck").dataset.state = checks.alert
+    const check = $("#contextCheck");
+    check.dataset.state = checks.alert
       ? "failed"
       : checks.running
         ? "running"
         : "";
+    check.title = checks.alert && !small.matches
+      ? tr("查看验证结果") + " · " + checks.alert.name
+      : tr("运行验证");
+    check.setAttribute("aria-label", check.title);
     $("#contextReview").hidden = !machine(current.host)?.files;
   }
 
@@ -89,9 +94,13 @@ window.ade = (() => {
       return active.notice(tr("请先开启当前终端输入后再引用"), "lock", 3000);
     addToDraft(active,task.goal);
   };
-  $("#contextCheck").onclick = () => {
+  $("#contextCheck").onclick = (event) => {
     const task = find(current);
-    if (task) taskChecks.open(task, current);
+    if (!task) return;
+    const { alert } = taskChecks.summary(task);
+    if (alert && !small.matches)
+      window.checkPeek.show(task, alert, active, event.currentTarget);
+    else taskChecks.open(task, current);
   };
   $("#contextReview").onclick = () => review(current);
 
@@ -107,8 +116,9 @@ window.ade = (() => {
     const first =
       urgent[0] || items.find((item) => item?.state === "working") || items[0];
     const runs = taskChecks.summary(task);
-    const alert =
-      !task?.archived && (!urgent.length || first.state === "review") && runs.alert;
+    const alert = task?.archived || (urgent.length && first.state !== "review")
+      ? undefined
+      : runs.alert;
     let state;
     if (task?.archived) state = "archive";
     else if (alert)
@@ -129,7 +139,7 @@ window.ade = (() => {
     const id = task?.id || paneKey(targets[0]);
     const title =
       task?.title ||
-      terminalName(first.conversation || first.work || first.session, first);
+      terminalName(first.conversation || first.session || first.work, first);
     let context;
     if (alert) context = [displayHost(alert.source.host), alert.cwd];
     else if (urgent.length) {
@@ -154,13 +164,15 @@ window.ade = (() => {
       "unconfirmed",
       "review",
     ].includes(state);
+    // Snooze the interruptions, independent of edits to the goal or title.
+    // A secondary request or check can change without displacing the lead.
     const incident = JSON.stringify([
       id,
-      task?.version,
       state,
-      runs.alert?.id,
-      urgent.map((i) => [paneKey(i), i.waitSince]),
+      runs.alerts.map((r) => [r.id, r.state]),
+      urgent.map((i) => [paneKey(i), i.state, i.waitSince]),
     ]);
+    const reasons = urgent.length + runs.alerts.length;
     const muted = attention && snoozed.get(incident) > Date.now();
     return {
       id,
@@ -173,6 +185,7 @@ window.ade = (() => {
         ? first.progressLabel
         : tr(labels[state]),
       urgent,
+      multiple: reasons > 1 ? countLabel(reasons, " 项") : "",
       alert,
       runs,
       state,
@@ -242,24 +255,16 @@ window.ade = (() => {
     );
     action(tools, "关闭", "x", () => capture(target, node.parentElement));
     try {
-      const response = await fetch(
-        terminalURL(target, "terminal/capture", { format: "text" }),
-        { signal },
-      );
-      if (response.status === 401) return login();
-      if (!response.ok) throw Error();
-      const data = await response.blob();
-      const text = (await data.text()).trimEnd();
+      const { blob, text, more } = await taskChecks.output(target, signal);
       if (signal.aborted) return;
-      const lines = text.split("\n");
-      output.textContent = lines.slice(-60).join("\n") || tr("无输出");
+      output.textContent = text;
       output.scrollTop = output.scrollHeight;
-      if (lines.length > 60) element("small", tr("最近 60 行"), tools);
+      if (more) element("small", tr("最近 60 行"), tools);
       action(
         tools,
         "下载输出",
         "download",
-        () => downloadCapture(data, target, "text"),
+        () => downloadCapture(blob, target, "text"),
         "taskExport",
       );
     } catch {
@@ -423,7 +428,7 @@ window.ade = (() => {
       banner.dataset.state = state;
       const label = [
         row.label,
-        urgent.length > 1 && countLabel(urgent.length, " 个窗格"),
+        row.multiple,
         alert && alert.name,
       ].filter(Boolean).join(" · ");
       element("strong", label, banner);
@@ -458,6 +463,18 @@ window.ade = (() => {
       const index = targets.findIndex((t) => samePane(t, item));
       shown.add(index);
       terminal(targets[index], index, detail, false);
+    }
+    const checksFirst = task && !task.archived && row.runs.alert;
+    const controls = { action, capture, preview, expanded };
+    if (checksFirst) {
+      const { alerts, latest } = row.runs;
+      const rest = latest.filter((run) => !alerts.includes(run));
+      taskChecks.render(
+        task,
+        { ...row.runs, latest: alerts.concat(rest) },
+        detail,
+        controls,
+      );
     }
     if (task?.goal) element("p", task.goal, detail).className = "taskGoal";
     for (const launch of task?.launches || []) {
@@ -510,13 +527,7 @@ window.ade = (() => {
           "taskLink",
         );
     }
-    if (task)
-      taskChecks.render(task, row.runs, detail, {
-        action,
-        capture,
-        preview,
-        expanded,
-      });
+    if (task && !checksFirst) taskChecks.render(task, row.runs, detail, controls);
     targets.forEach((target, index) => {
       if (!shown.has(index)) terminal(target, index, detail, task?.archived);
     });
@@ -565,8 +576,8 @@ window.ade = (() => {
     element("span", text, status);
     let hint;
     if (row.muted) hint = tr("已暂缓");
+    else if (row.multiple && row.attention) hint = row.multiple;
     else if (row.alert) hint = row.alert.name;
-    else if (row.urgent.length > 1) hint = countLabel(row.urgent.length, " 个窗格");
     else if (row.state !== "archive")
       hint = record?.msg || record?.title || (!row.urgent.length && row.task?.goal);
     if (hint) element("small", hint, status);
@@ -608,10 +619,12 @@ window.ade = (() => {
     if (!form.hidden) return;
     context();
     const records = rows();
-    const count = records.filter((row) => includes(row, "inbox")).length;
-    const badge = $("#inboxOpen b");
-    badge.hidden = !count;
-    badge.textContent = String(count);
+    const inbox = records.filter((row) => includes(row, "inbox"));
+    if (snoozed.size) {
+      const muted = new Set(records.filter((r) => r.muted).map((r) => r.incident));
+      for (const key of snoozed.keys()) if (!muted.has(key)) snoozed.delete(key);
+    }
+    window.triage.render(inbox);
     if (page !== "taskBoard") return;
     $("#inboxOpen").classList.toggle("selected", filter === "inbox");
     $("#tasksOpen").classList.toggle("selected", filter !== "inbox");
@@ -734,6 +747,7 @@ window.ade = (() => {
     clearInterval(timer);
     timer = setInterval(() => refresh(), 30000);
     refresh(true);
+    if (id || key === "inbox") detail.scrollTop = 0;
     list
       .querySelector('[aria-current="true"]')
       ?.scrollIntoView({ block: "nearest" });

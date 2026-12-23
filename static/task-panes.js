@@ -93,19 +93,7 @@ const taskPanes = (() => {
     if (!acceptsDraft(active))
       return active.notice(tr(isAgent(target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用"), "lock", 3000);
     const runs = taskChecks.summary(task).latest;
-    const lines = runs.map((run) => {
-      const status =
-        taskChecks.status(run) +
-        (Number.isInteger(run.exit_code) ? " (" + run.exit_code + ")" : "");
-      return (
-        "- " +
-        [run.name, displayHost(run.source.host), run.cwd, status].join(" · ")
-      );
-    });
-    if (lines.length)
-      addToDraft(active,
-        [tr("验证结果") + " · " + task.title, ...lines].join("\n"),
-      );
+    if (runs.length) addToDraft(active, taskChecks.digest(task, runs));
   }
 
   contextActions(
@@ -156,6 +144,14 @@ const taskPanes = (() => {
           () => {
             if (latest(task) && samePane(current, source))
               window.taskForm.open(task, source, true);
+          },
+        ],
+        [
+          tr("运行验证"),
+          "plus",
+          () => {
+            if (latest(task) && samePane(current, source))
+              taskChecks.open(task, source);
           },
         ],
         taskStore.checks(task.id).length > 0 && [

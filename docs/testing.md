@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `prompts`, `pairing`, `agents`, `reports`, `agent-recovery`, `resources`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `prompts`, `pairing`, `agents`, `reports`, `agent-recovery`, `check-peek`, `attention`, `resources`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -60,6 +60,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - Run `mise exec -- python -m tests.tools_e2e --browser webkit ghostty links` for the default terminal and wrapped file paths in WebKit. Use `--browser firefox` for Firefox. These checks need the corresponding Playwright browser installed.
 - The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, read-only splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
 - The `agent-recovery` scenario uses a model-free stdio fixture to exercise explicit history lookup, pagination, cancellation, stale results, active-session exclusion and continuing a restored conversation.
+- Use `attention` to check grouped incidents, snooze and cycling between blocked panes. Use `check-peek` to inspect a failure from a second host and add a summary to a terminal or conversation draft. It also checks late capture responses, read-only input, PTY size and the run count.
 - The `reports` scenario sends a review to a disposable collaborator in a separate Git checkout, opens the current diff and verifies that only an explicit summary starts a turn on the lead.
 - The `prompts` scenario checks Ghostty result numbering, split and cancelled OSC 133 sequences, read-only navigation, full-screen application keys and marker loss after reconnection on a private PTY.
 - The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
