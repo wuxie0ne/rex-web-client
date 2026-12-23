@@ -44,6 +44,7 @@ STANDALONE = {
     "program-records": "program_records_e2e",
     "pairing": "pairing_e2e",
     "mixed": "mixed_e2e",
+    "rex-actions": "rex_actions_e2e",
     "agents": "agents_e2e",
     "reports": "reports_e2e",
     "parallel-reports": "parallel_reports_e2e",

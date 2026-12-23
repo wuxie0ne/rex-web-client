@@ -38,6 +38,56 @@ class Management(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(response.status, status)
 
+    def test_rex_actions_follow_the_origin_and_never_an_ade_host(self):
+        self.state.parent.mkdir(exist_ok=True, parents=True)
+        self.state.write_text(
+            json.dumps(
+                {
+                    "remote": {
+                        "label": "Studio",
+                        "url": "https://a.lab.test",
+                        "enabled": True,
+                    },
+                }
+            )
+        )
+        config = {
+            "local_id": "dev",
+            "https_targets": ["*.lab.test"],
+            "ade_hosts": {"studio": {"socket": str(self.dir / "host.sock")}},
+            "rex_actions": {
+                "local": ["scratch", "scratch"],
+                "https://a.lab.test": ["ask"],
+            },
+        }
+        registry = Machines(config, self.state)
+        self.assertEqual(registry.allowed_actions("dev"), ("scratch",))
+        self.assertEqual(registry.allowed_actions("remote"), ("ask",))
+        self.assertEqual(registry.allowed_actions("studio"), ())
+        self.assertEqual(registry.allowed_actions("absent"), ())
+        self.assertEqual(
+            {h["id"] for h in registry.view()["hosts"] if h.get("rexActions")},
+            {"dev", "remote"},
+        )
+        registry.rows["remote"]["enabled"] = False
+        self.assertEqual(registry.allowed_actions("remote"), ())
+        registry.rows["remote"].update(enabled=True, url="https://b.lab.test")
+        self.assertEqual(registry.allowed_actions("remote"), ())
+        independent = Machines({**config, "rex_local": False}, self.state)
+        self.assertFalse(any(h.get("rexActions") for h in independent.view()["hosts"]))
+
+    def test_rex_actions_accept_only_concrete_scopes_and_configured_names(self):
+        for rules in (
+            [],
+            {"local": "scratch"},
+            {"local": [1]},
+            {"local": ["pane.split"]},
+            {"dev": ["test"]},
+            {"https://*.lab.test": ["test"]},
+        ):
+            with self.subTest(rules=rules), self.assertRaises((ValueError, TypeError)):
+                Machines({"rex_actions": rules}, self.state)
+
     async def test_redirect_denied_before_follow(self):
         hits = []
 

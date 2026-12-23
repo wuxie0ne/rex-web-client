@@ -18,6 +18,7 @@ import git_review
 import local_login
 import native_files
 import passwords
+import rex_actions
 import session_ops
 import task_checks
 import tasks
@@ -961,6 +962,7 @@ async def assets(request):
         "task-references.css",
         "resources.css",
         "links.js",
+        "rex-actions.js",
         "terminal.js",
         "feedback.js",
         "paint.js",
@@ -1108,6 +1110,9 @@ def make_app(hosts, service=False, registry=None):
     app.router.add_get("/api/password", password_settings, allow_head=False)
     app.router.add_post("/api/password", password_settings)
     app.router.add_get("/api/{host}/sessions", tree)
+    app.router.add_post(
+        "/api/{host}/rex-actions", rex_actions.Actions(LOGIN_KEY).handle
+    )
     app.router.add_post("/api/{host}/sessions", session_ops.manage)
     app.router.add_get("/api/{host}/sessions/write", session_ops.close_with_undo)
     app.router.add_get("/api/{host}/overview", overview)

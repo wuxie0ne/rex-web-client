@@ -97,6 +97,12 @@ On an independent host the pane keeps the last screen while reconnecting. **View
 - **Close session…** on Rex asks for confirmation and briefly keeps the programs available for undo. Choose **Undo** in the message within about 49 seconds. Keep the page and connection open. If the connection fails before confirmation, refresh the list to check the result.
 - **Delete session…** on Rex permanently terminates every window and program in the session after confirmation.
 
+### Run a Rex action
+
+On a [configured official Rex host](setup.md#allow-rex-actions), enable input in the intended terminal. Choose **… → Rex actions…** or search for it in the command palette. Confirm the host and session. Expand **Target IDs** for the full block and session identifiers. Select an action and check its configuration source before choosing **Run action**. A chooser expires after one minute.
+
+A server script can start programs, change files and affect other sessions. Inspect the result on the host. Rex Web skips any returned client commands. Closing this dialog cannot cancel an action already sent. If the result is unclear, check the affected sessions before running another action. A script can fail after creating a window.
+
 ### Automatic locking
 
 Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. All tabs using the same login share activity, while other browsers and devices keep their own timers.

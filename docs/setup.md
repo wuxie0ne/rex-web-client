@@ -59,6 +59,7 @@ Rex Web reads `config.json` from the working directory. If it is missing, Rex We
 | `origin` | Required | Standard profile's exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
 | `ade_web_origin` | Optional for `ade-web` | One extra [private HTTPS browser address](#private-https-for-ade-web). The other profiles ignore it. |
 | `https_targets` | For remote Rex servers | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote Rex connections. |
+| `rex_actions` | Optional on official Rex hosts | [Allow named Lua actions](#allow-rex-actions) on the local Rex socket or an exact HTTPS origin. Defaults to none. |
 | `local_socket` | For a custom socket | Overrides the local socket derived from the service user's UID. |
 | `local_id` | For migration | Defaults to `local`. Keep existing IDs stable so saved hosts and layouts still match. |
 | `ade_pair_targets` | To override [ADE pairing](host.md#use-your-own-private-proxy) | New pairings default to known Tailscale peers on port 8443. An explicit list replaces this policy. Use `[]` to stop new pairings. |
@@ -69,6 +70,23 @@ Check registered hosts in **Settings → Hosts**. The standard Rex profile uses 
 Each gateway’s state directory holds `workspaces.json` and `tasks.json`. Back them up with `machines.json` so host IDs and layout references stay together. Stop Rex Web before restoring these files and reload the browsers after restarting. During an upgrade, [initialize the shared layout](guide.md#organize-sessions-in-workspaces) from the browser whose layout you want to keep.
 
 Existing Git panes continue to show uncommitted work. A [task comparison](guide.md#review-a-task) adds `base` to the saved Git view. Comparing two commits also saves `head` and needs Git 2.41 or later on the execution host. Update the gateway and host, then reload all open browsers before creating comparisons or applying presets. An older page can drop an endpoint when it saves the layout. Before downgrading, close comparisons that use unsupported fields and let the layout sync. The task retains its checkout and starting commit.
+
+### Allow Rex actions
+
+The standard and mixed gateways can expose selected [Rex custom actions](https://www.superlogical.com/rex/docs/customize/actions). Start with an existing action whose effects you have checked in the server configuration. Add the field below to your gateway configuration and restart the gateway.
+
+```json
+{
+  "rex_actions": {
+    "local": ["scratch"],
+    "https://dev.example.test": ["review_window"]
+  }
+}
+```
+
+`local` refers to the local Rex socket even after changing `local_id`. A remote entry must match the registered HTTPS origin exactly, including any port. The host also needs to be enabled and allowed by `https_targets`. Wildcard access to a host never grants its actions. Independent hosts ignore this field.
+
+Only list actions you trust all signed-in users of this gateway to run. Lua executes with the Rex server account’s privileges, and an administrator can change the script while keeping the same name. Rex Web only offers configured actions without arguments. It does not execute client-side requests returned by those actions. See [Run a Rex action](guide.md#run-a-rex-action).
 
 ## Run as a user service
 

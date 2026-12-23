@@ -16,6 +16,7 @@ function login(keepDrafts = true) {
   window.ade?.stop();
   window.agents?.stop?.();
   window.stopReview?.();
+  rexActions.stop();
   resumeInput = new WeakSet();
   transfers.reset();
   clearParked();
@@ -837,6 +838,7 @@ function makePane(root) {
       const target = current;
       const valid = () => target && current === target;
       const reference = taskReferences.command(panel);
+      const action = rexActions.command(panel);
       const canMove =
         target &&
         !small.matches &&
@@ -879,6 +881,7 @@ function makePane(root) {
           () => valid() && window.ade.forPane(target),
         ],
         reference && [tr(reference.label), "paperclip", reference.run],
+        action && [tr("Rex 动作…"), "bolt", action],
         target && machine(target.host)?.files && target.view?.kind !== "files" && [
           tr("在窗格中打开文件树"), "folder", () => valid() && openDirectoryView(panel, "files"),
         ],

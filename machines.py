@@ -58,6 +58,23 @@ def appearance(data, default_color, default_icon):
 HOST_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}")
 
 
+def action_rules(rules):
+    """Scope Lua names to the local socket or an exact configured Rex origin."""
+    if not isinstance(rules, dict):
+        raise TypeError("rex_actions must map local or an HTTPS origin to names")
+    result = {}
+    for scope, names in rules.items():
+        if scope != "local":
+            HttpsEndpoint(scope)
+        if not isinstance(names, list) or any(
+            not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name)
+            for name in names
+        ):
+            raise ValueError("expected an array of Rex action names")
+        result[scope] = tuple(dict.fromkeys(names))
+    return result
+
+
 class HttpsTargets:
     """Only the operator defines patterns. Always dial a validated concrete origin."""
 
@@ -159,6 +176,7 @@ class Machines:
         self.socket = config.get(
             "local_socket", f"/run/user/{os.getuid()}/rex/server.sock"
         )
+        self.actions = action_rules(config.get("rex_actions", {})) if self.local else {}
         labels = config.get("labels", {})
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.rows = {}
@@ -302,6 +320,14 @@ class Machines:
             )
         )
 
+    def allowed_actions(self, h):
+        if not self.actions or not self.available(h) or h in self.ade:
+            return ()
+        # Host labels, aliases and the list of connectable machines can
+        # change independently. Neither a label nor a wildcard grants Lua.
+        scope = "local" if h == self.local else self.rows[h]["url"]
+        return self.actions.get(scope, ())
+
     async def path(self, h):
         if not self.available(h) or h in self.ade:
             raise web.HTTPGone()
@@ -320,6 +346,7 @@ class Machines:
                 dict(
                     id=h,
                     **row,
+                    **({"rexActions": True} if self.allowed_actions(h) else {}),
                     fixed=h == self.local or (h in self.ade and "address" not in row),
                     available=self.available(h),
                     files=h == self.local or row.get("runtime") == "ade",
