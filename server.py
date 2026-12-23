@@ -943,6 +943,7 @@ async def assets(request):
     if name in (
         "index.html",
         "app.js",
+        "agent-dialog.js",
         "agents.js",
         "agents-store.js",
         "agents.css",
