@@ -44,6 +44,8 @@ In a 1440 × 900 Chromium split with a real PTY, switching between a task termin
 
 On returning to a terminal with an open draft, Enter once reached the PTY while the text selection was still visible in the draft. In the [desktop journey](../tests/terminal_journey_e2e.py), returning with Alt+Backquote now preserved the selection, Enter replaced it with a newline and the next character after dragging the title went to the draft. Clicking the canvas or its margin put focus back in the TUI. The two PTYs received only the intended bytes. The draft survived a read-only reconnect.
 
+With two Vim instances, opening a file tree from the right and then closing it used to send the next `j` to the left. At 1280 × 800 and 1440 × 900 the right program now received that key. The [pane return scenario](../tests/pane_return_e2e.py) checks the recipient using a shell marker. It also covers a read-only opener after a swap, an absent opener and a background removal in a nested split.
+
 ### Slow viewer and host shutdown
 
 The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.

@@ -149,6 +149,7 @@ function openResource(panel, kind, path, host = panel?.target?.host, base, head)
   if (destination) focusPane(destination);
   assignSession(currentWorkspace, target);
   if (destination) {
+    if (panel.target) resourceOpeners.set(target, panel.target);
     destination.open(target);
     destination.focus();
   } else openNewTab(target, false);

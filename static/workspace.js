@@ -461,14 +461,38 @@ $("#zoom").onclick = () => {
   active.focus();
 };
 window.addEventListener("rex-language", updateLayoutControls);
+
+// A resource can move after opening. Keep its origin local to this browser,
+// without recording focus hints in the shared split tree.
+const resourceOpeners = new WeakMap();
+function focusAfterClose(p) {
+  if (p !== active) return active.leaf;
+  const live = [...panels].filter((q) => q !== p && q.target && !q.missing);
+  const source = resourceOpeners.get(p.target);
+  const opener = live.find((q) => samePane(q.target, source));
+  if (opener) return opener.leaf;
+
+  // The panels are in layout order. Take the nearest occupied sibling
+  // before looking outside this split (for example, past an empty pane).
+  let child = p.root;
+  while (child.parentElement.classList.contains("split")) {
+    const group = child.parentElement;
+    const peers = live.filter((q) => group.contains(q.root));
+    if (peers.length)
+      return (child === group.firstElementChild ? peers[0] : peers.at(-1)).leaf;
+    child = group;
+  }
+}
 function closePane(p) {
+  if (!panels.has(p)) return;
   unzoom();
   if (panels.size === 1) return closeTab(selectedTab);
   if (p.target) rememberClosedView(p);
+  const focus = focusAfterClose(p);
   selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
     item === p.leaf ? null : item,
   );
-  selectTab(selectedTab, { rebuild: true });
+  selectTab(selectedTab, { rebuild: true, focus });
   if (!active.target) sessionStorage.removeItem("pane");
 }
 const template = $("article");
