@@ -164,7 +164,10 @@ class Hub:
     async def shutdown(self):
         self._stopping = True
         sockets = [v.ws for v in self._viewers if v.ws.prepared]
-        await asyncio.gather(*(ws.close(code=1001) for ws in sockets))
+        # At shutdown an unread viewer can pin aiohttp's drain indefinitely.
+        # Cancelling its sender can also cancel a close awaiting the same drain.
+        # Queue the closing frame and let reconnect repaint from the core.
+        await asyncio.gather(*(ws.close(code=1001, drain=False) for ws in sockets))
         async with self._lock:
             await self._disconnect()
 

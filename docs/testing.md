@@ -39,7 +39,7 @@ Both `mise run check` and `mise run check-local` ignore remote test overrides an
 After the Web setup and Chromium installation, run `mise run ade-setup` to install the pinned core. The following checks run without an installed Rex server or a model account.
 
 ```sh
-mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_pairing tests.test_host_bundle tests.test_ade_proxy tests.test_acp
+mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_ade_slow_viewer tests.test_pairing tests.test_host_bundle tests.test_ade_proxy tests.test_acp
 mise run check independent
 ```
 

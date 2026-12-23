@@ -12,6 +12,12 @@ With the model-free [history fixture](../tests/fake_acp_history.py), the browser
 
 In a separate local Chromium test, an open WebSocket stopped delivering frames. Simulated timers triggered read-only recovery, including a second interruption during the initial screen. The browser neither repeated the uncertain input nor moved the keyboard away from the working split. A live PTY with OSC 133 markers supported prompt jumps until reconnect. The current core snapshot omitted old prompt locations, so the browser waited for fresh markers.
 
+### Slow viewer and host shutdown
+
+The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.
+
+This measures the gateway, host and real core on loopback. It does not include browser rendering. The slow client can receive a fresh screen that skips intermediate output. Use an explicit log when every line matters.
+
 ## Remote ADE pairing · 2026-12-24
 
 The [pairing scenario](testing.md#independent-execution) ran with an English desktop and a 360-pixel Chinese touch viewport in Chromium. A single paste filled the address and code. An incorrect invitation failed before registration. A successful pairing opened a shell, wrote a marker once and restored it read-only after reload. Disabling the host from the phone detached the desktop. Enabling it brought back the same terminal. Removing it revoked the gateway credential. Separate checks covered concurrent redemption, replacement, expiry, save failure, login expiry and revocation with an open stream.
