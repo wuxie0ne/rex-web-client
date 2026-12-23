@@ -177,8 +177,14 @@ async def bridge(ws, endpoint, h, sid, bid):
     except WSServerHandshakeError as exc:
         if exc.status not in (404, 410):
             raise
-        if exc.status == 410:
+        # A reverse proxy can return 404/410 for the stream alone. Ask the
+        # host about the original ID before changing a pane's lifecycle.
+        try:
             row = await describe(endpoint, sid, bid)
+        except web.HTTPNotFound:
+            await ws.send_json({"type": "exit", "missing": True})
+            return
+        if not row["live"]:
             capture = await endpoint.request(f"terminals/{tid}/capture")
             await ws.send_json(
                 {"type": "resize", "cols": row["cols"], "rows": row["rows"]}
@@ -188,8 +194,6 @@ async def bridge(ws, endpoint, h, sid, bid):
             text = "".join(c for c in capture["text"] if c in "\n\t" or c.isprintable())
             await ws.send_bytes(b"V" + text.replace("\n", "\r\n").encode())
             await ws.send_json({"type": "exit", "code": row["exit_code"]})
-        else:
-            await ws.send_json({"type": "exit", "missing": True})
 
 
 async def discover_agents(request, endpoint, body):

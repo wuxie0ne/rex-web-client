@@ -369,6 +369,22 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         with patch.object(Endpoint, "request", delayed):
             await self.request("studio/overview", expect=401)
 
+    async def test_stream_route_404_does_not_mean_exit(self):
+        item = await self.request("studio/sessions", {"action": "create", "key": key()})
+        ref = {k: item[k] for k in ("session_id", "block_id")}
+        # Only the stream route is unavailable. The same host still lists
+        # this terminal, so close for a retry without emitting an exit event.
+        with patch.object(
+            Endpoint, "stream", return_value=self.endpoint.stream("absent")
+        ):
+            async with (
+                asyncio.timeout(4),
+                self.client.ws_connect(
+                    "/api/studio/terminal", headers=self.headers, params=ref
+                ) as ws,
+            ):
+                self.assertEqual((await ws.receive()).type, WSMsgType.CLOSE)
+
     async def test_access_bound_to_original_target_and_logout(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
         ref = {k: item[k] for k in ("session_id", "block_id")}
