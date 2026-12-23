@@ -14,6 +14,7 @@ import worktrees
 from ade import gateway
 from ade.endpoint import HostError
 from file_worker import validate
+from git_review import COMMIT
 from machines import HOST_ID, REGISTRY
 from rexapi import Rex
 from shared_state import SharedState
@@ -36,6 +37,14 @@ def target_key(target):
     return target["host"], target["session_id"], target["block_id"]
 
 
+def rex_block(sid, bid):
+    return (
+        session_ops.SID.fullmatch(sid)
+        and bid.startswith("block:")
+        and ID.fullmatch(bid[6:])
+    )
+
+
 def check_task(data):
     require(isinstance(data, dict) and FIELDS <= data.keys() <= FIELDS | {"launch"})
     require(isinstance(data["id"], str) and ID.fullmatch(data["id"]))
@@ -56,15 +65,64 @@ def check_task(data):
         host_id(host)
         require(isinstance(sid, str) and isinstance(bid, str))
         require(
-            (
-                session_ops.SID.fullmatch(sid)
-                and bid.startswith("block:")
-                and ID.fullmatch(bid[6:])
-            )
+            rex_block(sid, bid)
             or (ID.fullmatch(bid) and sid in ("term:" + bid, "agent:" + bid))
         )
         require(isinstance(target["label"], str) and len(target["label"]) <= 256)
     require(len({target_key(t) for t in targets}) == len(targets))
+
+
+def check_reference(registry, data):
+    # References hold browser observations. Saving a path never probes a host
+    # or copies its contents into the task document shared with other logins.
+    keys = {"action", "id", "version"}
+    require(isinstance(data, dict) and keys <= data.keys())
+    require(isinstance(data["id"], str) and ID.fullmatch(data["id"]))
+    require(type(data["version"]) is int and data["version"] >= 0)
+    if data["action"] == "remove":
+        require(data.keys() == keys)
+        return
+    require(
+        data["action"] == "add"
+        and data.keys() == keys | {"source", "digest", "format", "partial"}
+        and isinstance(data["digest"], str)
+        and re.fullmatch(r"[0-9a-f]{64}", data["digest"])
+        and type(data["partial"]) is bool
+    )
+    source, fmt = data["source"], data["format"]
+    require(
+        isinstance(source, dict) and all(isinstance(v, str) for v in source.values())
+    )
+    host, kind = source.get("host"), source.get("kind")
+    host_id(host)
+    require(kind in ("terminal", "file", "diff"))
+    if not registry.available(host) or (
+        kind != "terminal" and host != registry.local and host not in registry.ade
+    ):
+        raise web.HTTPConflict(text="资料来源主机不可用或不支持此操作")
+    if kind == "terminal":
+        require(
+            fmt == "screen"
+            and source.keys() == {"kind", "host", "session_id", "block_id"}
+        )
+        _, sid, bid = target_key(source)
+        if host in registry.ade:
+            gateway.terminal_id(sid, bid)
+        else:
+            require(rex_block(sid, bid))
+        return
+    keys = {"kind", "host", "path"}
+    path = source.get("path")
+    validate(path)
+    require(path.startswith("/") and path.split("/")[1] not in ("proc", "sys", "dev"))
+    if kind == "file":
+        require(source.keys() == keys and fmt in ("text", "image") and path != "/")
+    else:
+        require(fmt == "diff" and source.keys() == keys | {"file", "base"})
+        file = source["file"]
+        require(file and not file.startswith("/") and file.split("/")[0] != ".git")
+        validate(os.path.join(path, file))
+        require(COMMIT.fullmatch(source["base"]))
 
 
 async def prepare(registry, task, options):
@@ -293,6 +351,48 @@ class Tasks(SharedState):
         )
         return record
 
+    def current(self, tid, version, *, allow_archived=False):
+        task = self.snapshot["tasks"].get(tid)
+        if (
+            not task
+            or task["version"] != version
+            or (task["archived"] and not allow_archived)
+            or any(item["state"] == "starting" for item in task.get("launches", ()))
+        ):
+            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        return task
+
+    async def references(self, request):
+        try:
+            data = await request.clone(client_max_size=32768).json()
+            check_reference(request.app[REGISTRY], data)
+        except (ValueError, RecursionError, web.HTTPBadRequest):
+            raise web.HTTPBadRequest(text="请检查资料来源和格式") from None
+        remove = data["action"] == "remove"
+        task = self.current(
+            request.match_info["task"], data["version"], allow_archived=remove
+        )
+        refs = task.get("references", [])
+        if remove:
+            kept = [ref for ref in refs if ref["id"] != data["id"]]
+            if len(kept) == len(refs):
+                raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            refs = kept
+        else:
+            if any(
+                ref["id"] == data["id"]
+                or (ref["source"] == data["source"] and ref["digest"] == data["digest"])
+                for ref in refs
+            ):
+                raise web.HTTPConflict(text="这份资料已关联到任务")
+            if len(refs) >= 24:
+                raise web.HTTPConflict(text="每个任务最多关联 24 份资料")
+            ref = {k: data[k] for k in ("id", "source", "digest", "format", "partial")}
+            refs = [*refs, {**ref, "created": int(time.time() * 1000)}]
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
+        return web.json_response(await self.save({**task, "references": refs}))
+
     async def recover(self, request):
         """Reconcile a lost acknowledgement. Only the task record may change."""
         try:
@@ -306,14 +406,7 @@ class Tasks(SharedState):
             and isinstance(body["key"], str)
         )
         tid = request.match_info["task"]
-        task = self.snapshot["tasks"].get(tid)
-        if (
-            not task
-            or task["version"] != body["version"]
-            or task["archived"]
-            or any(item["state"] == "starting" for item in task.get("launches", ()))
-        ):
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        task = self.current(tid, body["version"])
         launch = next(
             (
                 item
@@ -391,6 +484,8 @@ class Tasks(SharedState):
             raise web.HTTPConflict(text="终端已关联其他任务")
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
+        if "references" in previous:
+            data["references"] = previous["references"]
         history = previous.get("launches", [])
         if launching:
             data["launches"] = [*history, launch]
@@ -436,6 +531,7 @@ def register(app, path):
     app.router.add_get("/api/tasks", store.api, allow_head=False)
     app.router.add_post("/api/tasks", store.api)
     app.router.add_post("/api/tasks/{task}/recover", store.recover)
+    app.router.add_post("/api/tasks/{task}/references", store.references)
     app.router.add_get("/api/sync/tasks/events", store.events)
     app.router.add_get(
         "/api/{host}/files/task-repo", worktrees.repo_info, allow_head=False
