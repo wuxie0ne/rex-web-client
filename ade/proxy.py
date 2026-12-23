@@ -68,6 +68,8 @@ async def forward(request, endpoint, action):
         ):
             check_access()
             if upstream.status != 200:
+                if upstream.status == 501 and route == "/v1/files/commits/":
+                    raise web.HTTPNotImplemented()
                 if upstream.status not in {*files.ERRORS, 413, 429}:
                     raise web.HTTPBadGateway()
                 headers = {}

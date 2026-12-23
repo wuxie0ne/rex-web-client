@@ -18,7 +18,8 @@ from ade.pairing import Pairing
 from ade.settings import child_environment, default_dir, read_token
 
 
-def make_host(state, hc_socket, profiles, token=None, *, remote=False):
+def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="git"):
+    import git_review
     from ade import agents, disk, terminals
     from ade.hc import HcError
 
@@ -36,7 +37,8 @@ def make_host(state, hc_socket, profiles, token=None, *, remote=False):
         ):
             raise web.HTTPUnauthorized()
         try:
-            return await handler(request)
+            with git_review.GIT_BINARY.set(git_bin):
+                return await handler(request)
         except web.HTTPException as exc:
             headers = {
                 k: v for k, v in exc.headers.items() if k.lower() == "x-delete-state"
@@ -118,12 +120,22 @@ def settings(config=None):
     cfg = json.loads(path.read_text()) if config or path.exists() else {}
     if cfg.keys() - {
         "agent_profiles",
+        "git_bin",
         "state_dir",
         "hc_socket",
         "hc_bin",
         "token_file",
     }:
         raise SystemExit("Unrecognized ADE host configuration key")
+    if "git_bin" in cfg:
+        binary = cfg["git_bin"]
+        if not (
+            isinstance(binary, str)
+            and os.path.isabs(binary)
+            and os.path.isfile(binary)
+            and os.access(binary, os.X_OK)
+        ):
+            raise SystemExit("Set git_bin to an absolute path to an executable Git")
     state = Path(cfg.get("state_dir", default_dir())).expanduser().resolve()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
@@ -154,7 +166,12 @@ def main():
             binary = Path(__file__).resolve().parents[1] / ".venv/bin/ade-hc"
             hc_socket = start_hc(state, cfg.get("hc_bin", binary))
         app = make_host(
-            state, hc_socket, cfg.get("agent_profiles", {}), token, remote=args.remote
+            state,
+            hc_socket,
+            cfg.get("agent_profiles", {}),
+            token,
+            remote=args.remote,
+            git_bin=cfg.get("git_bin", "git"),
         )
         web.run_app(app, sock=sockets, access_log=None, shutdown_timeout=4)
 

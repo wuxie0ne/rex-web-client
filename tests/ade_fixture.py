@@ -24,7 +24,7 @@ def echo_profiles():
 
 
 @asynccontextmanager
-async def host_at(root, hc, profiles=None, token=None, *, remote=False):
+async def host_at(root, hc, profiles=None, token=None, *, remote=False, git_bin="git"):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     runner = web.AppRunner(
         make_host(
@@ -33,6 +33,7 @@ async def host_at(root, hc, profiles=None, token=None, *, remote=False):
             profiles if profiles is not None else echo_profiles(),
             token,
             remote=remote,
+            git_bin=git_bin,
         ),
         access_log=None,
         shutdown_timeout=2,

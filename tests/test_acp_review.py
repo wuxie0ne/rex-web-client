@@ -42,6 +42,13 @@ class FixedReviews(AgentFixture):
     def checkout(self, path):
         git(self.source, "worktree", "add", "-q", "--detach", path, self.head)
 
+    async def test_old_git_reports_missing_capability_before_worktree_validation(self):
+        with patch("git_review.run_git", return_value=(129, b"")) as run:
+            result = await self.post("preview_review", 409, **self.question)
+            self.assertEqual(result, "review_git")
+            run.assert_awaited_once()
+            self.assertIn("--attr-source=HEAD", run.await_args.args)
+
     async def agent(self, path):
         key = await self.post("create", profile="Echo", cwd=str(path), name=path.name)
         await self.wait(key, "idle", 0)

@@ -17,6 +17,7 @@ window.resources = (() => {
     "无法确认提交范围，请检查仓库和主机版本": "Cannot verify the commit range. Check the repository and host version.",
     "原仓库不可用或主机不支持提交比较": "The original repository is unavailable or the host does not support commit comparisons.",
     "原仓库中找不到指定提交": "The requested commits are unavailable in the original repository.",
+    "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。": "Configure Git 2.41 or later for ADE on the execution host.",
     "无法比较提交，请检查主机上的 Git 版本和仓库": "Cannot compare commits. Check the host's Git version and repository.",
     "变更超过 500 项或包含不支持的路径，列表不完整": "Incomplete list. More than 500 changes or unsupported paths.",
   });
@@ -298,6 +299,7 @@ window.resources = (() => {
     400: "无法确认提交范围，请检查仓库和主机版本",
     404: "原仓库不可用或主机不支持提交比较",
     409: "原仓库中找不到指定提交",
+    501: "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
     503: "无法比较提交，请检查主机上的 Git 版本和仓库",
   };
 

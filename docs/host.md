@@ -28,11 +28,14 @@ Optional settings go in the execution host's ignored `ade-host.json` in the work
 | --- | --- |
 | `state_dir` | Private directory for the sockets, launch registry and temporary attachments. Use a separate directory per host. |
 | `hc_bin` | Path to a trusted compatible core executable. The default is the worktree's pinned binary. |
+| `git_bin` | Absolute path to a trusted Git executable for ADE's Git operations. By default the host looks up `git` on its service path. |
 | `hc_socket` | Connect to a separately managed dedicated core instead of starting one. This overrides `hc_bin`. Use an absolute path. |
 | `agent_profiles` | Named argument lists for [trusted ACP programs](agents.md). The default is empty. |
 | `token_file` | Optional bearer token for the local listener and [operator-managed connections](#operator-managed-connections). Paired gateways receive separate credentials automatically. |
 
 The host runs processes with this account's privileges. The service provides no per-project sandbox. Consult the [agent permissions and recovery guide](agents.md#limits-and-recovery) before enabling a profile.
+
+Fixed commit comparisons and reviews need Git 2.41 or later to read [attributes from the requested commit](https://git-scm.com/docs/git/2.41.0). On a machine with an older system Git, install a maintained Git distribution alongside it and set e.g. `"git_bin": "/opt/git/bin/git"` in the host configuration. Plan a host restart to apply it. Keep Git's helper programs with the installation. This setting leaves the gateway, shells and agent programs on their usual `PATH`. Working tree changes and terminals remain available without the upgrade.
 
 ## Connect a remote host over HTTPS
 

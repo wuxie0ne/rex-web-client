@@ -34,6 +34,8 @@ async def _review_git(cwd, *args, error="review_range", limit=16384):
     )
     if code is None:
         raise ReviewError("review_unavailable")
+    if code == 129 and "--attr-source=HEAD" in args:
+        raise ReviewError("review_git")
     if code:
         raise ReviewError(error)
     return out
@@ -42,6 +44,8 @@ async def _review_git(cwd, *args, error="review_range", limit=16384):
 async def _checkout(cwd):
     out = await _review_git(
         cwd,
+        # Check this before relying on NUL-delimited worktree listings.
+        "--attr-source=HEAD",
         "rev-parse",
         "--path-format=absolute",
         "--show-toplevel",

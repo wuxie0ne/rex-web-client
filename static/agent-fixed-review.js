@@ -48,6 +48,7 @@ const agentFixedReview = (() => {
   const stale = "工作树或会话已变化，请关闭后重新选择。";
   const errors = {
     review_worktree: "请选择同一仓库的其他独立工作树根目录。",
+    review_git: "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
     review_dirty: "存在未提交的文件。请检查作者和评审者的工作树。",
     review_range: "请先在作者工作树提交变更，并让所有评审工作树位于同一提交。",
     review_unavailable: "无法核对提交，请检查连接和主机上的 Git 版本（需要 2.41 或更高）。",

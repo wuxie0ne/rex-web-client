@@ -1,5 +1,6 @@
 """A task can revisit a diff after the branch advances."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 import git_review
 from ade.endpoint import HostError
+from ade.host import settings
 from machines import Machines
 from tests.ade_fixture import host_at
 from tests.git_fixture import git, repository
@@ -108,6 +110,36 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, status, await response.text())
             if status == 200:
                 return await response.json()
+
+    async def test_host_git_is_scoped_and_old_git_rejects_only_fixed_comparisons(self):
+        repository(self.repo)
+        git(self.repo, "commit", "-qam", "Review")
+        params = self.revisions()
+        (self.repo / "app.py").write_text("value = 8\n")
+        root = self.repo.parent
+        binary = root / "git for host"
+        binary.write_text(
+            "#!/bin/sh\n"
+            'for a do case "$a" in --attr-source=*) exit 129;; esac; done\n'
+            'exec git "$@"\n'
+        )
+        config = root / "host.json"
+        for bad in (None, "git", str(root), str(binary)):
+            config.write_text(json.dumps({"git_bin": bad, "state_dir": str(root)}))
+            with self.assertRaisesRegex(SystemExit, "git_bin"):
+                settings(config)
+        binary.chmod(0o700)
+        cfg, _ = settings(config)
+        async with host_at(root, root / "unused.sock", {}, git_bin=cfg["git_bin"]):
+            for options in (params, dict(params, file="app.py")):
+                await self.compare(options, host="studio", status=501)
+            live = await self.compare(
+                {"path": str(self.repo), "file": "app.py"}, host="studio"
+            )
+            self.assertIn("+value = 8", live["diff"])
+            other = await self.compare(dict(params, file="app.py"))
+            self.assertIn("+value = 2", other["diff"])
+            self.assertNotIn("value = 8", other["diff"])
 
     async def test_fixed_commits_ignore_head_index_attributes_and_working_files(self):
         # Git 2.41+ can read attributes from the reviewed commit itself.

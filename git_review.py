@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import stat
+from contextvars import ContextVar
 from itertools import chain
 
 from aiohttp import web
@@ -15,6 +16,9 @@ COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 DIFF_LIMIT = 256 * 1024
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
 MAX_FILES = 500
+# Only the host serving this request selects a Git binary. Neither terminal
+# children nor a different host in the same process inherit a changed PATH.
+GIT_BINARY = ContextVar("git_binary", default="git")
 
 # Git hooks export repository bindings which override the user's selected
 # working directory, even with git -C. Keep ordinary user configuration.
@@ -43,11 +47,12 @@ async def run_git(*args, timeout=5, data=None, limit=4 << 20):
         env = {k: v for k, v in os.environ.items() if k not in REPO_ENV}
         env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
         proc = await asyncio.create_subprocess_exec(
-            "git",
+            GIT_BINARY.get(),
             "--no-optional-locks",
             "--literal-pathspecs",
             "-c",
-            "core.fsmonitor=false",
+            # Older Git interprets "false" as the path of a monitor hook.
+            "core.fsmonitor=",
             *args,
             stdin=asyncio.subprocess.PIPE
             if data is not None
@@ -284,10 +289,13 @@ async def compare(root, base, head, rel):
     # Check both full identities and types before passing them to diff.
     code, objects = await run_git(
         *git,
+        f"--attr-source={head}",
         "cat-file",
         "--batch-check=%(objectname) %(objecttype)",
         data=f"{base}\n{head}\n".encode(),
     )
+    if code == 129:  # Git usage error on versions without --attr-source.
+        raise web.HTTPNotImplemented()
     if code != 0:
         raise web.HTTPServiceUnavailable()
     if objects != f"{base} commit\n{head} commit\n".encode():
