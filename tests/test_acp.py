@@ -191,6 +191,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             {
                 "kind": "report",
                 "peer": worker,
+                "peer_name": "Worker",
+                "cwd": str(self.directory),
                 "status": "completed",
                 "text": "Rejected",
             },
@@ -207,6 +209,65 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 status=409,
             ),
             "stale",
+        )
+
+    async def test_manual_reports_remain_independent_until_explicit_summary(self):
+        lead, worker = await self.create("Lead"), await self.create("Reviewer")
+        self.assertTrue((await self.state())["capabilities"]["report_review"])
+        for turn, task in enumerate(("first", "second")):
+            await self.post(
+                "request_report",
+                id=lead,
+                turn=0,
+                text=task,
+                target=worker,
+                target_turn=turn,
+            )
+            await self.wait(worker, "idle", turn + 1)
+        done = await self.wait(lead, "idle", 0)
+        self.assertIsNone(done["delegated_to"])
+        self.assertEqual(done["reports"], 2)
+        first, second = [m for m in done["messages"] if m["kind"] == "report"]
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["status"], "received")
+        self.assertEqual(first["cwd"], str(self.directory))
+        await self.post("review_report", id=lead, turn=0, report=first["id"])
+        self.assertEqual((await self.wait(lead, "idle", 0))["reports"], 1)
+        await self.post("end", id=worker, turn=2)
+        await self.post("remove", id=worker, turn=2)
+        request = {"id": lead, "turn": 0, "report": first["id"]}
+        key = uuid.uuid4().hex
+        for _ in range(2):
+            await self.post("summarize", **request, key=key, text="wrong report")
+        answer = (await self.wait(lead, "idle", 1))["messages"][-1]["text"]
+        self.assertIn("Echo: first", answer)
+        self.assertNotIn("second", answer)
+        self.assertNotIn("wrong report", answer)
+        for stale_turn in (0, 1):
+            request["turn"] = stale_turn
+            self.assertEqual(await self.post("summarize", 409, **request), "stale")
+
+    async def test_manual_report_never_interrupts_a_turn(self):
+        lead, worker = await self.create(), await self.create()
+        await self.post("prompt", id=lead, turn=0, text="wait")
+        await self.post(
+            "request_report",
+            id=lead,
+            turn=1,
+            text="review",
+            target=worker,
+            target_turn=0,
+        )
+        await self.wait(worker, "idle", 1)
+        pending = await self.wait(lead, "running", 1)
+        key = pending["messages"][-1]["id"]
+        self.assertEqual(
+            await self.post("summarize", 409, id=lead, turn=1, report=key), "busy"
+        )
+        await self.post("cancel", id=lead, turn=1)
+        self.assertEqual((await self.wait(lead, "idle", 1))["reports"], 1)
+        self.assertEqual(
+            await self.post("summarize", 409, id=worker, turn=1, report=key), "stale"
         )
 
     async def test_queued_report_and_cancel_without_resubmission(self):
