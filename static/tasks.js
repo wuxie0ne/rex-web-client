@@ -6,6 +6,10 @@ window.ade = (() => {
     "已读": "Read",
     "查看验证结果": "View check result",
     "查看协作报告": "Review report",
+    "工作树创建未确认，请检查分支和目录。未启动 Agent。":
+      "Worktree creation unconfirmed. Check the branch and path. No agent was started.",
+    "已启动，但此窗格已关联其他任务。请先核对任务和会话列表。":
+      "Started, but this pane is linked to another task. Check Tasks and the session list before starting again.",
   });
   const board = $("#taskBoard"),
     list = $("#taskList"),
@@ -32,6 +36,7 @@ window.ade = (() => {
   };
   const operations = {
     starting: "正在启动，关闭窗口后可在任务列表查看进度",
+    conflict: "已启动，但此窗格已关联其他任务。请先核对任务和会话列表。",
     stopped: "启动已中止，请核对工作目录",
     worktree: "工作树创建未确认，请检查分支和目录。未启动终端。",
     unknown: "启动结果未确认，请检查会话列表与目录，避免重复启动。",
@@ -47,6 +52,10 @@ window.ade = (() => {
     wake;
   const snoozed = new Map();
 
+  function canAddGoal(task) {
+    return task?.goal && (isAgent(current) || samePane(task.targets[0], current));
+  }
+
   function context() {
     const task = find(current);
     strip.hidden = !task;
@@ -55,8 +64,7 @@ window.ade = (() => {
     $("#contextTask bdi").textContent = task.title;
     $("#contextTask").title = task.title;
     $("#taskContext span").textContent = tr(stages[task.stage]);
-    $("#contextGoal").hidden =
-      !task.goal || !samePane(task.targets[0], current);
+    $("#contextGoal").hidden = !canAddGoal(task);
     const checks = taskChecks.summary(task);
     const check = $("#contextCheck");
     check.dataset.state = checks.alert
@@ -87,7 +95,7 @@ window.ade = (() => {
   $("#contextTask").onclick = () => forPane(current);
   $("#contextGoal").onclick = () => {
     const task = find(current);
-    if (!task?.goal || !samePane(task.targets[0], current)) return;
+    if (!canAddGoal(task)) return;
     if (isAgent(current) && !acceptsDraft(active))
       return undoNotice(tr("此对话暂时无法编辑"), null, 3000);
     if (!acceptsDraft(active))
@@ -479,14 +487,16 @@ window.ade = (() => {
     if (task?.goal) element("p", task.goal, detail).className = "taskGoal";
     for (const launch of task?.launches || []) {
       if (!launch.base && launch.state === "ready") continue;
+      const agent = launch.program === "acp";
       const where = element("div", "", detail);
       where.className = "taskOrigin";
-      icon(where, launch.branch ? "branch" : "terminal");
+      icon(where, launch.branch ? "branch" : agent ? "chip" : "terminal");
       element(
         "bdi",
         [
           displayHost(launch.host),
-          launch.program === "custom" ? tr("自定义程序") : launch.program,
+          agent ? "ACP · " + launch.profile :
+            launch.program === "custom" ? tr("自定义程序") : launch.program,
           launch.cwd,
           launch.branch,
           launch.base?.slice(0, 10),
@@ -496,7 +506,13 @@ window.ade = (() => {
         where,
       );
       if (operations[launch.state]) {
-        const message = tr(operations[launch.state]) + " · " + launch.label;
+        let message = tr(operations[launch.state]);
+        if (launch.state === "conflict")
+          message += " · " + (launch.target?.label || launch.label);
+        else if (agent && launch.state === "worktree")
+          message = tr("工作树创建未确认，请检查分支和目录。未启动 Agent。");
+        else if (agent && launch.error) message = agentUI.failure(launch.error);
+        else if (!agent) message += " · " + launch.label;
         element("p", message, detail).className = "taskOperation";
       }
     }
@@ -505,7 +521,8 @@ window.ade = (() => {
       buttons.className = "taskLaunchActions";
       action(
         buttons,
-        targets.length ? (targets.some(isAgent) ? "添加窗格" : "添加终端") : "启动新终端或 Agent",
+        !targets.length ? "启动新终端或 Agent" :
+          agentStore.hosts.size || targets.some(isAgent) ? "添加窗格" : "添加终端",
         "plus",
         () => window.taskForm.open(task, task.targets[0] || current, true),
         "taskStart",
@@ -521,7 +538,7 @@ window.ade = (() => {
       if (!targets.length)
         action(
           buttons,
-          "关联已有终端",
+          agentStore.hosts.size ? "关联已有窗格" : "关联已有终端",
           "plus",
           () => window.taskForm.open(task),
           "taskLink",

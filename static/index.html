@@ -1037,7 +1037,7 @@
           <header><h2 id="taskHeading"></h2>
             <button type="button" id="taskCancel" data-icon="x" title="取消"></button>
           </header>
-          <fieldset>
+          <div class="taskFields"><fieldset>
             <bdi id="taskStarting" hidden></bdi>
             <label>任务名称<input id="taskTitle" required maxlength="128" placeholder="例如，修复断线后的草稿恢复" autocomplete="off" /></label>
             <label>任务目标<textarea id="taskGoal" rows="3" maxlength="8000" placeholder="描述预期结果和验证方式"></textarea></label>
@@ -1058,13 +1058,17 @@
               <div class="launchPair">
                 <label>主机<select id="taskHost"></select></label>
                 <label>启动程序<select id="taskProgram">
-                  <option value="shell">Shell</option>
-                  <option value="codex">Codex</option>
-                  <option value="claude">Claude Code</option>
-                  <option value="pi">Pi</option>
-                  <option value="omp">omp</option>
-                  <option value="gemini">Gemini CLI</option>
-                  <option value="custom">其他程序…</option>
+                  <option value="" disabled hidden></option>
+                  <optgroup id="taskTerminalPrograms" label="终端程序">
+                    <option value="shell" selected>Shell</option>
+                    <option value="codex">Codex</option>
+                    <option value="claude">Claude Code</option>
+                    <option value="pi">Pi</option>
+                    <option value="omp">omp</option>
+                    <option value="gemini">Gemini CLI</option>
+                    <option value="custom">其他程序…</option>
+                  </optgroup>
+                  <optgroup id="taskAgentPrograms" label="ACP" hidden></optgroup>
                 </select></label>
               </div>
               <div id="programFields" hidden>
@@ -1077,9 +1081,9 @@
                 <label>新分支<input id="taskBranch" maxlength="128" spellcheck="false" autocomplete="off" /></label>
                 <button type="button" id="taskInspect" data-icon="refresh">检查仓库</button>
               </div>
-              <small id="taskEffect"></small>
             </div>
-          </fieldset>
+          </fieldset></div>
+          <small id="taskEffect" hidden></small>
           <footer>
             <output id="taskError" role="status"></output>
             <button type="submit" id="taskSave" class="primary">保存</button>

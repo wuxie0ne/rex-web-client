@@ -1,6 +1,15 @@
 // Freeze the choices while the dialog is open. A new session, changed
 // foreground process or remote task edit must never move a selection.
 window.taskForm = (() => {
+  Object.assign(messages, {
+    "终端程序": "Terminal programs",
+    "ACP 对话": "ACP conversations",
+    "请选择启动程序": "Choose a program",
+    "请输入绝对路径": "Enter an absolute path",
+    "任务目标会填入草稿，不会自动发送。": "The task goal opens as an unsent draft.",
+    "任务目标在设备间同步，草稿只保留在当前页面。":
+      "The goal syncs across devices. The draft stays in this tab.",
+  });
   const dialog = $("#taskDialog"),
     editor = $("#taskForm"),
     heading = $("#taskHeading"),
@@ -11,6 +20,7 @@ window.taskForm = (() => {
     others = $("#taskOthers"),
     host = $("#taskHost"),
     program = $("#taskProgram"),
+    agents = $("#taskAgentPrograms"),
     command = $("#taskCommand"),
     cwd = $("#taskCwd"),
     isolate = $("#taskIsolate"),
@@ -20,27 +30,82 @@ window.taskForm = (() => {
     error = $("#taskError"),
     submit = $("#taskSave");
   let entry,
+    source,
+    programKey,
     choices,
     repo,
     inspection,
     directory,
     saving = false;
 
+  // A profile name can also be a terminal command. Keep the selected
+  // transport explicit, even when two hosts expose the same profile name.
+  function profiles() {
+    const agentHost = agentStore.hosts.get(host.value);
+    return agentHost?.online ? agentHost.profiles || [] : [];
+  }
+
+  function loadPrograms() {
+    const available = profiles();
+    const key = JSON.stringify([
+      host.value,
+      available,
+      document.documentElement.lang,
+    ]);
+    if (key === programKey) return;
+    programKey = key;
+    const chosen = program.value;
+    program.options[0].text = tr("请选择启动程序");
+    $("#taskTerminalPrograms").label = tr("终端程序");
+    agents.label = tr("ACP 对话");
+    agents.hidden = !available.length;
+    agents.replaceChildren(
+      ...available.map((name) => new Option("ACP · " + name, "acp:" + name)),
+    );
+    // Removing the selected option otherwise silently chooses Shell.
+    program.value = chosen;
+    if (chosen && !program.value) {
+      program.value = "";
+      error.textContent = tr("未找到所选配置");
+    }
+  }
+
+  window.addEventListener("ade-agents-changed", () => {
+    if (!dialog.open || saving) return;
+    loadPrograms();
+    update();
+  });
+
   function update() {
     const launching = mode.value === "launch";
     const linked = mode.value === "link";
     const custom = launching && program.value === "custom";
+    const agent = program.value.startsWith("acp:");
     $("#programFields").hidden = !custom;
     command.required = custom;
     $("#taskLinkFields").hidden = !linked;
     $("#taskLaunchFields").hidden = !launching;
+    effect.hidden = !launching;
+    setMessage(
+      $("#taskGoalHint"),
+      launching && agent
+        ? "任务目标在设备间同步，草稿只保留在当前页面。"
+        : "目标在设备间同步。加入草稿后，由你确认发送。",
+    );
     $("#isolateLabel").hidden = !machine(host.value)?.files;
     const checkout = launching && isolate.checked;
     $("#taskCheckout").hidden = !checkout;
     primary.required = linked && !entry.version;
+    program.required = launching;
     cwd.required = launching && (checkout || program.value !== "shell");
+    cwd.setCustomValidity(
+      launching && cwd.value && !cwd.value.startsWith("/") ? tr("请输入绝对路径") : "",
+    );
     branch.required = checkout;
-    submit.disabled = saving || (checkout && !repo);
+    submit.disabled =
+      saving ||
+      (checkout && !repo) ||
+      (launching && (!program.value || !machine(host.value)?.available));
     setMessage(
       submit,
       launching
@@ -51,7 +116,11 @@ window.taskForm = (() => {
           ? "保存"
           : "创建任务",
     );
-    if (!launching) return;
+    if (!launching) {
+      submit.removeAttribute("aria-describedby");
+      return;
+    }
+    submit.setAttribute("aria-describedby", "taskEffect");
     const lines = [
       displayHost(host.value) + " · " + program.selectedOptions[0].text,
     ];
@@ -61,8 +130,11 @@ window.taskForm = (() => {
         lines.push(repo.root + "-" + launchLabel());
       }
       lines.push(tr("从当前提交创建工作树，不复制未提交的修改。"));
-    }
-    lines.push(tr("程序使用目标主机上的默认权限和配置。"));
+    } else if (cwd.value) lines.push(cwd.value);
+    if (agent) {
+      lines.push(tr("程序可使用主机账户的权限修改文件，也可能调用付费服务。"));
+      lines.push(tr("任务目标会填入草稿，不会自动发送。"));
+    } else if (program.value) lines.push(tr("程序使用目标主机上的默认权限和配置。"));
     effect.textContent = lines.join("\n");
   }
 
@@ -81,7 +153,7 @@ window.taskForm = (() => {
   }
 
   inspect.onclick = async () => {
-    if (!cwd.value) return cwd.reportValidity();
+    if (!cwd.reportValidity()) return;
     resetRepo();
     inspection = new AbortController();
     const { signal } = inspection;
@@ -105,7 +177,16 @@ window.taskForm = (() => {
       if (!signal.aborted)
         error.textContent = tr("请选择有提交记录的 Git 仓库");
     } finally {
-      if (!signal.aborted) inspect.disabled = false;
+      if (!signal.aborted) {
+        inspect.disabled = false;
+        if (
+          dialog.open &&
+          (!dialog.contains(document.activeElement) || document.activeElement === inspect)
+        ) {
+          inspect.focus({ preventScroll: true });
+          $("#taskCheckout").scrollIntoView({ block: "nearest" });
+        }
+      }
     }
   };
 
@@ -169,6 +250,12 @@ window.taskForm = (() => {
       );
     editor.reset();
     error.textContent = "";
+    source = {
+      pane: active,
+      generation: active?.generation,
+      workspace: currentWorkspace,
+      page,
+    };
     entry = task || {
       id: crypto.randomUUID(),
       version: 0,
@@ -195,6 +282,7 @@ window.taskForm = (() => {
       ...activeHosts().map((h) => new Option(displayHost(h.id), h.id)),
     );
     if (machine(target?.host)?.available) host.value = target.host;
+    loadPrograms();
     branch.value = launchLabel().replace("ade-", "ade/");
     cwd.value = "";
     resetRepo();
@@ -205,18 +293,29 @@ window.taskForm = (() => {
       const { signal } = directory;
       terminalDirectory(target, signal)
         .then((path) => {
-          if (!signal.aborted && !cwd.value && !saving) cwd.value = path;
+          if (!signal.aborted && !cwd.value && !saving) {
+            cwd.value = path;
+            update();
+          }
         })
         .catch(() => {});
     }
   }
 
   primary.onchange = updateLinks;
-  mode.onchange = program.onchange = branch.oninput = update;
+  mode.onchange = branch.oninput = update;
+  program.onchange = () => {
+    error.textContent = "";
+    update();
+  };
   host.onchange = () => {
     directory?.abort();
+    program.value = "";
+    command.value = "";
+    loadPrograms();
     cwd.value = "";
     isolate.checked = false;
+    branch.value = launchLabel().replace("ade-", "ade/");
     resetRepo();
   };
   cwd.oninput = () => {
@@ -229,7 +328,7 @@ window.taskForm = (() => {
     if (dialog.open) return;
     directory?.abort();
     inspection?.abort();
-    entry = null;
+    entry = source = null;
     $("#taskStarting").textContent = "";
     editor.reset();
   };
@@ -248,6 +347,15 @@ window.taskForm = (() => {
     if (mode.value === "launch") {
       item.targets = entry.targets;
       launch = { host: host.value, cwd: cwd.value, program: program.value };
+      if (program.value.startsWith("acp:")) {
+        launch.program = "acp";
+        launch.profile = program.value.slice(4);
+        if (!profiles().includes(launch.profile)) {
+          loadPrograms();
+          error.textContent = tr("未找到所选配置");
+          return update();
+        }
+      }
       if (program.value === "custom") launch.command = command.value;
       if (isolate.checked)
         Object.assign(launch, { branch: branch.value, base: repo.base });
@@ -268,11 +376,13 @@ window.taskForm = (() => {
     try {
       const saved = await taskStore.save(item, launch);
       if (!saved) return;
-      const started =
+      const result =
         launch &&
-        saved.launches?.find((l) => l.label === launchLabel(original))?.target;
+        saved.launches?.find((l) => l.label === launchLabel(original));
+      const started = result?.state === "ready" ? result.target : null;
+      const linked = started && taskStore.find(started)?.id === saved.id;
       if (
-        started &&
+        linked &&
         workspaces.includes(group) &&
         workspaceOf(started) === unassigned &&
         !tabForTarget(started, unassigned)
@@ -281,7 +391,30 @@ window.taskForm = (() => {
         saveLayout();
       }
       if (!dialog.open || original !== entry) return;
+      const view = source;
       dialog.close();
+      if (launch?.program === "acp") {
+        // A long checkout may finish while the user is working in another
+        // pane. Never redirect them or put a goal in a different draft.
+        if (
+          !form.hidden ||
+          document.hidden ||
+          !layoutReady ||
+          view.pane !== active ||
+          view.generation !== active?.generation ||
+          view.workspace !== currentWorkspace ||
+          view.page !== page
+        ) return;
+        if (
+          linked &&
+          isAgent(started) &&
+          started.host === launch.host &&
+          result.profile === launch.profile &&
+          workspaceOf(started) === group &&
+          workspaces.includes(group) &&
+          window.agents.openTask(started, saved)
+        ) return;
+      }
       window.ade.show(saved);
     } catch (e) {
       if (original === entry) error.textContent = e.message;
@@ -291,6 +424,10 @@ window.taskForm = (() => {
         editor.querySelector("fieldset").disabled =
         submit.disabled =
           false;
+      if (dialog.open && original === entry) {
+        loadPrograms();
+        update();
+      }
     }
   };
   return { open };

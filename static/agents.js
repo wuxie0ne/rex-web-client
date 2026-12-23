@@ -768,6 +768,22 @@ window.agents = (() => {
         [...host.rows.values()].map((agent) => destination(host, agent)));
     },
     watch: () => agentStore.watch(renderList),
+    openTask(target, saved) {
+      // Only the initiating form may prefill a newly launched conversation.
+      // Never copy a goal into another client's draft on a task notification.
+      const host = hosts.get(target.host);
+      const owner = taskStore.find(target);
+      if (!isAgent(target) || !host?.online || owner?.id !== saved.id ||
+          owner.version !== saved.version || !layoutReady || !form.hidden)
+        return false;
+      const key = paneKey(target);
+      const fresh = !drafts.has(key) && !host.rows.get(target.block_id)?.turn;
+      if (fresh && saved.goal) drafts.set(key, { text: saved.goal, mode: "prompt" });
+      visitPane(target);
+      if (samePane(active?.target, target)) return true;
+      if (fresh) drafts.delete(key);
+      return false;
+    },
     showReport(target) {
       visitPane(target);
       if (!samePane(active?.target, target)) return;

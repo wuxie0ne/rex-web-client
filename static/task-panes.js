@@ -139,7 +139,7 @@ const taskPanes = (() => {
           () => together(task, button),
         ],
         task.targets.length < 32 && [
-          tr(task.targets.some(isAgent) ? "添加窗格" : "添加终端"),
+          tr(agentStore.hosts.size || task.targets.some(isAgent) ? "添加窗格" : "添加终端"),
           "plus",
           () => {
             if (latest(task) && samePane(current, source))

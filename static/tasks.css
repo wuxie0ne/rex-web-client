@@ -440,8 +440,16 @@
 }
 :is(#taskForm, #checkForm) fieldset {
   padding: 20px 22px;
+}
+/* Let a normal block clip the grid. A fieldset's anonymous content box can
+   otherwise paint the last rows through the footer on short desktops. */
+#taskForm .taskFields,
+#checkForm fieldset {
   overflow-y: auto;
   scrollbar-width: thin;
+}
+#taskForm .taskFields {
+  scroll-padding-block: 10px;
 }
 :is(#taskForm, #checkForm) label {
   min-width: 0;
@@ -496,7 +504,11 @@
 #taskCheckout {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-#taskEffect {
+#taskForm #taskEffect {
+  flex: none;
+  margin: 0 22px 8px;
+  max-height: 32dvh;
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--tint);
