@@ -37,20 +37,20 @@ Closing a resource releases the view. Closing an agent pane hides the conversati
 - **Ghostty** is the terminal engine for independent hosts and the default on Rex. New terminal work targets Ghostty. The existing Rex fallback is temporary.
 - **Independent execution** is the primary path. The browser uses a Web gateway. A private [ADE host](host.md) manages its own terminals through herdr-core and runs ACP clients near the checkout. The terminal runtime can change behind this boundary.
 - **Remote access** uses a [private HTTPS address](host.md#connect-a-remote-host-over-https) per execution host. The user pastes a one-use invitation into **Settings → Hosts**. Adding a machine preserves Studio and the current workspace without restarting the gateway. Closing the installation shell must leave the host reachable. SSH forwarding is limited to isolated transport experiments.
-- **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation is currently limited to one named collaborator on the same host, with a bounded report. A new agent, permission or retry requires a deliberate action.
+- **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation currently targets one named collaborator on the same host. The user can collect a bounded report or ask for an automatic summary. A new agent, permission or retry requires a deliberate action.
 - **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. The independent host does not implement the Rex wire protocol or load Rex plugins.
 
 ## Delivery plan
 
-Keep each increment usable on a machine without Rex, a model account or a second host. Start with the independent gateway. Check the mixed gateway as well when changing shared behavior. The [verification notes](results.md#independent-ade-host--2026-12-23) record what has already worked and the limits of those experiments.
+Keep each increment usable on a machine without Rex, a model account or a second host. Start with the independent gateway. Check the mixed gateway as well when changing shared behavior. The [verification notes](results.md#desktop-continuity-and-review--2026-12-24) record what has already worked and the limits of those experiments.
 
-| Workstream | Starting point | Next evidence to collect |
+| Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty, private herdr-core and a shared writer per terminal | Interrupt a busy split, return read-only and verify the next keystroke, cursor and size. Include a slow viewer. |
-| Attention and review | Typed panes, tasks, checks and a shared inbox | From one task with several targets, reach the specific question or failure. Return to the original desktop draft without moving the other panes. |
-| Collaboration | Host-owned ACP conversations and one-hop delegation | Inspect the recipient's actual changes alongside a report. Let the user control whether a result starts another model turn. |
-| Recovery | Browsers can leave while the host continues | Distinguish a disconnected view, an interrupted agent and replayed history. Recover useful context without submitting another prompt or answering an old permission. |
-| Multiple machines | Private HTTPS pairing and host-scoped files, terminals and agents | Exercise a real remote host with a disposable repository and model-free agent. Confirm the destination and what leaves the machine before handing off work. |
+| Terminal continuity | Ghostty search and prompt navigation, read-only recovery after silent network loss | Verify that one slow viewer cannot block a writer or delay recovery of other panes. |
+| Attention and review | A task can open the specific waiting pane and retain the original draft | Reach a failed result in one action without resizing a TUI. Use one count for grouped, unsnoozed work. |
+| Collaboration | Same-host delegation, review before summary and inspection of the worker's current Git changes | Launch structured ACP work from a task on a selected checkout, inspect its plan and compare the result with the starting commit. Then try two independent reviewers and select reports to summarize. |
+| Recovery | Explicit provider history lookup in a chosen directory and inert transcript replay | Identify what can be recovered after a partial task launch. Keep a disconnected pane distinct from a lost program or an unavailable checkout. |
+| Multiple machines | Private HTTPS pairing, remote check runs and model-free ARM64 review | Try an explicit handoff from a reviewed result into an existing agent draft. Show both hosts, checkouts and the exact text before the user sends it. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
 
@@ -58,6 +58,6 @@ Record a change in priorities here when there is a product decision. Keep implem
 
 ## What remains open
 
-Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. Durable agent history and delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
+Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
 
 When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a request from a phone and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.

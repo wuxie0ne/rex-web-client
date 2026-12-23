@@ -4,6 +4,14 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
 
+## Desktop continuity and review · 2026-12-24
+
+A packaged ADE host ran on a disposable Linux ARM64 machine with Python 3.14.10 and herdr-core 0.1.23. A 1480 × 880 Chromium desktop used a temporary gateway and SSH Unix socket forwarding. After a roughly 2.2-second interruption, the original PTY came back read-only and its delayed marker appeared once on screen and on disk. Restarting only the host, with the private core still running, again restored the same PTY read-only. The test removed the terminal and verified an empty list before cleanup. HTTPS pairing was a separate experiment below.
+
+With the model-free [history fixture](../tests/fake_acp_history.py), the browser paged through saved conversations and loaded one session. The adapter recorded one load and zero prompts. No old permission reappeared. A manual message started one turn. Asking a worker for a report, reading the remote Git diff and marking the report reviewed kept the lead at one turn. Choosing **Summarize in new turn** advanced the lead to two and preserved the draft. This exercises delivery and routing. Provider retention and actual model output depend on the configured adapter.
+
+In a separate local Chromium test, an open WebSocket stopped delivering frames. Simulated timers triggered read-only recovery, including a second interruption during the initial screen. The browser neither repeated the uncertain input nor moved the keyboard away from the working split. A live PTY with OSC 133 markers supported prompt jumps until reconnect. The current core snapshot omitted old prompt locations, so the browser waited for fresh markers.
+
 ## Remote ADE pairing · 2026-12-24
 
 The [pairing scenario](testing.md#independent-execution) ran with an English desktop and a 360-pixel Chinese touch viewport in Chromium. A single paste filled the address and code. An incorrect invitation failed before registration. A successful pairing opened a shell, wrote a marker once and restored it read-only after reload. Disabling the host from the phone detached the desktop. Enabling it brought back the same terminal. Removing it revoked the gateway credential. Separate checks covered concurrent redemption, replacement, expiry, save failure, login expiry and revocation with an open stream.
