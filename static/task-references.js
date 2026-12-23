@@ -44,7 +44,7 @@ const taskReferences = (() => {
           panel.target !== target || panel.generation !== generation) return false;
       if (!isResource(target)) return true;
       const selected = resources.reference(panel);
-      return selected && ["kind", "host", "path", "file", "base"].every(
+      return selected && ["kind", "host", "path", "file", "base", "head"].every(
         (key) => selected[key] === source[key],
       );
     };
@@ -73,7 +73,7 @@ const taskReferences = (() => {
       node(name, "bdi", "", location(ref.source, true));
       node(name, "small", "", [
         hostLabel(ref.source), tr(labels[ref.source.kind]),
-        ref.source.base?.slice(0, 10), new Date(ref.created).toLocaleString(),
+        resourceRevision(ref.source.base, ref.source.head), new Date(ref.created).toLocaleString(),
       ].filter(Boolean).join(" · "));
       icon(node(row, "span", ""), "right");
     }

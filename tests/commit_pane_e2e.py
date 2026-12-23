@@ -1,0 +1,172 @@
+"""Two exact revisions in a disposable host's read-only Git pane."""
+
+import asyncio
+
+from playwright.async_api import async_playwright, expect
+
+from tests.git_fixture import git
+from tests.resources_e2e import environment, focused
+from tests.ui import browser_env
+
+
+def commits(root):
+    base = git(root, "rev-parse", "HEAD")
+    git(root, "commit", "-qam", "Increase value")
+    return base, git(root, "rev-parse", "HEAD")
+
+
+async def compare(pg, root, base, *head):
+    await pg.evaluate(
+        "([root, ...ids]) => openResource(active, 'changes', root, 'studio', ...ids)",
+        [str(root), base, *head],
+    )
+
+
+async def revisions(browser):
+    async with environment(browser) as (pg, root):
+        base, head = await asyncio.to_thread(commits, root)
+        await compare(pg, root, base, head)
+        pane = focused(pg)
+        label = pane.locator(".resourceRange")
+        short = f"{base[:10]} → {head[:10]}"
+        await expect(label).to_have_text(short)
+        await label.press("Enter")
+        await expect(label).to_have_text(f"{base} → {head}")
+        await label.press("Enter")
+        await expect(label).to_have_text(short)
+        rows = pane.locator(".resourceEntry")
+        patch = pane.get_by_role("region", name="File diff")
+        await expect(rows).to_have_count(1)
+        await rows.press("Enter")
+        await expect(patch).to_contain_text("+value = 2")
+        original = await pg.evaluate("active.target")
+        assert await pg.evaluate("resources.reference(active)") == {
+            "kind": "diff",
+            "host": "studio",
+            "path": str(root),
+            "file": "app.py",
+            "base": base,
+            "head": head,
+        }
+
+        # The checked-out branch, index, worktree and untracked files are
+        # independent from both commits, even when the pane is refreshed.
+        app = root / "app.py"
+        app.write_text("value = 3\n")
+        git(root, "commit", "-qam", "Advance main")
+        latest = git(root, "rev-parse", "HEAD")
+        app.write_text("value = 4\n")
+        git(root, "add", "app.py")
+        app.write_text("value = 5\n")
+        (root / "later.txt").write_text("not committed")
+        await pane.locator(".resourceRefresh").click()
+        await expect(patch).to_contain_text("+value = 2")
+        await expect(rows).to_have_count(1)
+        await expect(
+            pane.locator(".resourceEntry small, .resourcePreview, .resourceEdit")
+        ).to_have_count(0)
+        await pg.wait_for_function(
+            """async head => {
+                const { workspaces } = await (await fetch('/api/workspaces')).json();
+                return workspaces?.[0].tabs[0].layout.target?.view?.head === head;
+            }""",
+            arg=head,
+            polling=100,
+        )
+        await pg.reload()
+        await expect(label).to_have_text(short)
+        assert await pg.evaluate("active.target") == original
+        await rows.click()
+        await expect(patch).to_contain_text("+value = 2")
+        await compare(pg, root, base, latest)
+        await rows.click()
+        await expect(patch).to_contain_text("+value = 3")
+        await compare(pg, root, base, head)
+        assert await pg.evaluate("active.target") == original
+        await expect(pg.locator(".resourceRange")).to_have_count(2)
+
+        await pg.evaluate("openPresetDialog()")
+        await pg.fill("#presetName", "Revisions")
+        await pg.click("#presetSave")
+        await expect(pg.locator("#presetList")).to_contain_text(short)
+        await pg.click("#presetList .primary")
+        await expect(pg.locator(".resourceRange")).to_have_text(
+            [short, f"{base[:10]} → {latest[:10]}"]
+        )
+        assert await pg.evaluate("active.target.block_id") != original["block_id"]
+        await compare(pg, root, base)
+        await rows.filter(has_text="app.py").click()
+        await expect(patch).to_contain_text("+value = 5")
+        await expect(pane.locator(".resourcePreview")).to_be_visible()
+        await expect(rows.filter(has_text="later.txt")).to_be_visible()
+
+
+async def unverified(browser):
+    async with environment(browser) as (pg, root):
+        base, head = await asyncio.to_thread(commits, root)
+        common = {"repo": True, "root": str(root), "base": base, "truncated": False}
+        status = dict(common, items=[{"path": "unverified.py", "status": "M"}])
+        pane = focused(pg)
+        error = pane.locator(".resourceError")
+        row = pane.locator(".resourceEntry")
+        for index, update in enumerate(
+            (
+                {},  # Old host silently ignores head and returns working changes.
+                {"head": head, "root": str(root.parent)},
+                {"head": head, "base": head},
+                {"head": head, "items": [{"path": "../outside", "status": "M"}]},
+            )
+        ):
+            await pg.route(
+                "**/files/git-status?*",
+                lambda route, _request, data=status | update: route.fulfill(json=data),
+                times=1,
+            )
+            if not index:
+                await compare(pg, root, base, head)
+            else:
+                await pane.locator(".resourceRefresh").click()
+            await expect(error).to_contain_text("Cannot verify the commit range")
+            await expect(row).to_have_count(0)
+
+        await pane.locator(".resourceRefresh").click()
+        await row.click()
+        await expect(pane.locator(".resourcePatch")).to_contain_text("+value = 2")
+        assert await pg.evaluate("resources.reference(active).head") == head
+        patch = dict(common, file="app.py", diff="unverified")
+        for update in (
+            {},
+            {"head": base},
+            {"head": head, "root": str(root.parent)},
+            {"head": head, "file": "another.py"},
+        ):
+            await pg.route(
+                "**/files/git-diff?*",
+                lambda route, _request, data=patch | update: route.fulfill(json=data),
+                times=1,
+            )
+            await row.click()
+            await expect(error).to_contain_text("Cannot verify the commit range")
+            await expect(pane.locator(".resourcePatch")).to_have_count(0)
+            assert await pg.evaluate("resources.reference(active)") is None
+        await row.click()
+        await expect(pane.locator(".resourcePatch")).to_contain_text("+value = 2")
+        await compare(pg, root, base, "0" * 40)
+        await expect(error).to_contain_text("The requested commits are unavailable")
+        await compare(pg, root, base, base)
+        await expect(pane.locator(".resourceNote")).to_have_text(
+            "No changes between these commits"
+        )
+
+
+async def main():
+    async with (
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        await revisions(browser)
+        await unverified(browser)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

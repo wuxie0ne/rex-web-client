@@ -66,7 +66,7 @@ Check registered hosts in **Settings → Hosts**. The standard Rex profile uses 
 
 Each gateway’s state directory holds `workspaces.json` and `tasks.json`. Back them up with `machines.json` so host IDs and layout references stay together. Stop Rex Web before restoring these files and reload the browsers after restarting. During an upgrade, [initialize the shared layout](guide.md#organize-sessions-in-workspaces) from the browser whose layout you want to keep.
 
-Existing Git panes continue to show uncommitted work. A [pinned comparison](guide.md#review-a-task) adds an optional `base` to the saved Git view. Reload other browsers after updating so an older page cannot drop this field when editing the layout. Before downgrading to a version that lacks this field, close pinned comparisons and let the layout sync. The task retains its checkout and starting commit.
+Existing Git panes continue to show uncommitted work. A [task comparison](guide.md#review-a-task) adds `base` to the saved Git view. Comparing two commits also saves `head` and needs Git 2.41 or later on the execution host. Update the gateway and host, then reload all open browsers before creating comparisons or applying presets. An older page can drop an endpoint when it saves the layout. Before downgrading, close comparisons that use unsupported fields and let the layout sync. The task retains its checkout and starting commit.
 
 ## Run as a user service
 

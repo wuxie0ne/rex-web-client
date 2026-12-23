@@ -106,6 +106,13 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         self.remote.request.assert_not_called()
         self.registry.path.assert_not_called()
 
+    async def test_commit_pair_is_distinct_from_a_live_patch(self):
+        await self.post(add(source=DIFF, format="diff"))
+        pinned = dict(DIFF, head="d" * 40)
+        record = await self.post(add(2, source=pinned, format="diff"))
+        self.assertEqual(record["references"][-1]["source"], pinned)
+        self.remote.request.assert_not_called()
+
     async def test_only_exact_supported_sources_are_accepted(self):
         for body in (
             add(text="private"),
@@ -122,6 +129,8 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
             add(source=dict(DIFF, file="../escape"), format="diff"),
             add(source=dict(DIFF, file="/absolute"), format="diff"),
             add(source=dict(DIFF, base="HEAD"), format="diff"),
+            add(source=dict(DIFF, head="HEAD"), format="diff"),
+            add(source=dict(DIFF, head="d" * 64), format="diff"),
             add(source=dict(DIFF, file=".git/config"), format="diff"),
             add(source=dict(target(), kind="terminal"), format="screen"),
             add(source=dict(FILE, host="bad/host")),

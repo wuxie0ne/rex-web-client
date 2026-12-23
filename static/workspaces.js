@@ -437,7 +437,7 @@ function renderWorkspaces() {
     dialog.close();
     if (!preset?.slots?.length || small.matches || !layoutReady) return;
     if (preset.slots.some(({host, view}) => !machine(host)?.available ||
-      (view && (!machine(host).files || !validResource(view.kind, view.path, view.base)))))
+      (view && (!machine(host).files || !validResource(view.kind, view.path, view.base, view.head)))))
       return undoNotice(tr("预设中的机器或路径不可用"), null, 4000);
     const group = currentWorkspace, opened = [];
     for (const [index, slot] of preset.slots.entries()) {
@@ -452,7 +452,7 @@ function renderWorkspaces() {
         focusPane(panel);
       }
       if (view) {
-        const target = resourceTarget(host, view.kind, view.path, view.base);
+        const target = resourceTarget(host, view.kind, view.path, view.base, view.head);
         assignSession(group, target);
         if (split) splitPane(active, split, false, false, ratio);
         if (!index && panels.size > 1) openNewTab(target, false);
@@ -480,9 +480,7 @@ function renderWorkspaces() {
         "small",
         preset.slots
           .map((s) => [
-            displayHost(s.host), s.view ? tr(resourceKinds[s.view.kind][0]) : tr("终端"),
-            s.view?.path || s.cwd,
-            s.view?.base?.slice(0, 10),
+            displayHost(s.host), s.view ? resourceLabel(s.view, true) : tr("终端"), s.cwd,
           ].filter(Boolean).join(" · "))
           .join("  /  "),
         meta,

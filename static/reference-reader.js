@@ -23,7 +23,7 @@ const referenceReader = (() => {
   }
 
   function address(input, endpoint) {
-    const { kind, host, path, file, base, session_id, block_id } = input;
+    const { kind, host, path, file, base, head, session_id, block_id } = input;
     if (kind === "terminal") {
       if (typeof session_id !== "string" || typeof block_id !== "string")
         fail("资料来源无效");
@@ -40,9 +40,9 @@ const referenceReader = (() => {
     if (kind === "file" && path !== "/") return { kind, host, path };
     if (kind !== "diff" || typeof file !== "string" || !file ||
         file.split("/")[0] === ".git" || file.startsWith("/") ||
-        !validResource("changes", (path === "/" ? "" : path) + "/" + file, base))
+        !validResource("changes", (path === "/" ? "" : path) + "/" + file, base, head))
       fail("资料来源无效");
-    return { kind, host, path, file, base };
+    return { kind, host, path, file, base, ...(head && { head }) };
   }
 
   async function get(url, signal) {
@@ -71,11 +71,12 @@ const referenceReader = (() => {
   }
 
   async function preview(source, signal, check) {
-    const { kind, host, path, file, base } = source;
+    const { kind, host, path, file, base, head } = source;
     if (kind === "terminal") return screen(source, signal);
     const params = new URLSearchParams({ path });
     if (file) params.set("file", file);
     if (base) params.set("base", base);
+    if (head) params.set("head", head);
     const method = kind === "diff" ? "git-diff" : "preview";
     const response = await get(
       "/api/" + encodeURIComponent(host) + "/files/" + method + "?" + params,
@@ -86,7 +87,7 @@ const referenceReader = (() => {
     if (kind === "diff") {
       if (data.repo !== true || data.root !== path || data.file !== file) fail(changed);
       if (!Object.hasOwn(data, "base")) fail("主机未返回比较起点，请升级该主机后重试");
-      if (!data.base || !validResource("changes", path, data.base) ||
+      if (head !== data.head || !data.base || !validResource("changes", path, data.base, head) ||
           (base && base !== data.base) || typeof data.diff !== "string" ||
           typeof data.truncated !== "boolean") fail(changed);
       if (data.diff.length > 256 << 10) fail("资料过大无法预览");

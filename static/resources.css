@@ -92,6 +92,9 @@ article.resourcePane > :not(nav, .resourceBody) {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.resourceError {
+  color: var(--danger);
+}
 .resourceArea,
 .resourceList,
 .resourceSource,
@@ -174,6 +177,16 @@ article.resourcePane > :not(nav, .resourceBody) {
 .resourceRepo small {
   font-variant-numeric: tabular-nums;
   color: var(--sub);
+}
+.resourceRange {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 4px;
+  font: 12px/1.5 "JetBrains Mono", monospace;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .resourceList {
   min-height: 0;

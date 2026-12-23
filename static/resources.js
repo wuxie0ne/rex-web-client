@@ -12,6 +12,13 @@ window.resources = (() => {
     "自此提交以来": "Since",
     "与起始提交相比没有变更": "No changes since the starting commit",
     "原工作树已不可用，请检查目录": "The original worktree is unavailable. Check its path.",
+    提交比较: "Commit comparison",
+    "两个提交之间没有变更": "No changes between these commits",
+    "无法确认提交范围，请检查仓库和主机版本": "Cannot verify the commit range. Check the repository and host version.",
+    "原仓库不可用或主机不支持提交比较": "The original repository is unavailable or the host does not support commit comparisons.",
+    "原仓库中找不到指定提交": "The requested commits are unavailable in the original repository.",
+    "无法比较提交，请检查主机上的 Git 版本和仓库": "Cannot compare commits. Check the host's Git version and repository.",
+    "变更超过 500 项或包含不支持的路径，列表不完整": "Incomplete list. More than 500 changes or unsupported paths.",
   });
 
   function node(parent, tag, cls, text = "") {
@@ -34,10 +41,11 @@ window.resources = (() => {
     setMessage(node(parent, "div", "resourceNote"), key);
   }
 
-  function url(host, method, path, { file, base } = {}) {
+  function url(host, method, path, { file, base, head } = {}) {
     const query = new URLSearchParams({ path });
     if (file) query.set("file", file);
     if (base) query.set("base", base);
+    if (head) query.set("head", head);
     return "/api/" + encodeURIComponent(host) + "/files/" + method + "?" + query;
   }
 
@@ -50,13 +58,14 @@ window.resources = (() => {
     return data;
   }
 
-  function loading(parent, signal, load) {
+  function loading(parent, signal, load, errors = {}) {
     const message = node(parent, "div", "resourceNote");
     message.role = "status";
     setMessage(message, "读取中…");
     load().then(() => message.remove(), (error) => {
       if (signal.aborted) return;
-      setMessage(message, {
+      message.classList.add("resourceError");
+      setMessage(message, errors[error.status] || {
         403: "不允许访问此路径",
         404: "文件已移动或删除",
         409: "文件已变化，请刷新后重新审阅",
@@ -285,22 +294,63 @@ window.resources = (() => {
       note(parent, "差异过长，已截断显示");
   }
 
-  function changes({ host, path, area, signal, panel, state, base }) {
+  const comparisonErrors = {
+    400: "无法确认提交范围，请检查仓库和主机版本",
+    404: "原仓库不可用或主机不支持提交比较",
+    409: "原仓库中找不到指定提交",
+    503: "无法比较提交，请检查主机上的 Git 版本和仓库",
+  };
+
+  function comparisonItem(item) {
+    return ["A", "D", "M", "T"].includes(item?.status) &&
+      typeof item.path === "string" && item.path && !/^\.git(?:\/|$)/.test(item.path) &&
+      validResource("preview", "/" + item.path);
+  }
+
+  function changes({ host, path, area, signal, panel, state, base, head }) {
     let pending;
+    const errors = head ? comparisonErrors : undefined;
+    const summary = node(area, "div", "resourceRepo");
+    icon(summary, "branch");
+    summary.hidden = !head;
+    if (head) {
+      const range = node(summary, "button", "resourceRange", resourceRevision(base, head));
+      range.type = "button";
+      range.ariaExpanded = "false";
+      range.title = base + " → " + head;
+      range.onclick = () => {
+        range.ariaExpanded = String(range.ariaExpanded !== "true");
+        range.textContent = range.ariaExpanded === "true" ? range.title : resourceRevision(base, head);
+      };
+    }
+
+    // Older hosts can ignore an unknown query parameter and return working
+    // changes. Require both immutable endpoints on the list and every patch.
+    function verify(data, file) {
+      if (data?.repo !== true || data.root !== path || data.base !== base || data.head !== head ||
+          typeof data.truncated !== "boolean" || (file
+            ? data.file !== file || typeof data.diff !== "string"
+            : !Array.isArray(data.items) || !data.items.every(comparisonItem)))
+        throw Object.assign(Error(), { status: 400 });
+    }
     loading(area, signal, async () => {
-      const data = await read(host, "git-status", path, signal, { base });
+      const data = await read(host, "git-status", path, signal, { base, head });
+      if (head) verify(data);
       // A removed worktree can leave a path inside an unrelated parent repo.
       if (base && data.root !== path) return note(area, "原工作树已不可用，请检查目录");
       if (!data.repo) return note(area, "当前目录不是 Git 仓库");
       const { root, branch, items } = data;
-      const summary = node(area, "div", "resourceRepo");
-      icon(summary, "branch");
-      const name = node(summary, "bdi", "", branch);
-      if (!branch) setMessage(name, "游离 HEAD");
       summary.title = root;
-      if (base)
-        node(summary, "small", "resourceBase", tr("自此提交以来") + " " + base.slice(0, 10)).title = base;
+      if (!head) {
+        summary.hidden = false;
+        const name = node(summary, "bdi", "", branch);
+        if (!branch) setMessage(name, "游离 HEAD");
+        if (base)
+          node(summary, "small", "resourceBase", tr("自此提交以来") + " " + base.slice(0, 10)).title = base;
+      }
       node(summary, "small", "", String(items.length) + (data.truncated ? "+" : ""));
+      const incomplete = head ? "变更超过 500 项或包含不支持的路径，列表不完整" : "变更条目过多，仅显示前 500 项";
+      if (!items.length && head) return note(area, data.truncated ? incomplete : "两个提交之间没有变更");
       if (!items.length) return note(area, base ? "与起始提交相比没有变更" : "工作区干净，暂无变更");
 
       const list = node(area, "div", "resourceList");
@@ -327,7 +377,7 @@ window.resources = (() => {
         const bar = node(detail, "div", "resourceBar");
         const file = join(root, item.path);
         node(bar, "bdi", "resourceName", item.path).title = file;
-        if (item.stamp !== "missing") {
+        if (!head && item.stamp !== "missing") {
           action(bar, "resourcePreview", "在窗格中预览", "eye",
             () => openResource(panel, "preview", file, host));
           action(bar, "resourceEdit", "在编辑器中打开", "pencil",
@@ -343,16 +393,19 @@ window.resources = (() => {
           row.focus();
         });
         loading(detail, current, async () => {
-          const diff = await read(host, "git-diff", root, current, { file: item.path, base });
-          if (!diff.repo || diff.root !== root || diff.file !== item.path ||
+          const diff = await read(host, "git-diff", root, current, { file: item.path, base, head });
+          if (head) verify(diff, item.path);
+          else if (!diff.repo || diff.root !== root || diff.file !== item.path ||
+              diff.head !== undefined ||
               (diff.base !== undefined &&
                 (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
             throw Error();
           patch(detail, diff, state, current);
           if (diff.base) selections.set(panel, {
             kind: "diff", host, path: root, file: item.path, base: diff.base,
+            ...(head ? { head } : {}),
           });
-        });
+        }, errors);
       }
 
       for (const item of items) {
@@ -366,7 +419,7 @@ window.resources = (() => {
         node(row, "span", "gitBadge " + style, status.trim());
         node(row, "bdi", "", item.path);
         row.title = join(root, item.path);
-        if (item.staged) setMessage(node(row, "small", ""), "已暂存");
+        if (!head && item.staged) setMessage(node(row, "small", ""), "已暂存");
         row.onclick = () => select(row, item);
         if (item.path === state.selected) select(row, item);
       }
@@ -383,8 +436,8 @@ window.resources = (() => {
           next.focus();
         }
       };
-      if (data.truncated) note(list, "变更条目过多，仅显示前 500 项");
-    });
+      if (data.truncated) note(list, incomplete);
+    }, errors);
   }
 
   async function imageBlob(host, path, data, signal) {
@@ -505,7 +558,7 @@ window.resources = (() => {
   }
 
   function mount(panel, target) {
-    const { host, view: { kind, path, base } } = target;
+    const { host, view: { kind, path, base, head } } = target;
     panel.root.classList.add("resourcePane");
     const body = node(panel.root, "div", "resourceBody");
     body.dataset.kind = kind;
@@ -536,7 +589,7 @@ window.resources = (() => {
       area.onkeydown = null;
       area.replaceChildren();
       const load = { files, changes, preview }[kind];
-      load({ host, path, base, panel, controls, area, signal: task.signal, state });
+      load({ host, path, base, head, panel, controls, area, signal: task.signal, state });
     }
     action(bar, "resourceRefresh", "刷新", "refresh", refresh);
     refresh();

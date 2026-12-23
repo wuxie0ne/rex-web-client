@@ -52,7 +52,7 @@ const sourcePreview = (() => {
     displayHost(source.host) : source.host + " · " + tr("已移除");
 
   function describe(source) {
-    return [hostLabel(source), location(source), source.base?.slice(0, 10)]
+    return [hostLabel(source), location(source), resourceRevision(source.base, source.head)]
       .filter(Boolean).join(" · ");
   }
 
@@ -95,11 +95,11 @@ const sourcePreview = (() => {
         const result = await referenceReader.read(source, signal, { fingerprint });
         if (signal.aborted || !dialog.open) return;
         sample = result;
-        const { base } = sample.source;
+        const { base, head } = sample.source;
         meta.textContent = [
           tr(labels[source.kind]), sample.dimensions,
           Number.isSafeInteger(sample.size) && countLabel(sample.size, " 字节"),
-          base && tr("差异基线") + " " + base,
+          head ? base + " → " + head : base && tr("差异基线") + " " + base,
           ref && new Date(ref.created).toLocaleString(),
         ].filter(Boolean).join(" · ");
         if (sample.blob) {

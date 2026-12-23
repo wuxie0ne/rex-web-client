@@ -118,6 +118,12 @@ def check_reference(registry, data):
     if kind == "file":
         require(source.keys() == keys and fmt in ("text", "image") and path != "/")
     else:
+        if "head" in source:
+            keys.add("head")
+            require(
+                COMMIT.fullmatch(source["head"])
+                and len(source["head"]) == len(source.get("base", ""))
+            )
         require(fmt == "diff" and source.keys() == keys | {"file", "base"})
         file = source["file"]
         require(file and not file.startswith("/") and file.split("/")[0] != ".git")

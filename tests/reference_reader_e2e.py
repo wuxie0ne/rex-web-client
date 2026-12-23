@@ -87,9 +87,16 @@ async def mismatches(pg, root):
         "truncated": False,
     }
     changed = "The reference source changed. Select it again."
+    await pg.route(
+        "**/files/git-diff?*",
+        lambda route: route.fulfill(json={**legacy, "base": base}),
+        times=1,
+    )
+    await reject(pg, dict(source, head="d" * 40), changed)
     for update in (
         {},
         {"base": "0" * 40},
+        {"base": base, "head": "d" * 40},
         {"base": base, "file": "other.py"},
         {"base": base, "root": str(root.parent)},
     ):

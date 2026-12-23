@@ -51,13 +51,20 @@ def validate(groups):
             if pair[1].startswith("view:") or "view" in target:
                 require(pair[1] == "view:" + block)
                 view = target.get("view")
-                fields(view, "kind", "path", "base")
+                fields(view, "kind", "path", "base", "head")
                 require(view.get("kind") in ("files", "changes", "preview"))
                 if "base" in view:
                     require(
                         view["kind"] == "changes"
                         and isinstance(view["base"], str)
                         and COMMIT.fullmatch(view["base"])
+                    )
+                if "head" in view:
+                    require(
+                        "base" in view
+                        and isinstance(view["head"], str)
+                        and COMMIT.fullmatch(view["head"])
+                        and len(view["head"]) == len(view["base"])
                     )
                 path = view.get("path")
                 require(isinstance(path, str) and path.startswith("/"))

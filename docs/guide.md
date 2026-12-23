@@ -54,7 +54,7 @@ A planned task can start a program later. Open the task and choose **Start a ter
 
 In the pane menu or command palette, choose **Add reference to task…** from a terminal, a selected file in the tree, a preview or an open Git diff. Check the host, path or terminal and the preview. Pick a task and choose **Add reference**. A terminal already linked to a task preselects it. A resource always asks which task to use.
 
-Open **References** in task details and pick an entry to read the original location again. The preview reports whether it still matches. A Git diff uses the same base even if HEAD has advanced. A terminal compares at most the last 60 lines of captured output, up to 128 KiB. A truncated file or diff compares only the portion shown. If the source disappears, the reference stays available for removal. Removing it leaves the original intact.
+Open **References** in task details and pick an entry to read the original location again. The preview reports whether it still matches. A working diff uses its original base even if HEAD has advanced. A comparison of two commits keeps both endpoints and ignores subsequent edits. A terminal compares at most the last 60 lines of captured output, up to 128 KiB. A truncated file or diff compares only the portion shown. If the source disappears, the reference stays available for removal. Removing it leaves the original intact.
 
 Each task can hold 24 references. Signed-in users share the source addresses, comparison bases and fingerprints. The task stores no copy and sends nothing to an agent. Use HTTPS or localhost. If a Git host cannot report the comparison base, update the host first.
 

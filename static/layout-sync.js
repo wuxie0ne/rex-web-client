@@ -13,8 +13,8 @@ function sharedTree(node) {
   if (isResource(node.target)) {
     // The generated caption belongs to the viewer's language.
     delete target.label;
-    const { kind, path, base } = node.target.view;
-    target.view = { kind, path, base };
+    const { kind, path, base, head } = node.target.view;
+    target.view = { kind, path, base, head };
   }
   return { target };
 }
