@@ -988,7 +988,7 @@ function makePane(root) {
       btn.onpointerdown = (e) => e.preventDefault();
       btn.onclick = () => {
         if (socket?.readyState === 1 && term && !term.options.disableStdin)
-          socket.send(JSON.stringify({ type: "input", data: seq }));
+          term.input(seq);
       };
     }
   }
@@ -1125,6 +1125,14 @@ function makePane(root) {
       failed = false,
       ended = false,
       chain = Promise.resolve();
+    feedback = paneFeedback(ws, $("#latency"), () => {
+      if (id !== generation || ended || failed) return;
+      resumeInput.delete(target);
+      if (parked.has(panel)) return dropParked(panel);
+      // Retire this generation immediately. Waiting for a close handshake
+      // on a silent connection could leave the pane accepting keystrokes.
+      connect(target, false, attempt + 1);
+    });
     let idleExpired = false;
     panel.lockInput = () => {
       if (id !== generation || ended || failed) return;
@@ -1394,7 +1402,7 @@ function makePane(root) {
       term.applyAppearance(appearance(), root);
       if (term.initialTitle) titleChanged(term.initialTitle);
       term.onTitleChange(titleChanged);
-      feedback = paneFeedback(term, ws, $("#latency"));
+      feedback.bind(term);
       graphics = terminalImages(term);
       bindTerminalKeys(term, copyText, paneActive);
       historyTools = terminalHistory(term, root);
@@ -1607,6 +1615,7 @@ function makePane(root) {
       overloaded = false;
     ws.onmessage = ({ data }) => {
       if (id !== generation || ended || failed || overloaded) return;
+      feedback.received();
       if (typeof data === "string" && data.includes('"pong"')) {
         const msg = JSON.parse(data);
         if (msg.type === "pong") {

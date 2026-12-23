@@ -38,6 +38,12 @@ A shared split tree contains typed leaves. A terminal, conversation or resource 
 
 ## Control and rendering
 
+### Browser connection recovery
+
+A broken network path can leave the browser's WebSocket open. Each visible pane checks for inbound traffic every 12 seconds, even with the latency badge hidden. It waits for the initial screen before sending pings. Any frame counts as activity on arrival, so a busy renderer or a delayed pong cannot interrupt flowing output. Hiding a pane or suspending the browser's timers resets the count.
+
+After three silent intervals the pane replaces its connection without waiting for the old socket to close. The old generation loses input immediately. The new one restores the same target read-only, preserves its draft and warns about uncertain input without buffering or replaying keystrokes. A single six-second latency timeout only clears the badge.
+
 ### Official Rex connections
 
 Python and aiohttp handle HTTP and WebSockets over Unix sockets and HTTPS. `rexapi.py` negotiates revision 31 only. Control requests and terminal output travel over separate connections. The CLI is used for checks and temporary resources. It does not capture terminal screens.

@@ -1,0 +1,164 @@
+"""Drop terminal frames without a WebSocket close or a network error."""
+
+import asyncio
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.async_api import async_playwright, expect
+
+from tests.ade_fixture import web_ade
+from tests.ade_host_e2e import command
+from tests.ui import browser_env, draft, part, ready, sign_in, until
+
+
+async def exercise(pg, root):
+    first = None
+    dials = 0
+    silent = None
+    messages = []
+
+    def intercept(ws):
+        nonlocal first, dials
+        peer = ws.connect_to_server()
+        sid = parse_qs(urlsplit(ws.url).query)["session_id"][0]
+        first = first or sid
+        if sid != first:
+            return
+        dials += 1
+        dial = dials
+
+        def upstream(data):
+            kind = json.loads(data)["type"]
+            messages.append((dial, kind))
+            if kind == "automatic":
+                return
+            if dial == 1 and silent is None and kind == "ping":
+                # Keep output flowing in place of pongs. A device status
+                # query should generate one automatic reply, never a key.
+                ws.send(b"D" + b"still live\r\n" * 1024 + b"\x1b[6n")
+            elif dial != silent:
+                peer.send(data)
+
+        def downstream(data):
+            # Also stall one new stream before its first paint.
+            if dial != silent and dial != 3:
+                ws.send(data)
+
+        ws.on_message(upstream)
+        peer.on_message(downstream)
+
+    await pg.route_web_socket(re.compile(r"/api/studio/terminal\?"), intercept)
+    await pg.clock.install()
+    await sign_in(pg, "en")
+    await pg.click("#newSession")
+    await until(
+        pg, 'active?.term && !term.options.disableStdin && active.owner==="self"'
+    )
+    await pg.evaluate("""() => {
+        window.left = active;
+        prefs.latencyMode = "hide";
+        left.style();
+    }""")
+    await expect(part(pg, "latency")).to_be_hidden()
+    for _ in range(4):
+        replies = messages.count((1, "automatic"))
+        await pg.clock.run_for(12500)
+        async with asyncio.timeout(4):
+            while messages.count((1, "automatic")) == replies:
+                await asyncio.sleep(0.01)
+    assert dials == 1 and (1, "input") not in messages
+
+    silent = 1
+    await pg.clock.run_for(25000)
+    await pg.clock.fast_forward(70000)
+    await pg.clock.run_for(12500)
+    assert dials == 1
+    await pg.evaluate("""() => {
+        Object.defineProperty(document, "hidden", {value: true, configurable: true});
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    before = messages.count((1, "ping"))
+    await pg.clock.run_for(50000)
+    assert dials == 1 and messages.count((1, "ping")) == before
+    await pg.evaluate("""() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+    }""")
+    await pg.clock.run_for(38000)
+    await until(pg, "left.generation === 2")
+    await ready(pg, first, True)
+    assert "Check your last input" not in await part(pg, "pasteStatus").inner_text()
+    await part(pg, "unlock").click()
+    await ready(pg, first, False)
+
+    count = root / "count"
+    await command(pg, f"printf x >>{count}")
+    await part(pg, "draftOpen").click()
+    await draft(pg).locator("textarea").fill("keep this")
+    await pg.keyboard.press("Escape")
+    # The first command reached the PTY. The second leaves the browser but
+    # is lost in transit. Neither may be issued again on a replacement dial.
+    silent = 2
+    keys = messages.count((2, "input"))
+    await command(pg, f"printf y >>{count}")
+    assert messages.count((2, "input")) > keys
+    await pg.click("#splitX")
+    await part(pg, "start").click()
+    await until(pg, 'active!==left && active.term && active.owner==="self"')
+    await pg.evaluate("""() => {
+        window.sibling = active.socket;
+        window.old = left.socket;
+        active.focus();
+    }""")
+    assert count.read_bytes() == b"x"
+    # Advance in small steps to let the live sibling answer its pings
+    # and to inspect the transient warning as soon as the new dial lands.
+    for _ in range(36):
+        await pg.clock.run_for(3000)
+        if await pg.evaluate("left.generation >= 4"):
+            break
+    await until(pg, "left.generation === 4 && left.reusable()")
+    assert dials == 4 and all(dial != 3 for dial, _ in messages)
+    await pg.evaluate("""() => {
+        old.onmessage({data: JSON.stringify({type:"access",writable:true})});
+        old.onclose();
+    }""")
+    assert await pg.evaluate("""left.term.options.disableStdin &&
+        active.socket === sibling && active.owner === "self" &&
+        document.activeElement === active.term.textarea""")
+    # Use the current keyboard focus, without refocusing either pane.
+    marker = root / "sibling"
+    await pg.keyboard.type(f"printf z >{marker}")
+    await pg.keyboard.press("Enter")
+    async with asyncio.timeout(3):
+        while not marker.exists() or marker.read_bytes() != b"z":
+            await asyncio.sleep(0.01)
+    assert count.read_bytes() == b"x"
+    assert (4, "access") not in messages and (4, "input") not in messages
+    await pg.locator("article:not(.focused) .paneHost").click()
+    await ready(pg, first, True)
+    await expect(part(pg, "pasteStatus")).to_contain_text("Check your last input")
+    await part(pg, "unlock").click()
+    await ready(pg, first, False)
+    await part(pg, "draftOpen").click()
+    await expect(draft(pg).locator("textarea")).to_have_value("keep this")
+    assert (4, "input") not in messages and count.read_bytes() == b"x"
+
+
+async def main():
+    async with (
+        web_ade() as (root, _),
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+        await browser.new_page(viewport={"width": 1400, "height": 860}) as pg,
+    ):
+        errors = []
+        pg.set_default_timeout(7500)
+        pg.on("pageerror", errors.append)
+        await exercise(pg, root)
+        assert not errors, errors
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

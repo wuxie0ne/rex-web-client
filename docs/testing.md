@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `pairing`, `agents`, `resources`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `pairing`, `agents`, `resources`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -17,7 +17,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
 | Ghostty startup, snapshot and title, glyph widths, raw input, read-only recovery and pane isolation | `ghostty` |
 | Terminal file links, paths, attachments and drafts, export, port discovery, notifications | `links`, `paths`, `drafts`, `history`, `ports`, `notifications` |
-| Terminal input, connection recovery, output across reloads, theme sync, session events | `input`, `reconnect`, `sequence`, `theme`, `activity` |
+| Terminal input, silent WebSocket loss, Rex connection recovery, output across reloads, theme sync, session events | `input`, `stall`, `reconnect`, `sequence`, `theme`, `activity` |
 | Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
 
@@ -59,6 +59,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - For engine-specific layout issues, run the affected cases in an installed engine, for example `mise exec -- python -m tests.arrange_e2e --browser firefox drag keyboard`. WebKit uses `--browser webkit`.
 - Run `mise exec -- python -m tests.tools_e2e --browser webkit ghostty links` for the default terminal and wrapped file paths in WebKit. Use `--browser firefox` for Firefox. These checks need the corresponding Playwright browser installed.
 - The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, read-only splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
+- The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 
