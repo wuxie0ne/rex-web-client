@@ -704,6 +704,7 @@
   });
   async function update(host, serial, pushed) {
     const request = Symbol();
+    const disconnected = feeds.get(host)?.ws.readyState === WebSocket.CLOSED;
     latest.set(host, request);
     let data = pushed;
     if (!data) {
@@ -728,6 +729,10 @@
     // A manual HTTP refresh has no event stream. Retain live progress,
     // notification stamps and optional methods from this host's feed.
     const events = pushed || feeds.get(host)?.data;
+    // A feed restart or a failed refresh alone is not an outage. Require
+    // the HTTP fallback after a lost feed to fail on the same ADE host.
+    if (disconnected && !events && data.error === "unavailable" && machine(host).runtime === "ade")
+      forgetHostInput(host);
     const items = new Map(
       (data.blocks || []).map((b) => [
         b.block_id,

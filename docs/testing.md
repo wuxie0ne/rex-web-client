@@ -83,6 +83,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - The `prompts` scenario checks Ghostty result numbering, split and cancelled OSC 133 sequences, read-only navigation, full-screen application keys and marker loss after reconnection on a private PTY.
 - The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
 - The `terminal-missing` scenario restarts a host with its original core and then an empty core while another host remains active. It checks the retained frame, input isolation, draft recovery and retrying the original address.
+- The [host-return scenario](../tests/host_return_e2e.py) parks and evicts terminal views on two private hosts. It checks that a verified outage clears input intent for that host, that a failed manual refresh alone leaves it intact and that drafts remain available after a manual unlock.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 

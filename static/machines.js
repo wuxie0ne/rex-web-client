@@ -7,6 +7,15 @@ const hostSection = (id) => document.querySelector(
 );
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
+// Evicted tabs still remember their input setting, but no longer have a
+// terminal socket that can observe an interruption on this host.
+function forgetHostInput(id) {
+  for (const group of workspaces)
+    for (const tab of group.tabs)
+      for (const { target } of tabLeaves(tab.layout))
+        if (target?.host === id) resumeInput.delete(target);
+}
+
 // A rejected credential pauses this page's automatic connections. Disabling
 // a host in the registry would remove its layout in every browser.
 const deniedHosts = new Set();
@@ -15,10 +24,7 @@ function setHostDenied(id, denied) {
   if (!form.hidden || !h?.available || h.runtime !== "ade" || deniedHosts.has(id) === denied) return;
   if (denied) {
     deniedHosts.add(id);
-    for (const group of workspaces)
-      for (const tab of group.tabs)
-        for (const { target } of tabLeaves(tab.layout))
-          if (target?.host === id) resumeInput.delete(target);
+    forgetHostInput(id);
     for (const p of parked.keys()) if (p.target.host === id) dropParked(p);
   } else deniedHosts.delete(id);
   for (const p of panels) if (p.target?.host === id) p.hostAccessChanged?.();
