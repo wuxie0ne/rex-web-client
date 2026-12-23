@@ -97,7 +97,7 @@ const taskStore = (() => {
     try {
       const response = await fetch(url, {
         method: "POST",
-        signal: AbortSignal.any([current.signal, AbortSignal.timeout(95000)]),
+        signal: AbortSignal.any([current.signal, AbortSignal.timeout(body.action === "run_review" ? 115000 : 95000)]),
         headers: { "Content-Type": "application/json", "X-ADE-Layout": "commit-ranges" },
         body: JSON.stringify(body),
       });

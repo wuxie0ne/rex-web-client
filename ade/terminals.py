@@ -165,6 +165,15 @@ class Terminals:
             "terminals": [project(row) for row in rows.values()],
         }
 
+    def receipt(self, key, rows):
+        with closing(sqlite3.connect(self.path)) as db:
+            match = db.execute(
+                "SELECT id FROM launches WHERE key=? AND position IS NOT NULL", (key,)
+            ).fetchone()
+        if not match or match[0] not in rows:
+            raise web.HTTPNotFound(reason="missing_receipt")
+        return project(rows[match[0]])
+
     async def create(self, hc, rows, data):
         key, argv = data.get("key"), data.get("argv")
         if not isinstance(key, str) or not KEY.fullmatch(key):
@@ -238,6 +247,8 @@ class Terminals:
         files.require_authorized(request)
         action = data.get("action")
         if action == "create":
+            if str(data.get("key", "")).startswith("review-check-"):
+                raise web.HTTPBadRequest(reason="invalid_key")
             return await self.create(hc, rows, data)
         tid = data.get("id")
         row = find(rows, tid)
@@ -362,3 +373,4 @@ def install(app, socket, state):
     app.router.add_get("/v1/terminals/events", terminals.events)
     app.router.add_get("/v1/terminals/{id}/{op:stream|capture}", terminals.target)
     app.on_shutdown.append(terminals.shutdown)
+    return terminals

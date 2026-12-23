@@ -68,7 +68,8 @@ class Endpoint:
                 json=body,
                 params=query,
                 timeout=aiohttp.ClientTimeout(
-                    total=70 if path == "worktree" else 30, sock_connect=5
+                    total={"review-checks": 100, "worktree": 70}.get(path, 30),
+                    sock_connect=5,
                 ),
                 allow_redirects=False,
             ) as response,

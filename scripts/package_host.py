@@ -34,6 +34,7 @@ FILES = (
     "ade/host.py",
     "ade/pairing.py",
     "ade/remote.py",
+    "ade/review_checks.py",
     "ade/settings.py",
     "ade/stream.py",
     "ade/tailnet.py",

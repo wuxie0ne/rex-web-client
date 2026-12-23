@@ -21,7 +21,7 @@ from ade.settings import child_environment, default_dir, read_token
 def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="git"):
     import files
     import git_review
-    from ade import agents, disk, terminals
+    from ade import agents, disk, review_checks, terminals
     from ade.hc import HcError
 
     pairing = Pairing(state) if remote else None
@@ -59,8 +59,9 @@ def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="
     if pairing:
         pairing.install(app)
     disk.install(app)
-    terminals.install(app, hc_socket, state)
-    agents.install(app, profiles, state)
+    sessions = terminals.install(app, hc_socket, state)
+    conversations = agents.install(app, profiles, state)
+    review_checks.install(app, conversations, sessions)
     # The terminal hubs shut down their writers first. Idle event feeds and
     # incomplete file transfers must also wake immediately when the host stops.
     streams = WeakSet()

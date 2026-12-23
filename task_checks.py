@@ -7,13 +7,64 @@ from aiohttp import ClientError, web
 
 import files
 import session_ops
-from ade import gateway
+from ade import gateway, review_checks
+from ade.endpoint import HostError
 from file_worker import validate
 from machines import REGISTRY
 from rexapi import TERM, Rex, attach
 from tasks import ID, host_lookup, permitted, require, target_key
 
 ERRORS = (ClientError, OSError, ValueError, RuntimeError, KeyError, IndexError)
+REVIEW_REJECTIONS = {
+    "review_git",
+    "review_missing",
+    "review_worktree",
+    "review_range",
+    "review_dirty",
+    "review_unavailable",
+    "review_exists",
+    "review_create",
+    "review_uncertain",
+    "review_stale",
+}
+
+
+def review_request(run, action):
+    return {
+        "action": action,
+        "run": run["id"],
+        "agent": run["source"]["block_id"],
+        "review": run["review"],
+        "cwd": run["cwd"],
+    }
+
+
+def rejection(exc):
+    if exc.status == 404:
+        return "review_unsupported"
+    if (
+        exc.status == 409
+        and isinstance(exc.error, str)
+        and exc.error in REVIEW_REJECTIONS
+    ):
+        return exc.error
+
+
+async def review_terminal(endpoint, run, argv=None):
+    body = review_request(run, "lookup" if argv is None else "run")
+    if argv is not None:
+        body["argv"] = argv
+    response = await endpoint.request("review-checks", body)
+    row = response.get("terminal") if isinstance(response, dict) else None
+    if not (
+        isinstance(row, dict)
+        and response.get("run") == run["id"]
+        and row.get("label") == run["label"]
+        and isinstance(row.get("id"), str)
+        and ID.fullmatch(row["id"])
+    ):
+        raise RuntimeError()
+    return row
 
 
 def now():
@@ -89,35 +140,48 @@ class Checks:
         if updates:
             await self.save(*updates)
 
+    async def inspect(self, task, data, endpoint, lookup):
+        # This read never accepts a command, creates a checkout or reserves a run.
+        require(not data["review"]["create"])
+        expected = {
+            "run": data["id"],
+            "cwd": data["cwd"],
+            "head": data["review"]["head"],
+        }
+        result = {"reason": "review_unavailable"}
+        try:
+            response = await endpoint.request(
+                "review-checks", review_request(data, "inspect")
+            )
+            if response == expected:
+                result = expected
+        except HostError as exc:
+            if reason := rejection(exc):
+                result = {"reason": reason}
+        except ERRORS:
+            pass
+        lookup(data["source"]["host"])
+        if self.store.snapshot["tasks"].get(task["id"]) is not task:
+            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        return result
+
     async def start(self, request, task, data, lookup):
-        require(
-            data.keys()
-            == {
-                "action",
-                "id",
-                "version",
-                "source",
-                "name",
-                "cwd",
-                "command",
-                "remember",
-            }
-        )
-        key, cwd, command = data["id"], data["cwd"], data["command"]
+        inspect = data["action"] == "inspect_review"
+        fixed = inspect or data["action"] == "run_review"
+        fields = {"action", "id", "version", "source", "cwd"}
+        if not inspect:
+            fields.update(("name", "command", "remember"))
+        if fixed:
+            fields.add("review")
+        require(data.keys() == fields)
+        key, cwd = data["id"], data["cwd"]
         require(isinstance(key, str) and ID.fullmatch(key))
-        require(type(data["version"]) is int and type(data["remember"]) is bool)
-        name = session_ops.name(data["name"])
+        require(type(data["version"]) is int)
         try:
             validate(cwd)
         except ValueError:
             raise web.HTTPBadRequest(text="无法获取当前目录")
         require(cwd.startswith("/") and cwd.isprintable())
-        require(
-            isinstance(command, str)
-            and command.strip()
-            and len(command) <= 8000
-            and "\0" not in command
-        )
         if task["version"] != data["version"] or task["archived"]:
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
         require(data["source"] in task["targets"])
@@ -126,6 +190,23 @@ class Checks:
         registry = request.app[REGISTRY]
         endpoint = lookup(host)
         require(registry.available(host))
+        if fixed:
+            require(
+                endpoint
+                and sid == "agent:" + bid
+                and review_checks.valid(key, cwd, data["review"])
+            )
+        if inspect:
+            return await self.inspect(task, data, endpoint, lookup)
+        name = session_ops.name(data["name"])
+        command = data["command"]
+        require(
+            type(data["remember"]) is bool
+            and isinstance(command, str)
+            and command.strip()
+            and len(command) <= 8000
+            and "\0" not in command
+        )
         snapshot = self.store.snapshot
         if key in snapshot["checks"] or any(
             other["task_id"] == task["id"]
@@ -149,6 +230,16 @@ class Checks:
         }
         if data["remember"]:
             run["command"] = command
+        if fixed:
+            run["review"] = data["review"]
+
+        await self.save(run)
+        return await self.dispatch(request, task, endpoint, run, command)
+
+    async def dispatch(self, request, task, endpoint, run, command):
+        registry = request.app[REGISTRY]
+        host, sid, bid = target_key(run["source"])
+        key, cwd = run["id"], run["cwd"]
 
         def check_start():
             if (
@@ -157,27 +248,31 @@ class Checks:
             ):
                 raise RuntimeError()
 
-        await self.save(run)
         sent = False
         try:
             check_start()
             if endpoint:
-                args = {
-                    "action": "create",
-                    "label": run["label"],
-                    "key": "check-" + key,
-                    "cwd": cwd,
-                    "argv": options(cwd, command)["command"],
-                }
-                if sid == "agent:" + bid:
-                    agents = (await endpoint.request("agents"))["agents"]
-                    check_start()
-                    if not any(a["id"] == bid for a in agents):
-                        raise RuntimeError()
+                argv = options(cwd, command)["command"]
+                if "review" in run:
+                    sent = True
+                    created = await review_terminal(endpoint, run, argv)
                 else:
-                    args["source"] = gateway.terminal_id(sid, bid)
-                sent = True
-                created = await endpoint.request("terminals", args)
+                    args = {
+                        "action": "create",
+                        "label": run["label"],
+                        "key": "check-" + key,
+                        "cwd": cwd,
+                        "argv": argv,
+                    }
+                    if sid == "agent:" + bid:
+                        agents = (await endpoint.request("agents"))["agents"]
+                        check_start()
+                        if not any(a["id"] == bid for a in agents):
+                            raise RuntimeError()
+                    else:
+                        args["source"] = gateway.terminal_id(sid, bid)
+                    sent = True
+                    created = await endpoint.request("terminals", args)
                 # A reply from a replaced host cannot identify a target there
                 # now. A lost login alone still permits recording the receipt.
                 if registry.ade.get(host) is not endpoint:
@@ -219,13 +314,49 @@ class Checks:
                     code = exit_code(process)
             if type(code) is int and self.store.snapshot["checks"][key] is run:
                 await self.save({**run, **outcome(code)})
-        except ERRORS:
+        except ERRORS as exc:
             if run["state"] == "starting":
+                # Only explicit refusals before PTY reservation establish
+                # non-delivery. A partial checkout can still need attention.
+                if (
+                    "review" in run
+                    and isinstance(exc, HostError)
+                    and (reason := rejection(exc))
+                ):
+                    sent = False
+                    run = {**run, "reason": reason}
                 state = "unknown" if sent else "skipped"
                 await self.save({**run, "state": state, "finished": now()})
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
         return self.store.snapshot["checks"][key]
+
+    async def recover(self, request, run, lookup):
+        # A lookup can reconnect an acknowledged process even if the original
+        # ACP conversation or checkout no longer exists. It cannot create one.
+        if not run.get("review") or run["state"] != "unknown" or "target" in run:
+            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+        host = run["source"]["host"]
+        endpoint = lookup(host)
+        if not endpoint or not permitted(request, host, endpoint):
+            raise web.HTTPConflict(text="无法连接 ADE 主机")
+        try:
+            row = await review_terminal(endpoint, run)
+        except ERRORS:
+            raise web.HTTPConflict(text="未找到匹配的验证记录，请先检查终端列表")
+        lookup(host)
+        if self.store.snapshot["checks"].get(run["id"]) is not run:
+            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+        result = {**run, "target": {"host": host, **gateway.target(row)}}
+        result.pop("acknowledged", None)
+        if type(code := row.get("exit_code")) is int:
+            result.update(outcome(code))
+        elif row.get("live") is True:
+            result.pop("finished", None)
+            result["state"] = "running"
+        await self.save(result)
+        files.require_authorized(request)
+        return result
 
     async def close(self, request, run, lookup):
         if "target" not in run or run.get("closed"):
@@ -299,12 +430,14 @@ class Checks:
         task = self.store.snapshot["tasks"].get(task_id)
         if not task:
             raise web.HTTPNotFound()
-        if data.get("action") == "run":
+        if data.get("action") in ("run", "run_review", "inspect_review"):
             return web.json_response(await self.start(request, task, data, lookup))
         require(data.keys() == {"action", "id"} and isinstance(data["id"], str))
         run = self.store.snapshot["checks"].get(data["id"])
         if not run or run["task_id"] != task_id:
             raise web.HTTPNotFound()
+        if data["action"] == "recover":
+            return web.json_response(await self.recover(request, run, lookup))
         if data["action"] in ("acknowledge", "forget"):
             require(run["state"] not in ("running", "starting"))
             if not request[files.AUTHORIZED]():

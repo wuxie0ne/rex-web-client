@@ -64,6 +64,14 @@ For two immutable endpoints the gateway uses a separate private host route. An o
 
 The browser declares `X-ADE-Layout: commit-ranges` when it can preserve both commits. Older scripts silently drop the second commit, display a working tree diff and may save the altered layout back. The gateway returns 412 for incompatible shared layouts, including conflict responses. It omits only fixed references from legacy task responses since edits preserve references on the server. Separate browser storage keys protect pinned layouts and presets if an old tab falls back to its own cache. Remove this guard once the oldest supported client preserves both endpoints.
 
+### Checking a reviewed revision
+
+An ordinary task check follows the directory selected by its user. A reviewed check must refer to the same author, repository, base and head as the selected reports. The execution host reads those reports from its own history. A read-only inspection can help the user choose a directory. It never authorizes a later run. The separate [check route](../ade/review_checks.py) prevents an older host from ignoring extra arguments to terminal creation and running in an unchecked directory.
+
+At launch the host checks a registered checkout at the requested head. The user can also explicitly create a detached sibling there. Preserve every existing directory, branch and index. Leave a new or partially created directory for inspection on failure. The check observes Git status before dispatch. Ignored files, local tools and concurrent changes can still affect the command. The recorded exit code describes that run alone.
+
+The gateway reserves the run before asking the host to act. The host derives a terminal key from the run ID, conversation, reports, directory and requested commits. Its usual launch digest also covers the command. An explicit receipt lookup needs only the first set of fields. It can recover a matching terminal without retaining or resending an unsaved command. A missing receipt leaves delivery uncertain.
+
 ### Recovering an ACP conversation
 
 An interrupted task launch can leave the conversation running. **Find and link conversation** checks the request key and the original create payload against the host's in-memory receipts. It can attach an existing conversation, preserving the checkout baseline, only while the task version, authorization, endpoint and target ownership still agree. A missing receipt is inconclusive. The lookup never retries creation or infers identity from a name or directory.

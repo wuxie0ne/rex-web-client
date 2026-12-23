@@ -303,9 +303,16 @@ class Agent:
                 return
         raise Rejected("stale")
 
-    def review(self, ids, *, summarize):
+    def selected_reports(self, ids):
         # A delayed click must still refer to the same unconsumed report
         # even if a peer has since sent more messages or left the host.
+        if (
+            not isinstance(ids, list)
+            or not 1 <= len(ids) <= MAX_REVIEWERS
+            or not all(isinstance(key, str) for key in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise Rejected("bad_request", 400)
         available = {
             m["id"]: m
             for m in self.history.messages
@@ -313,12 +320,16 @@ class Agent:
         }
         if any(key not in available for key in ids):
             raise Rejected("stale")
+        return [available[key] for key in ids]
+
+    def review(self, ids, *, summarize):
+        reports = self.selected_reports(ids)
         if summarize:
             if self.state != "idle" or self.incoming or self.outgoing:
                 raise Rejected("busy")
-            self.summarize([available[key] for key in ids])
+            self.summarize(reports)
         else:
-            available[ids[0]]["status"] = "reviewed"
+            reports[0]["status"] = "reviewed"
         self.changed()
 
     def summarize(self, reports, task=None):
@@ -520,6 +531,7 @@ class Agents:
                     "review_issues": True,
                     "parallel_reports": True,
                     "fixed_review": True,
+                    "review_checks": True,
                     "review_receipts": True,
                     "recovery": True,
                 },
@@ -601,12 +613,7 @@ class Agents:
             actor.review([data["report"]], summarize=action == "summarize")
         elif action == "summarize_reports":
             ids = data["reports"]
-            if (
-                not isinstance(ids, list)
-                or not 2 <= len(ids) <= MAX_REVIEWERS
-                or not all(isinstance(key, str) for key in ids)
-                or len(set(ids)) != len(ids)
-            ):
+            if not isinstance(ids, list) or len(ids) < 2:
                 raise Rejected("bad_request", 400)
             actor.review(ids, summarize=True)
         elif action == "cancel":
@@ -826,3 +833,4 @@ def install(app, profiles, state_dir):
     app.on_shutdown.append(store.shutdown)
     app.router.add_get("/v1/agents", store.list)
     app.router.add_post("/v1/agents", store.post)
+    return store
