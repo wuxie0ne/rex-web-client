@@ -22,7 +22,7 @@ class _Checkout(NamedTuple):
     head: str
 
 
-async def _review_git(cwd, *args, error="review_range", limit=16384):
+async def _review_git(cwd, *args, error="review_range", limit=16384, data=None):
     code, out = await git_review.run_git(
         "--no-replace-objects",
         "-C",
@@ -31,6 +31,7 @@ async def _review_git(cwd, *args, error="review_range", limit=16384):
         "core.hooksPath=/dev/null",
         *args,
         limit=limit,
+        data=data,
     )
     if code is None:
         raise ReviewError("review_unavailable")
@@ -61,10 +62,28 @@ async def _checkout(cwd):
         or not git_review.COMMIT.fullmatch(fields[3])
     ):
         raise ReviewError("review_worktree")
-    return _Checkout(*fields[1:])
+    result = _Checkout(*fields[1:])
+    if result.private != result.common:
+        # A registered directory can still point at a different registered
+        # worktree's index. Git's backlink can be absolute or relative.
+        try:
+            fd = os.open(
+                Path(result.private, "gitdir"),
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+            try:
+                path = os.fsdecode(os.read(fd, 4096))
+            finally:
+                os.close(fd)
+        except OSError:
+            raise ReviewError("review_worktree") from None
+        owner = os.path.normpath(os.path.join(result.private, path.rstrip("\r\n")))
+        if owner != os.path.join(cwd, ".git"):
+            raise ReviewError("review_worktree")
+    return result
 
 
-async def _registered(source, worker):
+async def _registered(source, *others):
     # A copied .git pointer can pass rev-parse without being the
     # checkout registered for that per-worktree Git directory.
     listing = await _review_git(
@@ -77,8 +96,59 @@ async def _registered(source, worker):
         limit=1 << 20,
     )
     entries = listing.split(b"\0")[:-1]  # Ignore an incomplete final path.
-    if any(b"worktree " + os.fsencode(c) not in entries for c in (source, worker)):
+    if any(b"worktree " + os.fsencode(c) not in entries for c in (source, *others)):
         raise ReviewError("review_worktree")
+
+
+async def _linked(source, author, cwd):
+    other = await _checkout(cwd)
+    if (
+        not os.path.samefile(author.common, other.common)
+        or os.path.samefile(author.private, other.private)
+        or os.path.samefile(source, cwd)
+    ):
+        raise ReviewError("review_worktree")
+    return other
+
+
+async def _commits(source, base, head):
+    # A detached check can outlive either original checkout's HEAD. Verify
+    # both object identities, including their full length and unpeeled type.
+    if (
+        not isinstance(base, str)
+        or not git_review.COMMIT.fullmatch(base)
+        or not isinstance(head, str)
+        or not git_review.COMMIT.fullmatch(head)
+        or base == head
+        or len(base) != len(head)
+    ):
+        raise ReviewError("review_range")
+    objects = await _review_git(
+        source,
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype)",
+        data=f"{base}\n{head}\n".encode(),
+    )
+    if objects != f"{base} commit\n{head} commit\n".encode():
+        raise ReviewError("review_range")
+    await _review_git(source, "merge-base", "--is-ancestor", base, head)
+
+
+async def _clean(cwd, head):
+    # Ignored build products can remain. This observes Git status without
+    # locking the checkout against writers.
+    if await _review_git(
+        cwd,
+        f"--attr-source={head}",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+        error="review_unavailable",
+        limit=0,
+    ):
+        raise ReviewError("review_dirty")
 
 
 async def review_range(source, worker, base, head):
@@ -90,43 +160,106 @@ async def review_range(source, worker, base, head):
     try:
         async with asyncio.timeout(12):
             author = await _checkout(source)
-            reviewer = await _checkout(worker)
-            if (
-                not os.path.samefile(author.common, reviewer.common)
-                or os.path.samefile(author.private, reviewer.private)
-                or os.path.samefile(source, worker)
-            ):
-                raise ReviewError("review_worktree")
+            reviewer = await _linked(source, author, worker)
             await _registered(source, worker)
             commit = author.head
-            if (
-                reviewer.head != commit
-                or head not in (None, commit)
-                or base == commit
-                or len(base) != len(commit)
-                or await _review_git(source, "cat-file", "-t", base) != b"commit\n"
-            ):
+            if reviewer.head != commit or head not in (None, commit):
                 raise ReviewError("review_range")
-            await _review_git(source, "merge-base", "--is-ancestor", base, commit)
+            await _commits(source, base, commit)
             for cwd in (source, worker):
-                # Require the same attribute source support as the pinned diff.
-                if await _review_git(
-                    cwd,
-                    f"--attr-source={commit}",
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=all",
-                    "--ignore-submodules=none",
-                    error="review_unavailable",
-                    limit=0,
-                ):
-                    raise ReviewError("review_dirty")
+                await _clean(cwd, commit)
             if await _checkout(source) != author or await _checkout(worker) != reviewer:
                 raise ReviewError("review_range")
     except OSError:
         raise ReviewError("review_unavailable") from None
     return {"base": base, "head": commit, "source": source, "worker": worker}
+
+
+def _root_identity(path):
+    if not isinstance(path, str) or not path.startswith("/") or "\0" in path:
+        raise ReviewError("review_worktree")
+    if os.path.realpath(path) != path or not Path(path).name:
+        raise ReviewError("review_worktree")
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        raise ReviewError("review_missing") from None
+    return info.st_dev, info.st_ino
+
+
+async def check_checkout(source, base, head, cwd):
+    """Check the requested revision at the execution root, even if the author moved on."""
+    try:
+        async with asyncio.timeout(12):
+            roots = {path: _root_identity(path) for path in (source, cwd)}
+            author = await _checkout(source)
+            target = author if source == cwd else await _linked(source, author, cwd)
+            await _registered(source, cwd)
+            if target.head != head:
+                raise ReviewError("review_range")
+            await _commits(source, base, head)
+            await _clean(cwd, head)
+            if any(
+                _root_identity(path) != identity for path, identity in roots.items()
+            ):
+                raise ReviewError("review_worktree")
+            if await _checkout(cwd) != target:
+                raise ReviewError("review_range")
+    except OSError:
+        raise ReviewError("review_unavailable") from None
+
+
+async def prepare_checkout(source, base, head, cwd, *, authorize):
+    """Create one explicitly requested detached checkout. Leave it for inspection."""
+    try:
+        async with asyncio.timeout(12):
+            identity = _root_identity(source)
+            if not isinstance(cwd, str) or not re.fullmatch(
+                re.escape(source) + r"-check-[0-9a-f]{12}", cwd
+            ):
+                raise ReviewError("review_worktree")
+            if os.path.lexists(cwd):
+                raise ReviewError("review_exists")
+            await _checkout(source)
+            await _registered(source)
+            await _commits(source, base, head)
+            if _root_identity(source) != identity:
+                raise ReviewError("review_worktree")
+    except OSError:
+        raise ReviewError("review_unavailable") from None
+
+    if authorize() is False:
+        raise web.HTTPForbidden()
+    # Git accepts pre-existing empty directories. Reserve the exact path
+    # atomically so even a concurrent request cannot adopt one.
+    try:
+        os.mkdir(cwd, mode=0o700)
+    except FileExistsError:
+        raise ReviewError("review_exists") from None
+    except OSError:
+        raise ReviewError("review_create") from None
+    try:
+        code, _ = await git_review.run_git(
+            "--no-replace-objects",
+            "-C",
+            source,
+            "-c",
+            "core.hooksPath=/dev/null",
+            "worktree",
+            "add",
+            "--detach",
+            "--",
+            cwd,
+            head,
+            timeout=60,
+        )
+    except OSError:
+        raise ReviewError("review_uncertain") from None
+    if code is None:
+        raise ReviewError("review_uncertain")
+    if code:
+        raise ReviewError("review_create")
+    await check_checkout(source, base, head, cwd)
 
 
 async def repository(directory):
