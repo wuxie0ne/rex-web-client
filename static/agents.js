@@ -365,9 +365,8 @@ window.agents = (() => {
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
       for (const button of feed.querySelectorAll(".agentReview, .agentQuote, .agentAcknowledge"))
         button.disabled = !canReview;
-      const multiple = host.capabilities.parallel_reports &&
-        messages.filter(agentReports.eligible).length > 1;
-      const label = tr(multiple ? "选择报告汇总…" : "新一轮汇总");
+      const eligible = messages.filter(agentReports.eligible);
+      const label = tr(agentReports.chooserLabel(host, eligible));
       for (const button of feed.querySelectorAll(".agentSummarize")) {
         button.disabled = !canSummarize;
         if (button.textContent !== label) {
@@ -564,14 +563,15 @@ window.agents = (() => {
             m.id === report && m.text === selected.text && agentReports.eligible(m)));
       } else {
         if (!canSummarize(lead)) return;
-        if (!host.capabilities.parallel_reports || reports.length < 2)
+        if (!agentReports.needsPicker(host, reports))
           return submit("summarize", { report, turn });
         const current = (ids) => here() && host.capabilities.parallel_reports &&
           canSummarize(host.rows.get(id)) &&
           ids.every((key) => view.detail?.messages.some((m) =>
             m.id === key && agentReports.eligible(m)));
-        picker = agentReports.choose(host, lead, reports, report, current, (ids) =>
-          ids.length === 1
+        picker = agentReports.choose(host, lead, reports, report, current, (ids, result) =>
+          result ? submit("summarize_checked", { reports: ids, turn, ...result })
+          : ids.length === 1
             ? submit("summarize", { report: ids[0], turn })
             : submit("summarize_reports", { reports: ids, turn }));
       }

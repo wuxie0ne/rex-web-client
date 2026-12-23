@@ -20,6 +20,7 @@ const taskStore = (() => {
       if (!task.archived)
         for (const target of task.targets) owners.set(paneKey(target), task);
     window.ade.refresh();
+    window.dispatchEvent(new Event("ade-tasks-changed"));
     window.syncReviewTarget?.();
     window.updateQuick?.();
   }
@@ -123,12 +124,13 @@ const taskStore = (() => {
   }
 
   async function check(id, body) {
+    const inspect = body.action === "inspect_review";
     const run = await post(
       "/api/tasks/" + id + "/checks",
       body,
-      "验证结果未确认，请先检查运行记录和会话列表",
+      inspect ? "无法核对工作树，请检查主机连接。" : "验证结果未确认，请先检查运行记录和会话列表",
     );
-    if (run) await load();
+    if (run && !inspect) await load();
     return run;
   }
 

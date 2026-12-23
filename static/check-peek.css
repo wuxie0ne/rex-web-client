@@ -29,6 +29,9 @@
 .checkSnapshot[data-state="failed"] strong {
   color: var(--danger);
 }
+.checkSnapshot[data-state="passed"] strong {
+  color: var(--green);
+}
 .checkSnapshot header bdi {
   font-weight: 600;
 }

@@ -952,6 +952,8 @@ async def assets(request):
         "agent-dialog.js",
         "agent-plan.js",
         "agent-reports.js",
+        "review-checks.js",
+        "review-checks.css",
         "agent-fixed-review.js",
         "agent-handoff.js",
         "agent-handoff.css",

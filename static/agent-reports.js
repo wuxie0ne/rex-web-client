@@ -107,6 +107,17 @@ const agentReports = (() => {
   const eligible = (message) =>
     message.kind === "report" && message.id && ["received", "reviewed"].includes(message.status);
 
+  function needsPicker(host, rows) {
+    return host.capabilities.parallel_reports &&
+      (rows.length > 1 || (host.capabilities.review_checks && rows.some((row) => row.review)));
+  }
+
+  function chooserLabel(host, rows) {
+    if (!needsPicker(host, rows)) return "新一轮汇总";
+    return host.capabilities.review_checks && rows.some((row) => row.review)
+      ? "验证与汇总…" : "选择报告汇总…";
+  }
+
   function preview(label, host, lead, report, reviewer) {
     const body = node(label, "div", "agentReportPreview");
     const heading = node(body, "div", "agentReportHeading");
@@ -165,14 +176,17 @@ const agentReports = (() => {
       const bytes = encoder.encode(report.detail).length + encoder.encode(report.text).length;
       return { report, reviewer, box, bytes };
     });
+    const checks = host.capabilities.review_checks && reports.some((row) => row.review)
+      ? reviewChecks.attach(dialog, host, lead, current, update) : null;
     const footer = node(dialog, "footer");
     const names = node(footer, "small", "agentSummaryNames");
     const warning = node(footer, "output", "error");
     const confirm = action(footer, "agentSummaryStart primary", "", "", () => {
       const ids = update();
       if (confirm.disabled || !dialog.open) return;
+      const result = checks?.selection();
       dialog.close();
-      send(ids);
+      send(ids, result);
     });
     function update() {
       const selected = rows.filter(({ box }) => box.checked);
@@ -185,12 +199,16 @@ const agentReports = (() => {
       names.textContent = names.title = selected.map(({ reviewer }) => reviewer).join(" · ");
       names.hidden = !!error;
       warning.textContent = tr(error);
-      confirm.disabled = !!error;
-      confirm.textContent = tr("汇总所选") + " · " + ids.length;
+      const waiting = checks?.update(selected.map((row) => row.report), !error);
+      confirm.disabled = !!error || !!waiting;
+      confirm.textContent = tr(checks?.selection() ? "附验证结果汇总" : "汇总所选") + " · " + ids.length;
       return ids;
     }
     list.onchange = update;
-    dialog.onclose = () => dialog.remove();
+    dialog.onclose = () => {
+      checks?.close();
+      dialog.remove();
+    };
     update();
     dialog.showModal();
     const selected = list.querySelector(":checked");
@@ -199,5 +217,5 @@ const agentReports = (() => {
     return { update, close: () => dialog.close(), dialog };
   }
 
-  return { limit, remaining, issue, describe, activity, eligible, choose };
+  return { limit, remaining, issue, describe, activity, eligible, choose, needsPicker, chooserLabel };
 })();

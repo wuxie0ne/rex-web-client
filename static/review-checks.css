@@ -1,0 +1,96 @@
+.agentSummaryDialog.hasReviewChecks,
+.agentDialog.reviewRun,
+.agentDialog.reviewOutput {
+  width: min(660px, 94vw);
+  padding: 18px;
+}
+.agentSummaryDialog.hasReviewChecks .agentReportChoices {
+  min-height: min(145px, 28dvh);
+  max-height: 42dvh;
+}
+.reviewChecks {
+  flex: none;
+  font-size: 13px;
+}
+.reviewToolbar,
+.reviewIdentity,
+.reviewComment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reviewToolbar select,
+.reviewComment label {
+  flex: 1;
+  min-width: 0;
+}
+.reviewToolbar button,
+.reviewComment button {
+  flex: none;
+  background: var(--tint);
+  color: var(--accent);
+}
+.reviewComment {
+  align-items: end;
+}
+.reviewChecks .reviewProgress:not(:empty) {
+  display: block;
+  margin-top: 6px;
+  color: var(--sub);
+}
+.reviewEvidence:not([hidden]),
+.reviewRun[open],
+.reviewOutput[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.reviewEvidence:not([hidden]) {
+  margin-top: 10px;
+  background: var(--tint);
+  padding: 10px 12px;
+  border-radius: 9px;
+  gap: 6px;
+}
+.reviewIdentity {
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+.reviewRun fieldset {
+  gap: 9px;
+}
+.reviewPath,
+.reviewCommand,
+.reviewOutput textarea {
+  font: 12.5px/1.55 "JetBrains Mono", monospace;
+  unicode-bidi: plaintext;
+  user-select: text;
+}
+.reviewRun .reviewPath {
+  border-left: 2px solid var(--accent);
+  padding-left: 9px;
+}
+.reviewRecheck {
+  justify-self: start;
+}
+.reviewRun .reviewBusy {
+  color: var(--amber);
+}
+.reviewRemember {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.reviewRemember input {
+  order: -1;
+}
+.reviewRun footer button {
+  flex: none;
+}
+.reviewChecks textarea,
+.reviewRun textarea {
+  resize: vertical;
+  max-height: 23dvh;
+}

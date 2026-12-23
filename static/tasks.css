@@ -881,6 +881,39 @@
 .checkActions button svg {
   width: 14px;
 }
+.checkReview {
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.checkReview > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.checkReview button {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 4px;
+  min-height: 28px;
+}
+.checkReviewRange::before {
+  content: "▸";
+}
+.checkReviewRange[aria-expanded="true"]::before {
+  content: "▾";
+}
+.checkReview code {
+  user-select: text;
+}
+.checkReview small {
+  display: block;
+}
+.checkReview small:empty {
+  display: none;
+}
 .taskChecks summary {
   color: var(--sub);
   cursor: pointer;

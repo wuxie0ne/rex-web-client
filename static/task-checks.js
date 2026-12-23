@@ -1,6 +1,22 @@
 // Explicit runs stay tied to the selected host, directory and block even if
 // focus, the active workspace or the terminal's current directory changes.
 const taskChecks = (() => {
+  Object.assign(messages, {
+    "评审验证": "Review check",
+    "启动前已核对 HEAD 和工作树。退出码仅代表本次命令。":
+      "HEAD and the worktree were checked before launch. The exit code applies only to this command.",
+    "打开请求人对话": "Open requester",
+    "打开验证目录": "Open check folder",
+    "创建时为分离工作树。关闭验证终端后仍保留此目录。":
+      "Created as a detached worktree. Closing the check terminal keeps this directory.",
+    "此对话暂时不可用": "This conversation is unavailable.",
+    "如需重新验证，请在请求人的汇总窗口中选择报告。":
+      "To run another review check, select reports in the requester’s summary dialog.",
+    "查找终端": "Find terminal",
+    "只查找本次验证，不会重新运行。": "Look up this check without running it again.",
+    "未找到匹配的验证记录，请先检查终端列表":
+      "No matching check found. Inspect the terminal list before retrying.",
+  });
   const dialog = $("#checkDialog"),
     editor = $("#checkForm"),
     fields = editor.querySelector("fieldset"),
@@ -31,7 +47,10 @@ const taskChecks = (() => {
       older = [];
     const seen = new Set();
     for (const run of all) {
-      const key = JSON.stringify([run.source.host, run.cwd, run.name]);
+      const scope = [run.source.host, run.cwd, run.name];
+      const r = run.review;
+      if (r) scope.push(run.source.block_id, r.source, r.base, r.head);
+      const key = JSON.stringify(scope);
       (seen.has(key) ? older : latest).push(run);
       seen.add(key);
     }
@@ -46,15 +65,110 @@ const taskChecks = (() => {
     };
   }
 
+  const reviewLabel = (r) => tr("评审验证") + " · " + resourceRevision(r.base, r.head);
+  const requester = (run) => "#" + run.source.block_id.slice(0, 8) + " · " + run.source.label;
+
+  function reviewNote(run) {
+    if (run.target) return tr("启动前已核对 HEAD 和工作树。退出码仅代表本次命令。");
+    if (run.reason) return reviewChecks.reason(run.reason);
+  }
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      undoNotice(tr("已复制"), null, 1400);
+    } catch {
+      undoNotice(tr("无法写入剪贴板，请检查浏览器权限"), null, 3000);
+    }
+  }
+
   function digest(task, runs) {
     // A check may run on a different host. Draft only its metadata, with
     // no command, captured output or implicit input to the destination.
     const lines = runs.map((run) => {
       const status = tr(labels[run.state]) +
         (Number.isInteger(run.exit_code) ? " (" + run.exit_code + ")" : "");
-      return "- " + [run.name, displayHost(run.source.host), run.cwd, status].join(" · ");
+      const line = [run.name, displayHost(run.source.host), run.cwd, status];
+      if (run.review) {
+        line.push(reviewLabel(run.review), requester(run), run.review.source, reviewNote(run));
+      }
+      return "- " + line.filter(Boolean).join(" · ");
     });
     return [tr("验证结果") + " · " + task.title, ...lines].join("\n");
+  }
+
+  // Both entry points show the recorded range, even if the checkout has
+  // since moved or disappeared. Only the requester link needs a live match.
+  function reviewInfo(parent, task, run, recovered) {
+    const r = run.review;
+    if (!r) return;
+    const section = element("section", "", parent);
+    section.className = "checkReview";
+    const bar = element("div", "", section);
+    const button = (text, cls, hint) => {
+      const el = element("button", text, bar);
+      el.type = "button";
+      el.className = cls;
+      el.title = hint;
+      return el;
+    };
+    const full = r.base + " → " + r.head;
+    const range = button(reviewLabel(r), "checkReviewRange", full);
+    const details = element("div", "", section);
+    details.hidden = true;
+    element("code", full, details);
+    element("small", requester(run) + " · " + r.source, details);
+    if (r.create && run.target)
+      element("small", tr("创建时为分离工作树。关闭验证终端后仍保留此目录。"), details);
+    const copyPath = element("button", tr("复制路径"), details);
+    copyPath.type = "button";
+    copyPath.title = run.cwd;
+    copyPath.onclick = () => copy(run.cwd);
+    range.setAttribute("aria-expanded", "false");
+    range.onclick = () => {
+      details.hidden = !details.hidden;
+      range.setAttribute("aria-expanded", String(!details.hidden));
+    };
+    const note = reviewNote(run);
+    if (note) element("small", note, section);
+    const linked = () => taskStore.find(run.source)?.id === task.id &&
+      window.agents?.info(run.source)?.cwd === r.source;
+    if (linked()) {
+      const hint = requester(run) + "\n" + tr("如需重新验证，请在请求人的汇总窗口中选择报告。");
+      const lead = button(tr("打开请求人对话"), "checkRequester", hint);
+      lead.onclick = () => {
+        if (!linked() || !agentStore.hosts.get(run.source.host)?.online)
+          return undoNotice(tr("此对话暂时不可用"), null, 3000);
+        lead.closest("[popover]")?.hidePopover();
+        visitPane(run.source);
+      };
+    }
+    const host = run.source.host;
+    if (machine(host)?.files && validResource("files", run.cwd)) {
+      const open = button(tr("打开验证目录"), "checkFiles", displayHost(host) + " · " + run.cwd);
+      open.onclick = () => {
+        if (!machine(host)?.available || deniedHosts.has(host)) return openMachines(host);
+        open.closest("[popover]")?.hidePopover();
+        openResource(active, "files", run.cwd, host);
+      };
+    }
+    if (run.state === "unknown" && !run.target) {
+      const find = button(tr("查找终端"), "checkRecover", tr("只查找本次验证，不会重新运行。"));
+      const error = element("small", "", section);
+      error.role = "status";
+      find.onclick = async () => {
+        find.disabled = true;
+        error.textContent = "";
+        try {
+          const record = await taskStore.check(task.id, { action: "recover", id: run.id });
+          if (record) recovered?.(record);
+        } catch (e) {
+          error.textContent = e.message;
+        } finally {
+          find.disabled = false;
+        }
+      };
+    }
   }
 
   async function output(target, signal) {
@@ -125,7 +239,7 @@ const taskChecks = (() => {
   }
 
   function open(task, selected = task.targets[0], prior) {
-    if (dialog.open || !form.hidden || task.archived || !task.targets.length)
+    if (dialog.open || !form.hidden || task.archived || !task.targets.length || prior?.review)
       return;
     if (pending) return undoNotice(tr("正在启动验证"), null, 3000);
     editor.reset();
@@ -234,6 +348,11 @@ const taskChecks = (() => {
         { dateStyle: "short", timeStyle: "short" },
       );
       element("small", [host, run.cwd, time].join(" · "), box);
+      reviewInfo(box, task, run, () => {
+        // A recovered terminal can still have an unknown exit status and
+        // may not yet appear in the live pane list used for repainting.
+        if (box.isConnected && page === "taskBoard") window.ade.refresh(true);
+      });
       if (run.state === "unknown")
         element(
           "p",
@@ -294,7 +413,9 @@ const taskChecks = (() => {
         }
         if (preview?.key === paneKey(run.target)) box.append(preview.node);
       }
-      if (run.command && !waiting(run))
+      if (run.command && !waiting(run)) {
+        if (run.review)
+          btn("复制命令", "copy", () => copy(run.command), "checkCopy");
         btn(
           "忘记命令",
           null,
@@ -310,8 +431,10 @@ const taskChecks = (() => {
           },
           "checkForget",
         );
+      }
       if (
         !task.archived &&
+        !run.review &&
         !waiting(run) &&
         task.targets.some((t) => samePane(t, run.source))
       )
@@ -332,5 +455,5 @@ const taskChecks = (() => {
     for (const run of runs.older) item(run, false);
   }
 
-  return { open, summary, render, digest, output, status: (run) => tr(labels[run.state]) };
+  return { open, summary, render, digest, output, reviewInfo, status: (run) => tr(labels[run.state]) };
 })();

@@ -23,7 +23,7 @@ window.checkPeek = (() => {
 
   function show(task, run, panel, opener) {
     if (!form.hidden || !task || !run || task.id !== run.task_id) return;
-    const target = panel?.target, generation = panel?.generation;
+    const target = panel?.target, generation = panel?.generation, origin = page;
     const destination = target && taskStore.find(target)?.id === task.id;
     const same = () => page === "panes" && active === panel &&
       panel?.generation === generation && samePane(current, target);
@@ -51,6 +51,11 @@ window.checkPeek = (() => {
       { dateStyle: "short", timeStyle: "short" });
     const source = [displayHost(run.source.host), run.cwd, time];
     element("bdi", source.join(" · "), card).className = "checkSource";
+    taskChecks.reviewInfo(card, task, run, (record) => {
+      if (!card.matches(":popover-open") || origin !== page || (target && !same())) return;
+      card.hidePopover();
+      show(task, record, target ? panel : null, opener);
+    });
     if (run.state === "unknown")
       element("small", tr("请先核对会话列表，避免重复运行") + " · " + run.label, card);
     const output = element("pre", "", card);
