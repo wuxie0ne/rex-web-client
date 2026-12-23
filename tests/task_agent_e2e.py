@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright, expect
 from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, paired_ade, web_ade
 from tests.ade_targets_e2e import delayed
-from tests.agents_e2e import chat
+from tests.agents_e2e import chat, send
 from tests.git_fixture import git, repository
 from tests.ui import browser_env, ready, sign_in, until
 
@@ -188,6 +188,73 @@ async def switch_host(browser):
     assert not errors, errors
 
 
+async def review_checkout(browser):
+    """A clean worktree can still contain the changes we asked to review."""
+    async with (
+        web_ade(echo_profiles()) as (root, _),
+        await browser.new_page(viewport={"width": 1480, "height": 880}) as pg,
+    ):
+        pg.set_default_timeout(7500)
+        source = root / "code"
+        await asyncio.to_thread(repository, source)
+        base = git(source, "rev-parse", "HEAD")
+        await sign_in(pg, "en")
+        await new_task(pg, "Inspect committed changes")
+        await pg.select_option("#taskProgram", "acp:Echo")
+        await pg.fill("#taskCwd", str(source))
+        await pg.check("#taskIsolate")
+        await pg.click("#taskInspect")
+        await pg.click("#taskSave")
+        await unsent(pg, "Echo", "Inspect committed changes")
+        checkout = Path(await pg.evaluate("taskStore.all()[0].launches[0].cwd"))
+        (checkout / "app.py").write_text("value = 3\n")
+        git(checkout, "commit", "-qam", "Change the default")
+        assert not git(checkout, "status", "--porcelain")
+        # A second conversation using the same checkout can review the
+        # writer's committed work from its report, too.
+        await pg.click("#contextTask")
+        await pg.locator(".taskStart").click()
+        await pg.select_option("#taskProgram", "acp:Echo")
+        await expect(pg.locator("#taskCwd")).to_have_value(str(checkout))
+        await pg.click("#taskSave")
+        await unsent(pg, "Echo 2", "Inspect committed changes")
+        await pg.click("#contextTask")
+        await pg.locator(".taskTerminal .primary").first.click()
+        await chat(pg).locator(".agentMode").select_option("request_report")
+        await chat(pg).locator(".agentChoose").select_option(index=1)
+        await send(pg, "Review the new default")
+        await chat(pg).locator(".agentChanges").click()
+        comparison = pg.locator(".resourceBody").filter(has_text=base[:10])
+        await expect(comparison.locator(".resourceEntry")).to_contain_text("app.py")
+        await pg.locator(".agentRow").filter(has_text="Echo").first.click()
+        await pg.click("#contextTask")
+        await pg.locator(".taskReview").first.click()
+        await expect(pg.locator("#reviewContext")).to_contain_text(base[:10])
+        await expect(pg.locator("#inspectorPane")).to_be_visible()
+        await pg.locator("#inspectorPane").press("Enter")
+        await expect(pg.locator("article.focused .resourceBase")).to_have_count(1)
+        await expect(comparison.locator(".resourceBase")).to_have_attribute(
+            "title", base
+        )
+        await comparison.locator(".resourceEntry").filter(has_text="app.py").click()
+        diff = comparison.get_by_role("region", name="File diff")
+        await expect(diff).to_contain_text("-value = 1")
+        await expect(diff).to_contain_text("+value = 3")
+
+        # A plain Git pane in this exact directory remains a separate view.
+        await pg.evaluate(
+            "path => openResource(active, 'changes', path, 'studio')", str(checkout)
+        )
+        await expect(pg.locator(".resourceBody")).to_have_count(2)
+        await expect(pg.locator("article.focused .resourceList")).to_have_count(0)
+        await expect(pg.locator("article.focused .resourceNote")).to_have_count(1)
+        await expect(diff).to_contain_text("+value = 3")
+        await until(pg, "sessionStorage.rexPendingRevision == null")
+        await pg.reload()
+        await expect(comparison.locator(".resourceEntry")).to_contain_text("app.py")
+        await expect(pg.locator(".resourceBody")).to_have_count(2)
+
+
 async def recover_launch(browser):
     send = Endpoint.request
     calls = []
@@ -231,6 +298,7 @@ async def main():
         await roles(browser)
         await switch_host(browser)
         await recover_launch(browser)
+        await review_checkout(browser)
 
 
 if __name__ == "__main__":

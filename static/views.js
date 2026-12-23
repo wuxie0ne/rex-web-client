@@ -7,8 +7,10 @@ const resourceKinds = {
 };
 // Match the host file API and the shared layout validator. One unsupported
 // filename must not prevent every subsequent workspace update from syncing.
-function validResource(kind, path) {
+function validResource(kind, path, base) {
   return Object.hasOwn(resourceKinds, kind) &&
+    (base === undefined || (kind === "changes" && typeof base === "string" &&
+      /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(base))) &&
     typeof path === "string" && path.startsWith("/") &&
     !/[\\\0]/.test(path) && new TextEncoder().encode(path).length <= 4095 &&
     (path === "/" || path.slice(1).split("/").every((part) =>
@@ -16,7 +18,7 @@ function validResource(kind, path) {
 }
 function isResource(t) {
   return !!t && t.session_id === "view:" + t.block_id && !!t.view &&
-    validResource(t.view.kind, t.view.path);
+    validResource(t.view.kind, t.view.path, t.view.base);
 }
 function isTerminal(t) {
   return !!t && !isAgent(t) && !isResource(t);
@@ -26,15 +28,16 @@ function resourceInfo(t) {
   const cwd = kind === "preview" ? path.slice(0, path.lastIndexOf("/")) || "/" : path;
   return { ...t, cwd, session: t.label, records: [], state: "unknown" };
 }
-function resourceLabel(kind, path) {
+function resourceLabel(kind, path, base) {
   const name = path.split("/").filter(Boolean).at(-1) || "/";
-  return kind === "preview" ? name : tr(resourceKinds[kind][0]) + " · " + name;
+  return kind === "preview" ? name :
+    [tr(resourceKinds[kind][0]), name, base?.slice(0, 10)].filter(Boolean).join(" · ");
 }
 function localizeResources(tabs) {
   for (const tab of tabs)
     for (const { target } of tabLeaves(tab.layout))
       if (isResource(target))
-        target.label = resourceLabel(target.view.kind, target.view.path);
+        target.label = resourceLabel(target.view.kind, target.view.path, target.view.base);
 }
 
 function openResources() {
@@ -112,28 +115,28 @@ function placeResource(panel, kind) {
   }
 }
 
-function resourceTarget(host, kind, path) {
+function resourceTarget(host, kind, path, base) {
   const id = crypto.randomUUID();
   return {
     host, session_id: "view:" + id, block_id: id,
-    label: resourceLabel(kind, path), view: { kind, path },
+    label: resourceLabel(kind, path, base), view: { kind, path, base },
   };
 }
-function openResource(panel, kind, path, host = panel?.target?.host) {
+function openResource(panel, kind, path, host = panel?.target?.host, base) {
   if (!layoutReady || !form.hidden || !panels.has(panel) || !machine(host)?.files)
     return;
-  if (!validResource(kind, path))
+  if (!validResource(kind, path, base))
     return undoNotice(tr("无法打开此路径"), null, 3500);
   // Focus the same file in this workspace without replacing any other
   // user's view, in-progress editor, terminal, or pending permission request.
   for (const tab of terminalTabs) {
     for (const { target } of tabLeaves(tab.layout)) {
       if (isResource(target) && target.host === host &&
-          target.view.kind === kind && target.view.path === path)
+          target.view.kind === kind && target.view.path === path && target.view.base === base)
         return visitPane(target);
     }
   }
-  const target = resourceTarget(host, kind, path);
+  const target = resourceTarget(host, kind, path, base);
   navigate("panes");
   const destination = placeResource(panel, kind);
   if (destination) focusPane(destination);

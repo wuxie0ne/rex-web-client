@@ -61,7 +61,9 @@ Keep secrets out of commands and output. Commands may be visible to other proces
 
 ### Review a task
 
-Select **Review changes** in a local Rex or independent terminal. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
+Select **Review changes** on a task's local Rex or independent terminal or ACP conversation. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
+
+Choose **Open in a separate pane** while viewing **Task base** to keep that comparison beside the terminal. The pane shows **Since** and the starting commit. You can keep a second Git pane for uncommitted work in the same directory. Refresh either pane to read the current checkout. A collaborator's **View changes** also uses the recorded base when its directory matches a linked task worktree. It cannot establish who made a change.
 
 - Mark a file **Viewed**. Refresh after another edit. An amber dot indicates a newer version. **Compare with last review** compares the current file with the text you marked. **Show full diff** returns to the selected Git base. A tab remembers the latest 32 viewed UTF-8 text files up to 128 KiB each, in memory until reload or sign-out. A refresh of the page retains only the markers. Diffs stop at 256 KiB.
 - Click **+** on a line, enter a comment and press Enter. Click the comment count to see the queue, including comments outside the current hunk. A deletion uses the previous version’s line numbers. The queue stays with the original task, host, terminal block and repository in this browser tab.

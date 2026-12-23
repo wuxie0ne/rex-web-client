@@ -66,6 +66,8 @@ Check registered hosts in **Settings → Hosts**. The standard Rex profile uses 
 
 Each gateway’s state directory holds `workspaces.json` and `tasks.json`. Back them up with `machines.json` so host IDs and layout references stay together. Stop Rex Web before restoring these files and reload the browsers after restarting. During an upgrade, [initialize the shared layout](guide.md#organize-sessions-in-workspaces) from the browser whose layout you want to keep.
 
+Existing Git panes continue to show uncommitted work. A [pinned comparison](guide.md#review-a-task) adds an optional `base` to the saved Git view. Reload other browsers after updating so an older page cannot drop this field when editing the layout. Before downgrading to a version that lacks this field, close pinned comparisons and let the layout sync. The task retains its checkout and starting commit.
+
 ## Run as a user service
 
 The sample unit starts the standard Rex gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [rex-web.service](../deploy/rex-web.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.

@@ -502,7 +502,8 @@ function samePane(a, b) {
     a.session_id === b.session_id &&
     a.block_id === b.block_id &&
     a.view?.kind === b.view?.kind &&
-    a.view?.path === b.view?.path
+    a.view?.path === b.view?.path &&
+    a.view?.base === b.view?.base
   );
 }
 function visitPane(target, writable = false) {

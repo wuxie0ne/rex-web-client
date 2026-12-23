@@ -199,11 +199,27 @@ const taskStore = (() => {
     byPane.clear();
   }
 
+  function checkout(target, path) {
+    const task = target && owners.get(paneKey(target));
+    if (!task) return;
+    const starts = (task.launches || []).filter((item) =>
+      item.base && item.host === target.host && item.state === "ready" &&
+      (!path || item.cwd === path));
+    const own = starts.find((item) => samePane(item.target, target));
+    if (own || !path) return own;
+    // A reviewer can share the writer's checkout. Never infer a baseline
+    // from a different task, an unrelated machine or an ambiguous path.
+    if (starts.length === 1 && starts[0].target &&
+        owners.get(paneKey(starts[0].target)) === task)
+      return starts[0];
+  }
+
   return {
     watch,
     stop,
     save,
     recover,
+    checkout,
     check,
     checkFor: (target) => target && byPane.get(paneKey(target)),
     checks: (id) => checks.get(id) || [],

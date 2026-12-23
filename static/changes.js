@@ -71,11 +71,6 @@
     JSON.stringify(host === current?.host ? [owner, root, file, base] :
       [owner, root, file, base, host]);
   const viewed = (key, stamp) => !!stamp && viewedFiles.get(key) === stamp;
-  function taskLaunch(target) {
-    const task = window.ade.find(target);
-    return task?.launches?.find((launch) => launch.base && samePane(launch.target, target));
-  }
-
   function activeTarget() {
     const pane = window.activePane?.();
     const targetHost = pane?.target?.host || $("#fileHost").value;
@@ -98,8 +93,8 @@
   }
 
   window.reviewLocation = () => {
-    if (scope === "pane" && changesState && !base)
-      return { kind: "changes", host: changesState.host, path: changesState.root };
+    if (scope !== "workspace" && changesState)
+      return { kind: "changes", host: changesState.host, path: changesState.root, base: base || undefined };
   };
 
   function commentsForRoot(rootDir) {
@@ -797,7 +792,7 @@
 
   window.refreshChanges = async (quiet = false) => {
     const next = identity(current);
-    const launch = taskLaunch(current);
+    const launch = taskStore.checkout(current);
     if (!launch && scope === "task") scope = "pane";
     const commit = scope === "task" ? launch.base : null;
     const changed = owner !== next || base !== commit;
@@ -985,7 +980,7 @@
 
   window.reviewTaskChanges = (target) => {
     if (!samePane(current, target)) return;
-    scope = taskLaunch(target) ? "task" : "pane";
+    scope = taskStore.checkout(target) ? "task" : "pane";
     window.openInspector("changes");
   };
 

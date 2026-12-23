@@ -254,7 +254,10 @@ window.agents = (() => {
       const buttons = node(row, "div", "agentReportActions");
       if (scope && machine(host.id)?.files) {
         const open = action(buttons, "agentChanges", "查看工作树", "branch", () => {
-          if (row.isConnected) openResource(panel, "changes", m.cwd, host.id);
+          if (!row.isConnected) return;
+          const worker = agentTarget(host.id, m.peer, m.peer_name);
+          const launch = taskStore.checkout(worker, m.cwd);
+          openResource(panel, "changes", m.cwd, host.id, launch?.base);
         });
         open.title = tr("显示此工作树当前的所有变更，可能包含其他人的工作。");
       }

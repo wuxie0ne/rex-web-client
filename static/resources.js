@@ -9,6 +9,9 @@ window.resources = (() => {
     文件差异: "File diff",
     文件内容: "File contents",
     切换图片原始尺寸: "Toggle actual size",
+    "自此提交以来": "Since",
+    "与起始提交相比没有变更": "No changes since the starting commit",
+    "原工作树已不可用，请检查目录": "The original worktree is unavailable. Check its path.",
   });
 
   function node(parent, tag, cls, text = "") {
@@ -31,14 +34,15 @@ window.resources = (() => {
     setMessage(node(parent, "div", "resourceNote"), key);
   }
 
-  function url(host, method, path, file) {
+  function url(host, method, path, { file, base } = {}) {
     const query = new URLSearchParams({ path });
     if (file) query.set("file", file);
+    if (base) query.set("base", base);
     return "/api/" + encodeURIComponent(host) + "/files/" + method + "?" + query;
   }
 
-  async function read(host, method, path, signal, file) {
-    const res = await fetch(url(host, method, path, file), { signal, cache: "no-store" });
+  async function read(host, method, path, signal, options) {
+    const res = await fetch(url(host, method, path, options), { signal, cache: "no-store" });
     if (res.status === 401 && !signal.aborted) login();
     if (!res.ok) throw res;
     const data = await res.json();
@@ -221,10 +225,12 @@ window.resources = (() => {
       note(parent, "差异过长，已截断显示");
   }
 
-  function changes({ host, path, area, signal, panel, state }) {
+  function changes({ host, path, area, signal, panel, state, base }) {
     let pending;
     loading(area, signal, async () => {
-      const data = await read(host, "git-status", path, signal);
+      const data = await read(host, "git-status", path, signal, { base });
+      // A removed worktree can leave a path inside an unrelated parent repo.
+      if (base && data.root !== path) return note(area, "原工作树已不可用，请检查目录");
       if (!data.repo) return note(area, "当前目录不是 Git 仓库");
       const { root, branch, items } = data;
       const summary = node(area, "div", "resourceRepo");
@@ -232,8 +238,10 @@ window.resources = (() => {
       const name = node(summary, "bdi", "", branch);
       if (!branch) setMessage(name, "游离 HEAD");
       summary.title = root;
+      if (base)
+        node(summary, "small", "resourceBase", tr("自此提交以来") + " " + base.slice(0, 10)).title = base;
       node(summary, "small", "", String(items.length) + (data.truncated ? "+" : ""));
-      if (!items.length) return note(area, "工作区干净，暂无变更");
+      if (!items.length) return note(area, base ? "与起始提交相比没有变更" : "工作区干净，暂无变更");
 
       const list = node(area, "div", "resourceList");
       const detail = node(area, "div", "resourceDetail");
@@ -266,7 +274,7 @@ window.resources = (() => {
           row.focus();
         });
         loading(detail, current, async () => {
-          const diff = await read(host, "git-diff", root, current, item.path);
+          const diff = await read(host, "git-diff", root, current, { file: item.path, base });
           if (!diff.repo || diff.root !== root || diff.file !== item.path)
             throw Error();
           patch(detail, diff);
@@ -391,7 +399,7 @@ window.resources = (() => {
   }
 
   function mount(panel, target) {
-    const { host, view: { kind, path } } = target;
+    const { host, view: { kind, path, base } } = target;
     panel.root.classList.add("resourcePane");
     const body = node(panel.root, "div", "resourceBody");
     body.dataset.kind = kind;
@@ -417,7 +425,7 @@ window.resources = (() => {
       area.onkeydown = null;
       area.replaceChildren();
       const load = { files, changes, preview }[kind];
-      load({ host, path, panel, controls, area, signal: task.signal, state });
+      load({ host, path, base, panel, controls, area, signal: task.signal, state });
     }
     action(bar, "resourceRefresh", "刷新", "refresh", refresh);
     refresh();

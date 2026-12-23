@@ -1501,11 +1501,11 @@
       }
     };
   }
-  function openInPane(kind, path, id) {
+  function openInPane(kind, path, id, base) {
     const pane = window.activePane();
     if (!pane || !layoutReady || !form.hidden || !machine(id)?.files) return;
     closeFiles();
-    openResource(pane, kind, path, id);
+    openResource(pane, kind, path, id, base);
   }
   function inspectorLocation() {
     if (activeInspector === "changes") return window.reviewLocation?.();
@@ -1524,7 +1524,7 @@
   $("#inspectorPane").onclick = () => {
     const location = inspectorLocation();
     if (location?.path?.startsWith("/"))
-      openInPane(location.kind, location.path, location.host);
+      openInPane(location.kind, location.path, location.host, location.base);
   };
   $("#inspectorClose").onclick = () => {
     closeFiles();

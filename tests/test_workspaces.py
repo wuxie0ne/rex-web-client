@@ -72,6 +72,10 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             {"kind": "preview", "path": "https://example.invalid"},
             {"kind": "preview", "path": "/work/../private"},
             {"kind": "files", "path": "/", "body": "private"},
+            {"kind": "files", "path": "/", "base": "a" * 40},
+            {"kind": "changes", "path": "/", "base": None},
+            {"kind": "changes", "path": "/", "base": "HEAD"},
+            {"kind": "changes", "path": "/", "base": "a" * 41},
             {"kind": "terminal", "path": "/"},
             None,
         ]:
@@ -81,3 +85,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.save(1, self.groups)).status, 400)
         leaf["target"] = {k: v for k, v in target.items() if k != "view"}
         self.assertEqual((await self.save(1, self.groups)).status, 400)
+        for revision, size in enumerate((40, 64), start=1):
+            view = {"kind": "changes", "path": "/work", "base": "f" * size}
+            leaf["target"] = dict(target, view=view)
+            self.assertEqual((await self.save(revision, self.groups)).status, 200)
+            self.assertEqual(Workspaces(self.path).snapshot["workspaces"], self.groups)
