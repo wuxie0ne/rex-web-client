@@ -107,6 +107,31 @@ class Checks:
     def __init__(self, store):
         self.store = store
 
+    def evidence(self, host, agent, key):
+        """Only a completed, host-confirmed run on this lead's task can be attached."""
+        require(isinstance(key, str) and ID.fullmatch(key))
+        require(isinstance(agent, str) and ID.fullmatch(agent))
+        snapshot = self.store.snapshot
+        run = snapshot["checks"].get(key)
+        task = run and snapshot["tasks"].get(run["task_id"])
+        if (
+            not task
+            or task["archived"]
+            or "review" not in run
+            or run["state"] not in ("passed", "failed")
+            or type(run.get("exit_code")) is not int
+            or run.get("target", {}).get("host") != host
+            or target_key(run["source"]) != (host, "agent:" + agent, agent)
+            or not any(
+                target_key(row) == target_key(run["source"]) for row in task["targets"]
+            )
+        ):
+            raise web.HTTPConflict()
+        return {
+            **{k: run[k] for k in ("id", "name", "cwd", "started", "exit_code")},
+            **{k: run["review"][k] for k in ("source", "base", "head")},
+        }
+
     def tracked(self, host):
         return [
             run

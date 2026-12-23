@@ -228,6 +228,28 @@ async def agents(request):
                 raise web.HTTPGone()
             if body.get("action") == "discover":
                 result = await discover_agents(request, endpoint, body)
+            elif body.get("action") in ("summarize_checked", "lookup_summary"):
+                from task_checks import CHECKS
+
+                # The browser names an immutable run. Only the gateway supplies
+                # facts about that run, including the host-observed exit code.
+                if body.keys() != {
+                    "action",
+                    "key",
+                    "id",
+                    "reports",
+                    "turn",
+                    "check",
+                    "note",
+                }:
+                    raise web.HTTPBadRequest()
+                try:
+                    body["check"] = request.app[CHECKS].evidence(
+                        host, body["id"], body["check"]
+                    )
+                except web.HTTPConflict:
+                    return web.json_response({"error": "stale"}, status=409)
+                result = await endpoint.request("review-summary", body)
             else:
                 result = await endpoint.request("agents", body)
         else:

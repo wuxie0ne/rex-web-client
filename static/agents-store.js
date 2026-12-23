@@ -110,7 +110,7 @@ const agentStore = (() => {
     const key = crypto.randomUUID();
     const unavailable = discovery ? "history_unavailable" : preview ? "review_unavailable" : "unconfirmed";
     async function request(kind) {
-      const signals = [closed, AbortSignal.timeout(kind === "lookup_review" ? 5000 : 30000)];
+      const signals = [closed, AbortSignal.timeout(kind.startsWith("lookup_") ? 5000 : 30000)];
       if ((discovery || preview) && signal) signals.push(signal);
       let res, data;
       try {
@@ -136,12 +136,12 @@ const agentStore = (() => {
     try {
       return await request(action.action);
     } catch (err) {
-      if (err.message !== "unconfirmed" || action.action !== "request_review" ||
+      if (err.message !== "unconfirmed" || !["request_review", "summarize_checked"].includes(action.action) ||
           !host.capabilities.review_receipts || closed.aborted) throw err;
       // Only the exact same payload and key can identify this recipient.
       // Missing receipts never authorize a second turn.
       try {
-        return await request("lookup_review");
+        return await request(action.action === "summarize_checked" ? "lookup_summary" : "lookup_review");
       } catch {
         throw err;
       }

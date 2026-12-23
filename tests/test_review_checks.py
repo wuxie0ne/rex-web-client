@@ -130,6 +130,86 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.02)
         return run
 
+    def summary(self, run, **kwargs):
+        return {
+            "action": "summarize_checked",
+            "key": uuid.uuid4().hex,
+            "id": self.lead,
+            "reports": [self.report],
+            "turn": 0,
+            "check": run["id"],
+            "note": "",
+            **kwargs,
+        }
+
+    async def submit(self, body, status=200):
+        async with self.client.post(
+            "/api/ade/studio/agents", headers=self.headers, json=body
+        ) as res:
+            self.assertEqual(res.status, status, await res.text())
+            if status == 200:
+                return await res.json()
+
+    async def test_summary_pins_one_run_and_one_turn_after_output_was_closed(self):
+        second = await self.request_report(1)
+        data = self.command(remember=True)
+        run = await self.result(await self.send(data))
+        await self.send({"action": "close", "id": run["id"]})
+        newer = await self.result(await self.send(self.command(command="exit 0")))
+        self.assertEqual(newer["state"], "passed")
+        body = self.summary(
+            run, reports=[self.report, second], note="Selected by hand."
+        )
+        first = await self.submit(body)
+        self.assertEqual(first["id"], self.lead)
+        self.assertEqual(first, await self.submit({**body, "action": "lookup_summary"}))
+        await self.submit(
+            {**body, "action": "lookup_summary", "check": newer["id"]}, 409
+        )
+        self.assertEqual(first, await self.submit(body))
+        rows = await self.idle(self.lead, 1)
+        output = next(row["text"] for row in rows if row["kind"] == "agent")
+        sources = json.loads(output.split("\n", 1)[1])
+        self.assertEqual(len(sources["reports"]), 2)
+        self.assertEqual(sources["check"]["exit_code"], 17)
+        self.assertEqual(sources["check"]["id"], run["id"])
+        self.assertEqual(sources["check"]["head"], self.head)
+        self.assertEqual(sources["user_note"], body["note"])
+        self.assertNotIn(data["command"], output)
+        self.assertNotIn(newer["id"], output)
+        await self.submit(self.summary(run), 409)
+
+    async def test_wrong_source_ordinary_runs_and_forged_results_never_reach_lead(self):
+        plain = self.command(action="run", command="exit 0")
+        plain.pop("review")
+        ordinary = await self.result(await self.send(plain))
+        await self.submit(self.summary(ordinary), 409)
+        run = await self.result(await self.send(self.command()))
+        body = self.summary(run)
+        await self.submit({**body, "id": self.worker}, 409)
+        await self.submit({**body, "exit_code": 0}, 400)
+        await self.submit({**body, "note": "x" * 2001}, 400)
+        evidence = self.checks.evidence("studio", self.lead, run["id"])
+        fake = {**body, "check": {**evidence, "exit_code": 0}}
+        await self.submit(fake, 400)
+        with self.assertRaises(HostError) as error:
+            await self.host.request("agents", fake)
+        self.assertEqual(error.exception.status, 400)
+        self.assertEqual((await self.idle(self.lead, 0))[-1]["status"], "received")
+
+    async def test_new_revision_cannot_use_an_earlier_check(self):
+        run = await self.result(await self.send(self.command()))
+        (self.repo / "app.py").write_text("value = 3\n")
+        git(self.repo, "commit", "-qam", "Another change")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        git(self.peer, "checkout", "-q", "--detach", self.head)
+        other = await self.request_report(1)
+        for reports in ([other], [self.report, other]):
+            await self.submit(self.summary(run, reports=reports), 409)
+        self.assertEqual((await self.idle(self.lead, 0))[-1]["status"], "received")
+        await self.submit(self.summary(run))
+        await self.idle(self.lead, 1)
+
     async def test_inspection_has_no_effect_and_does_not_authorize_a_later_run(self):
         body = self.command()
         probe = {k: body[k] for k in ("id", "version", "source", "review", "cwd")}

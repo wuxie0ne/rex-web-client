@@ -109,11 +109,7 @@ def install(app, agents, terminals):
                 or lead.state != "idle"
                 or lead.incoming
                 or lead.outgoing
-                or lead.cwd != scope["source"]
-                or any(
-                    not all(row.get("review", {}).get(k) == v for k, v in scope.items())
-                    for row in reports
-                )
+                or not lead.matches_review(reports, scope)
             ):
                 raise web.HTTPConflict(reason="review_stale")
 
