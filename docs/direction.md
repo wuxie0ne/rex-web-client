@@ -38,6 +38,22 @@ Closing a resource releases the view. Closing an agent pane hides the conversati
 - **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation is currently limited to one named collaborator on the same host, with a bounded report. A new agent, permission or retry requires a deliberate action.
 - **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. The independent host does not implement the Rex wire protocol or load Rex plugins.
 
+## Delivery plan
+
+Keep each increment usable on a machine without Rex, a model account or a second host. Start with the independent gateway. Check the mixed gateway as well when changing shared behavior. The [verification notes](results.md#independent-ade-host--2026-12-23) record what has already worked and the limits of those experiments.
+
+| Workstream | Starting point | Next evidence to collect |
+| --- | --- | --- |
+| Terminal continuity | Ghostty, private herdr-core and a shared writer per terminal | Interrupt a busy split, return read-only and verify the next keystroke, cursor and size on both devices. Include a slow viewer. |
+| Attention and review | Typed panes, tasks, checks and a shared inbox | From one task with several targets, reach the specific question or failure on a phone. Return to the original desktop draft without moving the other panes. |
+| Collaboration | Host-owned ACP conversations and one-hop delegation | Inspect the recipient's actual changes alongside a report. Let the user control whether a result starts another model turn. |
+| Recovery | Browsers can leave while the host continues | Distinguish a disconnected view, an interrupted agent and replayed history. Recover useful context without submitting another prompt or answering an old permission. |
+| Multiple machines | Private HTTPS pairing and host-scoped files, terminals and agents | Exercise a real remote host with a disposable repository and model-free agent. Confirm the destination and what leaves the machine before handing off work. |
+
+Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
+
+Record a change in priorities here when there is a product decision. Keep implementation constraints in [architecture](architecture.md), reproducible checks in [testing](testing.md), and measurements in [results](results.md). The signed commit history identifies completed increments.
+
 ## What remains open
 
 Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. Durable agent history and delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
