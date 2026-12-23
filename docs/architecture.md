@@ -52,6 +52,14 @@ A task can launch an ACP profile directly. The gateway validates the profile on 
 
 The host advertises [ACP v1 plan support](https://agentclientprotocol.com/protocol/v1/agent-plan). An update replaces the snapshot for one plan within a parent or child session. The older anonymous checklist has its own slot. Keep at most four parent and four child plans with 32 steps of 256 characters each, or 8,192 characters of plain text per Markdown plan. Never follow a plan's path. Historical snapshots remain readable but stop contributing to live progress when the turn ends.
 
+### Comparing independent reviews
+
+An ordinary manual report refers to a live checkout. For a [committed review](agents.md#review-the-same-commits-in-separate-worktrees), the author started from commit B and committed through H. A new reviewer created at H has its own checkout base H. Opening that reviewer's live diff alone can therefore show an empty patch. The report carries both commits and the two host-local paths. Its requested diff compares B to H, while its working diff compares H to the reviewer's current tree.
+
+The browser requires the host's `fixed_review` capability. Each preview checks separate linked worktrees in one repository, equal HEADs, clean Git status including non-ignored untracked files, and ancestry. One preview establishes H for the group. The browser requires identical prompts and endpoints before offering confirmation. The host then rechecks turns, worktrees and the digest of the preview for each recipient. This is a point-in-time check. Another process can still write files during the review. Each request has its own receipt. `lookup_review` matches the original payload and key without dispatching again.
+
+For two immutable endpoints the gateway uses a separate private host route. An older host would otherwise ignore `head` and return live changes. The host checks that both full object IDs name commits and reads attributes at H. The browser checks the returned root, object IDs and file before displaying a patch. Object availability still depends on the repository and Git retention.
+
 ### Recovering an ACP conversation
 
 An interrupted task launch can leave the conversation running. **Find and link conversation** checks the request key and the original create payload against the host's in-memory receipts. It can attach an existing conversation, preserving the checkout baseline, only while the task version, authorization, endpoint and target ownership still agree. A missing receipt is inconclusive. The lookup never retries creation or infers identity from a name or directory.

@@ -252,12 +252,14 @@ window.agents = (() => {
       const scope = validResource("changes", m.cwd);
       if (scope) node(row, "bdi", "agentScope", displayHost(host.id) + " · " + m.cwd);
       const buttons = node(row, "div", "agentReportActions");
+      const review = agentFixedReview.report(row, buttons, m, host, panel);
       if (scope && machine(host.id)?.files) {
-        const open = action(buttons, "agentChanges", "查看工作树", "branch", () => {
+        const label = review ? "查看评审工作树" : "查看工作树";
+        const open = action(buttons, "agentChanges", label, "branch", () => {
           if (!row.isConnected) return;
           const worker = agentTarget(host.id, m.peer, m.peer_name);
           const launch = taskStore.checkout(worker, m.cwd);
-          openResource(panel, "changes", m.cwd, host.id, launch?.base);
+          openResource(panel, "changes", m.cwd, host.id, review?.head || launch?.base);
         });
         open.title = tr("显示此工作树当前的所有变更，可能包含其他人的工作。");
       }
@@ -566,6 +568,8 @@ window.agents = (() => {
       // when reconnecting to an older host.
       if (supportsReports || draft.mode === "request_report")
         mode.add(new Option(tr("仅收报告"), "request_report"));
+      if (host.capabilities.fixed_review || draft.mode === "fixed_review")
+        mode.add(new Option(tr("评审已提交变更…"), "fixed_review"));
       mode.value = draft.mode;
       title(mode, "发送方式");
       title(choose, "协作对象");
@@ -595,7 +599,8 @@ window.agents = (() => {
       const online = host.online;
       const done = agent && finished(agent);
       const live = online && !!agent && !done;
-      const options = document.documentElement.lang + "/" + !!host.capabilities.report_review;
+      const options = [document.documentElement.lang, !!host.capabilities.report_review,
+        !!host.capabilities.fixed_review].join("/");
       if (mode.stamp !== options) {
         mode.stamp = options;
         loadChoices();
@@ -673,7 +678,9 @@ window.agents = (() => {
       const limited = parallel && agentReports.limit(agent);
       const canRequest = host.capabilities.report_review && !limited &&
         (modeFree || (parallel && agent?.manual_pending > 0));
-      const manual = draft.mode === "request_report";
+      const fixed = draft.mode === "fixed_review";
+      const base = fixed && taskStore.checkout(target, agent?.cwd)?.base;
+      const manual = draft.mode === "request_report" || fixed;
       const direct = draft.mode === "delegate" || manual;
       const sharing = draft.mode !== "prompt";
       const problem = draft.error || (agent?.error ? failure(agent.error) : "");
@@ -682,9 +689,14 @@ window.agents = (() => {
       if (mode.value !== draft.mode) mode.value = draft.mode;
       input.readOnly = !!draft.pending || (host.online && !live);
       input.placeholder = tr(direct ? "描述要委派的工作" : "输入消息");
-      if (!small.matches) input.title = tr("按 Enter 发送，Shift+Enter 换行");
-      choose.hidden = addPeer.hidden = effect.hidden = !sharing;
-      if (sharing) {
+      if (!small.matches) input.title = tr(fixed ? "选择评审者" : "按 Enter 发送，Shift+Enter 换行");
+      effect.hidden = !sharing;
+      choose.hidden = addPeer.hidden = !sharing || fixed;
+      if (fixed) {
+        effect.textContent = tr(limited || (base
+          ? "选择至多 3 位评审者，确认范围和消息后再发送。"
+          : "请从任务的独立工作树启动 Agent，再评审已提交的变更。"));
+      } else if (sharing) {
         collaborators();
         if (!draft.peer) choose.value = "";
         if (manual && limited) effect.textContent = tr(limited);
@@ -703,17 +715,48 @@ window.agents = (() => {
       }
       mode.disabled = choose.disabled = addPeer.disabled = !live || !!draft.pending;
       for (const option of mode.options) {
-        option.disabled = option.value === "request_report"
-          ? !canRequest : option.value !== "prompt" && !modeFree;
-        option.title = option.value === "request_report" && limited ? tr(limited) : "";
+        const report = option.value === "request_report" || option.value === "fixed_review";
+        option.disabled = report ? !canRequest || (option.value === "fixed_review" && !host.capabilities.fixed_review)
+          : option.value !== "prompt" && !modeFree;
+        option.title = report && limited ? tr(limited) : "";
       }
       stop.hidden = !working;
       stop.disabled = !live || !!draft.pending;
       stop.textContent = tr("停止本轮");
-      title(send, manual ? "仅收报告" : direct ? "委派" : "发送消息");
+      title(send, fixed ? "选择评审者" : manual ? "仅收报告" : direct ? "委派" : "发送消息");
       send.disabled = !live || !!draft.pending || !draft.text.trim()
-        || (sharing && (!(manual ? canRequest : modeFree) || !choose.value))
+        || (sharing && (!(manual ? canRequest : modeFree) ||
+            (fixed ? !base || !host.capabilities.fixed_review : !choose.value)))
         || (!available && !(direct && agent?.state === "running"));
+    }
+
+    function reviewCommits(text) {
+      const lead = host.rows.get(id);
+      const base = taskStore.checkout(target, lead?.cwd)?.base;
+      if (!base || picker?.dialog.open) return;
+      const current = () => valid() && active === panel && panel.target === target &&
+        page === "panes" && form.hidden && host.online && !draft.pending &&
+        draft.text === text && draft.mode === "fixed_review" &&
+        taskStore.checkout(target, lead.cwd)?.base === base;
+      picker = agentFixedReview.open(host, target, lead, base, text, current, async (requests) => {
+        draft.pending = true;
+        draft.error = "";
+        render();
+        try {
+          const result = await agentFixedReview.dispatch(host, requests);
+          if (!result.complete) draft.error = result.message;
+          else if (draft.text === text && draft.mode === "fixed_review") {
+            draft.text = "";
+            draft.mode = "prompt";
+          }
+          return result;
+        } finally {
+          draft.pending = false;
+          if (!host.lifetime.signal.aborted)
+            for (const pane of host.views)
+              if (pane.id === id) pane.render();
+        }
+      });
     }
 
     // Pending operations belong to this host and agent, including when
@@ -812,6 +855,7 @@ window.agents = (() => {
         draft.error = tr("请缩短消息，最多 32 KiB");
         return render();
       }
+      if (draft.mode === "fixed_review") return reviewCommits(text);
       const turn = host.rows.get(id).turn;
       const peerId = draft.mode !== "prompt" && draft.peer;
       await submit(draft.mode === "grant" ? "prompt" : draft.mode, {

@@ -240,7 +240,7 @@ window.taskForm = (() => {
     updateLinks();
   }
 
-  function open(task, target = current, adding = false) {
+  function open(task, target = current, adding = false, reviewerSource = null) {
     if (dialog.open || !form.hidden || !layoutReady) return;
     if (saving)
       return undoNotice(
@@ -284,11 +284,15 @@ window.taskForm = (() => {
     if (machine(target?.host)?.available) host.value = target.host;
     loadPrograms();
     branch.value = launchLabel().replace("ade-", "ade/");
-    cwd.value = "";
+    cwd.value = reviewerSource?.cwd || "";
+    if (reviewerSource) {
+      isolate.checked = true;
+      program.value = "";
+    }
     resetRepo();
     dialog.showModal();
-    if (!small.matches) (adding ? host : title).focus();
-    if (target && (adding || !task) && target.host === host.value) {
+    if (!small.matches) (reviewerSource ? program : adding ? host : title).focus();
+    if (target && !reviewerSource && (adding || !task) && target.host === host.value) {
       directory = new AbortController();
       const { signal } = directory;
       terminalDirectory(target, signal)

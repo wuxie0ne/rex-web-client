@@ -92,31 +92,46 @@ const agentStore = (() => {
   async function post(host, action, signal) {
     const closed = host.lifetime.signal;
     const discovery = action.action === "discover";
-    const signals = [closed, AbortSignal.timeout(30000)];
-    if (discovery && signal) signals.push(signal);
-    let res, data;
-    try {
-      res = await fetch(endpoint(host), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...action, key: crypto.randomUUID() }),
-        signal: AbortSignal.any(signals),
-      });
-      if (res.status === 401 && !closed.aborted) login();
-      data = await res.json();
-    } catch {
-      throw Error(discovery ? "history_unavailable" : "unconfirmed");
-    } finally {
-      if (!discovery) refresh(host);
-    }
-    if (discovery) {
-      if (!res.ok || !Array.isArray(data?.sessions) || !data.cwd?.startsWith("/"))
-        throw Error(data?.error || "history_unavailable");
+    const preview = action.action === "preview_review";
+    const key = crypto.randomUUID();
+    const unavailable = discovery ? "history_unavailable" : preview ? "review_unavailable" : "unconfirmed";
+    async function request(kind) {
+      const signals = [closed, AbortSignal.timeout(kind === "lookup_review" ? 5000 : 30000)];
+      if ((discovery || preview) && signal) signals.push(signal);
+      let res, data;
+      try {
+        res = await fetch(endpoint(host), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...action, action: kind, key }),
+          signal: AbortSignal.any(signals),
+        });
+        if (res.status === 401 && !closed.aborted) login();
+        data = await res.json();
+      } catch {
+        throw Error(unavailable);
+      }
+      const matches = discovery
+        ? Array.isArray(data?.sessions) && data.cwd?.startsWith("/")
+        : data?.id && (!action.id || data.id === action.id);
+      if (!res.ok || !matches) throw Error(data?.error || unavailable);
       return data;
     }
-    if (!res.ok || !data.id || (action.id && data.id !== action.id))
-      throw Error(data.error || "unconfirmed");
-    return data;
+    try {
+      return await request(action.action);
+    } catch (err) {
+      if (err.message !== "unconfirmed" || action.action !== "request_review" ||
+          !host.capabilities.review_receipts || closed.aborted) throw err;
+      // Only the exact same payload and key can identify this recipient.
+      // Missing receipts never authorize a second turn.
+      try {
+        return await request("lookup_review");
+      } catch {
+        throw err;
+      }
+    } finally {
+      if (!discovery && !preview) refresh(host);
+    }
   }
 
   function close(host) {

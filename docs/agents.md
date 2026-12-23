@@ -49,15 +49,16 @@ These events stay inside the parent conversation. ADE omits child messages from 
 
 ## Delegate a review
 
-Start two agents on the same ADE host. In the lead conversation, choose a send mode, then select an idle collaborator or use **+** to start one on this host.
+Start two agents on the same ADE host. In the lead conversation choose a send mode. Select an idle collaborator or use **+** to start one on this host. For a committed review, choose the reviewers after entering the question.
 
 | Mode | What the host sends |
 | --- | --- |
 | **Collect report only** | Send your task directly to the collaborator. Only the collaborator starts a turn. The report returns for your review. |
+| **Review commits…** | Preview the same question and two exact commits for up to three reviewers in separate worktrees. Each confirmed recipient starts one turn. |
 | **Delegate and summarize** | Send your task directly to the collaborator, then start a summary turn on the lead when it is idle. Older hosts label this **Delegate**. |
 | **Allow one delegation** | Your message goes to the lead with permission to send one task to the selected collaborator during this turn. This requires a program that uses client-provided stdio MCP servers. |
 
-Either direct mode works when Pi is the lead. [Pi ACP](https://github.com/svkozak/pi-acp#limitations) 0.0.36 accepts client-provided MCP settings but does not pass them to Pi. Pi can still receive a task from another lead and return its report.
+Direct delegation works when Pi is the lead. [Pi ACP](https://github.com/svkozak/pi-acp#limitations) 0.0.36 accepts client-provided MCP settings but does not pass them to Pi. Pi can still receive a task from another lead and return its report.
 
 The MCP tool accepts a task and a turn number. It cannot select a recipient, create processes or answer permission prompts. The host checks both agents' turns at dispatch. If the collaborator has moved on, select it again. Automatic summaries and MCP grants each require an exclusive collaborator. A collaborator cannot delegate the task again.
 
@@ -72,6 +73,18 @@ In the automatic modes, a complete text result starts one follow-up turn on the 
 3. Review each returned report on its own. Once the lead is idle and all reviews have returned or stopped, choose **Choose reports to summarize…**. Expand the original requests, select up to three reports and confirm one new lead turn. A combined summary accepts at most 64 KiB of UTF-8 across the selected tasks and report text. Unselected reports keep their status. If the selection becomes stale, inspect the latest results before making a new choice.
 
 Up to six manual reviews can be in progress or unread in one conversation. **Mark reviewed** frees a slot. Older hosts can collect one report at a time.
+
+### Review the same commits in separate worktrees
+
+Use **Review commits…** when you want two reviewers to examine the same change. This needs an updated independent host and Git 2.41 or later. Use **Collect report only** for uncommitted work or a shared checkout.
+
+1. [Launch an agent from a task](guide.md#manage-development-tasks) in a separate worktree. Make and commit the change there. Its starting commit is the base.
+2. In that conversation select **Review commits…**, enter a question and press Enter. The picker shows idle agents on this host. Pick up to three in distinct clean worktrees of the same repository, each at the author's commit.
+3. If you need another worktree, choose **New reviewer worktree…**, select a profile and inspect the proposed checkout. Confirm the launch and return to the author. The question stays in its draft.
+4. Choose **Preview request**. Read the exact message, both commits and the selected paths. Previewing calls Git and starts no model turn. **Send for review** rechecks each target and starts a turn for each accepted request. Charges may apply. The instruction to leave files untouched does not restrict program permissions or lock the checkout.
+5. On a report, **View requested changes** opens the two commits. **View reviewer worktree** shows that reviewer's current changes since the reviewed commit. You can [keep a patch with the task](guide.md#keep-references-with-a-task), mark the report reviewed or select reports for one summary.
+
+Requests have separate outcomes. If one reply is lost, a host with receipt support can confirm acceptance without repeating the request. If delivery remains uncertain, check the named conversation before sending again. A partial result keeps the draft and offers no batch retry. A report records the requested range. Inspect the change and run checks before relying on the review.
 
 ### Hand an excerpt to another conversation
 

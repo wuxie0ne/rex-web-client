@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `commit-pane`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `fixed-review`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `commit-pane`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -39,7 +39,7 @@ Both `mise run check` and `mise run check-local` ignore remote test overrides an
 After the Web setup and Chromium installation, run `mise run ade-setup` to install the pinned core. The following checks run without an installed Rex server or a model account.
 
 ```sh
-mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_ade_status tests.test_ade_slow_viewer tests.test_pairing tests.test_host_bundle tests.test_ade_proxy tests.test_acp
+mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_ade_status tests.test_ade_slow_viewer tests.test_pairing tests.test_host_bundle tests.test_ade_proxy tests.test_acp tests.test_acp_review
 mise run check independent
 ```
 

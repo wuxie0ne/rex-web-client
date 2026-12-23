@@ -333,6 +333,38 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   font-size: 13px;
   font-weight: 600;
 }
+.agentDialog.agentFixedReview {
+  width: min(660px, 94vw);
+}
+.agentFixedReview > * {
+  flex: none;
+}
+.agentFixedReview .agentReportChoices {
+  max-height: 30dvh;
+}
+.fixedPrompt {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--bg);
+  border-radius: 9px;
+  font: 12.5px/1.6 "JetBrains Mono", monospace;
+  max-height: 32dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  user-select: text;
+}
+.fixedRange {
+  font-family: "JetBrains Mono", monospace;
+  color: var(--accent);
+}
+.fixedStatus {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.agentFixedReview footer {
+  flex-wrap: wrap;
+}
 .agentReportChoices {
   max-height: 48dvh;
   overflow-y: auto;
@@ -421,6 +453,8 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   color: var(--danger);
   font-size: 13px;
   padding: 5px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .agentError:empty,
 .agentActivity:empty,
