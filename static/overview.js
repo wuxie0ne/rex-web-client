@@ -241,6 +241,9 @@
   });
   window.allActivity = allActivity;
   window.activityLabel = recordLabel;
+  window.activityDetail = (record) => [
+    record.effective_app || record.app, record.id, record.title, record.msg,
+  ].filter(Boolean).join(" · ");
   window.waitingPanes = () =>
     allActivity()
       .filter((item) => item.state === "blocked")
@@ -301,11 +304,39 @@
       feedback("当前浏览器不支持桌面通知。");
     }
   }
+  // An OSC program may have several questions outstanding in one pane. Keep
+  // only an in-memory revision in snoozes, never the program's message.
+  let waitRevision = 0;
+  function sameRequest(a, b) {
+    return !!a && a.id === b.id && a.source === b.source && a.state === b.state &&
+      a.kind === b.kind && a.title === b.title && a.msg === b.msg;
+  }
+  function recordKey(record) {
+    // A separate OSC 9;4 progress signal and an OSC 7501 root both use "".
+    return record.source === "terminal" ? null : record.id;
+  }
+  function changeInActivity(before, item) {
+    const earlier = new Map(before?.records.map((r) => [recordKey(r), r]));
+    const waiting = (r) => r.state === "blocked" || r.state === "error";
+    if (waiting(item)) {
+      const incoming = item.records.find((r) =>
+        waiting(r) && !sameRequest(earlier.get(recordKey(r)), r));
+      item.waitRevision = incoming ? ++waitRevision : before.waitRevision;
+      const stamp = Date.parse(item.records[0].updated_at);
+      item.waitSince = sameRequest(before?.records[0], item.records[0])
+        ? before.waitSince
+        : Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now();
+      if (incoming) return incoming;
+    }
+    return item.records.find((r) =>
+      r.state === "done" && earlier.get(recordKey(r))?.state !== "done");
+  }
   function transitions(previous, items) {
-    if (!previous) return;
     for (const [id, item] of items) {
-      const before = previous.get(id);
-      if (!before || item.session_id !== before.session_id) continue;
+      const old = previous?.get(id);
+      const before = old?.session_id === item.session_id ? old : null;
+      const changed = changeInActivity(before, item);
+      if (!before) continue;
       const changedSignal = (key) =>
         item.signal?.[key] && item.signal[key] !== before.signal?.[key];
       if (changedSignal("details"))
@@ -323,12 +354,6 @@
         if (changedSignal("desktop_notification"))
           alertPane(item, tr("终端通知"));
       }
-      const states = new Map(before.records.map((r) => [r.id, r.state]));
-      const changed = item.records.find(
-        (r) =>
-          ["blocked", "error", "done"].includes(r.state) &&
-          r.state !== states.get(r.id),
-      );
       if (changed) {
         window.notifyWorkChanged?.(item.host, item.cwd);
         if (document.hidden && enabled()) alertPane(item, recordLabel(changed));
@@ -339,19 +364,15 @@
     const line = element("div", "", parent);
     line.className = "record";
     const state = record.state || "unknown";
-    const info = [
-      record.effective_app || record.app,
-      record.title || record.id,
-      record.msg,
-    ].filter(Boolean);
+    const info = activityDetail(record);
     const key = recordLabel(record);
     const text =
       state === "blocked" && key !== tr("待处理")
         ? tr("待处理") + " · " + key
         : key;
     element("span", text, line).className = "state " + state;
-    if (info.length) {
-      const detail = element("span", info.join(" · "), line);
+    if (info) {
+      const detail = element("span", info, line);
       detail.title = detail.textContent;
       detail.className = "recordDetail";
     }
@@ -713,20 +734,6 @@
         const name = item.block === "shell" ? "" : item.block;
         item.blockTag = ["#" + (i + 1), name].filter(Boolean).join(" ");
       });
-    }
-    for (const [id, item] of items) {
-      const before = cache.get(host)?.get(id);
-      if (["blocked", "error"].includes(item.state)) {
-        const stamp = Date.parse(item.records[0]?.updated_at);
-        item.waitSince =
-          before?.state === item.state && before.session_id === item.session_id &&
-          before.records[0]?.id === item.records[0]?.id &&
-          before.records[0]?.kind === item.records[0]?.kind &&
-          before.records[0]?.title === item.records[0]?.title &&
-          before.records[0]?.msg === item.records[0]?.msg
-            ? before.waitSince
-            : Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now();
-      }
     }
     transitions(cache.get(host), items);
     meta.set(host, {

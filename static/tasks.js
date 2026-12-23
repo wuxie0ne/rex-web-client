@@ -233,9 +233,11 @@ window.ade = (() => {
     // A secondary request or check can change without displacing the lead.
     const incident = JSON.stringify([
       id,
-      state,
+      !urgent.length && !runs.alerts.length ? state : null,
       runs.alerts.map((r) => [r.id, r.state]),
-      urgent.map((i) => [paneKey(i), i.state, i.waitSince]),
+      items.filter((i) => i?.waitSince).map((i) => [
+        paneKey(i), i.waitRevision ?? [i.state, i.waitSince],
+      ]),
     ]);
     const reasons = urgent.length + runs.alerts.length;
     const muted = attention && snoozed.get(incident) > Date.now();
@@ -370,7 +372,8 @@ window.ade = (() => {
       element("strong", window.activityLabel(record), status);
       element(
         "span",
-        [record.title, record.msg].filter(Boolean).join(" · "),
+        isAgent(target) ? [record.title, record.msg].filter(Boolean).join(" · ")
+          : window.activityDetail(record),
         status,
       );
       if (Number.isInteger(record.progress)) {

@@ -249,7 +249,9 @@ Use **Settings → Preferences → Scrollback lines** to request 5,000 (default)
 
 ![Activity by host with blocked work first and progress for running tasks](assets/activity.png)
 
-On independent hosts the overview uses core metadata and ACP state. On official Rex hosts, status comes from [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status) and terminal progress events. Authorization, question and sign-in requests have separate labels. Missing reports appear as unknown. A terminal bell briefly highlights its row.
+Programs on both independent and official Rex hosts can send [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501). A single terminal can report work in progress, a child waiting for a decision and a failed check. The inbox counts that terminal once. Expand its task or open Overview to see the named entries. A new request or error wakes a snoozed terminal. Progress and the removal of individual entries leave the other known issues snoozed.
+
+Answer a terminal's authorization, question or sign-in prompt in the original program. Its status text cannot grant permission. Only an ACP conversation can display an actionable agent permission request. Missing reports appear as unknown. A terminal bell briefly highlights its row.
 
 The bell in Overview enables background notifications for this browser. Allow notifications when prompted. While the browser tab is hidden, newly blocked, completed and failed tasks can trigger generic alerts. Terminal notification events also produce a generic alert. No terminal text, host label, path or task title appears in the notification. Click the alert to locate the pane. Browser and operating system settings affect delivery.
 
