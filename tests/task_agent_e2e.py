@@ -2,9 +2,11 @@
 
 import asyncio
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.async_api import async_playwright, expect
 
+from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, paired_ade, web_ade
 from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat
@@ -172,6 +174,41 @@ async def switch_host(browser):
     assert not errors, errors
 
 
+async def recover_launch(browser):
+    send = Endpoint.request
+    calls = []
+
+    async def lose_ack(endpoint, path, body=None, **query):
+        result = await send(endpoint, path, body, **query)
+        if path == "agents" and body:
+            calls.append(body["action"])
+            if body["action"] == "create":
+                raise TimeoutError()
+        return result
+
+    async with (
+        web_ade(echo_profiles()) as (root, _),
+        await browser.new_page() as pg,
+    ):
+        pg.set_default_timeout(7500)
+        await sign_in(pg, "en")
+        await new_task(pg, "Do not replay this goal")
+        await pg.select_option("#taskProgram", "acp:Echo")
+        await pg.fill("#taskCwd", str(root))
+        with patch.object(Endpoint, "request", lose_ack):
+            await pg.click("#taskSave")
+            recover = pg.get_by_role("button", name="Find and link conversation")
+            await expect(recover).to_be_visible()
+            await expect(pg.locator(".taskTerminal")).to_have_count(0)
+            await recover.press("Enter")
+            await expect(recover).to_have_count(0)
+            await expect(pg.locator(".taskTerminal")).to_contain_text("Echo")
+            assert calls == ["create", "lookup_start"]
+            await pg.locator(".taskTerminal .primary").first.click()
+            await unsent(pg, "Echo", "")
+            assert await pg.evaluate("agents.targets().length === 1")
+
+
 async def main():
     async with (
         async_playwright() as p,
@@ -179,6 +216,7 @@ async def main():
     ):
         await roles(browser)
         await switch_host(browser)
+        await recover_launch(browser)
 
 
 if __name__ == "__main__":

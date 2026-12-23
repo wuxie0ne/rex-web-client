@@ -157,6 +157,10 @@ async def prepare(registry, task, options):
     return launch, argv, endpoint
 
 
+def agent_intent(launch, action):
+    return {"action": action, **{k: launch[k] for k in ("key", "profile", "cwd")}}
+
+
 def agent_target(result):
     if not isinstance(result, dict):
         raise web.HTTPBadGateway()
@@ -208,10 +212,9 @@ async def start(request, task, argv, endpoint):
     if launch["program"] == "acp":
         # Acknowledgement identifies the conversation. ACP initialization and
         # any startup failure belong to that conversation. No prompt is sent.
-        data = {key: launch[key] for key in ("key", "profile", "cwd")}
         try:
             result = agent_target(
-                await endpoint.request("agents", {"action": "create", **data})
+                await endpoint.request("agents", agent_intent(launch, "create"))
             )
         except HostError as exc:
             if exc.status in (400, 409) and exc.error in (
@@ -290,6 +293,78 @@ class Tasks(SharedState):
         )
         return record
 
+    async def recover(self, request):
+        """Reconcile a lost acknowledgement. Only the task record may change."""
+        try:
+            body = await request.clone(client_max_size=1024).json()
+        except (ValueError, RecursionError):
+            raise web.HTTPBadRequest()
+        require(
+            isinstance(body, dict)
+            and body.keys() == {"version", "key"}
+            and type(body["version"]) is int
+            and isinstance(body["key"], str)
+        )
+        tid = request.match_info["task"]
+        task = self.snapshot["tasks"].get(tid)
+        if (
+            not task
+            or task["version"] != body["version"]
+            or task["archived"]
+            or any(item["state"] == "starting" for item in task.get("launches", ()))
+        ):
+            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        launch = next(
+            (
+                item
+                for item in task.get("launches", ())
+                if item.get("key") == body["key"]
+                and item["program"] == "acp"
+                and item["state"] in ("unknown", "conflict")
+            ),
+            None,
+        )
+        require(launch)
+        registry = request.app[REGISTRY]
+        host = launch["host"]
+        endpoint = registry.ade.get(host)
+        if not endpoint or not registry.available(host):
+            raise web.HTTPConflict(text="无法连接 ADE 主机")
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
+        try:
+            reply = await endpoint.request(
+                "agents", agent_intent(launch, "lookup_start")
+            )
+            target = {"host": host, **agent_target(reply)}
+        except HostError as exc:
+            if exc.status in (400, 404, 409):
+                raise web.HTTPConflict(text="未找到匹配的启动记录，请检查对话列表")
+            raise web.HTTPBadGateway()
+        except (OSError, ClientError, ValueError):
+            raise web.HTTPBadGateway()
+        # The network round trip can outlive this login, host or task version.
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
+        if self.snapshot["tasks"].get(tid) is not task:
+            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        if registry.ade.get(host) is not endpoint or not registry.available(host):
+            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+        if launch.get("target", target) != target:
+            raise web.HTTPConflict(text="未找到匹配的启动记录，请检查对话列表")
+        if self.occupied([target], task):
+            raise web.HTTPConflict(text="此对话已关联其他任务")
+        targets = task["targets"].copy()
+        if not any(target_key(t) == target_key(target) for t in targets):
+            require(len(targets) < 32)
+            targets.append(target)
+        launches = [
+            {**item, "target": target, "state": "ready"} if item is launch else item
+            for item in task["launches"]
+        ]
+        record = await self.save({**task, "targets": targets, "launches": launches})
+        return web.json_response(record)
+
     async def api(self, request):
         if request.method == "GET":
             return web.json_response(self.snapshot)
@@ -360,6 +435,7 @@ def register(app, path):
     store = Tasks(path)
     app.router.add_get("/api/tasks", store.api, allow_head=False)
     app.router.add_post("/api/tasks", store.api)
+    app.router.add_post("/api/tasks/{task}/recover", store.recover)
     app.router.add_get("/api/sync/tasks/events", store.events)
     app.router.add_get(
         "/api/{host}/files/task-repo", worktrees.repo_info, allow_head=False

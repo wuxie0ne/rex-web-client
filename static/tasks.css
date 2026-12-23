@@ -145,6 +145,11 @@
   color: var(--amber);
   margin: 12px 20px;
 }
+.taskRecover {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: inherit;
+}
 #taskBody {
   min-height: 0;
   flex: 1;

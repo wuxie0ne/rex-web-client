@@ -138,7 +138,21 @@ const taskStore = (() => {
       { id, version, title, goal, stage, archived, targets, launch },
       "保存结果未确认，请先检查任务与会话列表",
     );
+    return accept(record);
+  }
+
+  async function recover({ id, version }, key) {
+    const record = await post(
+      "/api/tasks/" + id + "/recover",
+      { version, key },
+      "关联结果未确认，请检查任务。未启动新对话。",
+    );
+    return accept(record);
+  }
+
+  function accept(record) {
     if (!record) return;
+    const { id } = record;
     if ((tasks.get(id)?.version || 0) < record.version) {
       tasks.set(id, record);
       publish();
@@ -189,6 +203,7 @@ const taskStore = (() => {
     watch,
     stop,
     save,
+    recover,
     check,
     checkFor: (target) => target && byPane.get(paneKey(target)),
     checks: (id) => checks.get(id) || [],

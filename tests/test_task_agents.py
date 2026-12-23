@@ -47,6 +47,33 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
             return await response.json()
         return await response.text()
 
+    async def recover(self, saved, status=200, **fields):
+        lookup = {"version": saved["version"], "key": saved["launches"][-1]["key"]}
+        response = await self.client.post(
+            f"/api/tasks/{saved['id']}/recover",
+            headers=self.headers,
+            json=lookup | fields,
+        )
+        self.assertEqual(response.status, status, await response.text())
+        if status == 200:
+            return await response.json()
+        return await response.text()
+
+    async def missed(self, options, *, accepted=True):
+        async def lost(path, body=None):
+            if path == "agents" and body:
+                if accepted:
+                    await self.host.request(path, body)
+                raise TimeoutError()
+            return await self.host.request(path, body)
+
+        self.remote.request.side_effect = lost
+        saved = await self.save(task(launch=options))
+        self.remote.request.side_effect = None
+        self.remote.reset_mock()
+        self.assertEqual(saved["launches"][-1]["state"], "unknown")
+        return saved
+
     async def checkout(self):
         source = self.root / "repo $ data"
         await asyncio.to_thread(repository, source)
@@ -121,6 +148,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error, "未找到所选配置")
         self.remote.request.assert_awaited_once_with("agents")
         self.assertFalse(self.path.exists())
+        self.assertEqual((await self.host.request("agents"))["agents"], [])
 
     async def test_rejection_is_distinct_from_async_startup_failure(self):
         refused = await self.save(
@@ -177,6 +205,73 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.path.exists())
         self.assertEqual((await self.host.request("agents"))["agents"], [])
 
+    async def test_find_start_restores_checkout_without_sending_or_restarting(self):
+        saved = await self.missed(await self.checkout())
+        launch = saved["launches"][0]
+        await self.recover(saved, 400, cwd="/")
+        await self.recover(saved, 400, key="x" * 32)
+        self.remote.request.assert_not_awaited()
+        found = await self.recover(saved)
+        self.remote.request.assert_awaited_once_with(
+            "agents",
+            {
+                "action": "lookup_start",
+                "profile": "Echo",
+                "cwd": launch["cwd"],
+                "key": launch["key"],
+            },
+        )
+        (target,) = found["targets"]
+        self.assertEqual(
+            found["launches"], [dict(launch, state="ready", target=target)]
+        )
+        self.assertEqual(found["version"], saved["version"] + 1)
+        await self.recover(saved, 409)
+        self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
+        row = await self.conversation(target)
+        self.assertEqual((row["state"], row["turn"], row["messages"]), ("idle", 0, []))
+
+    async def test_lookup_without_receipt_never_assumes_same_cwd_is_same_agent(self):
+        await self.save(task(launch=self.launch))
+        saved = await self.missed(self.launch, accepted=False)
+        self.assertIn("未找到匹配", await self.recover(saved, 409))
+        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
+        self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
+
+    async def test_recovery_cannot_overwrite_a_concurrent_task_edit(self):
+        saved = await self.missed(self.launch)
+
+        async def edit(path, body):
+            await self.save(
+                task(id=saved["id"], version=saved["version"], title="Changed")
+            )
+            return await self.host.request(path, body)
+
+        self.remote.request.side_effect = edit
+        await self.recover(saved, 409)
+        current = Tasks(self.path).snapshot["tasks"][saved["id"]]
+        self.assertEqual(current["title"], "Changed")
+        self.assertFalse(current["targets"])
+
+    async def test_recovery_requires_the_same_host_and_an_active_login(self):
+        saved = await self.missed(self.launch)
+
+        async def changed(path, body):
+            self.registry.ade["studio"] = self.host
+            return await self.host.request(path, body)
+
+        self.remote.request.side_effect = changed
+        await self.recover(saved, 409)
+        self.registry.ade["studio"] = self.remote
+
+        async def revoked(path, body):
+            server.sessions.clear()
+            return await self.host.request(path, body)
+
+        self.remote.request.side_effect = revoked
+        await self.recover(saved, 401)
+        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
+
     async def test_late_creation_cannot_link_to_replaced_host(self):
         async def changed(path, body=None):
             reply = await self.host.request(path, body)
@@ -217,6 +312,12 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["targets"], [])
         records = Tasks(self.path).snapshot["tasks"]
         self.assertEqual(records[other["id"]]["targets"], other["targets"])
+        self.remote.request.side_effect = None
+        self.assertIn("已关联其他任务", await self.recover(saved, 409))
+        await self.save(dict(other, version=1, archived=True))
+        recovered = await self.recover(saved)
+        self.assertEqual(recovered["targets"], other["targets"])
+        self.assertEqual(recovered["launches"][0]["state"], "ready")
 
     async def test_unconfirmed_checkout_never_starts_agent(self):
         async def lost(path, body=None):

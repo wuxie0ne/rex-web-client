@@ -6,6 +6,14 @@ window.ade = (() => {
     "已读": "Read",
     "查看验证结果": "View check result",
     "查看协作报告": "Review report",
+    "查找并关联对话": "Find and link conversation",
+    "仅核对原启动记录，不启动程序或发送消息。":
+      "Check the original launch receipt without starting a program or sending a message.",
+    "未找到匹配的启动记录，请检查对话列表":
+      "No matching launch receipt. Check the conversation list before starting again.",
+    "关联结果未确认，请检查任务。未启动新对话。":
+      "Link unconfirmed. Check the task. No new conversation was started.",
+    "此对话已关联其他任务": "This conversation is already linked to another task.",
     "工作树创建未确认，请检查分支和目录。未启动 Agent。":
       "Worktree creation unconfirmed. Check the branch and path. No agent was started.",
     "已启动，但此窗格已关联其他任务。请先核对任务和会话列表。":
@@ -51,6 +59,7 @@ window.ade = (() => {
     origin,
     wake;
   const snoozed = new Map();
+  const recovering = new Set();
 
   function canAddGoal(task) {
     return task?.goal && (isAgent(current) || samePane(task.targets[0], current));
@@ -388,6 +397,22 @@ window.ade = (() => {
     }
   }
 
+  async function recover(task, key, button) {
+    if (recovering.has(key)) return;
+    recovering.add(key);
+    button.disabled = true;
+    try {
+      await taskStore.recover(task, key);
+    } catch (error) {
+      if (taskStore.get(task.id) === task)
+        undoNotice(task.title + " · " + error.message, null, 6000);
+    } finally {
+      recovering.delete(key);
+      if (button.isConnected) button.disabled = false;
+      else if (taskStore.get(task.id) === task) refresh(true);
+    }
+  }
+
   function renderDetail(row, expanded) {
     const { task, title, targets, state, urgent, alert } = row;
     const top = element("div", "", detail);
@@ -513,7 +538,20 @@ window.ade = (() => {
           message = tr("工作树创建未确认，请检查分支和目录。未启动 Agent。");
         else if (agent && launch.error) message = agentUI.failure(launch.error);
         else if (!agent) message += " · " + launch.label;
-        element("p", message, detail).className = "taskOperation";
+        const notice = element("p", message, detail);
+        notice.className = "taskOperation";
+        if (
+          agent && launch.key && !busy && !task.archived &&
+          ["unknown", "conflict"].includes(launch.state)
+        ) {
+          const button = action(
+            notice, "查找并关联对话", "search",
+            (e) => recover(task, launch.key, e.currentTarget),
+            "taskRecover",
+          );
+          button.title = tr("仅核对原启动记录，不启动程序或发送消息。");
+          button.disabled = recovering.has(launch.key);
+        }
       }
     }
     if (task && !task.archived && !busy && targets.length < 32) {
