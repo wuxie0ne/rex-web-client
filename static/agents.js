@@ -16,6 +16,7 @@ window.agents = (() => {
     "对话记录": "Conversation",
     "我的消息": "Your message",
     "Agent 回复": "Agent reply",
+    "已从程序恢复对话": "Conversation restored from the program",
     "早期内容已省略": "Earlier messages omitted",
     "最新消息": "Latest",
     "本轮已中断": "Turn interrupted",
@@ -80,6 +81,7 @@ window.agents = (() => {
     cancelling: "停止中", ended: "已结束", failed: "出现错误",
   };
   const messageStates = {
+    restored: "已从程序恢复对话",
     received: "报告待审", reviewed: "已审阅",
     pending: "未开始", queued: "排队中", running: "运行中", in_progress: "运行中",
     completed: "已完成", failed: "出现错误", cancelled: "已取消",

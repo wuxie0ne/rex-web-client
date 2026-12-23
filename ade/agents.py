@@ -13,8 +13,9 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .acp import Client
+from .acp import Client, ProtocolError
 from .acp_history import History
+from .acp_recovery import Recovery
 
 CANCEL_TIMEOUT = 10
 
@@ -62,7 +63,7 @@ def directory(value):
 
 
 class Agent:
-    def __init__(self, store, profile, cwd, name):
+    def __init__(self, store, profile, cwd, name, session=None):
         self.store = store
         self.id = str(uuid.uuid4())
         self.profile, self.cwd, self.name = profile, cwd, name
@@ -72,7 +73,7 @@ class Agent:
         self.incoming = self.outgoing = self.grant = None
         self.receiving = None
         self.timer = None
-        self.client = Client(self, store.profiles[profile], store.socket)
+        self.client = Client(self, store.profiles[profile], store.socket, session)
         self.changed()
 
     def changed(self):
@@ -416,7 +417,8 @@ class Agents:
         validate_profiles(profiles)
         self.profiles = profiles
         self.agents = {}
-        self.tasks = set()
+        self.clients = {}
+        self.recovery = Recovery(self.clients)
         self.actions = {}
         self.closed = False
         self.changed = asyncio.Event()
@@ -433,7 +435,7 @@ class Agents:
         return web.json_response(
             {
                 "revision": self.revision,
-                "capabilities": {"report_review": True},
+                "capabilities": {"report_review": True, "recovery": True},
                 "profiles": list(self.profiles),
                 "agents": [a.summary() for a in self.agents.values()],
                 "detail": agent.detail() if agent else None,
@@ -446,12 +448,18 @@ class Agents:
             raise Rejected("unknown_agent", 404)
         return self.agents[key]
 
-    def create(self, data):
-        if len(self.agents) >= 32:
-            raise Rejected("limit")
+    def scope(self, data):
         profile = data["profile"]
         if profile not in self.profiles:
             raise Rejected("unknown_profile", 400)
+        if data["action"] != "create" and not data.get("cwd"):
+            raise Rejected("invalid_cwd", 400)
+        return profile, directory(data.get("cwd", ""))
+
+    def create(self, data):
+        if len(self.agents) >= 32:
+            raise Rejected("limit")
+        profile, cwd = self.scope(data)
         name = data.get("name", profile.strip())
         if "name" not in data:
             names = {a.name for a in self.agents.values()}
@@ -466,16 +474,18 @@ class Agents:
             or not 0 < len(name.strip()) <= 80
         ):
             raise Rejected("bad_request", 400)
-        cwd = directory(data.get("cwd", ""))
-        agent = Agent(self, profile, cwd, name.strip())
+        session = None
+        if data["action"] == "restore":
+            session = self.recovery.select((profile, cwd), data["token"])
+        agent = Agent(self, profile, cwd, name.strip(), session)
         self.agents[agent.id] = agent
-        self.tasks.add(agent.client.task)
-        agent.client.task.add_done_callback(self.tasks.discard)
+        self.clients[agent.client.task] = agent.client
+        agent.client.task.add_done_callback(self.clients.pop)
         return agent
 
     def act(self, data):
         action = data["action"]
-        if action == "create":
+        if action in ("create", "restore"):
             return self.create(data)
         actor = self.lookup(data["id"])
         if action == "reply":
@@ -528,12 +538,25 @@ class Agents:
                 if previous != digest:
                     raise Rejected("stale")
             else:
-                actor = self.act(data)
-                result = {"id": actor.id, "name": actor.name}
+                if data["action"] == "discover":
+                    scope = self.scope(data)
+                    self.recovery.begin(
+                        key, scope, self.profiles[scope[0]], data.get("cursor")
+                    )
+                    # Leave the short-lived titles and handles out of the
+                    # general-purpose request deduplication cache.
+                    result = None
+                else:
+                    actor = self.act(data)
+                    result = {"id": actor.id, "name": actor.name}
                 if len(self.actions) >= 2048:
                     self.actions.pop(next(iter(self.actions)))
                 self.actions[key] = (digest, result)
-            return web.json_response(result)
+            if result is None:
+                result = await self.recovery.read(key, request)
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+        except ProtocolError as exc:
+            return web.json_response({"error": str(exc)}, status=409)
         except Rejected as exc:
             return web.json_response({"error": exc.code}, status=exc.status)
         except (KeyError, TypeError, ValueError, RecursionError):
@@ -577,7 +600,9 @@ class Agents:
         for agent in self.agents.values():
             if agent.state not in ("ended", "failed"):
                 agent.end()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
+        await asyncio.gather(
+            self.recovery.shutdown(), *self.clients, return_exceptions=True
+        )
 
 
 def install(app, profiles, state_dir):

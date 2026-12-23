@@ -36,6 +36,14 @@ A shared split tree contains typed leaves. A terminal, conversation or resource 
 
 [ACP](agents.md) runs on the execution host, close to the checkout. Its operator-defined profiles select trusted programs. An explicit permission names a conversation, request and option. Only the first valid decision wins. A lead can receive a single-turn delegation grant for one same-host collaborator. The host validates both turns and returns a bounded result marked as untrusted. There is no recursive worker creation or background retry. Add durable transcripts or cross-host delegation only with explicit retention, recovery and permission boundaries.
 
+The host distinguishes a request for a report from a delegation with an automatic summary at the action boundary. An older host rejects an unknown action instead of silently charging for a follow-up. Manual reports carry the original task, a host-generated identifier and the worker's directory. The host consumes the report before starting a summary. Inspecting the worker's Git changes reads the live worktree and cannot attribute the edits to a particular actor.
+
+### Recovering an ACP conversation
+
+The trusted program may already retain history. Use ACP v1 [session listing](https://agentclientprotocol.com/protocol/v1/session-list) and [loading](https://agentclientprotocol.com/protocol/v1/session-setup) when the adapter advertises both, instead of creating a second persistent store. A lookup starts a temporary program only on request, scoped to one profile and an explicit directory. The host filters results again by exact directory. It keeps up to 16 pages of short-lived handles for five minutes, outside the general request cache. Cancelling a lookup disconnects the probe. A lost connection while starting a session has different semantics and does not cancel the start.
+
+Loading opens a new ADE conversation with no surviving grants. The host reserves the provider session while it is starting and checks active sessions under aliases for the same command. It cannot see other clients or hosts, so users must check for another active writer. Replayed text and tool summaries become visible together after a successful load. Permission requests during replay get a cancelled outcome. Playback never performs an operation or submits a prompt. Revisit host-side retention if a required adapter cannot supply history and the user has chosen what to retain and how to delete it.
+
 ## Control and rendering
 
 ### Browser connection recovery

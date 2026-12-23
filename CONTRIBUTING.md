@@ -12,7 +12,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `ade/pairing.py`, `link.py`, `remote.py`, `tailnet.py`, `scripts/package_host.py` | One-use invitations, gateway credentials, remote startup, trusted peers and host bundle |
 | `ade/hc.py`, `terminals.py`, `stream.py`, `hc_images.py` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `ade/disk.py`, `proxy.py`, `worktrees.py` | Remote file operations, authenticated streaming and Git worktree creation |
-| `ade/agents.py`, `acp.py`, `acp_history.py`, `acp_delegate.py` | Agent lifecycle, ACP stdio, permissions and delegated work |
+| `ade/agents.py`, `acp.py`, `acp_history.py`, `acp_recovery.py`, `acp_delegate.py` | Agent lifecycle, ACP stdio, permissions and delegated work |
 | `static/agents-store.js`, `agent-dialog.js`, `agents.js`, `views.js`, `resources.js` | Agent actions and conversations, host-bound tree, preview and Git panes |
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
@@ -31,7 +31,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `static/files.js`, `changes.js`, `transfers.js`, `editor.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
 | `tests/test_*.py`, `tests/web_client.py` | Python unit tests and an authenticated HTTP client fixture |
 | `tests/local_checks.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable Rex fixtures |
-| `tests/hc_fixture.py`, `ade_fixture.py`, `fake_acp.py`, `fake_acp_provider.py` | Disposable independent hosts, model-free agents and adapter probes |
+| `tests/hc_fixture.py`, `ade_fixture.py`, `fake_acp.py`, `fake_acp_history.py`, `fake_acp_provider.py` | Disposable independent hosts, model-free agents and adapter probes |
 | `tests/*_e2e.py`, `tests/tab_checks.py`, `tests/draft_checks.py` | Browser scenarios and integration checks |
 | `deploy/` | Example systemd user services |
 | `docs/` | [Architecture](docs/architecture.md), [protocol notes](docs/protocol.md) and [test results](docs/results.md) |

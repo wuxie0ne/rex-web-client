@@ -25,6 +25,7 @@ FILES = (
     "ade/acp.py",
     "ade/acp_delegate.py",
     "ade/acp_history.py",
+    "ade/acp_recovery.py",
     "ade/agents.py",
     "ade/disk.py",
     "ade/endpoint.py",

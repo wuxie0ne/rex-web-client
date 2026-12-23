@@ -76,23 +76,29 @@ class History:
         for count, item in enumerate(reversed(self.messages)):
             length = len(item["text"]) + len(item.get("detail", ""))
             if count >= 256 or length > available:
-                if count == 0:
+                # Keep the tail of a long answer when a short status line
+                # follows it. Never make a proposal or report partial.
+                if count < 256 and available and item["kind"] in ("user", "agent"):
                     item["text"] = item["text"][-available:]
-                    count = 1
+                    count += 1
                 self.truncated = True
                 while len(self.messages) > count:
                     self.messages.popleft()
                 break
             available -= length
 
-    def chunk(self, text):
+    def chunk(self, text, kind="agent"):
         if not isinstance(text, str):
             raise TypeError("Expected text in ACP update")
-        if self.messages and self.messages[-1] is self.stream:
+        if (
+            self.messages
+            and self.messages[-1] is self.stream
+            and self.stream["kind"] == kind
+        ):
             self.messages[-1]["text"] += text
             self.trim()
         else:
-            self.stream = self.append("agent", text)
+            self.stream = self.append(kind, text)
 
     def tool(self, update):
         ref = reference(update)
@@ -111,11 +117,11 @@ class History:
         ref = reference(params["toolCall"])
         return permission(params, self.tools.get(ref, {}))
 
-    def finish_turn(self):
+    def finish_turn(self, unfinished="cancelled"):
         # A queued report can start a new turn without an intervening user
         # message. Keep the answers distinct even when both end in text.
         self.stream = None
         for item in self.tools.values():
             if item["status"] in ("pending", "in_progress"):
-                item["status"] = "cancelled"
+                item["status"] = unfinished
         self.tools.clear()

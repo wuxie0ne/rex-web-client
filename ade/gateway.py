@@ -175,6 +175,21 @@ async def bridge(ws, endpoint, h, sid, bid):
             await ws.send_json({"type": "exit", "missing": True})
 
 
+async def discover_agents(request, endpoint, body):
+    # Only the temporary history lookup belongs to this connection. Prompts,
+    # restores and decisions must keep their host-side delivery semantics.
+    query = asyncio.create_task(endpoint.request("agents", body))
+    try:
+        while not query.done():
+            await asyncio.wait([query], timeout=0.25)
+            if not request.transport or request.transport.is_closing():
+                raise web.HTTPGone()
+        return query.result()
+    finally:
+        query.cancel()
+        await asyncio.gather(query, return_exceptions=True)
+
+
 async def agents(request):
     registry = request.app[REGISTRY]
     host = request.match_info["host"]
@@ -190,7 +205,10 @@ async def agents(request):
                 raise web.HTTPUnauthorized()
             if registry.ade.get(host) is not endpoint:
                 raise web.HTTPGone()
-            result = await endpoint.request("agents", body)
+            if body.get("action") == "discover":
+                result = await discover_agents(request, endpoint, body)
+            else:
+                result = await endpoint.request("agents", body)
         else:
             query = {k: request.query[k] for k in ("id", "since") if k in request.query}
             result = await endpoint.request("agents", **query)
