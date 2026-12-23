@@ -63,6 +63,20 @@
   // Conversation identities are never passed to the terminal capture, input
   // or reconnect transports. Only the presentation of activity is shared.
   const agentWait = new Map();
+  // A failed ACP process cannot restart under the same conversation ID.
+  // Keep its error in the transcript and Overview after the alert is read.
+  const savedFailures = storedJSON(sessionStorage.rexReadAgentFailures);
+  const readFailures = new Set(Array.isArray(savedFailures) ? savedFailures : []);
+  window.acknowledgeAgentFailure = (target) => {
+    if (window.agents.info(target)?.state !== "failed") return;
+    readFailures.add(paneKey(target));
+    try {
+      sessionStorage.rexReadAgentFailures = JSON.stringify([...readFailures].slice(-512));
+    } catch {
+      // A full storage area still allows acknowledgement until reload.
+    }
+    renderView();
+  };
   function agentActivity(target) {
     const a = window.agents?.info?.(target);
     if (!a) return null;
@@ -71,13 +85,17 @@
       : a.state === "ended" ? "done"
       : a.state === "idle" && !a.delegated_to ? "idle" : "working";
     const record = { state, app: a.profile, kind: a.permissions ? "permission" : "" };
+    if (a.state === "ended") record.kind = "ended";
     const key = paneKey(target);
-    if (a.permissions && !agentWait.has(key)) agentWait.set(key, Date.now());
-    if (!a.permissions) agentWait.delete(key);
+    if (a.permissions || (state === "error" && !readFailures.has(key))) {
+      const incident = [state, a.turn, a.permissions].join("/");
+      if (agentWait.get(key)?.incident !== incident)
+        agentWait.set(key, { incident, since: Date.now() });
+    } else agentWait.delete(key);
     return {
       ...target, session: a.name, block: a.profile, program: a.profile, cwd: a.cwd,
       conversation: a.name, work: a.cwd.split("/").filter(Boolean).at(-1) || "/",
-      state, records: [record], waitSince: agentWait.get(key),
+      state, records: [record], waitSince: agentWait.get(key)?.since,
       status: recordLabel(record), progressLabel: recordLabel(record),
     };
   }
@@ -176,6 +194,7 @@
   };
   function recordLabel(record) {
     const kind = record?.kind;
+    if (record?.state === "done" && kind === "ended") return tr("已结束");
     if (record?.state === "blocked" && Object.hasOwn(kinds, kind))
       return tr(kinds[kind]);
     return tr(labels[record?.state] || "未知");

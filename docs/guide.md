@@ -19,11 +19,19 @@ Open **Tasks** in the sidebar or use the command palette. A task has a goal, an 
 1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Rex Web does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
 2. To isolate work on an independent host or the local Rex host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
 3. Choose **Create and start**. Inspect the result in the task details. If the outcome is uncertain, check the directory and look for the named session in Hosts. Use **Edit** to link it. A retry can start another process. Closing the dialog does not cancel a launch already submitted.
-4. **Open terminal** on a new view starts read-only. **Reply** enables input in the selected terminal and opens a draft. **Goal** on the primary terminal appends the goal to the draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
-5. Press **Alt+I** for the inbox. It includes questions, permissions and errors even from unlinked terminals, plus tasks ready for review. A preview reads a snapshot without enabling input. Snoozing hides an item from this browser tab's inbox for 15 minutes or until the interruption changes. Other devices and the underlying terminal status stay unchanged.
+4. **Open terminal** on a new view starts read-only. **Reply** enables input in the selected terminal and opens a draft. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
+5. Press **Alt+I** for the [inbox](#handle-an-interruption). It includes questions, permissions and errors even from unlinked terminals and conversations, plus failed or uncertain checks and tasks ready for review.
 6. Use **For review** to flag work or let a completion signal from the primary terminal bring it to your attention. Only you mark a task **Completed**. **Archive** hides it and releases its terminal associations. It keeps every session, branch and file. Restore it under **Archived**. To remove a worktree later, first check the path with `git worktree list`, review its changes and stop its programs. Use `git worktree remove <path>` from another checkout.
 
 Tasks and goals are stored on this Rex Web instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
+
+### Handle an interruption
+
+Each task has one inbox row. It names the pane waiting for you and its host. Pending panes appear first in the details, with questions and permission requests above errors. The primary pane and split layout stay the same.
+
+Use Up and Down to select a row. Press Enter to focus **Open conversation**, **Open terminal** or **View check result**, then Enter again to follow it. Opening a conversation leaves approval to you. **Preview** reads a terminal snapshot without enabling input.
+
+**Snooze 15 min** hides a row in this browser tab for 15 minutes or until the interruption changes. If an agent exits unexpectedly, **Mark as read in this tab** clears its alert here, including after reload. The error remains in Overview and the conversation. Ending an agent yourself leaves the task stage unchanged.
 
 ### Work across terminals
 
@@ -31,7 +39,7 @@ A planned task can start a program later. Open the task and choose **Start a ter
 
 - Above the terminal, open **Linked terminals and task actions**. The number counts linked terminals and conversations. Choose a host and session to switch to that block in its own workspace. On a phone this also works across desktop splits. Switches keep the access of an already visible block. Newly opened terminals start read-only.
 - On desktop, **Open together** puts two to four linked panes from one workspace in a shared tab. Confirm the move if any are already open. Other panes, processes and drafts stay in place. Switching between different workspaces does not move sessions. To arrange those terminals together, first [move their sessions to one workspace](#organize-sessions-in-workspaces).
-- After running checks, use **Add check results to draft** from the same menu in a writable terminal. It inserts the latest names, destinations and statuses. Review the text before sending. The commands and logs stay out of this summary.
+- After running checks, use **Add check results to draft** from the same menu in a writable terminal or an editable ACP conversation. It inserts the latest names, destinations and statuses. Review the text before sending. The commands and logs stay out of this summary.
 
 ### Verify a task on one or more hosts
 

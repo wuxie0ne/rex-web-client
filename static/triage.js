@@ -49,7 +49,7 @@
     const box = $("#attentionBox");
     if (!box) return;
     const urgent = items
-      .filter((item) => item.state === "blocked" || item.state === "error")
+      .filter((item) => item.waitSince)
       .sort(
         (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
       );
@@ -85,14 +85,15 @@
         const badge = element("i", "", row);
         hostBadge(badge, machine(item.host));
         const body = element("div", "", row);
-        const title = window.ade?.find(item)?.title || item.conversation || item.work || item.session;
+        const task = window.ade?.find(item)?.title;
+        const title = item.conversation || (task && item.session) || item.work || item.session;
         element("b", terminalName(title, item), body);
         element(
           "small",
-          [item.status, displayHost(item.host)].filter(Boolean).join(" · "),
+          [item.status, displayHost(item.host), task].filter(Boolean).join(" · "),
           body,
         );
-        row.title = [title, item.status, displayHost(item.host), item.cwd]
+        row.title = [title, item.status, displayHost(item.host), item.cwd, task]
           .filter(Boolean)
           .join(" · ");
         row.onclick = (e) => visitPane(targetOf(item), e.shiftKey);

@@ -448,6 +448,97 @@ async def tasks(browser):
     assert not errors, errors
 
 
+async def inbox(browser):
+    """One task, two conversations and an unrelated failed check."""
+    errors = []
+    async with (
+        web_ade() as (root, _),
+        await browser.new_page(viewport={"width": 1280, "height": 740}) as pg,
+        await browser.new_page() as peer,
+    ):
+        for page in (pg, peer):
+            page.on("pageerror", errors.append)
+            page.set_default_timeout(7500)
+        await sign_in(pg, "en")
+        await start(pg, "Reviewer", root)
+        await pg.click("#splitX")
+        await start(pg, "Lead", root)
+        await pane_action(pg, "Link to a new task")
+        await pg.fill("#taskTitle", "Release")
+        await pg.fill("#taskGoal", "Check the release.\n" * 15)
+        await pg.click("#taskMore summary")
+        await pg.locator("#taskOthers label").filter(has_text="Reviewer").click()
+        await pg.click("#taskSave")
+        cards = pg.locator(".taskTerminal")
+        await expect(cards).to_have_count(2)
+        await pg.click(".newCheck")
+        await pg.fill("#checkName", "Smoke")
+        await pg.fill("#checkCommand", "/bin/false")
+        await pg.click("#checkRun")
+        await expect(pg.locator(".checkResult")).to_contain_text("Check failed")
+        await cards.first.locator(".primary").click()
+        draft = chat(pg).locator("textarea")
+        await draft.fill("Lead draft")
+        await sign_in(peer, "en")
+        await peer.locator(".agentRow").filter(has_text="Reviewer").click()
+        await send(peer, "permission")
+        await expect(pg.locator(".attentionRow")).to_contain_text("Reviewer")
+        await expect(draft).to_be_focused()
+        await pg.keyboard.press("Alt+i")
+        row = pg.locator(".taskRow")
+        await expect(row).to_contain_text(f"Studio · Reviewer · {root}")
+        await expect(row).not_to_contain_text("Smoke")
+        await expect(cards.first).to_contain_text("Permission required")
+        await expect(cards.last).to_contain_text("Primary agent")
+        button = cards.first.locator(".primary")
+        await expect(button).to_be_in_viewport()
+        await pg.keyboard.press("Enter")
+        await expect(button).to_be_focused()
+
+        # The peer resolves the request before we activate it. The next
+        # keystroke must never open the primary pane or run a check.
+        await chat(peer).get_by_role("button", name="Deny").click()
+        await expect(row).to_contain_text("Smoke")
+        await expect(pg.locator("#taskDetail")).to_be_focused()
+        await row.press("Enter")
+        await expect(pg.locator(".taskLocateCheck")).to_be_focused()
+        await pg.keyboard.press("Enter")
+        await expect(pg.locator(".checkResult")).to_be_focused()
+        await pg.click(".checkAck")
+        await expect(row).to_have_count(0)
+        await send(peer, "permission")
+        await expect(row).to_contain_text("Reviewer")
+        await row.press("Enter")
+        await pg.keyboard.press("Enter")
+        await expect(chat(pg).locator(".agentRequest")).to_be_visible()
+        await expect(pg.locator("article:not(.focused) .agentInput")).to_have_value(
+            "Lead draft"
+        )
+        await chat(pg).get_by_role("button", name="Deny").click()
+        await expect(pg.locator("#inboxOpen b")).to_be_hidden()
+
+        # An unexpected exit stays inspectable after a local acknowledgement.
+        await send(pg, "exit")
+        await expect(pg.locator("#inboxOpen b")).to_have_text("1")
+        await pg.click("#inboxOpen")
+        await expect(row).to_contain_text("Reviewer")
+        await pg.click(".taskReadFailure")
+        await expect(row).to_have_count(0)
+        await expect(pg.locator(".attentionRow")).to_have_count(0)
+        await expect(peer.locator("#inboxOpen b")).to_have_text("1")
+        await pg.reload()
+        await pg.click("#tasksOpen")
+        await expect(cards.last).to_contain_text("Read")
+        await cards.first.locator(".primary").click()
+        await chat(pg).locator(".agentEnd").click()
+        await pg.locator(".confirmation .danger").click()
+        await expect(chat(pg).locator(".agentEnd")).to_have_text("Delete conversation")
+        await pg.click("#tasksOpen")
+        await expect(cards.first).to_contain_text("Ended")
+        await expect(pg.locator("#inboxOpen b")).to_be_hidden()
+    assert not errors, errors
+
+
 async def main():
     async with (
         async_playwright() as p,
@@ -455,6 +546,7 @@ async def main():
     ):
         await conversations(browser)
         await tasks(browser)
+        await inbox(browser)
 
 
 if __name__ == "__main__":

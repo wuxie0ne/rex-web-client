@@ -297,6 +297,9 @@
   color: inherit;
   font-size: 12px;
 }
+.taskAttention strong {
+  margin-right: auto;
+}
 .taskGoal {
   white-space: pre-wrap;
   color: var(--text);
@@ -315,6 +318,14 @@
   border: 1px solid var(--rule);
   padding: 16px;
   margin: 14px 0;
+}
+.taskPending {
+  border-color: color-mix(in srgb, var(--task-color) 45%, var(--rule));
+}
+.taskPending .primary:focus-visible,
+.checkResult:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .taskTerminalHead bdi {
   font-size: 14px;

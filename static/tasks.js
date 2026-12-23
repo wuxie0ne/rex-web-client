@@ -1,6 +1,11 @@
 // Tasks keep intent separate from the live Rex activity of each linked block.
 // Untracked interruptions still belong in the inbox.
 window.ade = (() => {
+  Object.assign(messages, {
+    "在此标签页标记已读": "Mark as read in this tab",
+    "已读": "Read",
+    "查看验证结果": "View check result",
+  });
   const board = $("#taskBoard"),
     list = $("#taskList"),
     detail = $("#taskDetail"),
@@ -92,7 +97,7 @@ window.ade = (() => {
   function classify(task, targets) {
     const items = targets.map(workInfo);
     const urgent = items
-      .filter((i) => i?.waitSince)
+      .filter((i) => !task?.archived && i?.waitSince)
       .sort(
         (a, b) =>
           order.indexOf(a.state) - order.indexOf(b.state) ||
@@ -108,7 +113,11 @@ window.ade = (() => {
       state = runs.alert.state === "failed" ? "failed" : "unconfirmed";
     else if (runs.running) state = "checking";
     else if (task.stage === "done") state = "done";
-    else if (task.stage === "review" || items[0]?.state === "done")
+    // Only a terminal can signal completion. An ACP process can end manually.
+    else if (
+      task.stage === "review" ||
+      (isTerminal(targets[0]) && items[0]?.state === "done")
+    )
       state = "review";
     else if (items.some((i) => i?.state === "working")) state = "working";
     else if (!targets.length) state = "plan";
@@ -118,14 +127,24 @@ window.ade = (() => {
     const title =
       task?.title ||
       terminalName(first.conversation || first.work || first.session, first);
-    const caption = [
-      ...new Set(targets.map((t) => displayHost(t.host))),
-      targets.length && workspaceOf(targets[0]).name,
-      task?.launches?.find((l) => samePane(l.target, targets[0]))?.branch ||
-        first?.program,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const alert = !urgent.length && !task?.archived && runs.alert;
+    let context;
+    if (urgent.length) {
+      const name = terminalName(first.session, first);
+      context = [
+        displayHost(first.host),
+        (task || name !== title) && name,
+        first.cwd,
+      ];
+    } else if (alert) context = [displayHost(alert.source.host), alert.cwd];
+    else
+      context = [
+        ...new Set(targets.map((t) => displayHost(t.host))),
+        targets.length && workspaceOf(targets[0]).name,
+        task?.launches?.find((l) => samePane(l.target, targets[0]))?.branch ||
+          first?.program,
+      ];
+    const caption = context.filter(Boolean).join(" · ");
     const attention = [
       "blocked",
       "error",
@@ -148,6 +167,8 @@ window.ade = (() => {
       targets,
       caption,
       first,
+      urgent,
+      alert,
       runs,
       state,
       incident,
@@ -180,7 +201,9 @@ window.ade = (() => {
   function action(parent, key, glyph, run, name) {
     const btn = element("button", tr(key), parent);
     if (glyph) icon(btn, glyph);
-    btn.onclick = run;
+    btn.onclick = (event) => {
+      if (btn.isConnected && page === "taskBoard") run(event);
+    };
     if (name) btn.className = name;
     btn.setAttribute("aria-label", tr(key));
     return btn;
@@ -244,6 +267,12 @@ window.ade = (() => {
     const box = element("div", "", parent);
     box.className = "taskTerminal";
     box.dataset.block = target.block_id;
+    box.dataset.pane = paneKey(target);
+    if (info?.waitSince && !archived) {
+      box.classList.add("taskPending");
+      box.dataset.state = info.state;
+      box.dataset.wait = info.waitSince;
+    }
     const head = element("div", "", box);
     head.className = "taskTerminalHead";
     if (machine(target.host))
@@ -281,6 +310,17 @@ window.ade = (() => {
     const live = { ...target, label: info.session };
     if (isAgent(target)) {
       action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
+      if (info.state === "error") {
+        if (info.waitSince)
+          action(
+            buttons,
+            "在此标签页标记已读",
+            "check",
+            () => window.acknowledgeAgentFailure(live),
+            "taskReadFailure",
+          );
+        else element("small", tr("已读"), buttons);
+      }
       if (machine(target.host)?.files)
         action(buttons, "审阅变更", "code", () => review(live), "taskReview");
       return;
@@ -322,7 +362,7 @@ window.ade = (() => {
   }
 
   function renderDetail(row, expanded) {
-    const { task, title, targets, state } = row;
+    const { task, title, targets, state, urgent, alert } = row;
     const top = element("div", "", detail);
     top.className = "taskTools";
     action(top, "任务列表", "left", back, "taskBack");
@@ -367,7 +407,23 @@ window.ade = (() => {
       const banner = element("div", "", detail);
       banner.className = "taskAttention";
       banner.dataset.state = state;
-      element("strong", tr(labels[state]), banner);
+      const label = [
+        tr(labels[state]),
+        urgent.length > 1 && countLabel(urgent.length, " 个窗格"),
+        alert && alert.name,
+      ].filter(Boolean).join(" · ");
+      element("strong", label, banner);
+      if (alert) {
+        const locate = () => {
+          const box = detail.querySelector('[data-run="' + alert.id + '"]');
+          if (!box) return;
+          box.tabIndex = -1;
+          box.focus({ preventScroll: true });
+          box.scrollIntoView({ block: "center" });
+        };
+        action(banner, "查看验证结果", "down", locate, "taskLocateCheck")
+          .dataset.check = alert.id;
+      }
       action(
         banner,
         row.muted ? "移回收件箱" : "稍后提醒（15 分钟）",
@@ -380,6 +436,14 @@ window.ade = (() => {
         },
         "taskSnooze",
       );
+    }
+    // Lift the existing cards so actions, preview state and the original
+    // primary designation stay attached to one target. Never mutate task order.
+    const shown = new Set();
+    for (const item of urgent) {
+      const index = targets.findIndex((t) => samePane(t, item));
+      shown.add(index);
+      terminal(targets[index], index, detail, false);
     }
     if (task?.goal) element("p", task.goal, detail).className = "taskGoal";
     for (const launch of task?.launches || []) {
@@ -439,9 +503,9 @@ window.ade = (() => {
         preview,
         expanded,
       });
-    targets.forEach((target, index) =>
-      terminal(target, index, detail, task?.archived),
-    );
+    targets.forEach((target, index) => {
+      if (!shown.has(index)) terminal(target, index, detail, task?.archived);
+    });
     if (task) {
       const time = new Date(task.updated).toLocaleString(
         document.documentElement.lang,
@@ -477,7 +541,7 @@ window.ade = (() => {
       const mins = Math.floor((Date.now() - row.first.waitSince) / 60000);
       element("time", mins < 1 ? tr("刚刚") : mins + tr(" 分钟"), line);
     }
-    if (row.caption) element("small", row.caption, btn);
+    if (row.caption) element("small", row.caption, btn).title = row.caption;
     const status = element("div", "", btn);
     const record = row.first?.records[0];
     const text =
@@ -489,16 +553,20 @@ window.ade = (() => {
       ? tr("已暂缓")
       : row.state === "archive"
         ? ""
-        : row.runs.alert?.name ||
-          record?.msg ||
-          record?.title ||
-          row.task?.goal;
+        : row.urgent.length > 1
+          ? countLabel(row.urgent.length, " 个窗格")
+          : row.alert?.name || record?.msg || record?.title ||
+            (!row.urgent.length && row.task?.goal);
     if (hint) element("small", hint, status);
-    btn.onclick = () => {
+    btn.onclick = (event) => {
+      if (!btn.isConnected) return;
       selected = row.id;
       board.classList.add("readingTask");
       refresh();
-      if (!list.offsetWidth) detail.focus({ preventScroll: true });
+      const next = detail.querySelector(".taskPending .primary, .taskLocateCheck");
+      if (next) detail.scrollTop = 0;
+      if (!event.detail && next) next.focus();
+      else if (!list.offsetWidth) detail.focus({ preventScroll: true });
     };
   }
 
@@ -582,8 +650,9 @@ window.ade = (() => {
     const focused = list.contains(focus) ? focus.dataset.id : null;
     const identity = (el) =>
       JSON.stringify([
-        el.closest("[data-run]")?.dataset.run,
-        el.closest("[data-block]")?.dataset.block,
+        el.closest("[data-run]")?.dataset.run || el.dataset.check,
+        el.closest("[data-pane]")?.dataset.pane,
+        el.closest("[data-wait]")?.dataset.wait,
         el.tagName,
         el.className,
         el.getAttribute("aria-label"),
