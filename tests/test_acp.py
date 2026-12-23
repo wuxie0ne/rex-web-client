@@ -15,7 +15,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from ade.agents import install
 
 
-class AgentTests(unittest.IsolatedAsyncioTestCase):
+class AgentFixture(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = Path(
             self.enterContext(tempfile.TemporaryDirectory())
@@ -75,6 +75,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await self.wait(value, "idle")
         return value
 
+
+class AgentTests(AgentFixture):
     async def test_lookup_start_checks_the_full_receipt_without_recreating(self):
         intent = {
             "key": uuid.uuid4().hex,

@@ -213,9 +213,23 @@ class History:
                 if count < 256 and available and item["kind"] in ("user", "agent"):
                     item["text"] = item["text"][-available:]
                     count += 1
-                self.truncated = True
-                while len(self.messages) > count:
-                    self.messages.popleft()
+                    self.truncated = True
+                # Keep outstanding reviews across a long stream, still within
+                # 256 rows. The host reserves a bounded number before dispatch.
+                pinned = []
+                while (
+                    len(self.messages) > count or len(self.messages) + len(pinned) > 256
+                ):
+                    old = self.messages.popleft()
+                    if old["kind"] in ("report", "delegate") and old.get("status") in (
+                        "received",
+                        "running",
+                        "queued",
+                    ):
+                        pinned.append(old)
+                    else:
+                        self.truncated = True
+                self.messages.extendleft(reversed(pinned))
                 break
             available -= length
 
