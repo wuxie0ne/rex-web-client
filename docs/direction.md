@@ -4,6 +4,8 @@
 
 Rex Web ADE is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent from a phone and returning to the original prompt.
 
+The current development target is **desktop browsers**. Prioritize keyboard workflows, simultaneous panes, terminal continuity and review. Keep the existing phone experience for quick progress checks, short replies and permission decisions. Full mobile editing, layout management and separate mobile workflows can wait.
+
 ## What takes priority
 
 1. **Trust the terminal.** Typing, composing text, selecting, copying and pasting must work in a shell and in full-screen programs. Only the focused writable surface can show a blinking cursor. Switching panes must leave the program's own cursor and input modes intact. Reconnection starts read-only and never replays uncertain input.
@@ -44,8 +46,8 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Starting point | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty, private herdr-core and a shared writer per terminal | Interrupt a busy split, return read-only and verify the next keystroke, cursor and size on both devices. Include a slow viewer. |
-| Attention and review | Typed panes, tasks, checks and a shared inbox | From one task with several targets, reach the specific question or failure on a phone. Return to the original desktop draft without moving the other panes. |
+| Terminal continuity | Ghostty, private herdr-core and a shared writer per terminal | Interrupt a busy split, return read-only and verify the next keystroke, cursor and size. Include a slow viewer. |
+| Attention and review | Typed panes, tasks, checks and a shared inbox | From one task with several targets, reach the specific question or failure. Return to the original desktop draft without moving the other panes. |
 | Collaboration | Host-owned ACP conversations and one-hop delegation | Inspect the recipient's actual changes alongside a report. Let the user control whether a result starts another model turn. |
 | Recovery | Browsers can leave while the host continues | Distinguish a disconnected view, an interrupted agent and replayed history. Recover useful context without submitting another prompt or answering an old permission. |
 | Multiple machines | Private HTTPS pairing and host-scoped files, terminals and agents | Exercise a real remote host with a disposable repository and model-free agent. Confirm the destination and what leaves the machine before handing off work. |
