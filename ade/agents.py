@@ -31,6 +31,10 @@ def text(value):
     return value
 
 
+def action_digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
+
+
 def validate_profiles(profiles):
     if not isinstance(profiles, dict) or len(profiles) > 64:
         raise ValueError("Expected an agent_profiles object")
@@ -542,6 +546,17 @@ class Agents:
             raise Rejected("bad_request", 400)
         return actor
 
+    def lookup_start(self, data):
+        # A missing receipt is inconclusive, even for an otherwise unique
+        # profile and directory. Never run create or consume a cache slot.
+        receipt = self.actions.get(data["key"])
+        if not receipt or receipt[0] != action_digest(dict(data, action="create")):
+            raise Rejected("unknown_start")
+        agent = self.lookup(receipt[1]["id"])
+        if (agent.profile, agent.cwd) != self.scope(data):
+            raise Rejected("unknown_start")
+        return receipt[1]
+
     async def post(self, request):
         try:
             data = await request.json()
@@ -550,7 +565,11 @@ class Agents:
             key = data["key"]
             if not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", key):
                 raise Rejected("bad_request", 400)
-            digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
+            if data["action"] == "lookup_start":
+                return web.json_response(
+                    self.lookup_start(data), headers={"Cache-Control": "no-store"}
+                )
+            digest = action_digest(data)
             # Check and record synchronously. Reusing a key on another target
             # is a conflict even if both clients happen to be on the same turn.
             if key in self.actions:

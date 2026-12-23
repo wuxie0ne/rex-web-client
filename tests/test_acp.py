@@ -75,6 +75,36 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             await self.wait(value, "idle")
         return value
 
+    async def test_lookup_start_checks_the_full_receipt_without_recreating(self):
+        intent = {
+            "key": uuid.uuid4().hex,
+            "profile": "Echo",
+            "cwd": str(self.directory),
+        }
+        self.assertEqual(
+            await self.post("lookup_start", 409, **intent), "unknown_start"
+        )
+        agent = await self.post("create", **intent)
+        await self.wait(agent, "idle")
+        before = await self.state(agent)
+        for mismatch in (
+            {"key": uuid.uuid4().hex},
+            {"cwd": str(self.directory.parent)},
+            {"profile": "Missing"},
+        ):
+            self.assertEqual(
+                await self.post("lookup_start", 409, **(intent | mismatch)),
+                "unknown_start",
+            )
+        self.assertEqual(await self.post("lookup_start", **intent), agent)
+        self.assertEqual(await self.state(agent), before)
+        await self.post("end", id=agent, turn=0)
+        await self.post("remove", id=agent, turn=0)
+        self.assertEqual(
+            await self.post("lookup_start", 404, **intent), "unknown_agent"
+        )
+        self.assertFalse((await self.state())["agents"])
+
     async def test_startup_validation_and_missing_agent(self):
         listing = await self.state("removed")
         self.assertIsNone(listing["detail"])
