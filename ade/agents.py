@@ -13,6 +13,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+import files
 import worktrees
 
 from .acp import Client, ProtocolError
@@ -693,6 +694,7 @@ class Agents:
     async def post(self, request):
         try:
             data = await request.json()
+            files.require_authorized(request)
             if self.closed:
                 raise Rejected("unavailable")
             key = data["key"]
@@ -712,6 +714,7 @@ class Agents:
                     # trees. Its receipt takes precedence over any later edit.
                     if key not in self.actions:
                         raise
+            files.require_authorized(request)
             # Check and record synchronously. Reusing a key on another target
             # is a conflict even if both clients happen to be on the same turn.
             if key in self.actions:

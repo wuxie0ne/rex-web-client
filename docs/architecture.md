@@ -32,6 +32,8 @@ The [gateway](../ade/link.py) limits new requests to a known Tailscale peer on p
 
 The [admission policy](setup.md#configuration) applies when a user adds a connection. Existing pairings keep their exact HTTPS destination across gateway restarts, including temporary loss of the Tailscale CLI. The browser can disable or remove a pairing. It cannot redirect a stored credential. A new registration receives a fresh ID so a reused DNS name cannot inherit old tasks. Reconsider ID recovery if hosts gain a durable, independently verifiable identity.
 
+Disabling a paired host in the gateway and revoking a grant on the host are independent controls. A pending task or terminal change must still address the same enabled endpoint after each wait. On the host, check the grant again before dispatching a change after body reads, terminal listings or Git inspection. Revocation closes existing streams. It cannot retract a command or model turn already dispatched. Keep any confirmed receipt and treat a lost acknowledgement as uncertain.
+
 ### Pane identity and agent execution
 
 A shared split tree contains typed leaves. A terminal, conversation or resource has a stable host, session and block identity. Independent targets use distinct `term:`, `agent:` and `view:` prefixes. Resources also store a validated kind and absolute path. A view stays on that path when another pane changes directory. Its title is localized on each device. The same layout operations work on all three, while only terminals open a PTY stream or request keyboard access. Unsaved text, focus, selections and grants stay on the device. A preset saves terminal directories, resources and split geometry, excluding agents and their work.

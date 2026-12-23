@@ -12,6 +12,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+import files
+
 from .hc import HcClient
 
 ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
@@ -231,8 +233,9 @@ class Terminals:
             )
             db.commit()
 
-    async def change(self, hc, data):
+    async def change(self, hc, data, request):
         rows = await self.rows(hc)
+        files.require_authorized(request)
         action = data.get("action")
         if action == "create":
             return await self.create(hc, rows, data)
@@ -279,7 +282,7 @@ class Terminals:
             if not isinstance(data, dict):
                 raise web.HTTPBadRequest()
             async with self.lock:
-                return web.json_response(await self.change(hc, data))
+                return web.json_response(await self.change(hc, data, request))
 
     async def events(self, request):
         ws = web.WebSocketResponse(heartbeat=20, compress=False, max_msg_size=128)

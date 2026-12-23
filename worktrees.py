@@ -218,6 +218,7 @@ async def handle(request):
     except (TypeError, ValueError):
         raise web.HTTPBadRequest()
     if execute is True:
+        files.require_authorized(request)
         return web.json_response(
             {"created": await create(data["cwd"], data["branch"], cwd, data["base"])}
         )

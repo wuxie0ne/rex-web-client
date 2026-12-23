@@ -19,6 +19,7 @@ from ade.settings import child_environment, default_dir, read_token
 
 
 def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="git"):
+    import files
     import git_review
     from ade import agents, disk, terminals
     from ade.hc import HcError
@@ -38,7 +39,10 @@ def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="
             raise web.HTTPUnauthorized()
         try:
             with git_review.GIT_BINARY.set(git_bin):
-                return await handler(request)
+                response = await handler(request)
+                if request.method in ("GET", "HEAD") and not response.prepared:
+                    files.require_authorized(request)
+                return response
         except web.HTTPException as exc:
             headers = {
                 k: v for k, v in exc.headers.items() if k.lower() == "x-delete-state"

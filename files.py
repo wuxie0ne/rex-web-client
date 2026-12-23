@@ -55,6 +55,13 @@ ERRORS = {
 }
 
 
+def require_authorized(request):
+    # The Web login and a paired gateway's grant can each expire during
+    # a body read or a slow lookup. Private local listeners have no lease.
+    if AUTHORIZED in request and not request[AUTHORIZED]():
+        raise web.HTTPUnauthorized()
+
+
 async def file_request(request):
     action = request.match_info["action"]
     if endpoint := remote(request):
@@ -125,6 +132,7 @@ async def file_request(request):
         )
         try:
             async with asyncio.timeout(120 if action == "delete" else 15):
+                require_authorized(request)
                 proc.stdin.write(json.dumps(header).encode())
                 await proc.stdin.drain()
                 proc.stdin.close()
@@ -140,6 +148,7 @@ async def file_request(request):
                         "partial" if meta.get("partial") else "unstarted"
                     )
                 raise error
+            require_authorized(request)
             if action != "download":
                 return web.json_response(meta)
             response = web.StreamResponse(
@@ -157,6 +166,8 @@ async def file_request(request):
             while remaining:
                 async with asyncio.timeout(30):
                     part = await proc.stdout.read(min(remaining, 65536))
+                    if AUTHORIZED in request and not request[AUTHORIZED]():
+                        raise ConnectionError("download access expired")
                     if not part:
                         raise ConnectionError("truncated download")
                     await response.write(part)

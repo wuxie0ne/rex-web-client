@@ -12,6 +12,7 @@ from weakref import WeakKeyDictionary
 
 from aiohttp import web
 
+import files
 from https_endpoint import HttpsEndpoint
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -91,6 +92,7 @@ class Pairing:
         if grant not in self.grants:
             raise web.HTTPUnauthorized()
         request[GRANT] = grant
+        request[files.AUTHORIZED] = lambda: grant in self.grants
 
     async def track(self, request, response):
         if GRANT in request and isinstance(response, web.WebSocketResponse):
