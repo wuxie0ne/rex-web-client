@@ -24,6 +24,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `scripts/vendor_ghostty.py` | Rebuild the [pinned browser module and WASM](docs/architecture.md#sources-and-dependencies) |
 | `git_review.py`, `static/changes.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
 | `tasks.py`, `shared_state.py`, `static/task-store.js` | Task records, isolated launches and shared document notifications |
+| `static/task-references.js`, `static/reference-reader.js` | Explicit links to live files, patches and terminal excerpts from a task |
 | `task_checks.py`, `static/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |
 | `static/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
 | `workspaces.py`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |

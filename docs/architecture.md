@@ -121,6 +121,12 @@ Tasks are shared by all signed-in devices. Keep their versioned metadata in `tas
 
 Each start reserves the task version on disk before invoking Git or starting a process. The request key combines the task and reserved version. Additional terminals have their own launch records, so a change of primary terminal cannot change which block owns a worktree base. The worktree option on local Rex and independent hosts checks the previewed HEAD, creates a sibling checkout on a new branch and never forces reuse. The launcher passes an explicit argument vector with a directory check because Rex can silently fall back to the home directory. The custom program field uses POSIX quoting to split arguments. It never treats task text or terminal output as arguments. An interrupted launch keeps the intended directory, branch and session label for reconciliation. Restarting the service cannot repeat the request. Use a transactional store if task history grows enough to make whole-document writes affect interactive latency.
 
+### Task references
+
+A reference is a typed address plus a browser observation. The browser reuses the existing capture, preview or Git endpoint only when the user requests a read. It checks host identity and the returned comparison base, then fingerprints the displayed text or image bytes with SHA-256. The partial flag scopes a match to the displayed sample. This helps someone spot changes while reviewing a task. A client-supplied fingerprint cannot prove what a host showed at an earlier time.
+
+The gateway validates the allowed fields and serializes each add or removal against the task version. It never dereferences a submitted path. The same source can be recorded again after its fingerprint changes. Removal needs only the reference ID and the current task version, including after a host disappears. Keeping snapshots would require separate retention controls and a way to redact captured output.
+
 ### Task checks
 
 Checks are explicit user commands. Each operation reserves a unique request ID and verifies the source block, task version and host before creating a separate retained terminal. The directory and the command are separate arguments, with a second directory check before the script starts. The shell uses the server process environment. A failure on one host cannot replay another host's command. The check revision advances the shared document independently of task edits.

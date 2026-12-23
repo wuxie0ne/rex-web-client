@@ -150,6 +150,15 @@ const taskStore = (() => {
     return accept(record);
   }
 
+  async function reference({ id, version }, change) {
+    const record = await post(
+      "/api/tasks/" + id + "/references",
+      { version, ...change },
+      "资料更新未确认，请先检查任务",
+    );
+    return accept(record);
+  }
+
   function accept(record) {
     if (!record) return;
     const { id } = record;
@@ -219,6 +228,7 @@ const taskStore = (() => {
     stop,
     save,
     recover,
+    reference,
     checkout,
     check,
     checkFor: (target) => target && byPane.get(paneKey(target)),

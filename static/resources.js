@@ -68,6 +68,18 @@ window.resources = (() => {
 
   const join = (folder, file) => folder === "/" ? "/" + file : folder + "/" + file;
 
+  // Only the mounted selection is eligible for a reference. A remembered
+  // reading position may refer to a file that has since changed or vanished.
+  const selections = new WeakMap();
+  function reference(panel) {
+    if (!panels.has(panel) || !isResource(panel.target)) return null;
+    const { host, view } = panel.target;
+    const source = view.kind === "preview"
+      ? { kind: "file", host, path: view.path }
+      : selections.get(panel);
+    return source ? { ...source } : null;
+  }
+
   // Remounts always fetch live data. Retain only local reading positions,
   // never DOM nodes, response bodies, editor instances or object URLs.
   const dormant = new Map();
@@ -102,6 +114,8 @@ window.resources = (() => {
       row.tabIndex = 0;
       row.ariaSelected = "true";
       edit.disabled = row.dataset.kind !== "file";
+      if (edit.disabled) selections.delete(panel);
+      else selections.set(panel, { kind: "file", host, path: row.dataset.path });
       if (!restore || row.dataset.path === restore) state.selected = row.dataset.path;
     }
 
@@ -214,14 +228,20 @@ window.resources = (() => {
     if (lines.at(-1) === "") lines.pop();
     // The file and repository are already labeled. Keep metadata for binary
     // and mode-only changes, where it can be the only meaningful result.
-    const start = Math.max(0, lines.findIndex((line) => line.startsWith("@@ ")));
+    const start = state ? Math.max(0, lines.findIndex((line) => line.startsWith("@@ "))) : 0;
     const pre = node(parent, "pre", "resourcePatch");
-    position(pre, state, "diffScroll", signal);
+    if (state) position(pre, state, "diffScroll", signal);
     pre.tabIndex = 0;
     pre.role = "region";
     pre.setAttribute("aria-label", tr("文件差异"));
     pre.dataset.msgAriaLabel = "文件差异";
     // Bound DOM work even for a 256 KiB diff made up of very short lines.
+    // The reference reader fingerprints the entire response, including Git
+    // headers. Fall back to a single text node there for very large patches.
+    if (!state && lines.length > 4000) {
+      pre.textContent = data.diff;
+      return;
+    }
     let before = 0, after = 0;
     for (const line of lines.slice(start, start + 4000)) {
       const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
@@ -232,7 +252,7 @@ window.resources = (() => {
         continue;
       }
       const change = line[0];
-      const kind = change === "+" ? "add" : change === "-" ? "del" : "";
+      const kind = !before && !after ? "" : change === "+" ? "add" : change === "-" ? "del" : "";
       const row = node(pre, "span", kind, line + "\n");
       if ((before || after) && change !== "\\") {
         row.dataset.line = change === "-" ? before : after;
@@ -272,6 +292,7 @@ window.resources = (() => {
       }
       function select(row, item) {
         pending?.abort();
+        selections.delete(panel);
         pending = new AbortController();
         const current = AbortSignal.any([signal, pending.signal]);
         if (state.selected !== item.path) delete state.diffScroll;
@@ -293,6 +314,7 @@ window.resources = (() => {
         }
         action(bar, "resourceClose", "关闭差异", "x", () => {
           pending.abort();
+          selections.delete(panel);
           detail.replaceChildren();
           detail.hidden = true;
           state.selected = null;
@@ -301,9 +323,14 @@ window.resources = (() => {
         });
         loading(detail, current, async () => {
           const diff = await read(host, "git-diff", root, current, { file: item.path, base });
-          if (!diff.repo || diff.root !== root || diff.file !== item.path)
+          if (!diff.repo || diff.root !== root || diff.file !== item.path ||
+              (diff.base !== undefined &&
+                (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
             throw Error();
           patch(detail, diff, state, current);
+          if (diff.base) selections.set(panel, {
+            kind: "diff", host, path: root, file: item.path, base: diff.base,
+          });
         });
       }
 
@@ -339,22 +366,50 @@ window.resources = (() => {
     });
   }
 
-  async function image(area, host, path, data, signal, state) {
+  async function imageBlob(host, path, data, signal) {
+    const invalid = (status) => Object.assign(Error(), { status });
     if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(data.image))
-      return note(area, "无法预览文件");
-    if (data.size > 12 << 20) return note(area, "超过 12 MiB，请下载查看");
-    const res = await fetch(url(host, "download", path), { signal });
-    if (res.status === 401 && !signal.aborted) login();
-    if (!res.ok || Number(res.headers.get("Content-Length")) !== data.size) {
+      throw invalid(415);
+    if (!Number.isSafeInteger(data.size) || data.size <= 0) throw invalid(409);
+    if (data.size > 12 << 20) throw invalid(413);
+    const res = await fetch(url(host, "download", path), {
+      signal, cache: "no-store", redirect: "error",
+    });
+    if (res.status !== 200 || Number(res.headers.get("Content-Length")) !== data.size) {
       await res.body?.cancel();
-      return note(area, "图片已变化或无法读取，请刷新");
+      throw res.ok ? invalid(409) : res;
     }
     const blob = await res.blob();
+    // Preview and download are separate reads. A same-size replacement can
+    // even have a different format. Match the host's raster signatures.
+    const header = String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+    const matches = {
+      "image/png": header.startsWith("\x89PNG\r\n\x1a\n"),
+      "image/jpeg": header.startsWith("\xff\xd8\xff"),
+      "image/gif": /^GIF8[79]a/.test(header),
+      "image/webp": header.startsWith("RIFF") && header.slice(8) === "WEBP",
+    };
     signal.throwIfAborted();
-    if (blob.size !== data.size) return note(area, "图片已变化或无法读取，请刷新");
+    if (blob.size !== data.size || !matches[data.image]) throw invalid(409);
+    return blob.slice(0, blob.size, data.image);
+  }
+
+  async function image(area, host, path, data, signal, state) {
+    let blob;
+    try {
+      blob = await imageBlob(host, path, data, signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.status === 401) login();
+      return note(area, {
+        413: "超过 12 MiB，请下载查看",
+        415: "无法预览文件",
+      }[error.status] || "图片已变化或无法读取，请刷新");
+    }
+    signal.throwIfAborted();
     const img = new Image();
     img.alt = path.split("/").pop();
-    const src = URL.createObjectURL(blob.slice(0, blob.size, data.image));
+    const src = URL.createObjectURL(blob);
     signal.addEventListener("abort", () => URL.revokeObjectURL(src), { once: true });
     img.src = src;
     try {
@@ -454,6 +509,7 @@ window.resources = (() => {
     let task;
     function refresh() {
       task?.abort();
+      selections.delete(panel);
       task = new AbortController();
       controls.replaceChildren();
       area.onkeydown = null;
@@ -465,6 +521,7 @@ window.resources = (() => {
     refresh();
     return () => {
       task.abort();
+      selections.delete(panel);
       dormant.set(key, { target, state });
       if (dormant.size > 32) dormant.delete(dormant.keys().next().value);
       body.remove();
@@ -472,5 +529,5 @@ window.resources = (() => {
     };
   }
 
-  return { mount, clear: () => dormant.clear() };
+  return { mount, reference, imageBlob, patch, clear: () => dormant.clear() };
 })();

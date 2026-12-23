@@ -558,6 +558,7 @@ window.ade = (() => {
       );
     }
     if (task?.goal) element("p", task.goal, detail).className = "taskGoal";
+    if (task?.references?.length) taskReferences.render(task, detail);
     for (const launch of task?.launches || []) {
       if (!launch.base && launch.state === "ready") continue;
       const agent = launch.program === "acp";
@@ -781,6 +782,7 @@ window.ade = (() => {
         el.closest("[data-run]")?.dataset.run || el.dataset.check,
         el.closest("[data-pane]")?.dataset.pane,
         el.closest("[data-wait]")?.dataset.wait,
+        el.dataset.reference,
         el.tagName,
         el.className,
         el.getAttribute("aria-label"),
@@ -815,8 +817,10 @@ window.ade = (() => {
       const position = detail.scrollTop;
       const expanded =
         old === selected && !!detail.querySelector(".taskChecks details[open]");
+      const referencesOpen = old === selected && !!detail.querySelector(".taskReferences[open]");
       detail.replaceChildren();
       if (row) renderDetail(row, expanded);
+      if (referencesOpen) detail.querySelector(".taskReferences")?.setAttribute("open", "");
       detail.scrollTop = position;
       if (restore && old === selected) {
         const next = [

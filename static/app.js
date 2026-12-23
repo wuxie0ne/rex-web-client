@@ -825,6 +825,7 @@ function makePane(root) {
       const clipboard = terminal && (screen || !small.matches);
       const target = current;
       const valid = () => target && current === target;
+      const reference = taskReferences.command(panel);
       const canMove =
         target &&
         !small.matches &&
@@ -866,6 +867,7 @@ function makePane(root) {
           "tasks",
           () => valid() && window.ade.forPane(target),
         ],
+        reference && [tr(reference.label), "paperclip", reference.run],
         target && machine(target.host)?.files && target.view?.kind !== "files" && [
           tr("在窗格中打开文件树"), "folder", () => valid() && openDirectoryView(panel, "files"),
         ],

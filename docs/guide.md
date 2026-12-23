@@ -49,6 +49,14 @@ A planned task can start a program later. Open the task and choose **Start a ter
 - On desktop, **Open together** puts two to four linked panes from one workspace in a shared tab. Confirm the move if any are already open. Other panes, processes and drafts stay in place. Switching between different workspaces does not move sessions. To arrange those terminals together, first [move their sessions to one workspace](#organize-sessions-in-workspaces).
 - After running checks, use **Add check results to draft** from the same menu in a writable terminal or an editable ACP conversation. It inserts the latest names, destinations and statuses. Review the text before sending. The commands and logs stay out of this summary.
 
+### Keep references with a task
+
+In the pane menu or command palette, choose **Add reference to task…** from a terminal, a selected file in the tree, a preview or an open Git diff. Check the host, path or terminal and the preview. Pick a task and choose **Add reference**. A terminal already linked to a task preselects it. A resource always asks which task to use.
+
+Open **References** in task details and pick an entry to read the original location again. The preview reports whether it still matches. A Git diff uses the same base even if HEAD has advanced. A terminal compares at most the last 60 lines of captured output, up to 128 KiB. A truncated file or diff compares only the portion shown. If the source disappears, the reference stays available for removal. Removing it leaves the original intact.
+
+Each task can hold 24 references. Signed-in users share the source addresses, comparison bases and fingerprints. The task stores no copy and sends nothing to an agent. Use HTTPS or localhost. If a Git host cannot report the comparison base, update the host first.
+
 ### Verify a task on one or more hosts
 
 On desktop, a red **Checks** button opens the recorded failure or uncertain result over your current split. You can also choose a single failed check under **Needs attention**. Read the source host, path and time above the output. Use **Add summary to draft** to append the check name, origin and status to the named terminal or agent. It preserves existing text and leaves out the command and log. The target must already be editable and linked to this task. Esc returns to the pane without resizing the terminal or requesting input.

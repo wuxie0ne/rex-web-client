@@ -251,6 +251,9 @@
       add("新建 Agent", "chip", () => window.agents.create(), "", "", "ACP");
     if (window.ade.find(target))
       add("任务详情", "tasks", () => window.ade.forPane(target), window.ade.find(target).title);
+    const reference = inside && taskReferences.command(pane);
+    if (reference)
+      add(reference.label, "paperclip", reference.run, reference.detail, "", "资料 reference");
     const reopen = lastClosedView();
     add(
       "重新打开关闭的视图",
