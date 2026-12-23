@@ -10,6 +10,12 @@ import attachments
 from ade import hc_images
 from ade.hc import PAINT_END, HcClient, HcError
 
+# hc 0.1.23 resets the PTY to its headless grid (normally 200x120) when
+# the last writer leaves. Cover a browser reconnect without issuing a resize
+# from a read-only viewer. Remove this grace period once the pinned runtime
+# passes terminal-journey with immediate detach and no extra SIGWINCH.
+RECONNECT_GRACE = 6
+
 
 class Hub:
     """hc associates typing with sizing, while Web clients can type without
@@ -17,7 +23,9 @@ class Hub:
     authorized Web input through one lazy writer with the chosen grid.
     """
 
-    def __init__(self, hc_socket, address, terminal_id, *, image_root=None):
+    def __init__(
+        self, hc_socket, address, terminal_id, *, image_root=None, on_idle=None
+    ):
         self.socket = hc_socket
         self.address = address
         self.terminal_id = terminal_id
@@ -28,6 +36,8 @@ class Hub:
         self._stack = AsyncExitStack()
         self._hc = self._writer = self._drain = None
         self._writer_size = None
+        self._on_idle = on_idle
+        self._expiry = None
         self._stopping = False
 
     @property
@@ -45,6 +55,8 @@ class Hub:
         async with self._lock:
             if self._stopping:
                 raise ConnectionError("ADE host stopping")
+            if self._drain and self._drain.done():
+                await self._disconnect()
             if self._hc is None:
                 self._hc = await self._stack.enter_async_context(HcClient(self.socket))
             stream = await self._hc.attach(
@@ -147,6 +159,20 @@ class Hub:
                 return
         await viewer.ws.send_json({"type": "occupied"})
 
+    def _cancel_expiry(self):
+        if self._expiry:
+            self._expiry.cancel()
+            self._expiry = None
+
+    async def _expire(self, drain):
+        # A dead core or exited terminal needs no grace. Waiting on the
+        # existing drain never sends input, focus changes or size requests.
+        await asyncio.wait((drain,), timeout=RECONNECT_GRACE)
+        async with self._lock:
+            if self._expiry is asyncio.current_task() and self.empty:
+                self._expiry = None
+                await self._disconnect()
+
     async def _disconnect(self):
         # The peer may drop the socket and cancel the handler during teardown.
         # A new viewer must never inherit a partially closed core connection.
@@ -160,9 +186,12 @@ class Hub:
         finally:
             if drain:
                 await asyncio.gather(drain, return_exceptions=True)
+            if self.empty and self._on_idle:
+                self._on_idle(self)
 
     async def shutdown(self):
         self._stopping = True
+        self._cancel_expiry()
         sockets = [v.ws for v in self._viewers if v.ws.prepared]
         # At shutdown an unread viewer can pin aiohttp's drain indefinitely.
         # Cancelling its sender can also cancel a close awaiting the same drain.
@@ -174,6 +203,7 @@ class Hub:
     async def serve(self, request):
         viewer = Viewer(self)
         self._viewers[viewer] = None
+        self._cancel_expiry()
         ws = viewer.ws
         stream = None
         code = 1000
@@ -200,7 +230,10 @@ class Hub:
             async with self._lock:
                 del self._viewers[viewer]
                 if self.empty:
-                    await self._disconnect()
+                    if not self._stopping and self._drain and not self._drain.done():
+                        self._expiry = asyncio.create_task(self._expire(self._drain))
+                    else:
+                        await self._disconnect()
             if ws.prepared:
                 await ws.close(code=code)
         return ws

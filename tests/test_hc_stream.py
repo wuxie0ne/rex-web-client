@@ -23,7 +23,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         self.path = await self.enterAsyncContext(isolated_hc())
         self.hc = await self.enterAsyncContext(HcClient(self.path))
 
-    async def start(self, argv=None):
+    async def start(self, argv=None, *, on_idle=None):
         tid = str(uuid.uuid4())
         record = await self.hc.call(
             "terminal.run",
@@ -34,7 +34,11 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
             size=[84, 26],
         )
         hub = Hub(
-            self.path, record["address"], tid, image_root=self.path.parent / "images"
+            self.path,
+            record["address"],
+            tid,
+            image_root=self.path.parent / "images",
+            on_idle=on_idle,
         )
         app = web.Application()
         app.router.add_get("/stream", hub.serve)
@@ -42,11 +46,13 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         client = await self.enterAsyncContext(TestClient(TestServer(app)))
         return hub, client
 
-    async def open(self, client, owner="free"):
+    async def open(self, client, owner="free", *, size=None):
         ws = await client.ws_connect("/stream")
         async with asyncio.timeout(4):
             grid = await ws.receive_json()
             self.assertEqual(grid["type"], "resize")
+            if size:
+                self.assertEqual((grid["cols"], grid["rows"]), size)
             self.assertTrue((await ws.receive_bytes()).startswith(b"V\x18\x1b["))
             self.assertEqual(
                 await ws.receive_json(),
@@ -84,6 +90,97 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
             }
         )
         self.assertIs((await self.until(ws, "access"))["writable"], enabled)
+
+    async def leave(self, ws, hub):
+        await ws.close()
+        async with asyncio.timeout(4):
+            while not hub.empty:
+                await asyncio.sleep(0.01)
+
+    async def fitted(self, hub, client):
+        ws = await self.open(client)
+        await self.access(ws, hub)
+        await ws.send_json({"type": "fit", "cols": 92, "rows": 31})
+        await self.until(ws, "resize")
+        return ws
+
+    async def test_reconnect_keeps_the_grid_but_not_ownership(self):
+        hub, client = await self.start()
+        ws = await self.fitted(hub, client)
+        writer = hub._writer
+        await self.leave(ws, hub)
+        self.assertIsNone(hub.owner)
+        again = await self.open(client, size=(92, 31))
+        self.assertIs(hub._writer, writer)
+        self.assertIsNone(hub._expiry)
+        await self.leave(again, hub)
+
+        # An independent native viewer may resize during the grace period.
+        # Rejoining as an observer must not reapply the old Web grid.
+        native = await self.hc.attach(hub.address, 109, 42)
+        await anext(native)
+        back = await self.open(client, size=(109, 42))
+        await self.access(back, hub)
+        await back.send_json({"type": "input", "data": "checking\r"})
+        await self.until(back, b"checking")
+        row = await self.hc.call("terminal.get", terminal=hub.address)
+        self.assertEqual((row["cols"], row["rows"]), (109, 42))
+        await native.close()
+
+    async def test_idle_writer_cleanup(self):
+        for mode in ("observer", "timeout", "transport", "shutdown"):
+            with (
+                self.subTest(mode=mode),
+                patch("ade.stream.RECONNECT_GRACE", 0 if mode == "timeout" else 30),
+            ):
+                removed = asyncio.Event()
+                hub, client = await self.start(
+                    on_idle=lambda _, event=removed: event.set()
+                )
+                if mode == "observer":
+                    await self.leave(await self.open(client), hub)
+                else:
+                    ws = await self.fitted(hub, client)
+                    await self.leave(ws, hub)
+                    if mode == "transport":
+                        hub._hc._writer.transport.abort()
+                    elif mode == "shutdown":
+                        await hub.shutdown()
+                async with asyncio.timeout(2):
+                    await removed.wait()
+                self.assertIsNone(hub._hc)
+                self.assertIsNone(hub._drain)
+                self.assertIsNone(hub._expiry)
+
+    async def test_new_viewer_during_expired_writer_teardown(self):
+        removed, closing, resume = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        hub, client = await self.start(on_idle=lambda _: removed.set())
+        ws = await self.fitted(hub, client)
+        close = hub._stack.aclose
+
+        async def delay():
+            closing.set()
+            await resume.wait()
+            await close()
+
+        with (
+            patch.object(hub._stack, "aclose", delay),
+            patch("ade.stream.RECONNECT_GRACE", 0),
+        ):
+            async with asyncio.timeout(4):
+                try:
+                    await self.leave(ws, hub)
+                    await closing.wait()
+                    incoming = asyncio.create_task(self.open(client))
+                    while hub.empty:
+                        await asyncio.sleep(0.01)
+                finally:
+                    resume.set()
+                replacement = await incoming
+        self.assertFalse(removed.is_set())
+        await self.leave(replacement, hub)
+        async with asyncio.timeout(2):
+            await removed.wait()
 
     async def test_shared_input_independent_grid_and_release(self):
         hub, client = await self.start()
@@ -143,10 +240,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         await self.access(first, hub)
         await first.send_json({"type": "input", "data": "first-only\r"})
         await self.until(first, b"first-only")
-        await first.close()
-        async with asyncio.timeout(4):
-            while not hub.empty:
-                await asyncio.sleep(0.01)
+        await self.leave(first, hub)
         for message in (
             {"type": "input", "data": "unexpected\r"},
             {
@@ -324,9 +418,6 @@ while data := os.read(0, 65536):
                 await self.access(ws, hub)
             finally:
                 resume.set()
-            await ws.close()
-            async with asyncio.timeout(4):
-                while not hub.empty:
-                    await asyncio.sleep(0.01)
+            await self.leave(ws, hub)
         self.assertFalse(list(hub.image_root.glob("clip-*.png")))
         self.assertFalse((self.path.parent / "keys").exists())

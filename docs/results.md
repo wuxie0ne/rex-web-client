@@ -12,6 +12,8 @@ With the model-free [history fixture](../tests/fake_acp_history.py), the browser
 
 In a separate local Chromium test, an open WebSocket stopped delivering frames. Simulated timers triggered read-only recovery, including a second interruption during the initial screen. The browser neither repeated the uncertain input nor moved the keyboard away from the working split. A live PTY with OSC 133 markers supported prompt jumps until reconnect. The current core snapshot omitted old prompt locations, so the browser waited for fresh markers.
 
+The [desktop journey](../tests/terminal_journey_e2e.py) sent a multi-frame UTF-8 paste and an arrow key to one of two full-screen PTYs, moved the pane to a tab and back, then broke its connection with the sibling focused. Before the change the original 60 × 44 PTY jumped to 200 × 120 and resized again on enabling input. With a six-second writer grace period both PTYs kept their grids across the brief interruption. The first pane returned read-only. Only the intended input reached each program, with bracketed paste and application cursor keys intact. The [stream checks](../tests/test_hc_stream.py) also exercised native resizing during the gap, expiry and shutdown.
+
 ### Structured work without a model account
 
 In the [task launch scenario](../tests/task_agent_e2e.py), a writer started on the inspected commit while the source checkout kept its uncommitted edit. A reviewer sharing the new checkout returned a report. After a commit, a plain Git pane showed no pending edits while the task comparison still showed the change, including after reload. Losing the host's create response led to one read-only lookup, one conversation and no prompt.

@@ -334,18 +334,19 @@ class Terminals:
         from .stream import Hub
 
         if tid not in self.hubs:
+
+            def discard(hub):
+                if self.hubs.get(tid) is hub:
+                    del self.hubs[tid]
+
             self.hubs[tid] = Hub(
                 self.socket,
                 row["address"],
                 tid,
                 image_root=self.path.parent / "attachments",
+                on_idle=discard,
             )
-        hub = self.hubs[tid]
-        try:
-            return await hub.serve(request)
-        finally:
-            if hub.empty and self.hubs.get(tid) is hub:
-                self.hubs.pop(tid)
+        return await self.hubs[tid].serve(request)
 
     async def shutdown(self, app):
         await asyncio.gather(*(hub.shutdown() for hub in self.hubs.values()))

@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -44,6 +44,8 @@ mise run check independent
 ```
 
 The tests start private cores, hosts and a Web gateway in temporary directories. They use a disposable Git repository and [Echo](agents.md#try-without-a-model) over stdio. The HTTPS test uses a local test CA. The `host` scenario also checks Vim when available. For a compatible development build set `HC_TEST_BIN` to its absolute path. The full runner skips the independent browser group and the mixed check if no compatible executable can be found. Explicitly requesting the group fails in that case.
+
+Use `mise run check terminal-journey` for a desktop paste across frames, tab moves and a read-only reconnect with real PTY size and input assertions. On a core upgrade, try this scenario with immediate writer detach before keeping the [disconnect workaround](architecture.md#independent-host).
 
 With Rex on PATH, run `mise run check mixed` to verify that the two runtimes coexist and recover independently. For a headless measurement of PTY echo latency, burst throughput and Python CPU, use [the relay probe](results.md#relay-cost).
 

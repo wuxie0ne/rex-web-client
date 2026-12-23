@@ -38,6 +38,7 @@ CASES = {"ade_e2e": ADE, "tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated":
 STANDALONE = {
     "host": "ade_host_e2e",
     "stall": "terminal_recovery_e2e",
+    "terminal-journey": "terminal_journey_e2e",
     "prompts": "terminal_history_e2e",
     "program-records": "program_records_e2e",
     "pairing": "pairing_e2e",
@@ -77,6 +78,7 @@ GROUPS = {
     "independent": (
         "host",
         "stall",
+        "terminal-journey",
         "prompts",
         "program-records",
         "pairing",
