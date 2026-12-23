@@ -16,6 +16,14 @@ The [desktop journey](../tests/terminal_journey_e2e.py) sent a multi-frame UTF-8
 
 The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one of two private hosts and let an automatic redial fail. The pane retained nonblank pixels while the other host kept keyboard focus and accepted input. The original core restored the terminal read-only. An empty replacement core left the address and draft available without creating a new shell. Closing and undoing the view recovered its draft. A separate process exited with code 17 and kept unsent text and a file available for copying and downloading.
 
+### Returning to a desktop tab
+
+The [tab preview](../tests/tab_preview_e2e.py) used four disposable PTYs. Hover and keyboard preview preserved the foreground program and the layout. After editing a draft and switching away, the first character typed on return previously reached the raw PTY. With editor focus restored it reached the draft and the PTY received zero bytes. A click in the terminal still returned input to the program.
+
+In [two browsers](../tests/parallel_input_e2e.py), B could type after relinquishing size control. A returning tab in the first browser previously joined that input silently. With the host checking other writers, it stayed read-only after both a warm return and cache eviction. The grid was unchanged and only B's input arrived until A explicitly enabled input.
+
+The [two-host return scenario](../tests/host_return_e2e.py) also simulated a hidden page missing an entire host restart. The private core and PTY survived. Before the instance check the evicted view requested input. Afterwards the returning tab sent zero access, resize, takeover or input requests. The draft survived. Tabs on the other machine retained input. This exercised visibility events in Chromium. Physical sleep and resume were outside the experiment.
+
 ### Direct private HTTPS and WSS on ARM64
 
 A 1510 × 915 Chromium desktop paired a temporary gateway with a packaged ARM64 host using a one-use invitation. The listener bound to the private network interface, accepted one test peer and used a temporary certificate verified against the host name. SSH started and stopped the fixture. Browser traffic from the gateway to the host went over HTTPS and WSS. Anonymous access returned 401.
@@ -39,6 +47,12 @@ In the [task launch scenario](../tests/task_agent_e2e.py), a writer started on t
 The [parallel review scenario](../tests/parallel_reports_e2e.py) exercised separate questions, a stopped collaborator, out-of-order results and a selection that became stale on a second browser. A single summary used the chosen reports. The [handoff scenario](../tests/report_handoff_e2e.py) appended an edited excerpt to an existing draft on another disposable host. It checked that the receiving agent saw no prompt until a separate send. The programs use scripted responses on loopback. These checks cannot establish the quality of a model's review or its compliance with an instruction.
 
 The [directory identity regression](../tests/test_acp_review.py) moved a reviewer's worktree between preview and confirmation. An identical clean worktree at the old path contained `value = 3`. The original process could still read `value = 99` in its moved directory. Before the change the review was accepted and the report was labelled with the requested range. With the directory check the browser kept the request open, all three programs stayed on turn zero and no report appeared. A fresh program could use the new directory. Separate tests exercised pending permissions, summary consumption, review commands and history selections across moves.
+
+The [historical review](../tests/review_record_e2e.py) reopened the requested diff after losing the agent processes. An advanced author checkout and later working edits stayed separate from the recorded range. The task retained the original check, including when its working directory could no longer be verified.
+
+In the [quote return scenario](../tests/quote_return_e2e.py) another client advanced the recipient after the excerpt was added. Pressing Enter previously started turn two. With a second preview it left the conversation on turn one and kept all edits. A further message disabled the old confirmation. After a reconnection the explicit confirmation sent the edited body once with no provenance fields.
+
+In a disposable ACP run, a lost response to a message with a one-time delegation grant followed by a permission decision previously made a second grant possible on Enter. The [receipt scenario](../tests/prompt_receipt_e2e.py) withheld both the prompt response and the first receipt. The permission answer, task switches and Enter left the prompt count at one. A later lookup preserved edits even when the text was identical again. Separate requests dropped before reaching the host returned no receipt and required a manual check.
 
 ### Keyboard focus during review
 

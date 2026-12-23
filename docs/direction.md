@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [User guide](guide.md) · [Architecture](architecture.md) · [Verification](testing.md)
 
-Rex Web ADE is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent from a phone and returning to the original prompt.
+Rex Web ADE is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent and returning to the original prompt.
 
 The current development target is **desktop browsers**. Prioritize keyboard workflows, simultaneous panes, terminal continuity and review. Keep the existing phone experience for quick progress checks, short replies and permission decisions. Full mobile editing, layout management and separate mobile workflows can wait.
 
@@ -46,12 +46,12 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty prompt jumps, stable grids on brief interruptions, read-only recovery, separate handling of rejected credentials | Verify which surface receives the next key after switching, reordering or closing a pane with a draft open. |
-| Pane navigation | Previous pane, host and name in narrow titles, distinct conversations, local reading positions, Quick Look and fixed Git comparisons | Read several files beside a running terminal without disturbing its grid or the shared arrangement. |
-| Attention and review | One count per waiting target, check previews, child program status and references with change detection | Make it easy to find the right pane across similarly named tabs without interrupting work. |
-| Collaboration | Task launch, ACP plans, parallel reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit) and one selective summary | Preserve review evidence and the user's own work when an author or reviewer becomes unavailable. |
-| Recovery | Read-only lookup of uncertain starts, reviews, checks and summaries, history replay, distinct lost and exited terminals | Identify an unavailable checkout and retain its evidence and unsent work. |
-| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review through summary, receipt recovery and explicit cross-host draft excerpts | Check stale targets during a multi-step handoff and recovery after a longer interruption. |
+| Terminal continuity | Ghostty prompt jumps, input and draft focus across pane moves, read-only return after a restart or beside another writer | Count grid changes and check the recipient of the next key when looking up a file beside two running TUIs. |
+| Pane navigation | Tab previews, previous pane, distinct titles, Quick Look, tree previews and fixed Git comparisons | Compare a short inspection with keeping a reference beside the terminal. Both should preserve local reading positions. |
+| Attention and review | One count per waiting target, check previews, child program status and references with change detection | Handle a pending decision during a file review and return without losing the active selection. |
+| Collaboration | ACP plans, parallel reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit) and selective summaries | Reduce the steps between reading a report, inspecting its files and returning an edited reply. |
+| Recovery | Host receipts for messages, permission decisions, starts, reviews, checks and summaries. Reopen historical diffs after agents disappear. | Recover a draft or an unresolved decision without confusing it with a newer turn. |
+| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review and revalidation of quoted excerpts | Verify the user can distinguish identical paths on two hosts through inspection and task switches. |
 | Rex interoperability | Explicitly allowed named actions on a verified official Rex block | Evaluate additional capabilities against a specific plugin and a repeatable workflow. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
@@ -62,4 +62,4 @@ Record a change in priorities here when there is a product decision. Keep implem
 
 Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
 
-When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a request from a phone and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.
+When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a pending request and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.

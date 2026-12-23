@@ -8,7 +8,10 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `terminal-missing`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-issue`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `commit-pane`, `targets` (group `independent`) |
+| Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `prompts`, `program-records`, `pairing` |
+| Split views, keyboard focus and references | `pane-identity`, `pane-return`, `tab-preview`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
+| ACP, collaboration and recovery | `agents`, `prompt-receipt`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
+| All three groups above | `independent` |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | Opt-in official Rex actions, desktop chooser, partial execution and lost replies | `rex-actions` with a private Rex server. Use `tests.test_rex_actions` for scope and ticket checks. |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
