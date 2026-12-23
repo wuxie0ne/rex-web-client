@@ -242,7 +242,15 @@ function bindTerminalKeys(t, copyText, paneActive) {
     // Without a selection Ctrl+C keeps its terminal meaning.
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return true;
     const key = e.key.toLowerCase();
-    if (key === "v") return false;
+    if (key === "v") {
+      // Keep native paste events for Ctrl+Shift+V and Command+V.
+      if (e.metaKey || e.shiftKey) return false;
+      if (e.isComposing || e.keyCode === 229) return true;
+      e.preventDefault();
+      if (e.type === "keydown" && paneActive() && !t.options.disableStdin)
+        t.input("\x16");
+      return false;
+    }
     const copyOnly =
       (key === "c" && (e.shiftKey || e.metaKey)) ||
       (key === "insert" && e.ctrlKey);

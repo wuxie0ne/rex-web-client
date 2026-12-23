@@ -274,13 +274,13 @@ async def native_image(pg):
                 ],
             ),
         ):
-            await pg.keyboard.press("Control+v")
+            await pg.keyboard.press("Shift+Insert")
             await expect(pg.locator("#pasteStatus")).to_contain_text("codex")
             assert paths[0].stat().st_mode & 0o777 == 0o600
             with Image.open(paths[0]) as image:
                 assert image.size == (3, 2)
             await until(pg, screen, arg=paths[0].name)
-            await pg.keyboard.press("Control+v")
+            await pg.keyboard.press("Shift+Insert")
             await expect(pg.locator("#pasteStatus")).to_contain_text("Paste failed")
             assert len(paths) == 2 and not await pg.evaluate(screen, paths[1].name)
     finally:
@@ -315,7 +315,7 @@ async def revoke_image(pg):
             patch.object(server.Rex, "call", delayed),
         ):
             try:
-                await pg.keyboard.press("Control+v")
+                await pg.keyboard.press("Shift+Insert")
                 await started.wait()
                 await pg.keyboard.type("test-during-paste")
                 await until(

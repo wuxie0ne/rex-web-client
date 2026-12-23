@@ -164,6 +164,14 @@ async def run():
         await press("Enter")
         await press("Control+c")
         await check("\r", "\x03")
+        # Plain Ctrl+letter belongs to the terminal when nothing is selected.
+        for index, letter in enumerate("abcdefghijklmnopqrstuvwxyz", 1):
+            await press("Control+" + letter)
+            await check(chr(index))
+        await page.evaluate("activePane = false")
+        await press("Control+v")
+        await check()
+        await page.evaluate("activePane = true")
         await press("Control+Shift+c")
         await press("Control+Insert")
         await check()
@@ -176,6 +184,7 @@ async def run():
             assert await page.evaluate("copies.at(-1)") == "select"
         await page.evaluate("term.clearSelection()")
         await page.evaluate("term.options.disableStdin = true")
+        await press("Control+v")
         await press("Shift+Enter")
         await press("Control+Enter")
         await check()

@@ -31,7 +31,8 @@
           "复制选区",
           ...(appleClipboard ? ["⌘C"] : ["Ctrl+Insert", "Ctrl+Shift+C"]),
         ],
-        ["粘贴", modKey + "V"],
+        ["粘贴文字", appleClipboard ? "⌘V" : "Ctrl+Shift+V"],
+        ["粘贴图片", appleClipboard ? "⌘V" : "Shift+Insert"],
       ],
     ],
     [

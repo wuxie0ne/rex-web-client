@@ -54,7 +54,7 @@ async def run(pg, sid, host, endpoint, agent):
         }""",
             token,
         )
-        await pg.keyboard.press("Control+v")
+        await pg.keyboard.press("Shift+Insert")
         await asyncio.sleep(2)
         visible = await screen()
         assert token not in visible

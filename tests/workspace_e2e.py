@@ -129,7 +129,7 @@ async def clipboard(pg, row):
         term.focus();
     }""")
     await pg.evaluate('navigator.clipboard.writeText("clip-line\\nnext")')
-    await pg.keyboard.press("Control+v")
+    await pg.keyboard.press("Control+Shift+v")
     paste_confirm = pg.get_by_role("alertdialog")
     await expect(paste_confirm).to_be_visible()
     await paste_confirm.get_by_role("button", name="取消").click()
@@ -138,7 +138,7 @@ async def clipboard(pg, row):
     await pg.evaluate("term.focus()")
     await pg.evaluate(r"""() => new Promise(resolve =>
         term.write("\x1b[?2004h\x1b[?1000h\x1b[?1006h",resolve))""")
-    await pg.keyboard.press("Control+v")
+    await pg.keyboard.press("Control+Shift+v")
     await until(pg, "pasteCount===1")
     await screen.click(button="right")
     await expect(actions).to_be_hidden()

@@ -828,7 +828,7 @@ function makePane(root) {
               }
             }),
           false,
-          appleClipboard ? "⌘V" : "Ctrl+V",
+          appleClipboard ? "⌘V" : "Ctrl+Shift+V",
         ],
         clipboard && [
           tr("复制当前屏幕"),

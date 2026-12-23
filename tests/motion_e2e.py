@@ -57,7 +57,7 @@ async def paste_text(pg):
             if(event.inputType==='insertFromPaste')nativePastes++;
         });
     }""")
-    await pg.keyboard.press("Control+v")
+    await pg.keyboard.press("Control+Shift+v")
     assert await pg.evaluate("nativePastes===0 && !term.textarea.value")
 
 

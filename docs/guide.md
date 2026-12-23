@@ -235,9 +235,10 @@ For a reliable copy, drag to select and check that **Copy** is enabled in the pa
 | --- | --- |
 | Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag, or Option + drag on macOS. A highlight inside Vim, tmux or another TUI belongs to that app. |
 | Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
+| Use Ctrl+V | In the terminal, Ctrl+V goes to the foreground program. In Vim normal mode it starts Visual Block selection. |
 | Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
 | Right-click | With a Web selection or ordinary shell, open the Rex Web menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
-| Paste into a writable terminal | Press Ctrl+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
+| Paste into a writable terminal | Press Ctrl+Shift+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
 | Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for server scrollback. Read-only panes allow copying. |
 | Paste on a phone | Use **Write a message**, long-press in the text box and choose the system paste action. Review before inserting or sending. The terminal key bar’s **Paste** button goes directly to the terminal. Its Ctrl+C and Ctrl+V buttons send control characters to the program. |
 | Copy or paste in a draft or editor | Use the usual text field shortcuts. A draft holds pasted files until you confirm. Vim and tmux use their own registers or buffers for internal copy and paste. |
@@ -246,7 +247,7 @@ Browser permissions can block menu clipboard access. Use the system paste shortc
 
 ## Paste screenshots
 
-With input enabled on a local or HTTPS host, paste a PNG directly into the terminal with Ctrl+V, ⌘V or **Paste**. Keep the destination pane focused and the same foreground process active. For an ordinary shell or another program, paste the file into **Write a message** to review it and insert a file path instead.
+With input enabled on a local or HTTPS host, paste a PNG directly into the terminal with Shift+Insert, ⌘V or **Paste**. Keep the destination pane focused and the same foreground process active. For an ordinary shell or another program, paste the file into **Write a message** to review it and insert a file path instead.
 
 - **Codex** — Wait for its input field. Rex Web checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
 - **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.

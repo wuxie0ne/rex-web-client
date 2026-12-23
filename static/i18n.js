@@ -230,6 +230,8 @@ const messages = {
     "Your browser or operating system may reserve some shortcuts.",
   切换标签页: "Switch tabs",
   插入换行: "Insert a line break",
+  粘贴文字: "Paste text",
+  粘贴图片: "Paste image",
   标签栏获得焦点时: "When the tab bar has focus",
   "在命令面板中选择「聚焦标签栏」。":
     "Choose “Focus tab bar” in the command palette.",
@@ -344,8 +346,8 @@ const messages = {
     "Drag to select text. If the app captures the mouse, hold Shift while dragging, or Option on Mac. Highlighting inside the app is separate from the Web selection.",
   "有网页选区时 Ctrl+C 复制，没选中时会把中断键发给程序。只想复制请用 Ctrl+Insert 或菜单里的「复制」。Mac 用 ⌘C。":
     "Ctrl+C copies a Web selection. With nothing selected it sends an interrupt. To copy safely use Ctrl+Insert or Copy in the menu. On Mac use ⌘C.",
-  "按 Ctrl+V 粘贴，Mac 用 ⌘V。普通右键可能由程序接收，按住 Alt 点右键或点窗格的「…」打开网页菜单。":
-    "Paste with Ctrl+V or ⌘V on Mac. If the app handles right-clicks, use Alt + right-click or the pane’s … button for the Web menu.",
+  "Ctrl+V 直接发给终端程序。粘贴文字用 Ctrl+Shift+V，图片用 Shift+Insert，Mac 用 ⌘V。普通右键可能由程序接收，按住 Alt 点右键或点窗格的「…」打开网页菜单。":
+    "Ctrl+V goes to the terminal program. Paste text with Ctrl+Shift+V and images with Shift+Insert. On Mac use ⌘V. If the app handles right-clicks, use Alt + right-click or the pane’s … button for the Web menu.",
   "手机建议在「写消息」中粘贴。终端按键栏里的 Ctrl+C 和 Ctrl+V 会直接发给程序。":
     "On phones, paste in Write a message. The Ctrl+C and Ctrl+V buttons on the terminal key bar send keys directly to the app.",
   "Ctrl+C · 中断": "Ctrl+C · Interrupt",

@@ -65,25 +65,31 @@ async def run(tmp, registry, sid):
                 await press("Escape")
                 await pg.keyboard.type("yyp")
                 await until(pg, "visible().startsWith('Hello World\\nHello World')")
-                await pg.keyboard.type("A")
                 await pg.context.grant_permissions(
                     ["clipboard-read", "clipboard-write"]
                 )
-                await pg.evaluate("navigator.clipboard.writeText(' 测试')")
+                # A stray browser paste would run x on only the current line.
+                await pg.evaluate("navigator.clipboard.writeText('x')")
+                await press("0")
                 await press("Control+v")
+                await pg.keyboard.type("klx")
+                await until(pg, "visible().startsWith('llo World\\nllo World')")
+                await pg.keyboard.type("jA")
+                await pg.evaluate("navigator.clipboard.writeText(' 测试')")
+                await press("Control+Shift+v")
                 await press("Control+BracketLeft")
                 await pg.keyboard.type(":wq")
                 await press("Enter")
                 await until(pg, "visible().includes('SAVED')")
                 assert (
                     tmp / "example.txt"
-                ).read_bytes() == "Hello World\nHello World 测试\n".encode()
+                ).read_bytes() == "llo World\nllo World 测试\n".encode()
                 keys = await pg.evaluate("keys.join('')")
                 assert (
                     keys.replace("\x1b[200~", "").replace("\x1b[201~", "")
-                    == "\riHello World\x1byypA 测试\x1b:wq\r"
+                    == "\riHello World\x1byyp0\x16klxjA 测试\x1b:wq\r"
                 ), repr(keys)
-                print("vi input, Esc, yyp, paste, Ctrl+[, :wq passed")
+                print("Vim block edit, Ctrl+Shift+V paste, Ctrl+[, :wq passed")
                 await press("Enter")
                 # tmux can paint its status bar before the shell starts reading.
                 await until(pg, "visible().includes('Rex test>')")

@@ -123,6 +123,8 @@ async def exercise(browser, state):
     await expect(summary).to_be_focused()
     await expect(summary).to_have_text("Keyboard shortcuts")
     await expect(pg.locator("#shortcutGroups")).to_contain_text("Enable input")
+    await expect(pg.locator("#shortcutGroups")).to_contain_text("Ctrl+Shift+V")
+    await expect(pg.locator("#shortcutGroups")).to_contain_text("Shift+Insert")
     await expect(pg.locator("#shortcutGroups")).to_contain_text(
         await pg.evaluate("unlockShortcut")
     )
