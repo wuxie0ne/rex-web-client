@@ -15,6 +15,15 @@ print("ready", flush=True)
 signal.pause()
 """
 
+CHILD = {
+    "opencode/child-session": {
+        "id": "private-child",
+        "parentID": "s",
+        "depth": 1,
+        "title": "Reviewer",
+    }
+}
+
 
 def rpc(**fields):
     return json.dumps({"jsonrpc": "2.0", **fields})
@@ -73,6 +82,7 @@ def main():
         method, params = msg.get("method"), msg.get("params")
         if method == "initialize":
             assert params["protocolVersion"] == 1
+            caps = params["clientCapabilities"]
             version = 2 if "unsupported" in sys.argv else 1
             emit(
                 id=msg["id"],
@@ -107,9 +117,12 @@ def main():
                 emit(id=prompt, error={"code": -32602, "message": "private error"})
                 prompt = None
                 continue
+            if text == "clear plan":
+                update("plan", entries=[])
             if text in (
                 "permission",
                 "permission child",
+                "permission plan",
                 "permission large",
                 "permission delegate",
                 "permission diff",
@@ -119,25 +132,42 @@ def main():
                 tool["rawInput"] = {"path": "./example.txt", "text": "hello"}
                 if text == "permission child":
                     say("Checking review\n")
-                    meta = {
-                        "opencode/child-session": {
-                            "id": "private-child",
-                            "parentID": "s",
-                            "depth": 1,
-                            "title": "Reviewer",
-                        }
-                    }
                     update(
                         "agent_message_chunk",
                         content={"type": "text", "text": "Child analysis"},
-                        _meta=meta,
+                        _meta=CHILD,
                     )
                     tool.update(
                         toolCallId="private-child:x",
                         title="Reviewer: Write file",
-                        _meta=meta,
+                        _meta=CHILD,
                     )
                     tool["rawInput"]["path"] = "./child.txt"
+                if text == "permission plan":
+                    assert caps.get("plan") == {}
+                    entries = [
+                        {
+                            "content": "Review code",
+                            "status": "completed",
+                            "priority": "high",
+                        },
+                        {
+                            "content": "Check tests",
+                            "status": "in_progress",
+                            "priority": "medium",
+                        },
+                    ]
+                    update("plan", entries=entries)
+                    update(
+                        "plan_update",
+                        _meta=CHILD,
+                        plan={
+                            "type": "markdown",
+                            "planId": "private-plan",
+                            "path": "/private-file",
+                            "content": "## Notes\n<img src=x> Review cases",
+                        },
+                    )
                 if text == "permission large":
                     tool["rawInput"]["text"] = "x" * 9000
                 if text == "permission diff":
@@ -198,6 +228,11 @@ def main():
                 assert outcome["outcome"] == "selected"
                 allow = outcome["optionId"] == "yes"
                 update("tool_call_update", **request, status="completed")
+                if text == "permission plan":
+                    update("plan_removed", _meta=CHILD, planId="private-plan")
+                    if allow:
+                        entries[-1]["status"] = "completed"
+                        update("plan", entries=entries)
                 if text == "permission child":
                     say("Review allowed" if allow else "Review rejected")
                 elif allow and text == "permission delegate":

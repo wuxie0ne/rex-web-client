@@ -13,7 +13,7 @@ import signal
 import sys
 from pathlib import Path
 
-from ade.acp_history import History, child_session
+from ade.acp_history import PLAN_EVENTS, History, child_session
 from ade.settings import child_environment
 
 
@@ -107,7 +107,7 @@ class Connection:
         self.request(
             "initialize",
             protocolVersion=1,
-            clientCapabilities={},
+            clientCapabilities={"plan": {}},
             clientInfo={"name": "ade-host", "version": "1"},
         )
         hello = await self.response()
@@ -160,7 +160,9 @@ class Replay:
         if child and not child.id:
             return
         kind = update.get("sessionUpdate")
-        if kind in ("user_message_chunk", "agent_message_chunk"):
+        if kind in PLAN_EVENTS:
+            self.history.plan(update, child)
+        elif kind in ("user_message_chunk", "agent_message_chunk"):
             content = update["content"]
             if content.get("type") != "text":
                 return

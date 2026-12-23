@@ -35,6 +35,12 @@ Start the host with `mise run ade-host` in the checkout or use `mise exec -- pyt
 
 A lost acknowledgement means delivery is uncertain. Reopen the conversation and check the last turn before submitting anything again. The host deduplicates the latest 2,048 successful operations by request key and rejects stale turn numbers. Reconnecting only refreshes state. The host never automatically resubmits a prompt or approval.
 
+### Follow a plan
+
+Programs that publish an [ACP plan](https://agentclientprotocol.com/protocol/v1/agent-plan) can show the current step just above the conversation. Press Enter on **Current plan** to expand it. In the sidebar and Overview the count covers complete checklists from the active parent turn. Subagent plans have their own labels. Missing or truncated steps suppress the count.
+
+When the turn ends, **Last plan** stays available until the program updates or removes it. Restored plans also appear as history. These are the program's intentions. Verify the result in the checkout or with a check. A plan never changes a task stage, runs a command or authorizes a tool.
+
 ### Recognize a subagent
 
 Some programs run their own subagents. When [OpenCode identifies a child session](https://github.com/anomalyco/opencode/blob/dev/services/site/src/docs/content/cli/acp.mdx#child-sessions), the conversation and its permission cards show **Subagent** with the available name. Check the proposed operation in that context. The name is supplied by the program. An incomplete child request offers no approval.

@@ -85,6 +85,8 @@
       : a.state === "ended" ? "done"
       : a.state === "idle" && !a.delegated_to ? "idle" : "working";
     const record = { state, app: a.profile, kind: a.permissions ? "permission" : "" };
+    if (a.plan_total)
+      record.progress = Math.floor(100 * a.plan_done / a.plan_total);
     if (a.state === "ended") record.kind = "ended";
     const key = paneKey(target);
     const urgent = state === "blocked" || (state === "error" && !readFailures.has(key));

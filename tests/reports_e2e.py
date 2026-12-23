@@ -63,6 +63,7 @@ async def review(browser):
         await expect(pane.locator("textarea")).to_have_value("my follow-up draft")
         await expect(pane.locator(".agentSend")).to_be_enabled()
         await child_permission(pg)
+        await plan_updates(pg)
     assert not errors, errors
 
 
@@ -93,6 +94,32 @@ async def child_permission(pg):
     report = pane.locator("[data-kind=report][data-pending=true]")
     await expect(report).to_contain_text("Review allowed")
     await expect(report).not_to_contain_text("Child analysis")
+
+
+async def plan_updates(pg):
+    pane = chat(pg)
+    await send(pg, "permission plan")
+    plan = pane.locator(".agentPlan")
+    heading = plan.locator("summary")
+    await expect(heading).to_contain_text("Current plan")
+    await expect(heading).to_contain_text("1 / 2")
+    await expect(heading).to_contain_text("Check tests")
+    await heading.press("Enter")
+    await expect(plan.locator("li")).to_have_count(2)
+    await expect(plan.locator(".agentChild")).to_contain_text("Reviewer")
+    await expect(plan.locator("pre")).to_contain_text("<img src=x>")
+    await expect(plan.locator("img")).to_have_count(0)
+    await expect(plan).not_to_contain_text("private-")
+    await pane.locator("textarea").fill("another draft")
+    await pane.get_by_role("button", name="Allow once").click()
+    await expect(heading).to_contain_text("Last plan")
+    await expect(heading).not_to_contain_text("1 / 2")
+    await expect(plan.locator(".agentChild")).to_have_count(0)
+    await expect(plan.locator("li[data-state=completed]")).to_have_count(2)
+    await expect(plan.locator("li").first).to_be_visible()
+    await expect(pane.locator("textarea")).to_have_value("another draft")
+    await send(pg, "clear plan")
+    await expect(plan).to_be_hidden()
 
 
 async def main():

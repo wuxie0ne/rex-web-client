@@ -176,7 +176,9 @@ window.agents = (() => {
         row.dataset.state = !host.online ? "offline" :
           agent.state === "idle" && agent.delegated_to ? "running" : agent.state;
         row.querySelector("bdi").textContent = agent.name;
-        const detail = row.dataset.state === "idle" && !agent.reports
+        const detail = row.dataset.state === "running" && agent.plan_total
+          ? status + " · " + agent.plan_done + "/" + agent.plan_total
+          : row.dataset.state === "idle" && !agent.reports
           ? (hosts.size > 1 ? hostLabel : agent.cwd.split("/").pop() || "/")
           : status;
         row.querySelector("small").textContent = detail;
@@ -447,6 +449,7 @@ window.agents = (() => {
     state.role = "status";
     const location = node(top, "bdi");
     const end = action(top, "agentEnd", "", "", endSession);
+    const plan = agentPlan(root, childLabel);
     const history = node(root, "div", "agentHistoryView");
     const conversation = transcript(history, host, panel, (action, report) => {
       const agent = host.rows.get(id);
@@ -556,6 +559,7 @@ window.agents = (() => {
       end.hidden = !agent;
       end.disabled = !online || !!draft.pending;
       end.textContent = tr(done ? "删除对话" : "结束 Agent");
+      plan(view.detail, agent);
       welcome.hidden = !live || !view.detail || !!view.detail.messages.length;
       if (!welcome.hidden) {
         greeting.textContent = agent.name;

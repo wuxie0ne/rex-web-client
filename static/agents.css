@@ -543,3 +543,99 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
     font-size: 17px;
   }
 }
+
+.agentPlan {
+  margin: 2px auto 0;
+  width: var(--chat-width);
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  border-block: 1px solid var(--rule);
+  font-size: 12px;
+}
+.agentPlan summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 30px;
+  padding: 3px 5px;
+}
+.agentPlan summary::-webkit-details-marker {
+  display: none;
+}
+.agentPlan summary svg {
+  width: 13px;
+  height: 13px;
+}
+.agentPlan[open] summary svg {
+  transform: rotate(90deg);
+}
+.agentPlan summary :is(strong, span) {
+  flex: none;
+}
+.agentPlan summary span {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.agentPlan summary bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentPlan summary bdi,
+.agentPlan small {
+  color: var(--sub);
+}
+.agentPlanBody {
+  overflow-y: auto;
+  max-height: min(25cqh, 230px);
+  scrollbar-width: thin;
+  padding: 0 8px 8px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.agentChat:has(.agentPermissions:not(:empty)) .agentPlanBody {
+  max-height: min(18cqh, 150px);
+}
+.agentPlanGroup + .agentPlanGroup {
+  margin-top: 6px;
+}
+.agentPlanBody ol {
+  margin: 0;
+  padding: 0;
+}
+.agentPlanBody li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.5;
+  padding-block: 3px;
+}
+.agentPlanBody li > span {
+  flex: none;
+  align-self: flex-start;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1px solid var(--rule);
+}
+.agentPlanBody [data-state="completed"] {
+  color: var(--sub);
+}
+.agentPlanBody [data-state="completed"] span {
+  color: var(--green);
+  border: none;
+}
+.agentPlanBody [data-state="completed"] svg {
+  width: 13px;
+  height: 13px;
+}
+.agentPlanBody [data-state="in_progress"] span {
+  background: var(--accent);
+  border: 3px solid var(--card);
+  outline: 1px solid var(--accent);
+}

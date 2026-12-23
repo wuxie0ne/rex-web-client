@@ -4,6 +4,8 @@ import json
 from collections import deque
 from typing import NamedTuple
 
+PLAN_EVENTS = ("plan", "plan_update", "plan_removed")
+
 
 class Child(NamedTuple):
     id: str
@@ -29,6 +31,44 @@ def child_session(item):
 
 def attribution(child):
     return {"child": {"title": child.title}} if child else {}
+
+
+def plan_view(data, kind):
+    """A bounded snapshot. The optional Markdown path is never resolved."""
+    if kind == "markdown" and isinstance(data.get("content"), str):
+        content = data["content"]
+        view = {"type": "markdown", "content": content[:8192]}
+        if len(content) > 8192:
+            view["truncated"] = True
+        return view
+    entries = data.get("entries")
+    if kind != "items" or not isinstance(entries, list):
+        return None
+    if not entries:
+        return {}
+    view = {"type": "items", "entries": []}
+    if len(entries) > 32:
+        view["truncated"] = True
+    for entry in entries[:32]:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("content"), str)
+            or entry.get("status") not in ("pending", "in_progress", "completed")
+        ):
+            view["truncated"] = True
+            continue
+        content = entry["content"]
+        if len(content) > 256:
+            view["truncated"] = True
+        priority = entry.get("priority")
+        view["entries"].append(
+            {
+                "content": content[:256],
+                "status": entry["status"],
+                "priority": priority if priority in ("high", "medium", "low") else None,
+            }
+        )
+    return view
 
 
 def clip(value, limit):
@@ -100,6 +140,62 @@ class History:
         self.tools = {}
         self.stream = None
         self.stream_child = None
+        self.plans = {}
+        self.plans_truncated = self.incomplete_progress = False
+
+    def plan(self, update, child, *, active=False):
+        # v1's original plan is one anonymous checklist. Identified updates
+        # replace exactly one plan, even when its type changes.
+        kind = update["sessionUpdate"]
+        data = update.get("plan") if kind == "plan_update" else update
+        if not isinstance(data, dict):
+            return False
+        name = None
+        if kind != "plan":
+            name = data.get("planId")
+            if not isinstance(name, str) or not 0 < len(name) <= 512:
+                return False
+        key = (child.id if child else None, name)
+        view = (
+            {}
+            if kind == "plan_removed"
+            else plan_view(data, "items" if kind == "plan" else data.get("type"))
+        )
+        if view is None:
+            return False
+        if not view:
+            removed = self.plans.pop(key, None)
+            if not self.plans:
+                self.plans_truncated = False
+            return removed is not None
+        view.update(active=active, **attribution(child))
+        if self.plans.get(key) == view:
+            return False
+        # Keep child churn from evicting root plans. Prefer a historical
+        # plan over an active one when making room within either group.
+        if key not in self.plans:
+            group = [k for k in self.plans if (k[0] is None) == (child is None)]
+            if len(group) >= 4:
+                oldest = min(group, key=lambda k: self.plans[k]["active"])
+                dropped = self.plans.pop(oldest)
+                self.plans_truncated = True
+                if not child and dropped["active"] and dropped["type"] == "items":
+                    self.incomplete_progress = True
+        self.plans[key] = view
+        return True
+
+    def progress(self):
+        if self.incomplete_progress:
+            return {}
+        done = total = 0
+        for plan in self.plans.values():
+            if not plan["active"] or "child" in plan or plan["type"] != "items":
+                continue
+            if plan.get("truncated"):
+                return {}
+            total += len(plan["entries"])
+            done += sum(e["status"] == "completed" for e in plan["entries"])
+        return {"plan_done": done, "plan_total": total} if total else {}
 
     def append(self, kind, text, **data):
         item = {"kind": kind, "text": text, **data}
@@ -164,6 +260,9 @@ class History:
         # message. Keep the answers distinct even when both end in text.
         if not child:
             self.stream = self.stream_child = None
+            self.incomplete_progress = False
+            for plan in self.plans.values():
+                plan["active"] = False
         for ref, item in list(self.tools.items()):
             if child and ref[0] != child.id:
                 continue

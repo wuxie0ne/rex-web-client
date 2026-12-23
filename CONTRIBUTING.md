@@ -13,7 +13,8 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `ade/hc.py`, `terminals.py`, `stream.py`, `hc_images.py` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `ade/disk.py`, `proxy.py`, `worktrees.py` | Remote file operations, authenticated streaming and Git worktree creation |
 | `ade/agents.py`, `acp.py`, `acp_history.py`, `acp_recovery.py`, `acp_delegate.py` | Agent lifecycle, ACP stdio, permissions and delegated work |
-| `static/agents-store.js`, `agent-dialog.js`, `agents.js`, `views.js`, `resources.js` | Agent actions and conversations, host-bound tree, preview and Git panes |
+| `static/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, conversation and current plan |
+| `static/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |
 | `files.py`, `file_worker.py`, `native_files.py`, `attachments.py` | Local file worker, native Rex transfers and screenshots |

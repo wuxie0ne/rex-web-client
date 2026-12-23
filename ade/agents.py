@@ -14,7 +14,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .acp import Client, ProtocolError
-from .acp_history import History, child_session
+from .acp_history import PLAN_EVENTS, History, child_session
 from .acp_recovery import Recovery
 
 CANCEL_TIMEOUT = 10
@@ -100,15 +100,21 @@ class Agent:
                 for m in self.history.messages
             ),
             "error": self.error,
+            **self.history.progress(),
         }
 
     def detail(self):
-        return {
+        data = {
             "id": self.id,
             "messages": list(self.history.messages),
             "permissions": [p for _, p in self.permissions.values()],
             "truncated": self.history.truncated,
         }
+        if self.history.plans:
+            data["plans"] = list(self.history.plans.values())
+            if self.history.plans_truncated:
+                data["plans_truncated"] = True
+        return data
 
     def ready(self):
         self.state = "idle"
@@ -161,12 +167,18 @@ class Agent:
         self.changed()
 
     def update(self, update):
-        if self.state not in ("running", "waiting", "cancelling"):
-            return
         child = child_session(update)
         if child and not child.id:
             return
         kind = update.get("sessionUpdate")
+        if kind in PLAN_EVENTS:
+            if self.history.plan(
+                update, child, active=self.state in ("running", "waiting")
+            ):
+                self.changed()
+            return
+        if self.state not in ("running", "waiting", "cancelling"):
+            return
         if kind == "agent_message_chunk":
             report = self.incoming if not child else None
             content = update["content"]

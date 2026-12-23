@@ -28,7 +28,7 @@ const agentStore = (() => {
     // Many remote machines can exhaust the browser's per-origin HTTP pool
     // with long polls. Leave room for desktop input and mobile replies.
     const wait = hosts.size <= 2;
-    let redraw, summariesChanged;
+    let redraw;
     const dirty = [];
     try {
       const snapshot = await read(
@@ -52,16 +52,17 @@ const agentStore = (() => {
       if (controller.signal.aborted) return;
       // A stream token changes revision, but task pickers only depend on
       // the list, metadata, permissions and state of each agent.
-      summariesChanged =
+      const summariesChanged =
         rows.size !== host.rows.size ||
         snapshot.agents.some((row) => {
           const old = host.rows.get(row.id);
-          return !old || Object.keys(row).some(
+          return !old || Object.keys(old).length !== Object.keys(row).length || Object.keys(row).some(
             (key) => key !== "revision" && row[key] !== old[key],
           );
         });
       const capabilities = snapshot.capabilities || {};
       redraw = !host.online || summariesChanged ||
+        JSON.stringify(host.profiles) !== JSON.stringify(snapshot.profiles) ||
         JSON.stringify(host.capabilities) !== JSON.stringify(capabilities);
       host.online = true;
       host.revision = snapshot.revision;
@@ -79,9 +80,11 @@ const agentStore = (() => {
     }
     const streaming = views.some((view) => host.rows.get(view.id)?.state === "running");
     refresh(host, !host.online ? 3000 : wait || streaming ? 160 : views.length ? 1000 : 3500);
-    if (redraw) host.update();
-    else for (const view of dirty) view.render();
-    if (summariesChanged) window.dispatchEvent(new Event("ade-agents-changed"));
+    if (redraw) {
+      host.update();
+      // A host with no live agents can still offer launch profiles.
+      window.dispatchEvent(new Event("ade-agents-changed"));
+    } else for (const view of dirty) view.render();
   }
 
   // Key each user gesture once. A lost acknowledgement does not tell us
