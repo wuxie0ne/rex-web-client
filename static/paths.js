@@ -53,7 +53,7 @@ function addPaths(pane, paths, draft) {
   if (draft) pane.draft.insert(value);
   else {
     pane.term.paste(value);
-    pane.focus();
+    pane.focus({ terminal: true });
   }
   return true;
 }

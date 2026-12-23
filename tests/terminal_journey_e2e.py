@@ -9,9 +9,12 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
+from tests.arrange_e2e import drag
 from tests.ui import (
     browser_env,
+    draft,
     pane_action,
+    part,
     ready,
     select_session,
     sign_in,
@@ -82,6 +85,35 @@ async def split_grid(pg, paths):
     return grids
 
 
+async def draft_focus(pg):
+    panes = pg.locator("#terminalPanel article")
+    await part(pg, "draftOpen").click()
+    text = draft(pg).locator("textarea")
+    await text.fill("draft")
+    await text.evaluate("el => el.setSelectionRange(1, 3)")
+    await panes.last.locator("[data-part=screen]").click(position={"x": 100, "y": 90})
+    await expect(panes.last.locator(".terminalInput")).to_be_focused()
+    await pg.keyboard.press("Alt+Backquote")
+    await expect(text).to_be_focused()
+    await pg.keyboard.press("Enter")
+    await expect(text).to_have_value("d\nft")
+
+    await drag(pg, panes.first.locator(".paneTitle"), panes.last, "Swap panes")
+    await expect(text).to_be_focused()
+    await pg.keyboard.press("x")
+    await expect(text).to_have_value("d\nxft")
+    # Both the outer margin and the canvas target the PTY. A subsequent
+    # move must preserve that choice while the draft stays visible.
+    await part(pg, "viewport").click(position={"x": 100, "y": 1})
+    await expect(panes.last.locator(".terminalInput")).to_be_focused()
+    await text.click()
+    await part(pg, "screen").click(position={"x": 100, "y": 90})
+    await expect(panes.last.locator(".terminalInput")).to_be_focused()
+    await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
+    await expect(panes.first.locator(".terminalInput")).to_be_focused()
+    await expect(text).to_have_value("d\nxft")
+
+
 async def exercise(pg, work):
     host = Endpoint.from_config({"socket": str(work / "host.sock")})
     editor, monitor = paths = (work / "editor", work / "monitor")
@@ -133,11 +165,13 @@ async def exercise(pg, work):
     await pg.get_by_role("button", name="Split left", exact=True).click()
     await expect(tab_buttons(pg)).to_have_count(1)
     assert await split_grid(pg, paths) == original
-    sizes = [(path / "sizes").read_text() for path in paths]
-
+    await draft_focus(pg)
     await pg.keyboard.press("k")
     expected += b"k"
     await received(editor, expected)
+    await draft(pg).locator("header button").click()
+    assert await split_grid(pg, paths) == original
+    sizes = [(path / "sizes").read_text() for path in paths]
     await pg.evaluate("window.editor = active")
     await pg.keyboard.press("Alt+2")
     await ready(pg, second, False)
@@ -154,6 +188,8 @@ async def exercise(pg, work):
     await received(monitor, b"bc")
     await pg.keyboard.press("Alt+1")
     await ready(pg, first, True)
+    await expect(draft(pg)).to_have_count(0)
+    assert await pg.evaluate("active.draft.read().value") == "d\nxft"
     assert await pg.evaluate("[term.cols, term.rows]") == original[0]
     await pg.keyboard.press("x")
     await pg.keyboard.press("Control+Shift+Enter")
@@ -181,7 +217,7 @@ async def main():
         pg.set_default_timeout(7500)
         await exercise(pg, work)
     assert not errors, errors
-    print("Multi-frame paste, tab moves, read-only reconnect and stable PTY grids OK")
+    print("Multi-frame paste, moves, draft focus, read-only reconnect and PTY grids OK")
 
 
 if __name__ == "__main__":

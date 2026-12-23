@@ -42,6 +42,8 @@ The [parallel review scenario](../tests/parallel_reports_e2e.py) exercised separ
 
 In a 1440 × 900 Chromium split with a real PTY, switching between a task terminal and a Git pane originally changed the grid from 68 × 44 to 68 × 42 and back. A stable task strip kept it at 68 × 42 with no extra resize signals in the [focus scenario](../tests/task_focus_e2e.py). The arrow key pressed after opening the inspector stopped reaching the program. Closing the inspector returned the next typed character to the intended terminal. Switching to Git during a simulated pending image read left the original terminal connection intact.
 
+On returning to a terminal with an open draft, Enter once reached the PTY while the text selection was still visible in the draft. In the [desktop journey](../tests/terminal_journey_e2e.py), returning with Alt+Backquote now preserved the selection, Enter replaced it with a newline and the next character after dragging the title went to the draft. Clicking the canvas or its margin put focus back in the TUI. The two PTYs received only the intended bytes. The draft survived a read-only reconnect.
+
 ### Slow viewer and host shutdown
 
 The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.

@@ -582,12 +582,14 @@ function makePane(root) {
     permission(writable) {
       if (term && writable === term.options.disableStdin) $("#access").click();
     },
-    focus() {
+    focus({ terminal = false } = {}) {
       if (!small.matches) {
         if (disposeView) {
           const selector = isAgent(current) ? ".agentInput" : ".resourceArea";
           root.querySelector(selector)?.focus({ preventScroll: true });
-        } else if (term && !term.options.disableStdin) term.focus();
+        } else if (term && !term.options.disableStdin) {
+          if (terminal || !draft.restoreFocus()) term.focus();
+        }
         // A loading view or read-only pane may have no working input. Do
         // not leave keystrokes addressed to a previously focused split.
         if (!root.contains(document.activeElement) &&
@@ -759,14 +761,15 @@ function makePane(root) {
     if (active !== panel) focusPane(panel);
   });
   root.addEventListener("click", (e) => {
-    // Ghostty handles the canvas. Its margins and the unused part of the
-    // title bar should also put typing back in this pane.
+    // The canvas margins target the TUI like Ghostty's canvas itself.
+    // Clicking the title bar resumes the last input in this pane.
+    const terminal = e.target.matches("[data-part=screen], [data-part=viewport]");
     if (
-      (term && e.target.matches("[data-part=screen], [data-part=viewport]")) ||
+      (term && terminal) ||
       (e.target.closest("article > nav") &&
         !e.target.closest("button, input, [role=button], [popover]"))
     )
-      panel.focus();
+      panel.focus({ terminal });
   });
   const route = $("#route"),
     rename = $("#rename"),

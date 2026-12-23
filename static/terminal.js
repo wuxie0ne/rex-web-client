@@ -425,6 +425,13 @@ function terminalDraft(pane, writableTerminal) {
   const note = dialog.querySelector(".draftMessage");
   const cancel = dialog.querySelector(".draftCancel");
   let attachments = [], sending;
+  // A non-modal draft stays open when the user clicks back into the TUI.
+  // Track only this pane's two inputs, across focus changes and DOM moves.
+  let editing = false;
+  root.addEventListener("focusin", (e) => {
+    if (dialog.contains(e.target)) editing = true;
+    else if (e.target === pane.term?.textarea) editing = false;
+  });
   bindPathDrop(pane);
   const suggestions = draftSuggestions(pane, dialog, text, atMenu, writableTerminal, update);
   if (localStorage.rexDraftHeight)
@@ -682,6 +689,11 @@ function terminalDraft(pane, writableTerminal) {
   return {
     enable,
     show,
+    restoreFocus() {
+      if (!editing || !dialog.open || !writableTerminal()) return false;
+      text.focus({ preventScroll: true });
+      return true;
+    },
     hasDraft: () => !!(text.value || attachments.length),
     read: () => ({ value: text.value, files: attachments.map((item) => item.file) }),
     toggle() {
