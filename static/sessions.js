@@ -497,11 +497,17 @@ function renameSession(row, trigger, host, session) {
 // View history is tab-local. A restored pane must negotiate input again.
 const closedViews = [];
 const leases = new Set();
+// A host restart can remove the conversation before or after its pane is
+// closed. Only this page's draft for that exact host and ID can reopen it.
+function missingAgentDraft(target) {
+  return window.agents?.hasDraft(target) && machine(target.host)?.available &&
+    agentStore.hosts.get(target.host)?.online && !window.agents.info(target);
+}
+function restorableView(target, missing, info = workInfo(target)) {
+  return (machine(target.host)?.available && (missing || info)) || missingAgentDraft(target);
+}
 function lastClosedView() {
-  return closedViews.find(
-    (record) =>
-      machine(record.target.host)?.available && (record.missing || workInfo(record.target)),
-  );
+  return closedViews.find(({ target, missing }) => restorableView(target, missing));
 }
 function clearUndo() {
   for (const ws of leases) ws.close();
@@ -557,7 +563,7 @@ function rememberClosedView(pane) {
     const index = closedViews.findIndex((item) => item.restore === restore);
     if (index >= 0) closedViews.splice(index, 1);
     const info = workInfo(target);
-    if (!machine(target.host)?.available || (!info && !missing)) {
+    if (!restorableView(target, missing, info)) {
       undoNotice(tr("无法恢复，请刷新会话列表"), null, 3500);
       return;
     }

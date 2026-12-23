@@ -52,6 +52,8 @@ Use `mise run check pane-return` to check where the first keystroke goes after c
 
 Use `mise run check tree-preview` to browse ten files in a full four-pane tab, interrupt a read and check that neither draft, the TUI grid nor shared layout changes. A second case switches tabs in the same frame as a scroll and checks fresh content at the saved position.
 
+Run `mise run check agent-draft-recovery` to restart a private host and reopen a missing conversation's unsent text by task or undo. The scenario checks a second browser, an identically named agent, explicit deletion and sign-out.
+
 With Rex on PATH, run `mise run check mixed` to verify that the two runtimes coexist and recover independently. For a headless measurement of PTY echo latency, burst throughput and Python CPU, use [the relay probe](results.md#relay-cost).
 
 For [pairing](host.md#connect-a-remote-host-over-https), run `mise run test tests.test_pairing tests.test_host_bundle` and `mise run check pairing`. The [browser case](../tests/pairing_e2e.py) uses a private CA and two disposable execution hosts. It verifies desktop keyboard and paste handling, a real terminal, read-only reload, phone access, disabling and re-enabling the same host and revoking the grant. The [bundle case](../tests/test_host_bundle.py) extracts the archive into an empty directory and checks that a grant survives a host restart. The CLI checks simulate the Tailscale commands and leave the system service manager alone.

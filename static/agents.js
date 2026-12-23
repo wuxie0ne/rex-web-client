@@ -713,7 +713,7 @@ window.agents = (() => {
       if (error.textContent !== problem) error.textContent = problem;
       if (input.value !== draft.text) input.value = draft.text;
       if (mode.value !== draft.mode) mode.value = draft.mode;
-      input.readOnly = !!draft.pending || (host.online && !live);
+      input.readOnly = !!draft.pending || (host.online && !live) || (!agent && view.detail === null);
       input.placeholder = tr(direct ? "描述要委派的工作" : "输入消息");
       if (!small.matches) input.title = tr(fixed ? "选择评审者" : "按 Enter 发送，Shift+Enter 换行");
       effect.hidden = !sharing;
@@ -905,6 +905,9 @@ window.agents = (() => {
     for (const host of hosts.values()) host.update();
   });
   return {
+    hasDraft(target) {
+      return isAgent(target) && !!drafts.get(paneKey(target))?.text;
+    },
     info(target) {
       if (!isAgent(target)) return null;
       const host = hosts.get(target.host);

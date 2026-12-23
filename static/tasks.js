@@ -6,6 +6,9 @@ window.ade = (() => {
     "已读": "Read",
     "查看验证结果": "View check result",
     "查看协作报告": "Review report",
+    "查看本页草稿": "View local draft",
+    "原对话已移除。仍可查看和复制本页保留的草稿。":
+      "The original conversation was removed. You can still view and copy the draft on this page.",
     "返回任务窗格": "Return to task pane",
     "查找并关联对话": "Find and link conversation",
     "仅核对原启动记录，不启动程序或发送消息。":
@@ -341,6 +344,7 @@ window.ade = (() => {
 
   function terminal(target, index, parent, archived) {
     const info = workInfo(target);
+    const draft = !info && !archived && missingAgentDraft(target);
     const box = element("div", "", parent);
     box.className = "taskTerminal";
     box.dataset.block = target.block_id;
@@ -355,17 +359,15 @@ window.ade = (() => {
     if (machine(target.host))
       hostBadge(element("i", "", head), machine(target.host));
     const name = terminalName(info?.session || target.label, info);
-    element("bdi", displayHost(target.host) + " / " + name, head);
+    const label = draft ? "#" + target.block_id.slice(0, 8) + " · " + name : name;
+    element("bdi", displayHost(target.host) + " / " + label, head);
     if (!index) element("small", tr(isAgent(target) ? "主 Agent" : "主终端"), head);
-    element(
-      "p",
-      info
-        ? [info.program, info.cwd].filter(Boolean).join(" · ")
-        : tr("暂时不可用"),
-      box,
-    );
-    if (!info || archived) return;
-    for (const record of info.records) {
+    const description = info
+      ? [info.program, info.cwd].filter(Boolean).join(" · ")
+      : tr("暂时不可用");
+    element("p", draft ? tr("原对话已移除。仍可查看和复制本页保留的草稿。") : description, box);
+    if ((!info && !draft) || archived) return;
+    for (const record of info?.records || []) {
       const status = element("div", "", box);
       status.className = "taskSignal";
       status.dataset.state = record.state;
@@ -385,6 +387,13 @@ window.ade = (() => {
     }
     const buttons = element("div", "", box);
     buttons.className = "taskActions";
+    if (draft) {
+      action(buttons, "查看本页草稿", "eye", () => {
+        if (!missingAgentDraft(target)) return refresh(true);
+        visitPane({ ...target });
+      }, "taskAgentDraft");
+      return;
+    }
     const live = { ...target, label: info.session };
     if (isAgent(target)) {
       if (info.state !== "review")
@@ -809,7 +818,7 @@ window.ade = (() => {
           !!r.command,
           !!(r.target && workInfo(r.target)),
         ]),
-        row.targets.map((t) => [displayHost(t.host), workInfo(t)]),
+        row.targets.map((t) => [displayHost(t.host), workInfo(t), missingAgentDraft(t)]),
       ]);
     if (signature !== key || force) {
       if (detail.dataset.id !== row?.id) {
