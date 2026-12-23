@@ -14,6 +14,12 @@ In a separate local Chromium test, an open WebSocket stopped delivering frames. 
 
 The [desktop journey](../tests/terminal_journey_e2e.py) sent a multi-frame UTF-8 paste and an arrow key to one of two full-screen PTYs, moved the pane to a tab and back, then broke its connection with the sibling focused. Before the change the original 60 × 44 PTY jumped to 200 × 120 and resized again on enabling input. With a six-second writer grace period both PTYs kept their grids across the brief interruption. The first pane returned read-only. Only the intended input reached each program, with bracketed paste and application cursor keys intact. The [stream checks](../tests/test_hc_stream.py) also exercised native resizing during the gap, expiry and shutdown.
 
+The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one of two private hosts and let an automatic redial fail. The pane retained nonblank pixels while the other host kept keyboard focus and accepted input. The original core restored the terminal read-only. An empty replacement core left the address and draft available without creating a new shell. Closing and undoing the view recovered its draft. A separate process exited with code 17 and kept unsent text and a file available for copying and downloading.
+
+### Configured actions on official Rex
+
+The [action scenario](../tests/rex_actions_e2e.py) used a private Linux Rex 1.0.1 server negotiating API 31. A named Lua action increased one session from one terminal to two. The sibling session kept one terminal and the original Web stream stayed connected. A script that threw after opening another window left three terminals. Losing a subsequent browser response left four, with exactly one run request. Both uncertain results blocked resubmission from that chooser. Separate [gateway checks](../tests/test_rex_actions.py) exercised changed definitions, repeated tickets, expiration, login revocation and client commands. This checks configured actions over a local Unix socket. Remote Rex origins were covered by registry and routing tests.
+
 ### Structured work without a model account
 
 In the [task launch scenario](../tests/task_agent_e2e.py), a writer started on the inspected commit while the source checkout kept its uncommitted edit. A reviewer sharing the new checkout returned a report. After a commit, a plain Git pane showed no pending edits while the task comparison still showed the change, including after reload. Losing the host's create response led to one read-only lookup, one conversation and no prompt.
