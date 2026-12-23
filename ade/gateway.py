@@ -8,7 +8,7 @@ import files
 from machines import REGISTRY
 
 from .endpoint import HostError
-from .terminals import ID
+from .terminals import ID, status_records
 
 
 def terminal_id(sid, bid=None):
@@ -29,6 +29,23 @@ def target(row):
         "session_id": "term:" + row["id"],
         "label": row["label"],
     }
+
+
+def _program_records(terminal):
+    records = status_records(terminal)
+    for key, record in records.items():
+        record["id"] = key
+        # OSC 7501 inherits the closest app, even across missing parents.
+        # Recompute on each snapshot because a parent may arrive later.
+        parent = key
+        while True:
+            if app := records.get(parent, {}).get("app"):
+                record["effective_app"] = app
+                break
+            if not parent:
+                break
+            parent = parent.rpartition("/")[0]
+    return list(records.values())
 
 
 def snapshot(payload):
@@ -60,7 +77,7 @@ def snapshot(payload):
                 "block": heading,
                 "program": terminal["program"],
                 "cwd": terminal["cwd"],
-                "records": [terminal["status"]] if terminal.get("status") else [],
+                "records": _program_records(terminal),
                 "exit_code": terminal["exit_code"],
                 "live": terminal["live"],
             }

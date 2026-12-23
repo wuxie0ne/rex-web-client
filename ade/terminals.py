@@ -7,6 +7,7 @@ import re
 import sqlite3
 import uuid
 from contextlib import closing
+from itertools import islice
 from pathlib import Path
 
 from aiohttp import web
@@ -15,6 +16,60 @@ from .hc import HcClient
 
 ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 KEY = re.compile(r"[a-zA-Z0-9-]{16,80}")
+APP = re.compile(r"[a-zA-Z0-9_.+-]{1,32}")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+DIRECTION = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def _status(raw):
+    # OSC 7501 is terminal output. A permission here is just a status label,
+    # never an ACP request. Only send bounded, single-line display fields.
+    if not isinstance(raw, dict):
+        return None
+    state = raw.get("state")
+    if state not in ("idle", "working", "blocked", "error", "done"):
+        return None
+    record = {"state": state}
+    app, kind, progress = raw.get("app"), raw.get("kind"), raw.get("progress")
+    if isinstance(app, str) and APP.fullmatch(app):
+        record["app"] = app
+    if state == "blocked" and kind in ("permission", "question", "auth"):
+        record["kind"] = kind
+    if (
+        state in ("working", "blocked")
+        and type(progress) is int
+        and 0 <= progress <= 100
+    ):
+        record["progress"] = progress
+    for key, limit in (("title", 192), ("msg", 2048)):
+        value = raw.get(key)
+        if (
+            isinstance(value, str)
+            and len(value) <= limit
+            and not CONTROL.search(value)
+            and len(value.encode()) <= limit
+        ):
+            record[key] = DIRECTION.sub("", value)
+    return record
+
+
+def status_records(row):
+    """Validate hc snapshots and the same fields received from an ADE host."""
+    # hc 0.1.23 keeps the root in status and only named children in records.
+    # Preserve this separation on the wire so old gateways still see the root.
+    root = _status(row.get("status"))
+    result = {"": root} if root else {}
+    children = row.get("records")
+    if isinstance(children, dict):
+        for key, raw in islice(children.items(), 256 - len(result)):
+            if not isinstance(key, str) or len(key) > 128:
+                continue
+            parts = key.split("/")
+            if len(parts) > 8 or not all(APP.fullmatch(part) for part in parts):
+                continue
+            if record := _status(raw):
+                result[key] = record
+    return result
 
 
 def name(value):
@@ -44,20 +99,16 @@ def project(row):
     # Even the argv of a running shell or editor can contain credentials.
     foreground = row.get("foreground") or {}
     labels = row["labels"]
-    status = row.get("status")
+    records = status_records(row)
+    status = records.pop("", None)
     return {
         "id": labels["ade.id"],
         "label": labels.get("ade.label") or "Shell",
         "cwd": foreground.get("cwd") or row["cwd"],
         "program": foreground.get("name") or Path(row["argv"][0]).name,
         "title": (row.get("title") or "")[:256],
-        "status": {
-            k: status[k]
-            for k in ("app", "msg", "kind", "state", "progress")
-            if k in status
-        }
-        if status
-        else None,
+        "status": status,
+        **({"records": records} if records else {}),
         "cols": row["cols"],
         "rows": row["rows"],
         "live": row["state"] == "live",
