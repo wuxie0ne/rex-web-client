@@ -899,6 +899,14 @@
   padding: 4px;
   min-height: 28px;
 }
+.checkReview button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
+}
+.checkReview .checkReviewRange {
+  font-family: "JetBrains Mono", monospace;
+  color: var(--text);
+}
 .checkReviewRange::before {
   content: "▸";
 }

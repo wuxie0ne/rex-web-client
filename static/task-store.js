@@ -124,7 +124,7 @@ const taskStore = (() => {
   }
 
   async function check(id, body) {
-    const inspect = body.action === "inspect_review";
+    const inspect = ["inspect_review", "inspect_record"].includes(body.action);
     const run = await post(
       "/api/tasks/" + id + "/checks",
       body,

@@ -102,7 +102,13 @@ When the reviewers disagree, you can check the code they read, even if the autho
 
 Closing the dialog or a rejected request leaves the note on this page. Select that same run to edit it again. If delivery is uncertain, open **Summary unconfirmed** under that check in the task and choose **Find summary receipt**. This checks the original request without starting another turn. If it is still unconfirmed, inspect the lead conversation before trying again. You can copy or clear a local note even after the conversation disappears. Confirmation, reloading, signing out or removing the host clears the note.
 
-The task keeps the result after closing the output. **Open check folder** opens the files on the original host. New worktrees stay available for inspection and reuse, including after a partial failure. Before removing one yourself, check for active processes and inspect ignored and untracked files with `git status --ignored=matching --untracked-files=all` in that directory. Save anything you need first.
+The task keeps the result after the output or the conversation closes. Select the short commit range for the original paths and full IDs. The following actions work even after an ADE host restart if the host and repository are available again.
+
+- **View original diff** opens the two recorded commits in the author’s repository. When that range is unavailable there, it can open the same commits in the check folder. Later edits stay out of the comparison.
+- **Check worktree** reports the current HEAD and whether the checked-out revision has local changes. It leaves the recorded exit code untouched.
+- **Open check folder** opens the current files after verifying the recorded range and worktree registration. If the author’s path has disappeared, this only establishes that the check folder contains the recorded revisions. The directory may have changed since the command ran.
+
+New worktrees stay available for inspection and reuse, including after a partial failure. Before removing one yourself, check for active processes and inspect ignored and untracked files with `git status --ignored=matching --untracked-files=all` in that directory. Save anything you need first.
 
 ### Hand an excerpt to another conversation
 

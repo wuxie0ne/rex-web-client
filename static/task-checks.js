@@ -7,6 +7,19 @@ const taskChecks = (() => {
       "HEAD and the worktree were checked before launch. The exit code applies only to this command.",
     "打开请求人对话": "Open requester",
     "打开验证目录": "Open check folder",
+    "查看送审变更": "View original diff",
+    "核对工作树": "Check worktree",
+    "查看原提交范围，不含之后的改动。": "Show the recorded commits without later edits.",
+    "只核对当前目录和提交，不运行验证。": "Read the current checkout and commits without running a check.",
+    "当前验证目录有未提交的改动。": "The check folder now has uncommitted changes.",
+    "当前验证目录已切换到其他提交。": "The check folder now points to a different commit.",
+    "当前无法在验证目录确认原提交范围。": "The recorded range is unavailable in the check folder.",
+    "当前无法在作者目录确认原提交范围。": "The recorded range is unavailable in the author’s folder.",
+    "此路径已不存在。": "This path no longer exists.",
+    "无法确认工作树属于原仓库。": "Could not confirm this worktree belongs to the original repository.",
+    "此处无法读取这两次提交。": "Both commits must be available here.",
+    "已从验证目录打开原提交范围。": "Opened the recorded comparison from the check folder.",
+    "此主机不支持核对历史验证。": "This host cannot inspect past checks.",
     "创建时为分离工作树。关闭验证终端后仍保留此目录。":
       "Created as a detached worktree. Closing the check terminal keeps this directory.",
     "此对话暂时不可用": "This conversation is unavailable.",
@@ -97,6 +110,81 @@ const taskChecks = (() => {
     return [tr("验证结果") + " · " + task.title, ...lines].join("\n");
   }
 
+  // Read the current state on demand. A recorded pathname may refer to an
+  // unrelated repository now, and an old agent may no longer exist.
+  function reviewLocations(section, button, run) {
+    const { source, base, head } = run.review;
+    const host = run.source.host;
+    if (!machine(host)?.files) return;
+    const status = element("small", "", section);
+    status.role = "status";
+    status.className = "checkObservation";
+    const controls = [];
+    function add(label, cls, hint, action) {
+      const btn = button(tr(label), cls, hint);
+      controls.push(btn);
+      btn.onclick = () => inspect(action);
+    }
+    add("查看送审变更", "checkDiff", tr("查看原提交范围，不含之后的改动。"), "diff");
+    add("核对工作树", "checkInspect", tr("只核对当前目录和提交，不运行验证。"));
+    add("打开验证目录", "checkFiles", displayHost(host) + " · " + run.cwd, "files");
+
+    async function inspect(action) {
+      if (section.ariaBusy === "true") return;
+      if (!machine(host)?.available || deniedHosts.has(host)) return openMachines(host);
+      const panel = active, generation = panel?.generation, origin = page;
+      const popup = section.closest("[popover]");
+      section.ariaBusy = "true";
+      controls.forEach((btn) => (btn.ariaDisabled = "true"));
+      const loading = tr("核对工作树和提交中…");
+      status.textContent = loading;
+      status.title = "";
+      try {
+        const record = await taskStore.check(run.task_id, { action: "inspect_record", id: run.id });
+        if (!record || !section.isConnected || !form.hidden || page !== origin ||
+            panel !== active || panel?.generation !== generation || !machine(host)?.available ||
+            deniedHosts.has(host) || (popup && !popup.matches(":popover-open"))) return;
+        if (record.run !== run.id) {
+          status.textContent = record.reason === "review_unsupported"
+            ? tr("此主机不支持核对历史验证。") : reviewChecks.reason(record.reason);
+          return;
+        }
+        const ok = ["ready", "review_dirty", "review_moved"].includes(record.checkout);
+        const author = record.source === "ready";
+        const conditions = {
+          ready: "当前工作树干净，HEAD 与评审提交一致。",
+          review_dirty: "当前验证目录有未提交的改动。",
+          review_moved: "当前验证目录已切换到其他提交。",
+          review_missing: "此路径已不存在。",
+          review_worktree: "无法确认工作树属于原仓库。",
+          review_range: "此处无法读取这两次提交。",
+        };
+        const location = conditions[record.checkout]
+          ? tr(conditions[record.checkout]) : reviewChecks.reason(record.checkout);
+        status.textContent = [!ok && tr("当前无法在验证目录确认原提交范围。"),
+          location, ok && "HEAD " + record.head.slice(0, 10),
+          !author && source !== run.cwd && tr("当前无法在作者目录确认原提交范围。")].filter(Boolean).join(" ");
+        status.title = record.head || "";
+        if (action === "diff" && (author || ok)) {
+          const path = author ? source : run.cwd;
+          popup?.hidePopover();
+          openResource(panel, "changes", path, host, base, head);
+          if (!author) undoNotice(tr("已从验证目录打开原提交范围。"), null, 3500);
+        } else if (action === "files" && ok) {
+          popup?.hidePopover();
+          openResource(panel, "files", run.cwd, host);
+          if (record.checkout !== "ready") undoNotice(location, null, 3500);
+        }
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        if (status.textContent === loading) status.textContent = "";
+        section.ariaBusy = "false";
+        controls.forEach((btn) => btn.removeAttribute("aria-disabled"));
+      }
+    }
+  }
+
   // Both entry points show the recorded range, even if the checkout has
   // since moved or disappeared. Only the requester link needs a live match.
   function reviewInfo(parent, task, run, recovered) {
@@ -113,7 +201,8 @@ const taskChecks = (() => {
       return el;
     };
     const full = r.base + " → " + r.head;
-    const range = button(reviewLabel(r), "checkReviewRange", full);
+    const range = button(resourceRevision(r.base, r.head), "checkReviewRange", full);
+    range.setAttribute("aria-label", reviewLabel(r));
     const details = element("div", "", section);
     details.hidden = true;
     element("code", full, details);
@@ -130,7 +219,8 @@ const taskChecks = (() => {
       range.setAttribute("aria-expanded", String(!details.hidden));
     };
     const note = reviewNote(run);
-    if (note) element("small", note, section);
+    if (note) element("small", note, run.target ? details : section);
+    reviewLocations(section, button, run);
     reviewNotes.show(section, run, range);
     const linked = () => taskStore.find(run.source)?.id === task.id &&
       window.agents?.info(run.source)?.cwd === r.source;
@@ -142,15 +232,6 @@ const taskChecks = (() => {
           return undoNotice(tr("此对话暂时不可用"), null, 3000);
         lead.closest("[popover]")?.hidePopover();
         visitPane(run.source);
-      };
-    }
-    const host = run.source.host;
-    if (machine(host)?.files && validResource("files", run.cwd)) {
-      const open = button(tr("打开验证目录"), "checkFiles", displayHost(host) + " · " + run.cwd);
-      open.onclick = () => {
-        if (!machine(host)?.available || deniedHosts.has(host)) return openMachines(host);
-        open.closest("[popover]")?.hidePopover();
-        openResource(active, "files", run.cwd, host);
       };
     }
     if (run.state === "unknown" && !run.target) {
