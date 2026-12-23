@@ -636,12 +636,15 @@ function positionPopup(box, x, y, above = y) {
   box.style.top =
     Math.max(6, Math.min(top, innerHeight - box.offsetHeight - 6)) + "px";
 }
-function showPopup(box, anchor) {
+function showPopup(box, anchor, fallback) {
   box.showPopover();
   const place = () => {
     if (!box.matches(":popover-open")) return;
-    if (!anchor.isConnected || !anchor.getClientRects().length)
-      return box.hidePopover();
+    if (!anchor.isConnected || !anchor.getClientRects().length) {
+      if (!fallback?.getClientRects().length) return box.hidePopover();
+      const r = box.getBoundingClientRect();
+      return positionPopup(box, r.left, r.top);
+    }
     const r = anchor.getBoundingClientRect();
     positionPopup(box, r.left, r.bottom + 5, r.top - 5);
   };

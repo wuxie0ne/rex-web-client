@@ -287,6 +287,8 @@ Read-only panes retain the program's size and allow scrolling. Desktop input ena
 
 ### Terminal details and history
 
+On desktop, **Details** follows the focused terminal and shows its host. Moving to a conversation or file clears the previous terminal's actions. Return to the terminal to copy its screen or adjust its size.
+
 Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it. On Rex, the size owner can share the light or dark scheme with programs. Disable **Sync theme when controlling size** under Preferences to keep changes local.
 
 On Rex hosts, **Listening ports** lists TCP addresses reported by Rex for processes in this terminal. A count appears on wider pane toolbars. Copy an address or refresh the list from the dialog. A loopback address belongs to the machine running the terminal. The web client never forwards traffic to the listener or probes it. An HTTP shortcut is offered only for a matching non-loopback IP on the local Web host. A service may still require TLS or another protocol.

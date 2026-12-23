@@ -1824,7 +1824,8 @@ summary {
   flex: 1;
   overflow: auto;
 }
-#detailsPane #detailsContent {
+#detailsPane #detailsContent,
+#detailsEmpty {
   padding: 12px 14px;
 }
 .changesHead {

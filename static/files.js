@@ -1471,10 +1471,8 @@
   window.inspectorTab = () => activeInspector;
   window.openInspector = (tabName = "files") => {
     const opening = panel.hidden;
-    // Following a different terminal can refresh Details in place. All
-    // explicit opens must give the inspector focus before navigate's frame
+    // Explicit opens must give the inspector focus before navigate's frame
     // can route the next keystroke to a terminal or an unsent ACP draft.
-    const following = !opening && activeInspector === "details" && tabName === "details";
     activeInspector = tabName;
     shown = true;
     if (small.matches) {
@@ -1484,23 +1482,14 @@
       navigate("panes");
     }
     syncFiles();
-    if (!small.matches && !following)
+    if (!small.matches)
       inspectorTabs.find((button) => button.dataset.tab === tabName)?.focus({ preventScroll: true });
     // Returning to the same pane should keep the folder the user browsed to.
     if (tabName === "files") followFiles(opening || !folder);
     else if (tabName === "changes") window.refreshChanges?.();
   };
-  for (const btn of inspectorTabs) {
-    btn.onclick = () => {
-      const next = btn.dataset.tab;
-      const pane = window.activePane?.();
-      if (next === "details" && pane?.target && pane?.term && window.showTerminalDetails) {
-        window.showTerminalDetails(pane);
-      } else {
-        window.openInspector(next);
-      }
-    };
-  }
+  for (const btn of inspectorTabs)
+    btn.onclick = () => window.openInspector(btn.dataset.tab);
   function openInPane(kind, path, id, base) {
     const pane = window.activePane();
     if (!pane || !layoutReady || !form.hidden || !machine(id)?.files) return;
@@ -1581,6 +1570,7 @@
     panel.classList.toggle("showReader", tabKey === "files" && reading);
     panel.dataset.inspector = tabKey;
     if (visible && tabKey === "changes") window.syncReviewTarget?.();
+    window.syncTerminalDetails?.();
     syncInspectorPane();
     $("#openTabs").hidden = !tab || reading;
     $("#openTabs").textContent =
@@ -1597,17 +1587,14 @@
     highlightFile();
   };
   window.followFiles = (force = false) => {
+    window.syncTerminalDetails?.();
     if (!shown) return;
-    const pane = window.activePane?.();
     if (!small.matches && page === "panes") {
       if (activeInspector === "changes") {
         window.refreshChanges?.(true);
         return;
       }
-      if (activeInspector === "details") {
-        if (pane?.target && pane?.term) window.showTerminalDetails?.(pane);
-        return;
-      }
+      if (activeInspector === "details") return;
     }
     if (active || (!force && lastPane === window.current)) return;
     lastPane = window.current;

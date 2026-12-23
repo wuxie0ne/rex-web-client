@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `prompts`, `program-records`, `pairing` |
+| Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
 | Split views, keyboard focus and references | `pane-identity`, `pane-return`, `tab-preview`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
 | ACP, collaboration and recovery | `agents`, `prompt-receipt`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | All three groups above | `independent` |

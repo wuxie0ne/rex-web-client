@@ -90,6 +90,7 @@ const messages = {
   已关联: "Linked",
   目标: "Goal",
   主机: "Host",
+  选择一个终端查看详情: "Select a terminal to see its details",
   "任务收件箱": "Task inbox",
   "收件箱": "Inbox",
   "新建任务": "New task",

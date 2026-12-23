@@ -1539,6 +1539,7 @@ function makePane(root) {
         if (supportsTerminal(host, "ports"))
           ws.send(JSON.stringify({ type: "ports" }));
         panel.owner = m.owner;
+        if (panel === active) window.syncTerminalDetails?.();
         panel.hostInstance =
           typeof m.host_instance === "string" && m.host_instance.length === 36
             ? m.host_instance

@@ -10,6 +10,9 @@ function downloadCapture(data, target, format) {
 }
 (() => {
   const dialog = $("#terminalDetails"),
+    detailsPane = $("#detailsPane"),
+    detailsContent = $("#detailsContent"),
+    empty = $("#detailsEmpty"),
     facts = $("#terminalFacts"),
     ports = $("#terminalPorts"),
     portsHost = $("#detailsPortsHost"),
@@ -18,6 +21,28 @@ function downloadCapture(data, target, format) {
     portHint = $("#portHint"),
     message = $("#detailsMessage");
   let shown, request;
+  function available(pane) {
+    return form.hidden && pane === active && pane?.term && isTerminal(pane.target);
+  }
+  function current(view) {
+    return view && view === shown && available(view.pane) &&
+      view.target === view.pane.target && view.generation === view.pane.generation;
+  }
+  function clear() {
+    request?.abort();
+    shown?.pane.exporting?.abort();
+    shown = null;
+    facts.replaceChildren();
+    ports.replaceChildren();
+    message.replaceChildren();
+    detailsContent.hidden = true;
+    empty.hidden = false;
+  }
+  function bind(pane) {
+    if (current(shown)) return;
+    clear();
+    shown = { pane, target: pane.target, generation: pane.generation };
+  }
   function mountPorts(intoPopover) {
     if (intoPopover) {
       if (ports.parentElement !== portsPopoverBody)
@@ -30,11 +55,11 @@ function downloadCapture(data, target, format) {
     return (
       dialog.open ||
       portsPopover.matches(":popover-open") ||
-      (window.inspectorTab?.() === "details" && !$("#filesDialog").hidden)
+      (!detailsPane.hidden && !$("#filesDialog").hidden)
     );
   }
   function report(pane, text, tone = "info") {
-    if (isDetailsOpen() && shown?.pane === pane) renderNotice(message, text, tone);
+    if (isDetailsOpen() && current(shown) && shown.pane === pane) renderNotice(message, text, tone);
     else if (pane === active) pane.notice(text, tone, 3000);
   }
   function screenText(term) {
@@ -57,7 +82,7 @@ function downloadCapture(data, target, format) {
     }
   }
   window.captureTerminal = async (pane, mode) => {
-    if (!pane.target || !pane.term || pane.exporting) return;
+    if (!available(pane) || pane.exporting) return;
     if (mode === "screen") return copy(pane, screenText(pane.term));
     const { generation, target } = pane,
       format = mode === "copy" ? "text" : mode;
@@ -93,6 +118,7 @@ function downloadCapture(data, target, format) {
     }
   };
   function drawFacts(pane, info) {
+    const view = shown;
     const item = workInfo(pane.target);
     const restoreFocus = facts.contains(document.activeElement);
     facts.replaceChildren();
@@ -102,6 +128,7 @@ function downloadCapture(data, target, format) {
       element("bdi", value, row);
       return row;
     }
+    if (!small.matches) field("主机", displayHost(pane.target.host));
     field("会话名称", pane.target.label);
     if (item?.cwd) field("工作目录", item.cwd);
     const git = window.gitSummary?.(pane.target.host, item?.cwd);
@@ -136,15 +163,18 @@ function downloadCapture(data, target, format) {
         { release: "交还尺寸", take: "接管尺寸", fit: "适应窗口" }[role],
       );
       const btn = element("button", label, size);
-      btn.onclick = () => pane.setSizeControl(role);
+      btn.onclick = () => {
+        if (current(view) && btn.isConnected) pane.setSizeControl(role);
+      };
       if (restoreFocus) btn.focus({ preventScroll: true });
     }
   }
   window.refreshTerminalSize = (pane) => {
-    if (isDetailsOpen() && pane === shown?.pane && pane.term)
+    if (isDetailsOpen() && current(shown) && pane === shown.pane)
       drawFacts(pane, shown.info);
   };
   function drawPorts(pane, info) {
+    const view = shown;
     ports.replaceChildren();
     portHint.hidden = !info.ports?.length;
     if (!info.ports)
@@ -169,19 +199,24 @@ function downloadCapture(data, target, format) {
         open.title = tr("在浏览器中打开");
         icon(open, "external");
         open.setAttribute("aria-label", open.title + " " + value);
-        open.onclick = () =>
-          window.open("http://" + value, "_blank", "noopener,noreferrer");
+        open.onclick = () => {
+          if (current(view) && open.isConnected)
+            window.open("http://" + value, "_blank", "noopener,noreferrer");
+        };
       }
       const btn = element("button", "", row);
       btn.title = tr("复制地址");
       icon(btn, "copy");
       btn.setAttribute("aria-label", btn.title + " " + value);
-      btn.onclick = () => copy(pane, value);
+      btn.onclick = () => {
+        if (current(view) && btn.isConnected) copy(pane, value);
+      };
     }
   }
   async function refresh(background = false) {
-    if (!shown || !isDetailsOpen()) return;
-    const { pane, target } = shown;
+    const view = shown;
+    if (!current(view) || !isDetailsOpen()) return;
+    const { pane, target } = view;
     request?.abort();
     request = new AbortController();
     const { signal } = request;
@@ -191,36 +226,35 @@ function downloadCapture(data, target, format) {
       if (res.status === 401) return login();
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (signal.aborted || !isDetailsOpen() || pane.target !== target) return;
+      if (signal.aborted || !isDetailsOpen() || !current(view)) return;
       shown.info = data;
       pane.showPorts(data.ports?.length);
       drawFacts(pane, data);
       drawPorts(pane, data);
     } catch {
-      if (!signal.aborted) ports.textContent = tr("读取失败，请重试");
+      if (!signal.aborted && current(view)) ports.textContent = tr("读取失败，请重试");
     }
   }
   window.refreshTerminalDetails = (target) => {
     if (isDetailsOpen() && samePane(shown?.target, target)) refresh(true);
   };
   window.showPortsPopover = (pane, anchor) => {
-    if (!pane.term || !pane.target) return;
+    if (!available(pane)) return;
     if (portsPopover.matches(":popover-open")) {
       portsPopover.hidePopover();
       return;
     }
-    const target = pane.target;
-    shown = { pane, target };
+    bind(pane);
     mountPorts(true);
-    showPopup(portsPopover, anchor);
+    // The badge disappears when the last port closes. Keep the empty
+    // result readable while the source pane is still visible.
+    showPopup(portsPopover, anchor, pane.root);
     refresh();
   };
   portsPopover.ontoggle = () => {
     if (!portsPopover.matches(":popover-open")) {
       mountPorts(false);
-      if (!dialog.open && window.inspectorTab?.() !== "details") {
-        request?.abort();
-      }
+      if (!isDetailsOpen()) clear();
     }
   };
   $("#portsRefresh").onclick = () => refresh();
@@ -229,53 +263,62 @@ function downloadCapture(data, target, format) {
     if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
     if (targetPane) showTerminalDetails(targetPane);
   };
-  window.showTerminalDetails = (pane, capture = false) => {
-    if (!pane.term || !pane.target || pane !== active) return;
+  function present(pane, container) {
+    bind(pane);
     if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
     mountPorts(false);
     const target = pane.target;
-    shown = { pane, target };
+    if (detailsContent.parentElement !== container) container.append(detailsContent);
+    detailsContent.hidden = false;
+    empty.hidden = true;
     message.replaceChildren();
     hostBadge(dialog.querySelector("header i"), machine(target.host));
     dialog.querySelector("header small").textContent = displayHost(target.host);
     portHint.hidden = true;
-    const detailsContent = $("#detailsContent");
     for (const button of detailsContent.querySelectorAll(
       "[data-capture]:not([data-capture=screen])",
     ))
       button.hidden = !supportsTerminal(target.host, "format") ||
          (isHostTerminal(target) && ["html", "vt"].includes(button.dataset.capture));
     drawFacts(pane);
-    const detailsPane = $("#detailsPane");
-    if (!small.matches && detailsPane && window.openInspector) {
-      if (detailsContent.parentElement !== detailsPane)
-        detailsPane.append(detailsContent);
+    if (container === dialog) dialog.showModal();
+    refresh();
+  }
+  window.syncTerminalDetails = () => {
+    if (dialog.open) return;
+    if (portsPopover.matches(":popover-open") && !current(shown))
+      portsPopover.hidePopover();
+    if (detailsPane.hidden || $("#filesDialog").hidden) {
+      if (shown && !portsPopover.matches(":popover-open")) clear();
+    } else if (!available(active)) {
+      if (shown) clear();
+    } else if (!current(shown) || detailsContent.hidden || detailsContent.parentElement !== detailsPane) {
+      present(active, detailsPane);
+    }
+  };
+  window.showTerminalDetails = (pane, capture = false) => {
+    if (!available(pane)) return;
+    if (!small.matches && window.openInspector) {
       window.openInspector("details");
     } else {
-      if (detailsContent.parentElement !== dialog)
-        dialog.append(detailsContent);
-      dialog.showModal();
+      present(pane, dialog);
     }
-    refresh();
     if (capture) $("#captureActions [data-capture=text]").focus();
   };
   for (const btn of $("#detailsContent").querySelectorAll("[data-capture]"))
-    btn.onclick = () => captureTerminal(shown.pane, btn.dataset.capture);
+    btn.onclick = () => {
+      if (current(shown) && isDetailsOpen()) captureTerminal(shown.pane, btn.dataset.capture);
+    };
   $("#detailsRefresh").onclick = () => refresh();
   dialog.querySelector(".closeTool").onclick = () => dialog.close();
   dialog.onclose = () => {
-    if (dialog.open) return;
-    if (window.inspectorTab?.() === "details") return;
-    request?.abort();
-    shown?.pane.exporting?.abort();
-    shown = null;
-    facts.replaceChildren();
-    ports.replaceChildren();
+    if (!isDetailsOpen()) clear();
   };
   window.closeTerminalDetails = (pane) => {
     if (shown?.pane === pane) {
       if (dialog.open) dialog.close();
       if (portsPopover.matches(":popover-open")) portsPopover.hidePopover();
+      clear();
     }
     pane.exporting?.abort();
     pane.exporting = null;
