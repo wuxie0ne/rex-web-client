@@ -66,6 +66,8 @@ If the command warns about logout, check `loginctl show-user "$(id -u)" -p Linge
 
 **Disable** disconnects all browsers using this gateway and retains the host ID and credential. **Enable** reconnects it. **Remove** deletes the local registration and asks the host to revoke this gateway's credential. Removing a connection leaves remote processes running. Adding the host again creates a new ID, so choose Disable for temporary interruptions.
 
+The current page can retain recent unsent terminal drafts and their local attachments during a temporary disable. After enabling the same pairing, reopen the original terminal in that page. Nothing is sent automatically. Reloading the page, signing out, removing the pairing or changing its address clears the saved drafts.
+
 **Credentials rejected** pauses automatic reconnection to that host in the current page. Your Web login, other hosts and unsent drafts remain available. Open **Hosts** from the disconnected terminal and select **Test** after correcting the gateway or host configuration. A successful check reconnects terminals read-only. If the host revoked the pairing, save any drafts and attachments before removing the connection and pairing again. A temporary network interruption still retries automatically.
 
 If revocation cannot be confirmed or a gateway has lost its credentials, `mise run ade-remote -- --revoke` on the execution machine invalidates **all** paired gateways and outstanding codes. Existing remote streams close. Other local clients and manually configured tokens are unaffected. Each disconnected gateway needs a fresh pairing.

@@ -8,7 +8,7 @@ const hostSection = (id) => document.querySelector(
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
 // A rejected credential pauses this page's automatic connections. Disabling
-// a host in the registry would also remove its layout and unsent drafts.
+// a host in the registry would remove its layout in every browser.
 const deniedHosts = new Set();
 function setHostDenied(id, denied) {
   const h = machine(id);
@@ -65,6 +65,7 @@ async function machineRequest(body) {
 let requestNumber = 0;
 function setFleet(data) {
   requestNumber++;
+  const priorHosts = fleet.hosts;
   fleet = data;
   for (const id of deniedHosts) if (!machine(id)?.available) deniedHosts.delete(id);
   const independent = !data.httpsTargets.length &&
@@ -104,7 +105,17 @@ function setFleet(data) {
     else p.title();
   }
   updateBackgroundTabs((target) => target && !machine(target.host)?.available);
-  forgetTerminalDrafts((target) => !machine(target.host)?.available);
+  // Resetting the pane above detaches its draft. A temporary disable keeps
+  // the pairing, but removal or a different address ends that association.
+  forgetTerminalDrafts((target) => {
+    const host = machine(target.host);
+    if (!isHostTerminal(target)) return !host?.available;
+    const prior = priorHosts.find((h) => h.id === target.host);
+    if (prior?.address !== host?.address || prior?.runtime !== host?.runtime)
+      return true;
+    const paused = host?.runtime === "ade" && host.address && host.enabled === false;
+    return !host?.available && !paused;
+  });
   window.updateFileHosts?.();
   window.updateNewSession?.();
   drawRecent();

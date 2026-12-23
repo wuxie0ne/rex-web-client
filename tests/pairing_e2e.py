@@ -1,5 +1,6 @@
 """Add a TLS host in Settings, work on it and disconnect without ending its shell."""
 
+import argparse
 import asyncio
 import tempfile
 from pathlib import Path
@@ -16,6 +17,7 @@ from tests.isolated import workspace
 from tests.ui import (
     browser_env,
     draft,
+    enable_restored,
     palette,
     part,
     ready,
@@ -79,15 +81,22 @@ async def rejected(pg, token, card, h, sid):
     await until(pg, "id => agentStore.hosts.get(id)?.online", h)
 
 
-async def exercise(browser, registry, root, url):
+async def exercise(browser, registry, root, url, *, desktop_only):
     errors = []
+    options = (
+        {}
+        if desktop_only
+        else {
+            "viewport": {"width": 360, "height": 780},
+            "has_touch": True,
+            "is_mobile": True,
+        }
+    )
     async with (
         await browser.new_page(viewport={"width": 1320, "height": 850}) as pg,
-        await browser.new_page(
-            viewport={"width": 360, "height": 780}, has_touch=True, is_mobile=True
-        ) as phone,
+        await browser.new_page(**options) as manager,
     ):
-        for page in (pg, phone):
+        for page in (pg, manager):
             page.on("pageerror", errors.append)
             page.set_default_timeout(8000)
         await sign_in(pg, "en")
@@ -133,42 +142,70 @@ async def exercise(browser, registry, root, url):
         await ready(pg, sid, True)
         assert marker.read_text() == "x"
 
-        await sign_in(phone, "zh-CN")
-        await ready(phone, sid, True)
-        await phone.evaluate('document.getElementById("machineOpen").click()')
-        await phone.get_by_role("button", name="添加 ADE 主机").tap()
-        await expect(phone.locator("#pairCode")).to_have_accessible_name("一次性配对码")
-        assert await phone.locator("#pairForm").evaluate(
-            "el => el.scrollWidth <= el.clientWidth + 1"
+        await sign_in(manager, "zh-CN")
+        await ready(manager, sid, True)
+        await manager.evaluate('document.getElementById("machineOpen").click()')
+        if not desktop_only:
+            await manager.get_by_role("button", name="添加 ADE 主机").tap()
+            await expect(manager.locator("#pairCode")).to_have_accessible_name(
+                "一次性配对码"
+            )
+            assert await manager.locator("#pairForm").evaluate(
+                "el => el.scrollWidth <= el.clientWidth + 1"
+            )
+            for selector in ("#pairSubmit", "#pairCopy", "#pairCode"):
+                assert (await manager.locator(selector).bounding_box())["height"] >= 44
+            await manager.tap("#pairCancel")
+
+        async def activate(button):
+            if desktop_only:
+                await button.click()
+            else:
+                await button.tap()
+
+        await enable_restored(pg, sid)
+        await part(pg, "draftOpen").click()
+        await draft(pg).locator("textarea").fill("keep this draft")
+        files = draft(pg).locator(".draftFiles")
+        await files.set_input_files(
+            {"name": "note.txt", "mimeType": "text/plain", "buffer": b"unsent"}
         )
-        for selector in ("#pairSubmit", "#pairCopy", "#pairCode"):
-            assert (await phone.locator(selector).bounding_box())["height"] >= 44
-        await phone.tap("#pairCancel")
-        phone_card = phone.locator(f".machineCard[data-host={h}]")
-        await phone_card.get_by_role("button", name="停用").tap()
-        await expect(phone_card.get_by_role("button", name="启用")).to_be_enabled()
+        await expect(draft(pg).locator(".draftItems button")).to_have_count(1)
+        controls = manager.locator(f".machineCard[data-host={h}]")
+        disable = controls.get_by_role("button", name="停用")
+        enable = controls.get_by_role("button", name="启用")
+        await activate(disable)
+        await expect(enable).to_be_enabled()
         await expect(session_button(pg, sid, h)).to_have_count(0)
         assert not registry.available(h)
-        await phone_card.get_by_role("button", name="启用").tap()
-        await expect(phone_card.get_by_role("button", name="停用")).to_be_enabled()
+        await until(pg, "id => !machine(id).enabled && !active.socket", h)
+        await activate(enable)
+        await expect(disable).to_be_enabled()
         await pg.click("#refresh")
         await expect(session_button(pg, sid, h)).to_be_visible()
+        assert await pg.evaluate("!active.target && !active.socket")
         await session_button(pg, sid, h).click()
         await ready(pg, sid, False)
+        await part(pg, "draftOpen").click()
+        await expect(draft(pg).locator("textarea")).to_have_value("keep this draft")
+        await expect(draft(pg).locator(".draftItems button")).to_have_text("note.txt")
+        assert await pg.evaluate("active.draft.read().files[0].text()") == "unsent"
         endpoint = registry.ade[h]
         assert len((await endpoint.request("terminals"))["terminals"]) == 1
-        await phone_card.get_by_role("button", name="移除").tap()
-        await phone.locator(".confirmation .danger").tap()
-        await expect(phone_card).to_have_count(0)
-        await expect(phone.locator("#machineNotice")).to_contain_text(
+        await activate(controls.get_by_role("button", name="移除"))
+        await activate(manager.locator(".confirmation .danger"))
+        await expect(controls).to_have_count(0)
+        await expect(manager.locator("#machineNotice")).to_contain_text(
             "已移除主机并撤销"
         )
+        await until(pg, "id => !machine(id) && !active.socket", h)
+        assert await pg.evaluate("!active.draft.hasDraft() && !detachedDrafts.length")
         assert not Path(endpoint.token_file).exists()
         assert marker.read_text() == "x"
         assert not errors, errors
 
 
-async def main():
+async def main(*, desktop_only=False):
     with tempfile.TemporaryDirectory(prefix="pair-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with (
@@ -192,11 +229,11 @@ async def main():
                 async_playwright() as p,
                 await p.chromium.launch(env=browser_env()) as browser,
             ):
-                await exercise(browser, registry, root, url)
-    print(
-        "ADE pairing, HTTPS and WSS, desktop and phone, disable, resume and remove OK"
-    )
+                await exercise(browser, registry, root, url, desktop_only=desktop_only)
+    print("ADE pairing, HTTPS and WSS, draft recovery, disable, resume and remove OK")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desktop-only", action="store_true")
+    asyncio.run(main(desktop_only=parser.parse_args().desktop_only))
