@@ -211,15 +211,12 @@ class Hub:
             await ws.prepare(request)
             stream = await self._observe()
             await viewer.run(stream)
-        except HcError as exc:
-            if exc.kind in ("not_found", "finished"):
-                with suppress(OSError):
-                    await ws.send_json({"type": "exit"})
-            else:
-                code = 1011
         except (PermissionError, ValueError, TypeError, KeyError, RecursionError):
             code = 1008
-        except OSError:
+        except (HcError, OSError):
+            # The PTY can change between listing and attach. Let the next
+            # handshake recheck its ID and fetch a completed capture, if any.
+            # Only the observer's explicit exit event confirms an exit here.
             code = 1011
         finally:
             viewer.writable = False

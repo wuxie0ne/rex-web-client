@@ -481,6 +481,7 @@ let draggingTab,
   nextTabID = 0;
 function terminalInTab(tab) {
   const target = tab.layout.target;
+  if (tab === selectedTab && active?.missing && samePane(target, active.target)) return null;
   return isHostTerminal(target) ? target : null;
 }
 function requestTabClose(tab) {

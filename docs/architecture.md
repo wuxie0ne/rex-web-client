@@ -78,6 +78,8 @@ A broken network path can leave the browser's WebSocket open. Each visible pane 
 
 After three silent intervals the pane replaces its connection without waiting for the old socket to close. The old generation loses input immediately. The new one restores the same target read-only, preserves its draft and warns about uncertain input without buffering or replaying keystrokes. A single six-second latency timeout only clears the badge.
 
+On independent hosts, a stream handshake returning HTTP 404 or 410 triggers a separate terminal listing. A proxy can fail a single route while the PTY is live. A failed listing or a listed live terminal lets the browser retry. A completed terminal uses the host's read-only capture. A confirmed missing identity stops automatic retries and keeps the target in the layout until the user closes it. During redial the pane retains its last renderer outside the input and resize paths, releasing it on the next snapshot or disposal. The retained frame is local and cannot reconstruct a process after a core restart.
+
 ### Official Rex connections
 
 Python and aiohttp handle HTTP and WebSockets over Unix sockets and HTTPS. `rexapi.py` negotiates revision 31 only. Control requests and terminal output travel over separate connections. The CLI is used for checks and temporary resources. It does not capture terminal screens.

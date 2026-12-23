@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `fixed-review`, `review-issue`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `commit-pane`, `targets` (group `independent`) |
+| Independent host, connection recovery, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `stall`, `terminal-journey`, `terminal-missing`, `prompts`, `program-records`, `pairing`, `agents`, `reports`, `parallel-reports`, `fixed-review`, `review-issue`, `report-handoff`, `task-agent`, `task-focus`, `task-references`, `reference-reader`, `agent-recovery`, `check-peek`, `attention`, `resources`, `commit-pane`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -71,6 +71,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - The `task-agent` scenario starts ACP from the task form, verifies the checkout and two independent unsent drafts, and closes the dialog while a response is still pending.
 - The `prompts` scenario checks Ghostty result numbering, split and cancelled OSC 133 sequences, read-only navigation, full-screen application keys and marker loss after reconnection on a private PTY.
 - The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
+- The `terminal-missing` scenario restarts a host with its original core and then an empty core while another host remains active. It checks the retained frame, input isolation, draft recovery and retrying the original address.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 

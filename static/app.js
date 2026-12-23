@@ -460,7 +460,16 @@ function makePane(root) {
     icon(access, writable ? "unlock" : "lock");
     access.setAttribute("aria-label", tr(action));
   }
-  let graphics, historyTools;
+  let graphics, historyTools, retained;
+  function clearScreen() {
+    (graphics || retained?.graphics)?.dispose();
+    (term || retained?.term)?.dispose();
+    term = graphics = retained = null;
+    delete root.dataset.engine;
+    delete root.dataset.renderer;
+    $("#screen").replaceChildren();
+    $("#viewport").scrollTo(0, 0);
+  }
   function resize(force = false, take = false) {
     if (
       !term ||
@@ -523,6 +532,9 @@ function makePane(root) {
     },
     get socket() {
       return socket;
+    },
+    get missing() {
+      return recovery.missing;
     },
     open: connect,
     setSizeControl(action) {
@@ -588,10 +600,11 @@ function makePane(root) {
       const info = current && window.workInfo?.(current);
       const name = current ? terminalName(current.label, info) : tr("终端");
       root.dataset.state = info?.state || "";
-      const owned = isHostTerminal(current);
+      const owned = isHostTerminal(current) && !panel.missing;
       $("#hidePane").hidden = !owned;
       const close = $("#closePane");
-      close.dataset.msgTitle = owned ? "结束终端" : isResource(current) ? "关闭视图" : "关闭视图，保留会话";
+      close.dataset.msgTitle = owned ? "结束终端" : panel.missing || isResource(current)
+        ? "关闭视图" : "关闭视图，保留会话";
       close.title = tr(close.dataset.msgTitle);
       close.setAttribute("aria-label", close.title);
       if (small.matches) {
@@ -639,7 +652,7 @@ function makePane(root) {
         route.title = [
           routeName(current),
           info?.cwd,
-          isTerminal(current) && tr("点击改名"),
+          isTerminal(current) && !panel.missing && tr("点击改名"),
           tr("拖动以移动窗格"),
         ]
           .filter(Boolean)
@@ -657,14 +670,11 @@ function makePane(root) {
       clearTimeout(noticeTimer);
       socket?.close();
       resetControls();
-      graphics?.dispose();
-      term?.dispose();
-      term = current = socket = graphics = null;
-      delete root.dataset.engine;
-      delete root.dataset.renderer;
+      recovery.clear();
+      clearScreen();
+      current = socket = null;
       panel.title();
       saveLayout();
-      $("#screen").replaceChildren();
       $("#welcome").hidden = false;
       $("#hint").hidden = $("#access").hidden = true;
       endRename();
@@ -696,6 +706,7 @@ function makePane(root) {
       ? term
       : null,
   ));
+  const recovery = terminalRecovery(panel);
   panel.notice = showNotice;
   const ports = $("#panePorts");
   ports.onclick = () => showPortsPopover(panel, ports);
@@ -742,7 +753,7 @@ function makePane(root) {
     heading.hidden = false;
   }
   route.onclick = () => {
-    if (!isTerminal(current) || rename.disabled) return;
+    if (!isTerminal(current) || panel.missing || rename.disabled) return;
     const target = current;
     rename.value = target.label;
     heading.hidden = true;
@@ -795,7 +806,7 @@ function makePane(root) {
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
   $("#hidePane").onclick = () => closePane(panel);
   $("#closePane").onclick = () =>
-    isHostTerminal(current) ? endTerminal(current, $("#closePane")) : closePane(panel);
+    isHostTerminal(current) && !panel.missing ? endTerminal(current, $("#closePane")) : closePane(panel);
   contextActions(
     root,
     (e) => {
@@ -949,11 +960,11 @@ function makePane(root) {
             "external",
             () => valid() && detachPane(panel),
           ],
-        isHostTerminal(target) && [tr("隐藏，保持后台运行"), "minus",
+        isHostTerminal(target) && !panel.missing && [tr("隐藏，保持后台运行"), "minus",
           () => valid() && closePane(panel)],
-        isHostTerminal(target)
-          ? [tr("结束终端…"), "x", () => valid() && endTerminal(target, $("#paneMenu")), true]
-          : [tr("关闭视图"), "x", $("#closePane").onclick],
+        isHostTerminal(target) && !panel.missing
+          ? [tr("结束终端…"), "x", () => valid() && !panel.missing && endTerminal(target, $("#paneMenu")), true]
+          : [tr("关闭视图"), "x", () => valid() && closePane(panel)],
       ];
     },
     $("#paneMenu"),
@@ -1074,7 +1085,8 @@ function makePane(root) {
     disposeView?.();
     disposeView = null;
     if (!enableInput) resumeInput.delete(target);
-    if (!samePane(target, current)) {
+    const same = samePane(target, current);
+    if (!same) {
       connection = crypto.randomUUID();
       sentInput = false;
     }
@@ -1086,19 +1098,26 @@ function makePane(root) {
     lastFit = "";
     clearTimeout(fitTimer);
     clearTimeout(noticeTimer);
-    resetControls(samePane(current, target));
+    resetControls(same);
     const start = performance.now(),
       id = ++generation;
     cancelRetry?.();
     cancelRetry = null;
     socket?.close();
-    graphics?.dispose();
-    term?.dispose();
-    term = graphics = socket = null;
-    delete root.dataset.engine;
-    delete root.dataset.renderer;
-    $("#screen").replaceChildren();
-    $("#viewport").scrollTo(0, 0);
+    socket = null;
+    if (same && isHostTerminal(target)) {
+      // Leave the last screen readable until a replacement actually arrives.
+      // Keep its renderer out of the new connection's input and resize paths.
+      if (term) {
+        term.options.disableStdin = true;
+        retained = { term, graphics };
+        term = graphics = null;
+      }
+      recovery.show("reconnecting");
+    } else {
+      recovery.clear();
+      clearScreen();
+    }
     endRename();
     program.title = program.textContent = "";
     current = target;
@@ -1322,24 +1341,39 @@ function makePane(root) {
       }
       ended = true;
       ready = false;
-      resetControls();
+      const hostTerminal = isHostTerminal(target);
+      resetControls(hostTerminal);
       $("#access").hidden = true;
       if (term) term.options.disableStdin = true;
+      panel.owner = null;
+      panel.transfer.bind(null);
+      $("#pasteStatus").textContent = "";
+      if (hostTerminal && missing) {
+        // Missing on this host does not identify a process exit. Preserve
+        // the address, frame and draft until the user closes this view.
+        resumeInput.delete(target);
+        status("此主机找不到原终端");
+        recovery.show("missing", () => connect(target));
+        panel.title();
+        renderTabs();
+        ws.close();
+        return;
+      }
+      recovery.clear();
       status(
         "进程已退出",
         Number.isInteger(code) ? " · " + tr("退出码 ") + code : "",
       );
-      $("#pasteStatus").textContent = "";
       $("#hint").className = "ended";
       setMessage($("#hint"), "进程已退出，请选择其他窗格");
       $("#hint").hidden = false;
       // A completed hc check still has a readable capture. Keep its identity
       // until removed. A kill event may arrive before the destroy HTTP reply.
-      if (isHostTerminal(target) && !missing) {
+      if (hostTerminal) {
         resumeInput.delete(target);
+        if (draft.hasDraft()) recovery.show("exited");
         panel.title();
         $("#hint").hidden = !!term;
-        panel.transfer.bind(null);
         ws.close();
         return;
       }
@@ -1349,7 +1383,6 @@ function makePane(root) {
       current = null;
       panel.title();
       hostBadge(root.querySelector(".paneGlyph"), null);
-      panel.transfer.bind(null);
       saveLayout();
       highlight();
       list(host);
@@ -1382,6 +1415,7 @@ function makePane(root) {
     const engine = isHostTerminal(target) ? "ghostty" : prefs.engine;
     let size;
     async function openSnapshot(snapshot) {
+      if (retained) clearScreen();
       loadTerminalIcons();
       const mounted = await mountTerminal(
         engine,
@@ -1449,6 +1483,7 @@ function makePane(root) {
           window.refreshTerminalSize?.(panel);
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
+        recovery.clear();
         const count = workInfo(target)?.signal?.ports;
         panel.showPorts(count);
         if (supportsTerminal(host, "ports"))
@@ -1684,7 +1719,8 @@ function makePane(root) {
           if (id !== generation) return;
           failed = true;
           ready = false;
-          resetControls();
+          resetControls(true);
+          recovery.clear();
           status("无法解码终端");
           ws.close();
         });
@@ -1697,6 +1733,7 @@ function makePane(root) {
       ready = false;
       resetControls(true);
       $("#access").hidden = true;
+      panel.owner = null;
       if (term) term.options.disableStdin = true;
       $("#hint").hidden = true;
       $("#pasteStatus").textContent = "";
@@ -1704,10 +1741,12 @@ function makePane(root) {
       // The host event feed owns tree refresh and HTTP fallback. Do not
       // queue another session.list for every disconnected pane.
       if (!machine(host)?.fixed) refreshDisconnectedFleet();
-      cancelRetry = scheduleReconnect(attempt, () => {
+      function retry() {
         if (id === generation && machine(host)?.available)
           connect(target, false, attempt + 1);
-      });
+      }
+      if (isHostTerminal(target)) recovery.show("reconnecting", retry);
+      cancelRetry = scheduleReconnect(attempt, retry);
     };
   }
 

@@ -838,6 +838,7 @@ article.inputLocked nav [data-part="access"] {
   background: var(--card);
 }
 /* Feedback belongs to its own pane and never changes the terminal grid. */
+.paneRecovery,
 [data-part="pasteStatus"]:not(:empty),
 .transfer {
   background: color-mix(in srgb, var(--card) 94%, var(--sub));
@@ -852,6 +853,67 @@ article.inputLocked nav [data-part="access"] {
     0 3px 12px #0001,
     0 1px 3px #0001;
   pointer-events: none;
+}
+.paneRecovery {
+  position: absolute;
+  z-index: 5;
+  inset: auto 12px 12px auto;
+  max-width: calc(100% - 24px);
+  display: flex;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 5px 7px 5px 12px;
+  pointer-events: auto;
+}
+.paneRecovery > span {
+  color: var(--amber);
+  font-weight: 600;
+}
+.paneRecovery > small {
+  font-size: inherit;
+  color: var(--text);
+}
+.paneRecovery button {
+  font-size: inherit;
+  min-height: 28px;
+  padding: 3px 7px;
+  background: var(--card);
+}
+.paneRecovery button:hover {
+  color: var(--accent);
+}
+.recoveryPreview[open] {
+  width: min(32rem, 90vw);
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.recoveryPreview :is(bdi, p) {
+  font-size: 13px;
+  color: var(--sub);
+}
+.recoveryPreview a {
+  color: var(--accent);
+}
+.recoveryPreview textarea {
+  width: 100%;
+  field-sizing: content;
+  min-height: 6rem;
+  max-height: 35vh;
+  font: 13px/1.55 "JetBrains Mono", monospace;
+  padding: 10px;
+  resize: vertical;
+  outline-color: var(--accent);
+}
+.recoveryPreview footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.recoveryPreview footer span {
+  margin-right: auto;
 }
 [data-part="pasteStatus"]:not(:empty) {
   position: absolute;
@@ -3956,6 +4018,7 @@ aside:has(#workspaceList:not([hidden])) #recent {
   color: var(--accent);
   margin-right: 4px;
 }
+.recoveryPreview,
 #arrangeDialog,
 #workspaceDialog {
   margin: auto;
@@ -3967,6 +4030,7 @@ aside:has(#workspaceList:not([hidden])) #recent {
   border-radius: 14px;
   box-shadow: var(--shade);
 }
+.recoveryPreview::backdrop,
 #arrangeDialog::backdrop,
 #workspaceDialog::backdrop {
   background: #0b10294d;

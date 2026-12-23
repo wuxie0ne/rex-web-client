@@ -16,6 +16,104 @@ function scheduleReconnect(attempt, reconnect) {
   return cancel;
 }
 
+// A lost connection and a host that has lost the PTY both leave the
+// original view in place. Neither can receive input through this surface.
+function terminalRecovery(panel) {
+  const bar = element("div", "", panel.root);
+  bar.className = "paneRecovery";
+  bar.hidden = true;
+  const label = element("span", "", bar);
+  label.setAttribute("role", "status");
+  const screen = element("small", "", bar);
+  setMessage(screen, "断线前的画面");
+  function button(parent, cls, message) {
+    const b = element("button", "", parent);
+    b.className = cls;
+    setMessage(b, message);
+    return b;
+  }
+  const draft = button(bar, "recoveryDraft", "查看草稿");
+  const retry = button(bar, "recoveryRetry", "重试");
+  const close = button(bar, "recoveryClose", "关闭视图");
+  let preview;
+
+  draft.onclick = () => {
+    if (bar.hidden || preview) return;
+    const { value, files } = panel.draft.read();
+    const dialog = preview = element("dialog", "", panel.root);
+    dialog.className = "recoveryPreview";
+    dialog.setAttribute("aria-label", tr("未发送的草稿"));
+    element("h2", tr("未发送的草稿"), dialog);
+    element("bdi", routeName(panel.target), dialog);
+    element("p", tr("仅在此页面保留，可复制文本或保存附件。"), dialog);
+    const text = element("textarea", "", dialog);
+    text.readOnly = true;
+    text.hidden = !value;
+    text.value = value;
+    text.setAttribute("aria-label", tr("未发送的草稿"));
+    const links = files.map((file) => {
+      const link = element("a", file.name, dialog);
+      link.download = file.name;
+      link.href = URL.createObjectURL(file);
+      return link.href;
+    });
+    const actions = element("footer", "", dialog);
+    const status = element("span", "", actions);
+    status.setAttribute("role", "status");
+    const copy = button(actions, "primary", "复制");
+    copy.hidden = !value;
+    copy.onclick = async () => {
+      text.select();
+      try {
+        await navigator.clipboard.writeText(value);
+        setMessage(status, "已复制");
+      } catch {
+        setMessage(status, "浏览器不允许写剪贴板");
+      }
+    };
+    button(actions, "", "关闭").onclick = () => dialog.close();
+    dialog.onclose = () => {
+      for (const url of links) URL.revokeObjectURL(url);
+      dialog.remove();
+      preview = null;
+    };
+    dialog.showModal();
+    if (value) text.select();
+  };
+
+  return {
+    get missing() {
+      return bar.dataset.state === "missing";
+    },
+    show(state, retryNow) {
+      const { generation, target } = panel;
+      const valid = () => !bar.hidden && panel.generation === generation && panel.target === target;
+      bar.dataset.state = state;
+      const exited = state === "exited";
+      setMessage(label, exited ? "进程已退出" :
+        this.missing ? "此主机找不到原终端" : "已断开 · 等待重连");
+      screen.hidden = exited || !panel.root.querySelector('[data-part="screen"] canvas');
+      draft.hidden = !panel.draft.hasDraft();
+      retry.hidden = exited;
+      retry.disabled = !retryNow;
+      retry.onclick = () => {
+        if (valid()) retryNow?.();
+      };
+      close.hidden = !this.missing;
+      close.onclick = () => {
+        if (valid() && this.missing) closePane(panel);
+      };
+      bar.hidden = false;
+    },
+    clear() {
+      preview?.close();
+      bar.hidden = true;
+      delete bar.dataset.state;
+      retry.onclick = close.onclick = null;
+    },
+  };
+}
+
 // Opt-in DevTools trace for platform IMEs that CDP cannot drive. Never
 // log key values, composition text, textarea contents or terminal data.
 function traceTerminalIME() {
@@ -580,6 +678,8 @@ function terminalDraft(pane, writableTerminal) {
   return {
     enable,
     show,
+    hasDraft: () => !!(text.value || attachments.length),
+    read: () => ({ value: text.value, files: attachments.map((item) => item.file) }),
     toggle() {
       if (dialog.open) dialog.close();
       else show();

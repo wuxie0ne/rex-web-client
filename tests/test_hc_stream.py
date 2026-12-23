@@ -316,7 +316,9 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         tid = hub.terminal_id
         hub.terminal_id = str(uuid.uuid4())
         denied = await client.ws_connect("/stream")
-        self.assertEqual(await denied.receive_json(timeout=4), {"type": "exit"})
+        # An identity mismatch is not evidence that the process exited.
+        self.assertEqual((await denied.receive(timeout=4)).type, WSMsgType.CLOSE)
+        self.assertEqual(denied.close_code, 1011)
         await denied.close()
 
         hub.terminal_id = tid

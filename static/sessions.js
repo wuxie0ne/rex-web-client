@@ -498,7 +498,7 @@ const leases = new Set();
 function lastClosedView() {
   return closedViews.find(
     (record) =>
-      machine(record.target.host)?.available && workInfo(record.target),
+      machine(record.target.host)?.available && (record.missing || workInfo(record.target)),
   );
 }
 function clearUndo() {
@@ -535,6 +535,9 @@ function undoNotice(message, undo, ms, onDismiss) {
 }
 function rememberClosedView(pane) {
   const originalTab = selectedTab, originalGroup = currentWorkspace;
+  // A missing terminal has no row in the host listing. Reopen its address
+  // read-only so the user can still recover a draft after closing the view.
+  const missing = pane.missing;
   const target = { ...pane.target },
     group = pane.root.parentElement;
   const split = group.classList.contains("split");
@@ -551,7 +554,8 @@ function rememberClosedView(pane) {
     remove();
     const index = closedViews.findIndex((item) => item.restore === restore);
     if (index >= 0) closedViews.splice(index, 1);
-    if (!machine(target.host)?.available || !workInfo(target)) {
+    const info = workInfo(target);
+    if (!machine(target.host)?.available || (!info && !missing)) {
       undoNotice(tr("无法恢复，请刷新会话列表"), null, 3500);
       return;
     }
@@ -582,13 +586,13 @@ function rememberClosedView(pane) {
       parent.lastElementChild.style.flexGrow = 2 - ratio;
     }
     if (isResource(target)) assignSession(owner, target);
-    visitPane({ ...target, label: workInfo(target).session });
+    visitPane({ ...target, label: info?.session ?? target.label });
   };
   const remove = undoNotice(
-    tr(isHostTerminal(target) ? "已隐藏 · " : "已关闭视图 · ") + target.label,
+    tr(isHostTerminal(target) && !missing ? "已隐藏 · " : "已关闭视图 · ") + target.label,
     restore, 5200,
   );
-  closedViews.unshift({ target, restore });
+  closedViews.unshift({ target, missing, restore });
   if (closedViews.length > 8) closedViews.pop();
 }
 function closeSession(host, request) {
