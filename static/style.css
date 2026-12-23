@@ -623,6 +623,11 @@ article[data-state="blocked"]::before {
 #panes.zoomed .split:not(:has(.focused)) {
   display: none;
 }
+/* A split weight below 1 leaves space unused even after its sibling hides.
+   Fill each level without changing the saved weights for restore. */
+#panes.zoomed .split > :is(article, .split) {
+  flex-basis: 100%;
+}
 nav {
   height: 38px;
   flex: none;

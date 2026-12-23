@@ -16,6 +16,8 @@ The [desktop journey](../tests/terminal_journey_e2e.py) sent a multi-frame UTF-8
 
 The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one of two private hosts and let an automatic redial fail. The pane retained nonblank pixels while the other host kept keyboard focus and accepted input. The original core restored the terminal read-only. An empty replacement core left the address and draft available without creating a new shell. Closing and undoing the view recovered its draft. A separate process exited with code 17 and kept unsent text and a file available for copying and downloading.
 
+With two nested splits at 70∶30, maximizing the smaller child previously used 602 × 445 of the available 1004 × 742 CSS pixels at 1280 × 800. Filling each level during zoom raised the usable terminal grid from 64 × 21 to 108 × 38. At 1440 × 900 the same grid went from 73 × 25 to 124 × 44. The [desktop journey](../tests/terminal_journey_e2e.py) checks the pane bounds, Ghostty and the PTY after zoom, then restores the original three grids and input focus.
+
 ### Returning to a desktop tab
 
 The [tab preview](../tests/tab_preview_e2e.py) used four disposable PTYs. Hover and keyboard preview preserved the foreground program and the layout. After editing a draft and switching away, the first character typed on return previously reached the raw PTY. With editor focus restored it reached the draft and the PTY received zero bytes. A click in the terminal still returned input to the program.

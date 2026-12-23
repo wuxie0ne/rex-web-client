@@ -68,6 +68,12 @@ async def received(path, expected):
     assert keys.read_bytes() == expected, "PTY input changed, repeated or reordered"
 
 
+async def pty_grid(path, cols, rows):
+    async with asyncio.timeout(4):
+        while not (path / "sizes").read_text().endswith(f"{cols},{rows}\n"):
+            await asyncio.sleep(0.01)
+
+
 async def split_grid(pg, paths):
     await until(
         pg,
@@ -80,10 +86,8 @@ async def split_grid(pg, paths):
         len(paths),
     )
     grids = await pg.evaluate("[...panels].map(p => [p.term.cols, p.term.rows])")
-    async with asyncio.timeout(4):
-        for path, (cols, rows) in zip(paths, grids, strict=True):
-            while not (path / "sizes").read_text().endswith(f"{cols},{rows}\n"):
-                await asyncio.sleep(0.01)
+    for path, grid in zip(paths, grids, strict=True):
+        await pty_grid(path, *grid)
     return grids
 
 
@@ -114,6 +118,38 @@ async def draft_focus(pg):
     await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
     await expect(panes.first.locator(".terminalInput")).to_be_focused()
     await expect(text).to_have_value("d\nxft")
+
+
+async def nested_zoom(pg, host, paths):
+    editor, monitor = paths
+    logs = editor.parent / "logs"
+    sid = await launch(host, logs)
+    (logs / "go").touch()
+    await pg.click("#splitY")
+    await select_session(pg, sid, host="studio")
+    await pg.keyboard.press("Alt+1")
+    # Make the editor the smaller child on both axes.
+    for axis, x, y in (("horizontal", 0.3, 0.5), ("vertical", 0.5, 0.3)):
+        split = pg.locator(f".split.{axis}")
+        box = await split.bounding_box()
+        await split.locator(":scope > .divider").hover()
+        await pg.mouse.down()
+        await pg.mouse.move(box["x"] + x * box["width"], box["y"] + y * box["height"])
+        await pg.mouse.up()
+    paths = editor, logs, monitor
+    original = await split_grid(pg, paths)
+    assert original[0][0] < original[2][0] and original[0][1] < original[1][1]
+    await pg.keyboard.press("Alt+z")
+    pane = pg.locator("article.focused")
+    assert (
+        await pane.bounding_box() == await pg.locator("#terminalPanel").bounding_box()
+    )
+    full = await pg.evaluate("term.proposeDimensions()")
+    await until(pg, "({cols, rows}) => term.cols === cols && term.rows === rows", full)
+    await pty_grid(editor, full["cols"], full["rows"])
+    await pg.click("#zoom")
+    assert await split_grid(pg, paths) == original
+    await expect(pane.locator(".terminalInput")).to_be_focused()
 
 
 async def exercise(pg, work):
@@ -205,6 +241,7 @@ async def exercise(pg, work):
         'term.modes.bracketedPasteMode && term.buffer.active.type === "alternate"'
     )
     assert [(path / "sizes").read_text() for path in paths] == sizes
+    await nested_zoom(pg, host, paths)
 
 
 async def main():
