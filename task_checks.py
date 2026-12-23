@@ -6,6 +6,7 @@ import time
 from aiohttp import ClientError, web
 
 import files
+import git_review
 import session_ops
 from ade import gateway, review_checks
 from ade.endpoint import HostError
@@ -48,6 +49,36 @@ def rejection(exc):
         and exc.error in REVIEW_REJECTIONS
     ):
         return exc.error
+
+
+def valid_observation(run, record):
+    # A host reports current state. It cannot pick a third path for the UI
+    # or supply a replacement revision for the historical comparison.
+    unavailable = (
+        "review_missing",
+        "review_worktree",
+        "review_range",
+        "review_git",
+        "review_unavailable",
+    )
+    if (
+        not isinstance(record, dict)
+        or record.keys() != {"run", "source", "checkout", "head"}
+        or record["run"] != run["id"]
+        or record["source"] not in ("ready", *unavailable)
+    ):
+        return False
+    status, head = record["checkout"], record["head"]
+    if status in unavailable:
+        return head is None
+    expected = run["review"]["head"]
+    return (
+        status in ("ready", "review_dirty", "review_moved")
+        and isinstance(head, str)
+        and git_review.COMMIT.fullmatch(head) is not None
+        and len(head) == len(expected)
+        and (status == "review_moved") == (head != expected)
+    )
 
 
 async def review_terminal(endpoint, run, argv=None):
@@ -188,6 +219,29 @@ class Checks:
         lookup(data["source"]["host"])
         if self.store.snapshot["tasks"].get(task["id"]) is not task:
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+        return result
+
+    async def inspect_record(self, run, lookup):
+        require("review" in run)
+        host = run["source"]["host"]
+        endpoint = lookup(host)
+        if not endpoint:
+            raise web.HTTPConflict(text="无法连接 ADE 主机")
+        result = {"reason": "review_unavailable"}
+        try:
+            response = await endpoint.request(
+                "review-checks", review_request(run, "inspect_record")
+            )
+            if valid_observation(run, response):
+                result = response
+        except HostError as exc:
+            if exc.status in (400, 404):
+                result = {"reason": "review_unsupported"}
+        except ERRORS:
+            pass
+        lookup(host)
+        if self.store.snapshot["checks"].get(run["id"]) is not run:
+            raise web.HTTPConflict(text="验证状态已变化，请刷新")
         return result
 
     async def start(self, request, task, data, lookup):
@@ -461,6 +515,8 @@ class Checks:
         run = self.store.snapshot["checks"].get(data["id"])
         if not run or run["task_id"] != task_id:
             raise web.HTTPNotFound()
+        if data["action"] == "inspect_record":
+            return web.json_response(await self.inspect_record(run, lookup))
         if data["action"] == "recover":
             return web.json_response(await self.recover(request, run, lookup))
         if data["action"] in ("acknowledge", "forget"):

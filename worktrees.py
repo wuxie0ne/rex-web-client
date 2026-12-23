@@ -187,6 +187,55 @@ def _root_identity(path):
     return info.st_dev, info.st_ino
 
 
+async def inspect_record(source, base, head, cwd):
+    """Observe a recorded range and checkout without authorizing another run."""
+
+    async def checkout_state(tree):
+        if tree.head != head:
+            return "review_moved"
+        try:
+            await _clean(cwd, head)
+        except ReviewError as exc:
+            # Even a dirty checkout needs the final root and backlink checks.
+            return str(exc)
+        return "ready"
+
+    async def inspect(path, author=None):
+        try:
+            # Give each root its own budget. A missing or stalled author must
+            # not prevent reading the recorded commits from the check folder.
+            async with asyncio.timeout(12):
+                identity = _root_identity(path)
+                tree = (
+                    await _linked(source, author, path)
+                    if author
+                    else await _checkout(path)
+                )
+                await _registered(path)
+                await _commits(path, base, head)
+                state = await checkout_state(tree) if path == cwd else "ready"
+                if await _checkout(path) != tree or _root_identity(path) != identity:
+                    raise ReviewError("review_worktree")
+                return state, tree
+        except ReviewError as exc:
+            return str(exc), None
+        except OSError:
+            return "review_unavailable", None
+
+    if source == cwd:
+        checkout, tree = await inspect(cwd)
+        original = "ready" if tree else checkout
+    else:
+        original, author = await inspect(source)
+        checkout, tree = await inspect(cwd, author)
+    readable = checkout in ("ready", "review_dirty", "review_moved")
+    return {
+        "source": original,
+        "checkout": checkout,
+        "head": tree.head if readable else None,
+    }
+
+
 async def check_checkout(source, base, head, cwd):
     """Check the requested revision at the execution root, even if the author moved on."""
     try:

@@ -50,6 +50,92 @@ class ReviewCheckout(unittest.IsolatedAsyncioTestCase):
     def error(self, reason):
         return self.assertRaisesRegex(worktrees.ReviewError, f"^{reason}$")
 
+    async def record(self, source, checkout, head=None, *, cwd=None):
+        self.assertEqual(
+            await worktrees.inspect_record(
+                str(self.source), self.base, self.head, str(cwd or self.dest)
+            ),
+            {"source": source, "checkout": checkout, "head": head},
+        )
+
+    async def test_record_distinguishes_the_fixed_range_from_the_live_checkout(self):
+        await self.prepare()
+        git(self.source, "commit", "--allow-empty", "-qm", "New work")
+        (self.source / "app.py").write_text("author's edits")
+        await self.record("ready", "ready", self.head)
+        (self.dest / "extra").touch()
+        await self.record("ready", "review_dirty", self.head)
+        git(self.dest, "commit", "--allow-empty", "-qm", "New head")
+        moved = git(self.dest, "rev-parse", "HEAD")
+        await self.record("ready", "review_moved", moved)
+        self.assertTrue((self.dest / "extra").exists())
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), moved)
+        self.assertEqual((self.source / "app.py").read_text(), "author's edits")
+
+    async def test_record_same_root_and_lost_range(self):
+        # A normal Git status can write a refreshed file timestamp to the index.
+        index = self.source / ".git/index"
+        original = index.read_bytes()
+        os.utime(self.source / "app.py", (1, 1))
+        await self.record("ready", "ready", self.head, cwd=self.source)
+        self.assertEqual(index.read_bytes(), original)
+        (self.source / "app.py").write_text("edited")
+        await self.record("ready", "review_dirty", self.head, cwd=self.source)
+        self.base = "0" * len(self.head)
+        await self.record("review_range", "review_range", cwd=self.source)
+
+    async def test_record_checkout_survives_a_missing_or_repurposed_author(self):
+        # Remove a linked author while the common repository stays in place.
+        repo, self.source = self.source, self.root / "author"
+        for path in (self.source, self.dest):
+            git(repo, "worktree", "add", "-q", "--detach", path, self.head)
+        git(repo, "worktree", "remove", self.source)
+        await self.record("review_missing", "ready", self.head)
+        repository(self.source)
+        await self.record("review_range", "ready", self.head)
+        git(repo, "worktree", "remove", self.dest)
+        await self.record("review_range", "review_missing")
+        self.assertFalse(self.dest.exists())
+
+    async def test_record_rejects_an_unrelated_checkout_even_with_both_commits(self):
+        await self.prepare()
+        git(self.source, "worktree", "move", self.dest, self.root / "relocated")
+        await self.record("ready", "review_missing")
+        git(self.source, "clone", "-q", self.source, self.dest)
+        await self.record("ready", "review_worktree")
+
+    async def test_record_an_unavailable_root_does_not_hide_the_other(self):
+        await self.prepare()
+        run = git_review.run_git
+
+        async def fail(*args, **kwargs):
+            if path in args:
+                if path == str(self.source):
+                    raise TimeoutError
+                return 129, b""
+            return await run(*args, **kwargs)
+
+        with patch("git_review.run_git", fail):
+            path = str(self.source)
+            await self.record("review_unavailable", "ready", self.head)
+            path = str(self.dest)
+            await self.record("ready", "review_git")
+
+    async def test_record_rechecks_backlink_after_observing_dirty_status(self):
+        await self.prepare()
+        (self.dest / "extra").touch()
+        private = Path(git(self.dest, "rev-parse", "--absolute-git-dir"))
+        run = git_review.run_git
+
+        async def change(*args, **kwargs):
+            result = await run(*args, **kwargs)
+            if "status" in args:
+                (private / "gitdir").write_text(str(self.source / ".git") + "\n")
+            return result
+
+        with patch("git_review.run_git", change):
+            await self.record("ready", "review_worktree")
+
     async def test_existing_checkout_allows_only_ignored_output(self):
         await self.check(self.source)
         git(self.source, "config", "status.showUntrackedFiles", "no")

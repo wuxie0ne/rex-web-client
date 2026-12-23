@@ -78,6 +78,8 @@ The gateway reserves the run before asking the host to act. The host derives a t
 
 An attached result uses a separate summary route. The browser chooses a run ID and can add a note. The gateway resolves a completed run for this host and lead, then the host matches its revision against each selected report. The task record supplies the facts. A summary receipt can be checked without starting another turn. The command, output and conversation draft are outside this exchange.
 
+Historical inspection has a different lifetime. A task can outlive the reporting processes, the author’s checkout and the check terminal. For `inspect_record` the gateway resolves both paths and full commit IDs from one stored check. The host observes each registered root independently and verifies the commit types and ancestry. If the author’s range is readable, a different check folder must also be linked to that repository. Otherwise a surviving check folder can establish that it contains the two commits, without establishing continuity of the original directory. This check takes no cross-directory lock. Keep the historical exit code separate from current Git status. Inspection neither starts a process for the user nor authorizes another run.
+
 Keep the detached checkout when the terminal closes. Even a clean Git status can hide ignored files and a process still using that directory. Reuse requires another inspection and explicit launch. Revisit cleanup when the host can distinguish disposable directories, show their local data and account for running users of the path.
 
 ### Recovering an ACP conversation

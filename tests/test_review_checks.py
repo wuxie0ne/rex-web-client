@@ -227,6 +227,75 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run["reason"], "review_dirty")
         self.assertFalse((await self.host.request("terminals"))["terminals"])
 
+    async def test_read_record_after_consuming_reports_and_closing_output(self):
+        data = self.command(create=True, remember=True)
+        run = await self.result(await self.send(data))
+        await self.submit(self.summary(run))
+        await self.idle(self.lead, 1)
+        await self.send({"id": run["id"], "action": "close"})
+        query = {"id": run["id"], "action": "inspect_record"}
+        before = self.checks.store.snapshot
+        requests = []
+        original = Endpoint.request
+
+        async def observe(endpoint, path, body):
+            self.assertEqual(path, "review-checks")
+            requests.append(body)
+            return await original(endpoint, path, body)
+
+        with patch.object(Endpoint, "request", observe):
+            await self.send({**query, "cwd": str(self.peer)}, 400)
+            await self.send({**query, "id": str(uuid.uuid4())}, 404)
+            self.assertEqual(
+                await self.send(query),
+                {
+                    "run": run["id"],
+                    "source": "ready",
+                    "checkout": "ready",
+                    "head": self.head,
+                },
+            )
+            (Path(run["cwd"]) / "app.py").write_text("value = 9\n")
+            self.assertEqual((await self.send(query))["checkout"], "review_dirty")
+        self.assertEqual([row["action"] for row in requests], ["inspect_record"] * 2)
+        self.assertNotIn(data["command"], json.dumps(requests))
+        with self.assertRaises(HostError) as exc:
+            await self.host.request("review-checks", {**requests[0], "argv": ["true"]})
+        self.assertEqual(exc.exception.status, 400)
+        self.assertIs(self.checks.store.snapshot, before)
+        self.assertFalse((await self.host.request("terminals"))["terminals"])
+
+    async def test_history_cannot_substitute_paths_or_persist_a_stale_observation(self):
+        run = await self.result(await self.send(self.command()))
+        query = {"id": run["id"], "action": "inspect_record"}
+        good = {
+            "run": run["id"],
+            "source": "ready",
+            "checkout": "ready",
+            "head": self.head,
+        }
+        for bad in (
+            {"run": "other"},
+            {"checkout": str(self.peer)},
+            {"head": self.base},
+            {"cwd": str(self.peer)},
+        ):
+            with patch.object(Endpoint, "request", return_value={**good, **bad}):
+                self.assertEqual(
+                    await self.send(query), {"reason": "review_unavailable"}
+                )
+        with patch.object(
+            Endpoint, "request", side_effect=HostError(400, "Bad Request")
+        ):
+            self.assertEqual(await self.send(query), {"reason": "review_unsupported"})
+
+        async def late(*args):
+            await self.send({**query, "action": "acknowledge"})
+            return good
+
+        with patch.object(Endpoint, "request", late):
+            await self.send(query, 409)
+
     async def test_recreated_author_path_cannot_authorize_a_command(self):
         body = self.command(create=True)
         self.repo.rename(self.root / "elsewhere")

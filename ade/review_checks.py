@@ -1,4 +1,4 @@
-"""Run a user command against the commits named in live ACP reports."""
+"""Run checks from live ACP reports and inspect recorded revisions independently."""
 
 import os
 import re
@@ -61,7 +61,12 @@ def install(app, agents, terminals):
             data = await request.json()
             operation = data.pop("action")
             argv = data.pop("argv") if operation == "run" else None
-            if operation not in ("run", "lookup", "inspect") or data.keys() != {
+            if operation not in (
+                "run",
+                "lookup",
+                "inspect",
+                "inspect_record",
+            ) or data.keys() != {
                 "run",
                 "agent",
                 "cwd",
@@ -95,6 +100,12 @@ def install(app, agents, terminals):
             )
 
         scope = {k: review[k] for k in ("source", "base", "head")}
+        if operation == "inspect_record":
+            # No command, terminal or live report is necessary to read two
+            # existing commits. This observation cannot authorize a launch.
+            result = await worktrees.inspect_record(**scope, cwd=cwd)
+            files.require_authorized(request)
+            return web.json_response({"run": run, **result})
 
         def authorize():
             files.require_authorized(request)
