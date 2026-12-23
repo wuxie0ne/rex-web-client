@@ -37,7 +37,7 @@ Closing a resource releases the view. Closing an agent pane hides the conversati
 - **Ghostty** is the terminal engine for independent hosts and the default on Rex. New terminal work targets Ghostty. The existing Rex fallback is temporary.
 - **Independent execution** is the primary path. The browser uses a Web gateway. A private [ADE host](host.md) manages its own terminals through herdr-core and runs ACP clients near the checkout. The terminal runtime can change behind this boundary.
 - **Remote access** uses a [private HTTPS address](host.md#connect-a-remote-host-over-https) per execution host. The user pastes a one-use invitation into **Settings → Hosts**. Adding a machine preserves Studio and the current workspace without restarting the gateway. Closing the installation shell must leave the host reachable. SSH forwarding is limited to isolated transport experiments.
-- **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation currently targets one named collaborator on the same host. The user can collect a bounded report or ask for an automatic summary. A new agent, permission or retry requires a deliberate action.
+- **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, plans, tools and approvals. Users can request independent reviews from up to three named collaborators on one host, then choose reports for a single summary. Automatic delegation stays single-recipient. A cross-host handoff is an edited quotation in a local draft. A new agent, send, permission or retry requires a deliberate action.
 - **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. The independent host does not implement the Rex wire protocol or load Rex plugins.
 
 ## Delivery plan
@@ -46,11 +46,12 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty search and prompt navigation, read-only recovery after silent network loss | Verify that one slow viewer cannot block a writer or delay recovery of other panes. |
-| Attention and review | A task can open the specific waiting pane and retain the original draft | Reach a failed result in one action without resizing a TUI. Use one count for grouped, unsnoozed work. |
-| Collaboration | Same-host delegation, review before summary and inspection of the worker's current Git changes | Launch structured ACP work from a task on a selected checkout, inspect its plan and compare the result with the starting commit. Then try two independent reviewers and select reports to summarize. |
-| Recovery | Explicit provider history lookup in a chosen directory and inert transcript replay | Identify what can be recovered after a partial task launch. Keep a disconnected pane distinct from a lost program or an unavailable checkout. |
-| Multiple machines | Private HTTPS pairing, remote check runs and model-free ARM64 review | Try an explicit handoff from a reviewed result into an existing agent draft. Show both hosts, checkouts and the exact text before the user sends it. |
+| Terminal continuity | Ghostty search and prompt jumps, read-only reconnect, slow viewer isolation and clean shutdown | Exercise longer desktop work across tab moves, a busy paste and a reconnect. Check the next keystroke and the original grid. |
+| Pane navigation | Previous pane, stable task strip, local reading positions, independent changes and task-base comparisons | Return from a particular file, diff or screenshot without losing the working split. Keep the original host and version visible. |
+| Attention and review | One count for unsnoozed work, direct routes to the waiting pane or failed check, a preview over the current split | Link evidence explicitly and check the original on demand. Test changed, truncated and unavailable sources. |
+| Collaboration | Task launch into a selected checkout, live ACP plans, three parallel reviews and one chosen summary | Follow a real change through an isolated checkout, conflicting reviews and verification. Make shared files and differences between checkouts visible before a send. |
+| Recovery | Read-only lookup of uncertain ACP starts, provider history and inert replay | Distinguish a disconnected host, a lost program and an unavailable checkout. Recovery must leave the other panes and drafts intact. |
+| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review and explicit report excerpts in a second host's draft | Recheck the end-to-end workflow over the remote transport, including stale targets and local-only draft state. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
 

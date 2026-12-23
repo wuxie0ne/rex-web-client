@@ -12,6 +12,12 @@ With the model-free [history fixture](../tests/fake_acp_history.py), the browser
 
 In a separate local Chromium test, an open WebSocket stopped delivering frames. Simulated timers triggered read-only recovery, including a second interruption during the initial screen. The browser neither repeated the uncertain input nor moved the keyboard away from the working split. A live PTY with OSC 133 markers supported prompt jumps until reconnect. The current core snapshot omitted old prompt locations, so the browser waited for fresh markers.
 
+### Structured work without a model account
+
+In the [task launch scenario](../tests/task_agent_e2e.py), a writer started on the inspected commit while the source checkout kept its uncommitted edit. A reviewer sharing the new checkout returned a report. After a commit, a plain Git pane showed no pending edits while the task comparison still showed the change, including after reload. Losing the host's create response led to one read-only lookup, one conversation and no prompt.
+
+The [parallel review scenario](../tests/parallel_reports_e2e.py) exercised separate questions, a stopped collaborator, out-of-order results and a selection that became stale on a second browser. A single summary used the chosen reports. The [handoff scenario](../tests/report_handoff_e2e.py) appended an edited excerpt to an existing draft on another disposable host. It checked that the receiving agent saw no prompt until a separate send. The programs use scripted responses on loopback. These checks cannot establish the quality of a model's review or its compliance with an instruction.
+
 ### Keyboard focus during review
 
 In a 1440 × 900 Chromium split with a real PTY, switching between a task terminal and a Git pane originally changed the grid from 68 × 44 to 68 × 42 and back. A stable task strip kept it at 68 × 42 with no extra resize signals in the [focus scenario](../tests/task_focus_e2e.py). The arrow key pressed after opening the inspector stopped reaching the program. Closing the inspector returned the next typed character to the intended terminal. Switching to Git during a simulated pending image read left the original terminal connection intact.
