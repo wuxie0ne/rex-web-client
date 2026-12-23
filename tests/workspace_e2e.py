@@ -268,6 +268,10 @@ async def dock(pg):
     baseline = await widths()
     for control in ("overviewOpen", "filesButton", "machineOpen", "terminalHome"):
         await pg.click("#" + control)
+        if control == "filesButton":
+            await expect(pg.locator("#filesDialog.floatingInspector")).to_be_visible()
+            await pg.click("#inspectorDock")
+            await expect(pg.locator("#readerGrip")).to_be_visible()
         assert await widths() == baseline, control
     await expect(pg.locator("#fileHost")).to_have_value("B")
     await check_inspector_width(pg)

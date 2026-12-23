@@ -510,6 +510,7 @@
       window.activePane()?.notice(tr("请等待当前文件操作完成"), "error", 3000);
       return;
     }
+    inspector.start();
     shown = true;
     activeInspector = "files";
     if (small.matches) {
@@ -531,6 +532,7 @@
     lastPane = window.current;
     if (host !== hostId || !folder) openPath(parent(filePath), hostId);
     syncFiles();
+    if (!small.matches) focusInspectorTab();
     await select(filePath, hostId, source, lineNumber);
   };
   async function reloadFile() {
@@ -719,7 +721,7 @@
   $("#findFile").onclick = () => tab.cm.search();
   panel.addEventListener("keydown", (e) => {
     if (
-      tab?.editing &&
+      activeInspector === "files" && reading && tab?.editing &&
       (e.ctrlKey || e.metaKey) &&
       e.key.toLowerCase() === "s"
     ) {
@@ -1230,8 +1232,10 @@
       openPath(resolvePath(address.value));
       address.blur();
     } else if (e.key === "Escape") {
+      e.preventDefault();
       address.value = folder;
-      address.blur();
+      if (inspector.floating) focusInspectorTab();
+      else address.blur();
     }
   };
   address.oninput = () => {
@@ -1451,28 +1455,21 @@
     drawTabs();
     if (tab) show(tab);
   };
-  const work = $("#work"),
-    panes = $("#panes");
-  function neededWidth(node) {
-    if (!node?.classList.contains("split")) return 290;
-    const left = node.firstElementChild,
-      right = node.lastElementChild;
-    const a = neededWidth(left),
-      b = neededWidth(right);
-    if (node.classList.contains("vertical")) return Math.max(a, b);
-    const ratio = (Number(left.style.flexGrow) || 1) / 2;
-    return Math.max(a / ratio, b / (1 - ratio)) + 22;
-  }
+  const inspector = inspectorLayout(panel, returnToPane);
   const pairGrip = $("#pairGrip");
   const inspectorTabs = [...document.querySelectorAll("#inspectorTabs [role=tab]")];
   const filesPane = $("#filesPane"),
     changesPane = $("#changesPane"),
     detailsPane = $("#detailsPane");
   window.inspectorTab = () => activeInspector;
+  function focusInspectorTab() {
+    inspectorTabs.find((button) => button.dataset.tab === activeInspector)?.focus({ preventScroll: true });
+  }
   window.openInspector = (tabName = "files") => {
     const opening = panel.hidden;
     // Explicit opens must give the inspector focus before navigate's frame
     // can route the next keystroke to a terminal or an unsent ACP draft.
+    inspector.start();
     activeInspector = tabName;
     shown = true;
     if (small.matches) {
@@ -1482,14 +1479,23 @@
       navigate("panes");
     }
     syncFiles();
-    if (!small.matches)
-      inspectorTabs.find((button) => button.dataset.tab === tabName)?.focus({ preventScroll: true });
+    if (!small.matches) focusInspectorTab();
     // Returning to the same pane should keep the folder the user browsed to.
-    if (tabName === "files") followFiles(opening || !folder);
+    if (tabName === "files") followFiles((opening && !inspector.floating) || !folder);
     else if (tabName === "changes") window.refreshChanges?.();
   };
-  for (const btn of inspectorTabs)
+  for (const [index, btn] of inspectorTabs.entries()) {
     btn.onclick = () => window.openInspector(btn.dataset.tab);
+    btn.onkeydown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      const count = inspectorTabs.length;
+      const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
+        Home: 0, End: count - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      inspectorTabs[next].click();
+    };
+  }
   function openInPane(kind, path, id, base) {
     const pane = window.activePane();
     if (!pane || !layoutReady || !form.hidden || !machine(id)?.files) return;
@@ -1515,10 +1521,11 @@
     if (location?.path?.startsWith("/"))
       openInPane(location.kind, location.path, location.host, location.base);
   };
-  $("#inspectorClose").onclick = () => {
+  function returnToPane() {
     closeFiles();
     window.activePane()?.focus();
-  };
+  }
+  $("#inspectorClose").onclick = returnToPane;
   $("#quoteToDraft").onclick = () => {
     if (tab) quoteFileToDraft(tab.host, tab.path, ...currentSelectionRange(tab));
   };
@@ -1532,29 +1539,11 @@
     if (tab) status(tab);
     syncFiles();
   });
-  window.fitFiles = () => {
-    const side = !small.matches && !panel.hidden;
-    if (side) {
-      const minimum = panes.classList.contains("zoomed")
-        ? 320
-        : Math.max(320, neededWidth($("#terminalPanel").firstElementChild));
-      const available = Math.floor(work.clientWidth - minimum);
-      const cap =
-        available >= 260
-          ? available
-          : Math.max(260, Math.floor(work.clientWidth - 320));
-      panel.style.setProperty("--available", Math.max(0, cap) + "px");
-      work.classList.toggle("filesOnly", work.clientWidth < 580);
-    } else work.classList.remove("filesOnly");
-  };
-  new ResizeObserver(fitFiles).observe(work);
-  new MutationObserver(fitFiles).observe(panes, {
-    attributes: true,
-    attributeFilter: ["class"],
-  });
+  window.fitFiles = inspector.fit;
   let darkMode;
   window.syncFiles = () => {
     const phone = small.matches;
+    const focused = panel.contains(document.activeElement);
     const visible =
       shown && (phone ? page === "filesDialog" : page === "panes");
     const tabKey = phone && activeInspector === "details" ? "files" : activeInspector;
@@ -1576,17 +1565,20 @@
     $("#openTabs").textContent =
       tr("已打开 · ") + countLabel(tabs.length, " 个文件");
     document.body.classList.toggle("filesOpen", visible);
-    document.body.classList.toggle("fullReader", visible && full && !phone && reading);
     $("#filesButton").classList.toggle("selected", visible);
     const dark = document.documentElement.dataset.theme === "dark";
     if (dark !== darkMode) {
       darkMode = dark;
       for (const t of tabs) t.cm?.dark(dark);
     }
-    fitFiles();
+    inspector.sync(full && reading);
+    if (focused && visible && !phone &&
+        (!panel.contains(document.activeElement) || !document.activeElement.getClientRects().length))
+      focusInspectorTab();
     highlightFile();
   };
   window.followFiles = (force = false) => {
+    if (inspector.moved()) return closeFiles();
     window.syncTerminalDetails?.();
     if (!shown) return;
     if (!small.matches && page === "panes") {
@@ -1604,7 +1596,7 @@
     openPath(null, id);
   };
   window.revealTerminal = () => {
-    if (!small.matches && shown && !$("#panes").offsetWidth) closeFiles();
+    if (!small.matches && shown && (inspector.floating || !$("#panes").offsetWidth)) closeFiles();
   };
   function closeFiles() {
     shown = false;
@@ -1617,8 +1609,7 @@
   }
   function openFiles() {
     if (shown && !small.matches && page === "panes" && activeInspector === "files") {
-      closeFiles();
-      return;
+      return returnToPane();
     }
     window.openInspector("files");
   }
@@ -1632,7 +1623,7 @@
     full = !full;
     syncFiles();
   };
-  $("#filesClose").onclick = closeFiles;
+  $("#filesClose").onclick = () => small.matches ? closeFiles() : returnToPane();
   $("#filesButton").onclick = openFiles;
   $("#treeReload").onclick = reload;
   picker.onchange = () => openPath(null, picker.value);

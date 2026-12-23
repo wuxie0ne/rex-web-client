@@ -16,6 +16,12 @@ A new view uses an empty pane, splits the current pane when space permits, or op
 
 When you switch tabs, the browser remembers expanded folders, the selected diff, preview settings and reading positions for up to 32 recently hidden resource panes. It reads the current files when you return. These positions stay in the current page and clear on reload or sign-out.
 
+### Inspect without rearranging the tab
+
+Open **Files** or **Terminal details** on desktop. With multiple panes or limited space, the inspector floats over the workspace. Its heading identifies the source pane. In a narrow inspector, use **File tree** to return from the reader. Use Left and Right on the inspector tabs to switch between Files, Changes and Details.
+
+Press **Esc** inside the floating inspector to return to the source. Changing panes also dismisses the overlay. The editor keeps its unsaved text. To keep both panes accessible, use the pin button to **Dock beside panes**. Choose **Float over panes** to restore the terminal space. This choice lasts for the current page. **Open in a separate pane** keeps a resource in the workspace on its own host and path.
+
 ## Manage development tasks
 
 Open **Tasks** in the sidebar or use the command palette. A task has a goal, an optional primary terminal or ACP conversation and any additional linked panes. They can span hosts. Use **New task** to plan, link existing panes or start a shell, CLI or [ACP conversation](agents.md). You can also choose **Link to a new task** from the terminal menu. Use **Add pane** on an existing task to start a collaborator while keeping the original primary pane.

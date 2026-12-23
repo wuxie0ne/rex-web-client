@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/agent-handoff.css" />
   <link rel="stylesheet" href="/review-checks.css" />
   <link rel="stylesheet" href="/resources.css" />
+  <link rel="stylesheet" href="/inspector.css" />
   <body>
     <form id="login" hidden>
       <div class="mark" data-icon="terminal"></div>
@@ -403,7 +404,7 @@
           </div>
           <p id="activityEmpty" hidden>没有符合条件的活动</p>
         </div>
-        <div id="filesDialog" hidden>
+        <div id="filesDialog" tabindex="-1" hidden>
           <div
             id="readerGrip"
             class="fileGrip"
@@ -416,7 +417,9 @@
                 <button role="tab" data-tab="changes" aria-selected="false">变更</button>
                 <button role="tab" data-tab="details" aria-selected="false">详情</button>
               </div>
+              <bdi id="inspectorOrigin" hidden></bdi>
               <button id="inspectorPane" data-icon="split" title="在独立窗格中打开" hidden></button>
+              <button id="inspectorDock" data-icon="pin" title="停靠在窗格旁"></button>
               <button id="inspectorClose" data-icon="x" title="收起面板"></button>
             </div>
             <div id="filesPane">
@@ -1119,6 +1122,7 @@
     <script src="/sessions.js"></script>
     <script src="/workspaces.js"></script>
     <script src="/arrange.js"></script>
+    <script src="/inspector.js"></script>
     <script src="/files.js"></script>
     <script src="/changes.js"></script>
     <script src="/machines.js"></script>

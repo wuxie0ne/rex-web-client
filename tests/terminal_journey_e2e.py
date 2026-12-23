@@ -71,12 +71,13 @@ async def received(path, expected):
 async def split_grid(pg, paths):
     await until(
         pg,
-        """() => panels.size === 2 && [...panels].every(p => {
+        """count => panels.size === count && [...panels].every(p => {
         const t = p.term, dims = t?.proposeDimensions();
         return p.owner === "self" && t?.engine === "ghostty" && dims &&
             t.cols === dims.cols && t.rows === dims.rows &&
             t.modes.bracketedPasteMode && t.buffer.active.type === "alternate";
     })""",
+        len(paths),
     )
     grids = await pg.evaluate("[...panels].map(p => [p.term.cols, p.term.rows])")
     async with asyncio.timeout(4):

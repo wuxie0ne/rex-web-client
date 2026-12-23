@@ -64,6 +64,19 @@ With two Vim instances, opening a file tree from the right and then closing it u
 
 At 1280 × 800, [browsing ten files](../tests/tree_preview_e2e.py) inside a tree kept a four-pane tab, the Git patch, a terminal draft and an ACP draft in place. The browser issued no workspace writes. The TUI recorded no resizes and received its own Escape key. In an earlier design, the first click shrank the tree and the second could zoom an image. Reserving the preview area up front kept double-click on the intended file. At 1570 × 850, switching tabs before a scroll event arrived restored the view at 190 pixels with updated content. Without a synchronous position check it returned to zero.
 
+### Inspecting a file beside two live terminals
+
+In two equal Ghostty panes with the sidebar visible, the same Chromium workflow opened Files, selected a Python file, viewed its Git patch, returned to Files and closed the reader and inspector. Each program recorded its grid after each resize signal. Reader widths are the CSS width of the editor container, including its gutter.
+
+| Window | Columns per PTY with automatic docking | Columns per PTY with floating inspection | Editor width before → after | Resize signals per PTY before → after |
+| --- | --- | --- | --- | --- |
+| 1280 × 800 | 52 → 34 → 30 → 34 → 52 | 52 | 198 → 499 px | 4 → 0 |
+| 1920 × 1080 | 85 → 60 → 41 → 60 → 85 | 85 | 492 → 494 px | 4 → 0 |
+
+The [inspector scenario](../tests/inspector_e2e.py) checked both orientations of the source, zero workspace writes during inspection and the next key after Escape. With four live PTYs and two unsent drafts, an open non-modal terminal draft originally prevented Escape from closing the inspector. Once fixed, the next key replaced the selection in the draft, the disk file stayed unchanged and the unsaved edit survived docking. The [docked workflow](../tests/workspace_e2e.py) covered resizing and the four sidebar placements. Docking deliberately changes the space available to the terminal.
+
+The [details scenario](../tests/details_target_e2e.py) switched from a live terminal to an ACP view on another host. Before the change the previous terminal's size control and screen copy still worked. The inspector now cleared both actions and discarded a delayed history response. Returning to the original terminal restored its controls.
+
 ### Slow viewer and host shutdown
 
 The [slow viewer test](../tests/test_ade_slow_viewer.py) stops reading one TCP WebSocket after it acquires a 100 × 30 grid. It limits socket buffers and keeps a second client active through eight bursts totaling 8,388,512 bytes. Before the fix, the healthy client received the bytes in order but host cleanup exceeded three seconds or was cancelled while waiting for the slow socket to drain. Skipping that drain during shutdown let the same test finish in four consecutive runs. Another connection started read-only, the grid did not change and restarting the host restored the same live PTY read-only.

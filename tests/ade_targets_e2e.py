@@ -71,6 +71,9 @@ async def inspector(pg, studio, build):
         await pane_action(pg, "Open file tree in pane")
         await expect(focused(pg).get_by_role("treeitem")).to_have_text("build.txt")
         await focused(pg).get_by_role("button", name="Open in editor").click()
+        # Dock the editor so we can keep reading Build while selecting Studio.
+        await expect(pg.locator("#filesDialog.floatingInspector")).to_be_visible()
+        await pg.click("#inspectorDock")
         await expect(pg.locator("#editor .cm-content")).to_contain_text(
             "build contents"
         )

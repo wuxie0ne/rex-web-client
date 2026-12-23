@@ -53,6 +53,7 @@ const icons = {
   settings:
     "M4 7h4m4 0h8M4 17h8m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   sidebar: "M3 4h18v16H3zM10 4v16",
+  pin: "M15 3l6 6m-7-5-6 5-4 1 10 10 1-4 5-6M9 15l-6 6",
   split: "M3 4h18v16H3zM12 4v16",
   rows: "M3 4h18v16H3zM3 12h18",
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",

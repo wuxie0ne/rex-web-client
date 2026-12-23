@@ -993,6 +993,8 @@ async def assets(request):
         "draft-suggestions.js",
         "tools.css",
         "files.js",
+        "inspector.js",
+        "inspector.css",
         "changes.js",
         "transfers.js",
         "editor.bundle.js",
