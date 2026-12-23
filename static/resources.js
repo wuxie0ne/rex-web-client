@@ -124,11 +124,11 @@ window.resources = (() => {
 
   function quickFiles(panel, host, rows, selected, signal) {
     const sources = rows.map((row) => ({ kind: "file", host, path: row.dataset.path }));
-    sourcePreview.quick(sources, rows.indexOf(selected), signal, (index, open) => {
+    sourcePreview.quick(sources, rows.indexOf(selected), signal, (index, action) => {
       if (page !== "panes" || !form.hidden || active !== panel || !rows[index].isConnected)
         return;
       rows[index].focus();
-      if (open) openResource(panel, "preview", sources[index].path, host);
+      if (action === "open") openResource(panel, "preview", sources[index].path, host);
     });
   }
 

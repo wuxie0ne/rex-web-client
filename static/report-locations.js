@@ -3,6 +3,9 @@
 const reportLocations = (() => {
   Object.assign(messages, {
     "查看送审行": "Inspect reviewed line",
+    "将位置加入草稿": "Add location to draft",
+    "仅追加文件名、行号和所选提交，不含代码。":
+      "Append the filename, lines and selected commit without copying code.",
     "返回报告": "Back to report",
     "原报告已不可用": "The original report is no longer available.",
     "上一处引用": "Previous location",
@@ -41,7 +44,7 @@ const reportLocations = (() => {
     return result;
   }
 
-  function bind(body, range, host, panel, message) {
+  function bind(body, range, host, panel, message, draft) {
     const text = body.textContent;
     const list = matches(text, range);
     if (!list.length) return;
@@ -67,14 +70,16 @@ const reportLocations = (() => {
         if (!valid()) return;
         const selection = getSelection();
         if (event.detail && !selection?.isCollapsed && selection?.containsNode(link, true)) return;
-        sourcePreview.quick(sources, index, signal, (selected, open) => {
+        const reply = quotedDraft.location(draft, host, panel, message);
+        sourcePreview.quick(sources, index, signal, (selected, action) => {
           if (!valid()) return;
           links[selected].focus({ preventScroll: true });
           links[selected].scrollIntoView({ block: "nearest" });
-          if (open) resources.openLocation(panel, sources[selected], {
+          if (action === "draft") return reply.append(sources[selected]);
+          if (action === "open") resources.openLocation(panel, sources[selected], {
             target: origin, id: message.id, label: message.peer_name,
           });
-        });
+        }, reply);
       };
       links.push(link);
       offset = at + label.length;
@@ -104,7 +109,7 @@ const reportLocations = (() => {
     return !!found.length;
   }
 
-  function show(choices, view, source) {
+  function show(choices, view, source, update) {
     choices.replaceChildren();
     if (!view.sample) return;
     const pre = view.body.querySelector(".resourcePatch");
@@ -117,6 +122,7 @@ const reportLocations = (() => {
       source.side = side;
       for (const b of options) b.ariaPressed = String(b.dataset.side === side);
       mark(pre, source, side);
+      update();
     };
     for (const [side, label, commit] of [
       ["before", "基准版本", source.base], ["after", "评审版本", source.head],

@@ -225,7 +225,7 @@ window.agents = (() => {
   // Keep selected text and open tool details when the last answer grows.
   // Model text is never HTML. Only fixed review locations can become local
   // actions, checked against Git on the author's original host.
-  function transcript(container, host, panel, respond) {
+  function transcript(container, host, panel, respond, draft) {
     const scroller = node(container, "div", "agentScroll");
     const feed = node(scroller, "div", "agentTranscript");
     feed.role = "region";
@@ -256,7 +256,7 @@ window.agents = (() => {
       const buttons = node(row, "div", "agentReportActions");
       const review = agentFixedReview.report(row, buttons, m, host, panel);
       if (body && review && m.id && machine(host.id)?.files)
-        row.message.dispose = reportLocations.bind(body, review, host, panel, m);
+        row.message.dispose = reportLocations.bind(body, review, host, panel, m, draft);
       if (scope) scope.textContent = [review && tr("评审工作树"), displayHost(host.id), m.cwd]
         .filter(Boolean).join(" · ");
       if (scope && machine(host.id)?.files) {
@@ -581,7 +581,7 @@ window.agents = (() => {
     const end = action(top, "agentEnd", "", "", endSession);
     const plan = agentPlan(root, childLabel);
     const history = node(root, "div", "agentHistoryView");
-    const conversation = transcript(history, host, panel, reportAction);
+    const conversation = transcript(history, host, panel, reportAction, draft);
     const welcome = node(history, "div", "agentWelcome");
     icon(welcome, "chip");
     const greeting = node(welcome, "strong");

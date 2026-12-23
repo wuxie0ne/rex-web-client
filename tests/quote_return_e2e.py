@@ -12,6 +12,23 @@ from tests.report_handoff_e2e import BUILD_AGENTS, offline, setup
 from tests.ui import browser_env, until
 
 
+async def advance(pg, remote, sender, turn):
+    await remote.request(
+        "agents",
+        {
+            "action": "prompt",
+            "id": sender,
+            "turn": turn,
+            "text": "Another client",
+            "key": str(uuid4()),
+        },
+    )
+    await until(
+        pg,
+        f"agents.info(current)?.turn === {turn + 1} && agents.info(current)?.state === 'idle'",
+    )
+
+
 async def exercise(pg, root):
     await setup(pg, root)
     await pg.locator('.agentRow[title^="Reviewer · Echo · Build"]').click()
@@ -37,22 +54,6 @@ async def exercise(pg, root):
         if request.method == "POST" and request.url.endswith("/agents"):
             writes.append(request.post_data_json)
 
-    async def advance(turn):
-        await remote.request(
-            "agents",
-            {
-                "action": "prompt",
-                "id": sender,
-                "turn": turn,
-                "text": "Another client",
-                "key": str(uuid4()),
-            },
-        )
-        await until(
-            pg,
-            f"agents.info(current)?.turn === {turn + 1} && agents.info(current)?.state === 'idle'",
-        )
-
     pg.on("request", record)
     chip = chat(pg).locator(".quoteSource")
     await expect(chip).to_contain_text("Studio · Reviewer")
@@ -68,7 +69,7 @@ async def exercise(pg, root):
     await mode.select_option("prompt")
     assert not writes
 
-    await advance(0)
+    await advance(pg, remote, sender, 0)
     await expect(chip).to_contain_text("Review before sending")
     await field.press("Enter")
     await expect(preview).to_contain_text("Turn 0")
@@ -77,7 +78,7 @@ async def exercise(pg, root):
     await expect(preview.locator("img")).to_have_count(0)
     await expect(preview.get_by_role("button", name="Back to editing")).to_be_focused()
     await expect(confirm).to_be_enabled()
-    await advance(1)
+    await advance(pg, remote, sender, 1)
     await expect(confirm).to_be_disabled()
     await pg.keyboard.press("Escape")
     await expect(field).to_have_value(text)

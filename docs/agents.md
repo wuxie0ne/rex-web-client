@@ -98,6 +98,8 @@ To check a specific finding, select an underlined location such as `src/main.py:
 
 Use ↑ and ↓ to browse other citations in that report. Esc returns to the citation. Choose **Open in pane** to keep the patch alongside the conversation, then **Back to report** to focus the same report. Reading a finding leaves the reply draft and review status alone.
 
+To reply, choose **Add location to draft** in the preview. It appends the file, line range and selected commit to the author’s **Message** draft and focuses the input. Code and report text stay out of the reply. Type your comment and send when ready. If another client has advanced the conversation, reopen the preview or review the existing draft before sending.
+
 Requests have separate outcomes. If one reply is lost, a host with receipt support can confirm acceptance without repeating the request. If delivery remains uncertain, check the named conversation before sending again. A partial result keeps the draft and offers no batch retry. A report records the requested range. Inspect the change and run checks before relying on the review.
 
 ### Verify a reviewed commit

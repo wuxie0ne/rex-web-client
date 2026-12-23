@@ -134,7 +134,7 @@ const sourcePreview = (() => {
     return { body, load, clear, message, get sample() { return sample; } };
   }
 
-  function quick(sources, index, signal, finish) {
+  function quick(sources, index, signal, finish, reply) {
     // A nonmodal draft in a neighbouring terminal can stay open.
     if (index < 0 || signal.aborted || document.querySelector("dialog:modal")) return;
     const dialog = node($("main"), "dialog", "referenceDialog quickLook");
@@ -153,11 +153,22 @@ const sourcePreview = (() => {
     if (choices) view.body.before(choices);
     const footer = node(dialog, "footer", "");
     node(footer, "small", "", tr(finding ? "↑ ↓ 切换引用 · Esc 返回报告" : "↑ ↓ 切换文件 · 空格关闭"));
+    const append = reply && button(footer, "quickDraft", "将位置加入草稿", () => {
+      updateDraft();
+      if (!append.disabled) dialog.close("draft");
+    });
     const open = button(footer, "quickOpen primary", "在窗格中打开", () => dialog.close("open"));
     icon(open, "split");
+    function updateDraft() {
+      if (!reply) return;
+      const reason = reply.problem(sources[index]);
+      append.disabled = open.disabled || !!reason;
+      append.title = reason || reply.title;
+    }
     function update() {
-      if (finding) reportLocations.show(choices, view, sources[index]);
+      if (finding) reportLocations.show(choices, view, sources[index], updateDraft);
       open.disabled = !view.sample || (finding && !view.body.querySelector(".reportLine"));
+      updateDraft();
     }
     function move(step) {
       if (!sources[index + step] || signal.aborted) return;
@@ -169,9 +180,15 @@ const sourcePreview = (() => {
     }
     const cancel = () => dialog.close();
     signal.addEventListener("abort", cancel, { once: true });
+    if (reply) {
+      window.addEventListener("ade-agents-changed", updateDraft);
+      window.addEventListener("ade-tasks-changed", updateDraft);
+    }
     dialog.onclose = () => {
+      window.removeEventListener("ade-agents-changed", updateDraft);
+      window.removeEventListener("ade-tasks-changed", updateDraft);
       signal.removeEventListener("abort", cancel);
-      if (!signal.aborted) finish(index, dialog.returnValue === "open");
+      if (!signal.aborted) finish(index, dialog.returnValue);
     };
     dialog.onkeydown = (e) => {
       if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.isComposing) return;

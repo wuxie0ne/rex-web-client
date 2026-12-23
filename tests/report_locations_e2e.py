@@ -11,6 +11,7 @@ from tests.ade_fixture import echo_profiles, web_ade
 from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, retire, setup, turns
+from tests.quote_return_e2e import advance
 from tests.ui import browser_env
 
 
@@ -70,6 +71,8 @@ async def review(pg, root):
         status,
     ]
     await expect(look.locator(".quickOpen")).to_be_disabled()
+    add = look.locator(".quickDraft")
+    await expect(add).to_be_disabled()
     await pg.keyboard.press("ArrowDown")
     await expect(look).to_contain_text("outside this patch")
     await expect(line).to_have_count(0)
@@ -117,6 +120,47 @@ async def review(pg, root):
     await expect(pane.locator("textarea")).to_have_value("Keep this reply")
     host = Endpoint.from_config({"socket": str(root / "host.sock")})
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
+
+    # Bring a verified location back to this author without copying any
+    # report prose or code. Keep the original draft and delivery mode.
+    field = pane.locator(".agentInput")
+    mode = pane.locator(".agentMode")
+    await mode.select_option("request_report")
+    await links.first.click()
+    await expect(line).to_have_count(1)
+    await expect(add).to_be_disabled()
+    await pg.keyboard.press("Escape")
+    await expect(mode).to_have_value("request_report")
+    await mode.select_option("prompt")
+    await links.first.click()
+    await base.click()
+    await add.press("Enter")
+    text = f"Keep this reply\napp.py:1 (Base {author['base']})\n"
+    await expect(field).to_have_value(text)
+    await expect(field).to_be_focused()
+    assert await field.evaluate("e => e.selectionStart === e.value.length")
+    await expect(pane.locator(".quoteSource")).to_contain_text(name.strip())
+    await links.nth(1).click()
+    await expect(add).to_be_enabled()
+    await add.click()
+    text += f"\napp.py:1-2 (Reviewed {head})\n"
+    await expect(field).to_have_value(text)
+    assert (await turns(host))["Author"] == 0
+
+    # A second client advances this conversation while the preview is open.
+    # No stale append, and pressing Enter on the existing draft asks first.
+    await links.first.click()
+    await expect(add).to_be_enabled()
+    await advance(pg, host, author["target"]["block_id"], 0)
+    await expect(add).to_be_disabled()
+    await pg.keyboard.press("Escape")
+    await expect(field).to_have_value(text)
+    await field.press("Enter")
+    confirm = pg.locator(".quoteReview")
+    await expect(confirm).to_contain_text("new messages")
+    assert (await turns(host))["Author"] == 1
+    await pg.keyboard.press("Escape")
+    await expect(field).to_be_focused()
 
 
 async def main():

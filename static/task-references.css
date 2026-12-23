@@ -172,6 +172,13 @@
 .quickLook {
   width: min(860px, 93vw);
 }
+.quickLook .quickDraft + .quickOpen {
+  margin-left: 0;
+}
+.quickLook .quickDraft {
+  background: var(--tint);
+  color: var(--accent);
+}
 .quickLook .referenceBody {
   height: min(60dvh, 600px);
   max-height: none;

@@ -46,10 +46,43 @@ const quotedDraft = (() => {
     };
     const name = [displayHost(source.host), peer].join(" · ");
     const range = report.review;
-    const description = [name, task.title, report.cwd,
+    const description = [name, task?.title, report.cwd,
       range?.base && range.head && range.base + " → " + range.head,
     ].filter(Boolean).join(" · ");
     quote.origins.set(description, name);
+  }
+
+  // A finding goes back to the conversation that received the report.
+  // Never use the currently focused pane as an implicit destination.
+  function location(draft, host, panel, report) {
+    const target = panel.target;
+    const original = snapshot(host, target);
+    const connection = host.connection;
+    const text = draft.text;
+    function citation({ file, start, end, base, head, side }) {
+      const line = start === end ? start : start + "-" + end;
+      const revision = side === "before" ? tr("基准版本") + " " + base : tr("评审版本") + " " + head;
+      return file + ":" + line + " (" + revision + ")\n";
+    }
+    function problem(source) {
+      if (target !== panel.target || !host.online || connection !== host.connection ||
+          text !== draft.text || JSON.stringify(original) !== JSON.stringify(snapshot(host, target)))
+        return tr("草稿或目标已变化，请返回重新核对。");
+      if (!acceptsDraft(panel) || draft.error || draft.deliveries?.length || draft.mode !== "prompt")
+        return tr("请先核对目标草稿和发送状态，并选择“发消息”。");
+      if (new TextEncoder().encode((text ? text + "\n" : "") + citation(source)).length > 32768)
+        return tr("请缩短消息，最多 32 KiB");
+      return "";
+    }
+    function append(source) {
+      const error = problem(source);
+      if (error) return undoNotice(error, null, 4000);
+      const peer = agentUI.displayName(host, report.peer, report.peer_name);
+      remember(draft, { host, target }, target, taskStore.find(target), peer, report);
+      addToDraft(panel, citation(source));
+    }
+    const hint = tr("仅追加文件名、行号和所选提交，不含代码。");
+    return { title: label(original) + "\n" + hint, problem, append };
   }
 
   function reason(draft, host, target) {
@@ -130,5 +163,5 @@ const quotedDraft = (() => {
     back.focus({ preventScroll: true });
     return { dialog, update, close };
   }
-  return { remember, render, reason, open };
+  return { remember, location, render, reason, open };
 })();
