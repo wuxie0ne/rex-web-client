@@ -24,11 +24,15 @@ def echo_profiles():
 
 
 @asynccontextmanager
-async def host_at(root, hc, profiles=None, token=None):
+async def host_at(root, hc, profiles=None, token=None, *, remote=False):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     runner = web.AppRunner(
         make_host(
-            root, hc, profiles if profiles is not None else echo_profiles(), token
+            root,
+            hc,
+            profiles if profiles is not None else echo_profiles(),
+            token,
+            remote=remote,
         ),
         access_log=None,
         shutdown_timeout=2,
@@ -37,6 +41,8 @@ async def host_at(root, hc, profiles=None, token=None):
     try:
         socket = root / "host.sock"
         await web.UnixSite(runner, str(socket)).start()
+        if remote:
+            await web.UnixSite(runner, str(root / "remote.sock")).start()
         yield socket
     finally:
         await runner.cleanup()

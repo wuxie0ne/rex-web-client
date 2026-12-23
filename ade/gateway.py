@@ -176,7 +176,9 @@ async def bridge(ws, endpoint, h, sid, bid):
 
 
 async def agents(request):
-    endpoint = request.app[REGISTRY].ade.get(request.match_info["host"])
+    registry = request.app[REGISTRY]
+    host = request.match_info["host"]
+    endpoint = registry.ade.get(host)
     if not endpoint:
         raise web.HTTPNotFound()
     try:
@@ -186,6 +188,8 @@ async def agents(request):
                 raise web.HTTPBadRequest()
             if not request[files.AUTHORIZED]():
                 raise web.HTTPUnauthorized()
+            if registry.ade.get(host) is not endpoint:
+                raise web.HTTPGone()
             result = await endpoint.request("agents", body)
         else:
             query = {k: request.query[k] for k in ("id", "since") if k in request.query}
@@ -200,4 +204,6 @@ async def agents(request):
         raise web.HTTPBadGateway()
     if not request[files.AUTHORIZED]():
         raise web.HTTPUnauthorized()
+    if registry.ade.get(host) is not endpoint:
+        raise web.HTTPGone()
     return web.json_response(result)

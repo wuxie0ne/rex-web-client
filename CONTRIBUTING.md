@@ -9,6 +9,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `server.py`, `passwords.py`, `static/idle.js` | HTTP, WebSockets, sign-in, idle locking and session permissions |
 | `machines.py`, `rexapi.py`, `session_ops.py` | Host registry, Rex control and data connections, session management |
 | `ade/host.py`, `settings.py`, `endpoint.py`, `gateway.py` | Private execution host, operator configuration, transport and browser API mapping |
+| `ade/pairing.py`, `link.py`, `remote.py`, `tailnet.py`, `scripts/package_host.py` | One-use invitations, gateway credentials, remote startup, trusted peers and host bundle |
 | `ade/hc.py`, `terminals.py`, `stream.py`, `hc_images.py` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `ade/disk.py`, `proxy.py`, `worktrees.py` | Remote file operations, authenticated streaming and Git worktree creation |
 | `ade/agents.py`, `acp.py`, `acp_history.py`, `acp_delegate.py` | Agent lifecycle, ACP stdio, permissions and delegated work |

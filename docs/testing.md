@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent host, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `agents`, `resources`, `targets` (group `independent`) |
+| Independent host, remote pairing, Ghostty, ACP, resource panes, two-host routing and cross-browser focus | `host`, `pairing`, `agents`, `resources`, `targets` (group `independent`) |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
 | Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
@@ -39,7 +39,7 @@ Both `mise run check` and `mise run check-local` ignore remote test overrides an
 After the Web setup and Chromium installation, run `mise run ade-setup` to install the pinned core. The following checks run without an installed Rex server or a model account.
 
 ```sh
-mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_ade_proxy tests.test_acp
+mise run test tests.test_hc tests.test_hc_stream tests.test_ade_host tests.test_pairing tests.test_host_bundle tests.test_ade_proxy tests.test_acp
 mise run check independent
 ```
 
@@ -47,7 +47,11 @@ The tests start private cores, hosts and a Web gateway in temporary directories.
 
 With Rex on PATH, run `mise run check mixed` to verify that the two runtimes coexist and recover independently. For a headless measurement of PTY echo latency, burst throughput and Python CPU, use [the relay probe](results.md#relay-cost).
 
-For a remote smoke test, use a disposable account or private state directory, a dedicated core, an [SSH socket forward](host.md#reach-a-remote-machine-over-ssh) and a separate gateway profile. End only the temporary terminals. Interrupt the forward while a delayed command writes a unique marker. Restore it and check that the same terminal reattaches read-only with the marker present once. Stop the test host and its dedicated core before removing their temporary state.
+For [pairing](host.md#connect-a-remote-host-over-https), run `mise run test tests.test_pairing tests.test_host_bundle` and `mise run check pairing`. The [browser case](../tests/pairing_e2e.py) uses a private CA and two disposable execution hosts. It verifies desktop keyboard and paste handling, a real terminal, read-only reload, phone access, disabling and re-enabling the same host and revoking the grant. The [bundle case](../tests/test_host_bundle.py) extracts the archive into an empty directory and checks that a grant survives a host restart. The CLI checks simulate the Tailscale commands and leave the system service manager alone.
+
+For a remote smoke test, use a disposable account or private state directory, a dedicated core, a [private HTTPS endpoint](host.md#connect-a-remote-host-over-https) and an isolated gateway. Close the installation shell and check that the gateway can still reach the host. Interrupt only the test connection while a delayed command writes a unique marker. Restore it and check that the same terminal reattaches read-only with the marker present once. End only temporary terminals and remove the test endpoint before stopping the test host and its core.
+
+To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart-checks), a temporary SSH forward of the test host's `host.sock` can simulate link loss. This checks recovery only. It does not exercise TLS, bearer authentication or WebSocket upgrades through the HTTPS proxy.
 
 ### Broader checks
 

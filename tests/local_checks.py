@@ -37,6 +37,7 @@ PAIR = (*DESKTOP, *MOBILE, *CROSS_HOST)
 CASES = {"ade_e2e": ADE, "tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated": PAIR}
 STANDALONE = {
     "host": "ade_host_e2e",
+    "pairing": "pairing_e2e",
     "mixed": "mixed_e2e",
     "agents": "agents_e2e",
     "resources": "resources_e2e",
@@ -60,7 +61,7 @@ INTEGRATION = {
     "tui": "tui_e2e",
 }
 GROUPS = {
-    "independent": ("host", "agents", "resources", "targets"),
+    "independent": ("host", "pairing", "agents", "resources", "targets"),
     "ade": (*ADE, *CROSS_HOST),
     "tools": TOOLS,
     "arrange": ARRANGE,

@@ -880,6 +880,9 @@ async def terminal(request):
     request[files.STREAM] = ws
     await ws.prepare(request)
     registry = request.app[REGISTRY]
+    if ade_endpoint and registry.ade.get(h) is not ade_endpoint:
+        await ws.close(code=4004)
+        return ws
     clients = registry.clients.setdefault(h, set())
     clients.add(ws)
     try:

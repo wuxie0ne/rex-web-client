@@ -33,7 +33,7 @@ Run `mise run ade-doctor` to check independent hosts without contacting Rex. Use
 
 Each preview fixes its loopback address and ignores the standard profile's `origin`, `port` and `REX_WEB_STATE_DIR`. The mixed preview stores host labels, layouts, tasks and an optional password under `~/.local/state/rex-web-ade`. The independent preview uses its own `standalone/` subdirectory. Each has a separate login socket. Profiles that point to the same host can affect the same terminals and files. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for experiments.
 
-If the gateway runs on a development server, forward its loopback port over SSH. Run `ssh -N -L 127.0.0.1:17835:127.0.0.1:17835 user@host` on your computer with your SSH destination. For the mixed preview use 17834 in both places. Open the same preview URL on your computer and get the code in the server checkout. To keep the gateway local and run terminals and agents remotely, [forward the host socket](host.md#reach-a-remote-machine-over-ssh).
+To open the workspace from another device, give the [Web gateway a private HTTPS address](#private-https-for-ade-web). To run terminals and agents on another machine, [connect its ADE host over HTTPS](host.md#connect-a-remote-host-over-https). These are separate addresses. Adding an execution host leaves the browser address unchanged.
 
 ### Private HTTPS for ade-web
 
@@ -56,10 +56,11 @@ Rex Web reads `config.json` from the working directory. If it is missing, Rex We
 | `port` | Required | Port on `127.0.0.1`, normally `17832` |
 | `origin` | Required | Standard profile's exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
 | `ade_web_origin` | Optional for `ade-web` | One extra [private HTTPS browser address](#private-https-for-ade-web). The other profiles ignore it. |
-| `https_targets` | For remote HTTPS | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote HTTPS. The Web UI's own address does not belong here. |
+| `https_targets` | For remote Rex servers | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote Rex connections. |
 | `local_socket` | For a custom socket | Overrides the local socket derived from the service user's UID. |
 | `local_id` | For migration | Defaults to `local`. Keep existing IDs stable so saved hosts and layouts still match. |
-| `ade_hosts` | For independent hosts | An operator-defined map of IDs to [private socket or HTTPS settings](host.md). Independent and Rex IDs must be distinct. |
+| `ade_pair_targets` | To override [ADE pairing](host.md#use-your-own-private-proxy) | New pairings default to known Tailscale peers on port 8443. An explicit list replaces this policy. Use `[]` to stop new pairings. |
+| `ade_hosts` | For fixed independent hosts | A map of IDs to local sockets or [remote HTTPS addresses and token files](host.md#operator-managed-connections). Independent and Rex IDs must be distinct. |
 
 Check registered hosts in **Settings → Hosts**. The standard Rex profile uses `~/.local/state/rex-web/machines.json` and respects `REX_WEB_STATE_DIR`. The optional `labels` mapping supplies an initial name for the local Rex host. See [ADE preview](#ade-preview) for the independent and mixed state directories.
 
@@ -101,7 +102,7 @@ By default, terminals become read-only after 15 minutes of inactivity and the se
 
 ## Add a host
 
-For an independent host, configure [a private socket, SSH forwarding or HTTPS](host.md) in `ade_hosts`. The browser can test a configured connection.
+On the independent or mixed ADE gateway, use **Settings → Hosts → Add ADE host**. Paste the last line from `mise run ade-remote` on the [execution machine](host.md#connect-a-remote-host-over-https), check the address and select **Verify and add**. Pairing takes effect immediately and preserves the local Studio entry. Each gateway stores its own pairings. Back up its private `paired/` directory with `machines.json`.
 
 On the standard and mixed gateways, the local Rex host uses a Unix socket. Remote Rex hosts connect through HTTPS/WSS. Test latency measures one `server.version` RPC after connecting. It excludes TLS setup, terminal rendering and program echo.
 

@@ -391,6 +391,11 @@
       "",
       "帮助 help hotkeys",
     );
+    if (fleet.adePairing)
+      add("添加 ADE 主机", "remote", () => {
+        $("#machineOpen").click();
+        $("#pairOpen").click();
+      }, tr("设置"), "", "pair tailscale 配对");
     add("设置", "settings", () => $("#machineOpen").click());
     return items;
   }

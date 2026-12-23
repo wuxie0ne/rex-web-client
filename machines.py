@@ -1,4 +1,4 @@
-"""Operator-defined ADE hosts, the local Rex socket and authorized Rex origins."""
+"""Fixed and paired ADE hosts, the local Rex socket and authorized Rex origins."""
 
 import asyncio
 import json
@@ -12,6 +12,8 @@ from pathlib import Path
 
 from aiohttp import ClientError, web
 
+import files
+from ade import link, pairing
 from ade.endpoint import Endpoint
 from ade.settings import default_dir
 from rexapi import HttpsEndpoint, RevisionError, Rex
@@ -130,10 +132,16 @@ class Machines:
         sock = default_dir() / "host.sock"
         if not settings.get("ade_hosts") and (standalone or sock.is_socket()):
             settings["ade_hosts"] = {"studio": {"label": "Studio", "socket": str(sock)}}
-        return cls(settings, root / "machines.json")
+        return cls(settings, root / "machines.json", allow_pairing=True)
 
-    def __init__(self, config, state=None):
+    def __init__(self, config, state=None, *, allow_pairing=False):
         self.https = HttpsTargets(config.get("https_targets", []))
+        self.allow_pairing = allow_pairing
+        self.pair_targets = (
+            HttpsTargets(config["ade_pair_targets"])
+            if allow_pairing and "ade_pair_targets" in config
+            else None
+        )
         self.state = (
             state
             or Path(
@@ -157,7 +165,11 @@ class Machines:
         self.ade = {}
         self.inactive = {}
         for h, settings in config.get("ade_hosts", {}).items():
-            if not HOST_ID.fullmatch(h) or h == self.local or "url" in saved.get(h, {}):
+            if (
+                not HOST_ID.fullmatch(h)
+                or h == self.local
+                or {"url", "address"}.intersection(saved.get(h, {}))
+            ):
                 raise ValueError("invalid or conflicting ADE host id")
             self.ade[h] = Endpoint.from_config(settings)
             self.rows[h] = {
@@ -173,6 +185,18 @@ class Machines:
         self.needs_backup = False
         for h, row in saved.items():
             if h in self.ade:
+                continue
+            if self.allow_pairing and row.get("runtime") == "ade" and "address" in row:
+                if not HOST_ID.fullmatch(h) or h == self.local:
+                    raise ValueError("Invalid paired ADE host id")
+                self.rows[h] = {
+                    "runtime": "ade",
+                    "address": pairing.origin(row["address"]),
+                    "label": label(row["label"]),
+                    "enabled": row["enabled"] is True,
+                }
+                if self.rows[h]["enabled"]:
+                    self.ade[h] = self.paired_endpoint(h, self.rows[h]["address"])
                 continue
             if row.get("runtime") == "ade" or self.local is None:
                 self.inactive[h] = row
@@ -210,6 +234,62 @@ class Machines:
         self.checks = asyncio.Semaphore(3)
         self.lock = asyncio.Lock()
 
+    def paired_endpoint(self, h, url):
+        return Endpoint(url, None, str(self.state.parent / "paired" / (h + ".key")))
+
+    def registered_origin(self, url):
+        url = url.removesuffix(":443")
+        return any(
+            row.get("address") == url or row.get("url", "").removesuffix(":443") == url
+            for row in self.rows.values()
+        ) or any(ep.origin.removesuffix(":443") == url for ep in self.ade.values())
+
+    async def pair(self, data, authorized):
+        if (
+            not self.allow_pairing
+            or self.pair_targets is not None
+            and not self.pair_targets.rules
+        ):
+            raise web.HTTPForbidden(text="此网关未开放 ADE 配对")
+        if data.keys() - {"action", "revision", "url", "code", "label"}:
+            raise web.HTTPBadRequest()
+        if data.get("revision") != self.revision:
+            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+        try:
+            url = pairing.origin(data.get("url"))
+            code = pairing.normalize_code(data.get("code"))
+        except (TypeError, ValueError):
+            raise web.HTTPBadRequest(text="请输入 HTTPS 地址和完整的配对码") from None
+        name = label(data.get("label"))
+        if len(self.rows) >= 17:
+            raise web.HTTPBadRequest(text="已达到 16 台远程主机上限")
+        if self.registered_origin(url):
+            raise web.HTTPConflict(text="此目标已添加")
+        if any(r["label"].casefold() == name.casefold() for r in self.rows.values()):
+            raise web.HTTPConflict(text="请使用不同的机器名称")
+        if self.checks.locked():
+            raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
+        h = "A" + secrets.token_hex(6)
+        endpoint = self.paired_endpoint(h, url)
+        async with self.checks:
+            await link.check_target(url, self.pair_targets)
+            async with link.connect(endpoint, code, authorized), self.lock:
+                if not authorized():
+                    raise web.HTTPUnauthorized()
+                if data["revision"] != self.revision:
+                    raise web.HTTPConflict(text="配置已更新，请刷新并重新生成配对码")
+                row = {
+                    "address": url,
+                    "runtime": "ade",
+                    "label": name,
+                    "enabled": True,
+                    "icon": "remote",
+                    "color": next_color(self.rows),
+                }
+                self.save({**self.rows, h: row})
+                self.ade[h] = endpoint
+        return self.view()
+
     def available(self, h):
         return (
             h in self.ade
@@ -217,6 +297,7 @@ class Machines:
             or (
                 h in self.rows
                 and self.rows[h]["enabled"]
+                and "url" in self.rows[h]
                 and self.rows[h]["url"] in self.https
             )
         )
@@ -232,16 +313,18 @@ class Machines:
         return {
             "revision": self.revision,
             "httpsTargets": self.https.rules,
+            "adePairing": self.allow_pairing
+            and (self.pair_targets is None or bool(self.pair_targets.rules)),
             "nextColor": next_color(self.rows),
             "hosts": [
                 dict(
                     id=h,
                     **row,
-                    fixed=h == self.local or h in self.ade,
+                    fixed=h == self.local or (h in self.ade and "address" not in row),
                     available=self.available(h),
-                    files=h == self.local or h in self.ade,
+                    files=h == self.local or row.get("runtime") == "ade",
                     transport="ade"
-                    if h in self.ade
+                    if row.get("runtime") == "ade"
                     else ("local" if h == self.local else "https"),
                 )
                 for h, row in self.rows.items()
@@ -275,6 +358,7 @@ class Machines:
         await asyncio.gather(*(self.disconnect(h) for h in list(self.clients)))
 
     async def update(self, data):
+        forget = None
         # Network validation must not hold the configuration lock.
         if data.get("action") == "add":
             url = data.get("url")
@@ -296,7 +380,7 @@ class Machines:
                     raise web.HTTPBadRequest(
                         text="目标不在允许名单中或已达到 16 台上限"
                     )
-                if any(r.get("url") == url for r in rows.values()):
+                if self.registered_origin(url):
                     raise web.HTTPConflict(text="此目标已添加")
                 h = "M" + secrets.token_hex(6)
                 rows[h] = {
@@ -313,12 +397,18 @@ class Machines:
                 rows[h] = dict(
                     rows[h], **appearance(data, rows[h]["color"], rows[h]["icon"])
                 )
-            elif h == self.local or h in self.ade:
+            elif h == self.local or (h in self.ade and "address" not in rows[h]):
                 raise web.HTTPForbidden(text="本机不支持此操作")
             elif op == "remove":
+                if "address" in rows[h]:
+                    forget = self.paired_endpoint(h, rows[h]["address"])
                 del rows[h]
             elif op in ("enable", "disable"):
-                if op == "enable" and rows[h]["url"] not in self.https:
+                if (
+                    op == "enable"
+                    and "address" not in rows[h]
+                    and rows[h]["url"] not in self.https
+                ):
                     raise web.HTTPForbidden(text="请选择已授权的目标")
                 rows[h] = dict(rows[h], enabled=op == "enable")
             else:
@@ -327,8 +417,17 @@ class Machines:
                 raise web.HTTPConflict(text="请使用不同的机器名称")
             self.save(rows)
             if op in ("remove", "disable"):
+                self.ade.pop(h, None)
                 await self.disconnect(h)
-            return self.view()
+            elif op == "enable" and "address" in rows[h]:
+                self.ade[h] = self.paired_endpoint(h, rows[h]["address"])
+        if forget:
+            try:
+                revoked = await link.revoke(forget)
+            finally:
+                link.forget(forget)
+            return {**self.view(), "revoked": revoked}
+        return self.view()
 
     async def check(self, data):
         if self.checks.locked():
@@ -394,6 +493,10 @@ class Machines:
         if data.get("action") == "check":
             return web.json_response(await self.check(data))
         try:
+            if data.get("action") == "pair":
+                return web.json_response(
+                    await self.pair(data, request[files.AUTHORIZED])
+                )
             return web.json_response(await self.update(data))
         except OSError:
             raise web.HTTPInternalServerError(text="配置保存失败，原配置未更改")

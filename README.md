@@ -28,6 +28,14 @@ Keep the host running. In a second terminal, start `mise run ade-web`. In a thir
 4. [Configure an ACP program](docs/agents.md) on the host to start conversations, approve tool requests and delegate a review. Profiles start empty. Interactive CLIs also work directly in Ghostty.
 5. [Link panes to a task](docs/guide.md#manage-development-tasks), [run checks](docs/guide.md#verify-a-task-on-one-or-more-hosts) on one or more hosts, and review the results before adding them to a draft. **Alt+I** opens the inbox.
 
-The independent host uses [herdr-core](https://github.com/herdrdev/herdr-core) for PTYs. Existing [Rex](https://www.superlogical.com/rex/docs/reference/api) sessions remain available in the [mixed preview](docs/setup.md#ade-preview) on port 17834. Use the official Rex Server for Rex clients and plugins. The [host guide](docs/host.md) explains SSH forwarding, installation on a remote machine and which state survives a restart.
+The independent host uses [herdr-core](https://github.com/herdrdev/herdr-core) for PTYs. The [host guide](docs/host.md#lifecycle-and-recovery) explains which state survives a restart.
+
+Existing [Rex](https://www.superlogical.com/rex/docs/reference/api) sessions remain available in the [mixed preview](docs/setup.md#ade-preview) on port 17834. Use the official Rex Server for Rex clients and plugins.
 
 **For a single trusted account.** Signed-in browsers can execute commands, approve tools and permanently delete files on connected hosts. Keep the Web service on loopback and the execution sockets private.
+
+## Add a remote ADE host
+
+On a [prepared Tailscale peer](docs/host.md#connect-a-remote-host-over-https), run `mise run ade-remote`. Copy the last line into **Settings → Hosts → Add ADE host** and select **Verify and add**. The gateway checks HTTPS and WSS, then adds the host without restarting. Use **New terminal** on its card.
+
+To prepare a machine without a checkout, run `mise run ade-bundle` on the gateway and transfer `dist/ade-host.tar.gz`. The [installation guide](docs/host.md#prepare-the-remote-machine) covers the user service, Tailscale Serve and private proxy options.

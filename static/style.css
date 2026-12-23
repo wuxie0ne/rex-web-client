@@ -979,6 +979,71 @@ summary {
 #addMachine {
   margin-bottom: 14px;
 }
+#pairOpen {
+  margin-left: 0;
+}
+#machines #machineNotice:empty,
+#machines .machineCard output:empty {
+  display: none;
+}
+#pairDialog {
+  width: min(456px, calc(100vw - 24px));
+  --offset: min(9dvh, 86px);
+}
+#pairDialog .toolHead {
+  display: flex;
+  padding-inline: 20px 12px;
+}
+#pairDialog .closeTool {
+  margin-left: auto;
+}
+#pairForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px 20px 0;
+}
+#pairForm p,
+#pairResult {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+#pairForm label,
+#pairForm input {
+  min-width: 0;
+  width: 100%;
+}
+.pairCommand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--hover);
+  border-radius: 8px;
+  padding: 3px 4px 3px 12px;
+}
+.pairCommand code {
+  user-select: text;
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+#pairResult:empty {
+  display: none;
+}
+#pairDialog footer {
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 0 14px;
+}
+@media (width <= 760px), (pointer: coarse) {
+  #pairOpen, #pairDialog :is(input, button), .machineCard button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  #pairDialog input {
+    font-size: 16px;
+  }
+}
 .independent .prefs .rexSetting {
   display: none;
 }

@@ -35,6 +35,9 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         socket = self.root / "host.sock"
         await web.UnixSite(runner, str(socket)).start()
         endpoint = Endpoint.from_config({"socket": str(socket)})
+        self.remote = self.enterContext(
+            patch.object(files, "remote", return_value=endpoint)
+        )
 
         def authorized():
             if self.started.is_set():
@@ -127,6 +130,17 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             self.resume.set()
             async with await pending as res:
                 self.assertEqual(res.status, 401)
+                self.assertNotIn(b"second", await res.read())
+
+    async def test_disabling_a_host_discards_a_pending_preview(self):
+        self.reply = self.slow_response
+        async with asyncio.timeout(4):
+            pending = asyncio.create_task(self.client.get("/preview"))
+            await self.headers_checked.wait()
+            self.remote.return_value = None
+            self.resume.set()
+            async with await pending as res:
+                self.assertEqual(res.status, 410)
                 self.assertNotIn(b"second", await res.read())
 
     async def test_revoked_download_fails_instead_of_saving_a_short_file(self):

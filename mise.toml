@@ -39,9 +39,22 @@ uv pip install --python .venv/bin/python -r requirements-host.txt
 .venv/bin/python scripts/install_hc.py
 """
 
+[tasks.ade-bundle]
+description = "Package only the execution host for a remote machine"
+run = "python scripts/package_host.py"
+
 [tasks.ade-host]
 description = "Serve terminals and ACP sessions on a private Unix socket"
 run = "python -m ade.host"
+
+[tasks.ade-remote]
+description = "Start a remote ADE host and print a one-use pairing code"
+run = """
+if [ ! -x .venv/bin/ade-hc ] || [ ! -x .venv/bin/python ]; then
+  mise run ade-setup
+fi
+.venv/bin/python -m ade.remote
+"""
 
 [tasks.ade-web]
 description = "Start the independent ADE workspace without Rex on 127.0.0.1:17835"

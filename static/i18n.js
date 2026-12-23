@@ -643,8 +643,42 @@ const messages = {
   桌面自动适应窗口: "Auto-fit desktop terminals",
   "❯ ~/src git status · 中文 0123456789": "❯ ~/src git status · Aa 0123456789",
   机器管理: "Hosts",
-  "ADE 主机使用 Ghostty。在网关的 config.json 中配置 ade_hosts，在执行主机的 ade-host.json 中配置 agent_profiles，重启对应服务后生效。":
-    "ADE hosts use Ghostty. Set ade_hosts in the gateway’s config.json and agent_profiles in the host’s ade-host.json. Restart the service you changed.",
+  "ADE 主机使用 Ghostty。关闭网页后，终端和 Agent 继续在各自主机上运行。":
+    "ADE hosts use Ghostty. Terminals and agents keep running on their hosts when you close this page.",
+  "添加 ADE 主机": "Add ADE host",
+  "添加 Rex 主机": "Add Rex host",
+  "在远端的 ADE 目录运行以下命令，5 分钟内将最后一行粘贴到下方地址栏。":
+    "Run this in the ADE directory on the remote host. Paste the last line into the address field below within 5 minutes.",
+  "复制命令": "Copy command",
+  "主机 HTTPS 地址": "Host HTTPS address",
+  "一次性配对码": "One-time pairing code",
+  "显示名称（可选）": "Display name (optional)",
+  "仅添加你信任的主机。配对后，此网关可以在远端运行命令和读写文件。":
+    "Only add hosts you trust. Pairing lets this gateway run commands and read or write files on the host.",
+  "后台继续": "Continue in background",
+  "已添加主机 · ": "Host added · ",
+  "此网关未开放 ADE 配对": "ADE pairing is disabled on this gateway.",
+  "请输入 HTTPS 地址和完整的配对码": "Enter an HTTPS address and the complete pairing code.",
+  "已达到 16 台远程主机上限": "The limit of 16 remote hosts has been reached.",
+  "此地址不在 ADE 配对允许名单中": "This address is outside the ADE pairing allowlist.",
+  "无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets":
+    "Could not read the gateway’s Tailscale peers. Check Tailscale or configure ade_pair_targets.",
+  "请使用已知 Tailscale 设备的 8443 端口，或配置 ade_pair_targets":
+    "Use port 8443 on a known Tailscale peer or configure ade_pair_targets.",
+  "配对码无效或已过期，请在远端重新生成": "Invalid or expired code. Generate another on the remote host.",
+  "地址和配对码不匹配，请核对远端输出": "The address and pairing code do not match. Check the remote output.",
+  "配置已更新，请刷新并重新生成配对码": "Settings changed. Refresh and generate a new pairing code.",
+  "无法验证 ADE 主机，请检查 HTTPS 地址、证书和远端服务":
+    "Could not verify the ADE host. Check the HTTPS address, certificate and remote service.",
+  "配对未完成，请检查远端服务和 WebSocket 代理，重新生成配对码":
+    "Pairing failed. Check the remote service and WebSocket proxy, then generate a new code.",
+  "配对结果未确认，请先刷新主机列表再重试": "Pairing result unknown. Refresh the host list before trying again.",
+  "移除会撤销此网关的访问权限，远端进程保留。要保留配对，请选择停用。":
+    "Remove this gateway’s access and leave remote processes running. Choose Disable to keep the pairing.",
+  "已移除主机并撤销此网关的访问权限，远端进程继续运行":
+    "Host removed and access revoked. Remote processes keep running.",
+  "已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。":
+    "Connection removed locally. Revocation could not be confirmed. To revoke all pairings, run this on the remote host.",
   添加机器: "Add host",
   "请在服务端允许名单中添加 Rex HTTPS 地址。远程文件支持浏览、上传和下载。":
     "Allow the Rex HTTPS origin on the web server to browse, upload and download remote files.",

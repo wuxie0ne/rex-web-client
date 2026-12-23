@@ -22,6 +22,14 @@ Each browser observes the PTY independently. A host-side [hub](../ade/stream.py)
 
 An attachment requests 1,000 history lines followed by a VT screen paint and live output. Ghostty suppresses replies during restore and one eligible viewer can answer live device queries through a channel separate from user input. Reconnection starts read-only. Finished check output is a bounded plain-text capture, with control characters filtered before replay. On-demand captures request up to 2,000 lines. The independent path uses Ghostty throughout. Listening ports and Rex theme synchronization require the Rex adapter.
 
+### Remote pairing
+
+An installation shell can disappear at any time. [Remote hosts](host.md#connect-a-remote-host-over-https) run independently and accept HTTPS and WSS through a private proxy. The `--remote` host serves the same PTY and ACP state on two Unix listeners. The host checks the local socket name supplied by the OS. Only the private control listener can issue an invitation. The proxy targets `remote.sock`, which requires an authorized gateway for every operation except invitation exchange. The fixed-token deployment remains available for operators who manage the connection themselves.
+
+The [gateway](../ade/link.py) limits new requests to a known Tailscale peer on port 8443 or an operator-approved HTTPS origin and rejects redirects. The gateway checks a public invitation prefix and the intended origin before sending the full code. The host consumes the code once, within five minutes and five attempts. It stores the digest of a new random gateway token. The gateway keeps the token in a separate owner-only file and verifies a live event stream before publishing the host. A login or registry change during pairing triggers rollback. Remote revocation is best effort after a network failure.
+
+The [admission policy](setup.md#configuration) applies when a user adds a connection. Existing pairings keep their exact HTTPS destination across gateway restarts, including temporary loss of the Tailscale CLI. The browser can disable or remove a pairing. It cannot redirect a stored credential. A new registration receives a fresh ID so a reused DNS name cannot inherit old tasks. Reconsider ID recovery if hosts gain a durable, independently verifiable identity.
+
 ### Pane identity and agent execution
 
 A shared split tree contains typed leaves. A terminal, conversation or resource has a stable host, session and block identity. Independent targets use distinct `term:`, `agent:` and `view:` prefixes. Resources also store a validated kind and absolute path. A view stays on that path when another pane changes directory. Its title is localized on each device. The same layout operations work on all three, while only terminals open a PTY stream or request keyboard access. Unsaved text, focus, selections and grants stay on the device. A preset saves terminal directories, resources and split geometry, excluding agents and their work.

@@ -1,4 +1,4 @@
-"""Independent, single-user ADE host. Only listens on a private Unix socket."""
+"""Independent, single-user ADE host. Listens only on private Unix sockets."""
 
 import argparse
 import asyncio
@@ -8,24 +8,30 @@ import os
 import secrets
 import socket
 import subprocess
+from contextlib import ExitStack
 from pathlib import Path
 from weakref import WeakSet
 
 from aiohttp import web
 
+from ade.pairing import Pairing
 from ade.settings import child_environment, default_dir, read_token
 
 
-def make_host(state, hc_socket, profiles, token=None):
+def make_host(state, hc_socket, profiles, token=None, *, remote=False):
     from ade import agents, disk, terminals
     from ade.hc import HcError
+
+    pairing = Pairing(state) if remote else None
 
     @web.middleware
     async def authorize(request, handler):
         # A gateway configured for bearer authentication must not silently
         # succeed against a host started without its token configuration.
         authorization = request.headers.get("Authorization")
-        if not secrets.compare_digest(
+        if pairing and not pairing.local_request(request):
+            pairing.authorize(request)
+        elif not secrets.compare_digest(
             (authorization or "").encode(), (token or "").encode()
         ):
             raise web.HTTPUnauthorized()
@@ -44,6 +50,8 @@ def make_host(state, hc_socket, profiles, token=None):
             return web.json_response({"error": "unavailable"}, status=503)
 
     app = web.Application(middlewares=[authorize], client_max_size=128 << 10)
+    if pairing:
+        pairing.install(app)
     disk.install(app)
     terminals.install(app, hc_socket, state)
     agents.install(app, profiles, state)
@@ -105,12 +113,9 @@ def bind_socket(path):
         raise
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path)
-    args = parser.parse_args()
-    config = args.config or Path("ade-host.json")
-    cfg = json.loads(config.read_text()) if args.config or config.exists() else {}
+def settings(config=None):
+    path = config or Path("ade-host.json")
+    cfg = json.loads(path.read_text()) if config or path.exists() else {}
     if cfg.keys() - {
         "agent_profiles",
         "state_dir",
@@ -123,19 +128,35 @@ def main():
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
         raise SystemExit("Use a private ADE host directory (0700)")
+    return cfg, state
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument(
+        "--remote",
+        action="store_true",
+        help="Also serve paired gateways on remote.sock",
+    )
+    args = parser.parse_args()
+    cfg, state = settings(args.config)
     token = read_token(cfg.get("token_file"))
-    path = state / "host.sock"
-    with bind_socket(path) as sock:
-        try:
-            if "hc_socket" in cfg:
-                hc_socket = Path(cfg["hc_socket"]).expanduser().resolve()
-            else:
-                binary = Path(__file__).resolve().parents[1] / ".venv/bin/ade-hc"
-                hc_socket = start_hc(state, cfg.get("hc_bin", binary))
-            app = make_host(state, hc_socket, cfg.get("agent_profiles", {}), token)
-            web.run_app(app, sock=sock, access_log=None, shutdown_timeout=4)
-        finally:
-            path.unlink(missing_ok=True)
+    with ExitStack() as stack:
+        sockets = []
+        for name in ["host.sock", "remote.sock"] if args.remote else ["host.sock"]:
+            path = state / name
+            sockets.append(stack.enter_context(bind_socket(path)))
+            stack.callback(path.unlink, missing_ok=True)
+        if "hc_socket" in cfg:
+            hc_socket = Path(cfg["hc_socket"]).expanduser().resolve()
+        else:
+            binary = Path(__file__).resolve().parents[1] / ".venv/bin/ade-hc"
+            hc_socket = start_hc(state, cfg.get("hc_bin", binary))
+        app = make_host(
+            state, hc_socket, cfg.get("agent_profiles", {}), token, remote=args.remote
+        )
+        web.run_app(app, sock=sockets, access_log=None, shutdown_timeout=4)
 
 
 if __name__ == "__main__":

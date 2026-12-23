@@ -34,6 +34,7 @@ Closing a resource releases the view. Closing an agent pane hides the conversati
 
 - **Ghostty** is the terminal engine for independent hosts and the default on Rex. New terminal work targets Ghostty. The existing Rex fallback is temporary.
 - **Independent execution** is the primary path. The browser uses a Web gateway. A private [ADE host](host.md) manages its own terminals through herdr-core and runs ACP clients near the checkout. The terminal runtime can change behind this boundary.
+- **Remote access** uses a [private HTTPS address](host.md#connect-a-remote-host-over-https) per execution host. The user pastes a one-use invitation into **Settings → Hosts**. Adding a machine preserves Studio and the current workspace without restarting the gateway. Closing the installation shell must leave the host reachable. SSH forwarding is limited to isolated transport experiments.
 - **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, tools and approvals. Delegation is currently limited to one named collaborator on the same host, with a bounded report. A new agent, permission or retry requires a deliberate action.
 - **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. The independent host does not implement the Rex wire protocol or load Rex plugins.
 

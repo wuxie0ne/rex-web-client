@@ -4,6 +4,12 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
 
+## Remote ADE pairing · 2026-12-24
+
+The [pairing scenario](testing.md#independent-execution) ran with an English desktop and a 360-pixel Chinese touch viewport in Chromium. A single paste filled the address and code. An incorrect invitation failed before registration. A successful pairing opened a shell, wrote a marker once and restored it read-only after reload. Disabling the host from the phone detached the desktop. Enabling it brought back the same terminal. Removing it revoked the gateway credential. Separate checks covered concurrent redemption, replacement, expiry, save failure, login expiry and revocation with an open stream.
+
+A second gateway connected directly to a disposable Linux ARM64 machine on the tailnet. The machine ran the packaged host sources with herdr-core 0.1.23 under a temporary user service. Setup SSH connections closed before the browser paired. HTTPS and WSS ran through a temporary mutually authenticated TLS proxy bound to the private network. The gateway recognized the peer, opened a Ghostty shell, wrote and read a test file, listed the Echo profile, reloaded read-only and found the same shell after reloading the registry. Revocation and cleanup succeeded. This exercise left the actual Tailscale Serve configuration and permanent user units untouched.
+
 ## Independent ADE host · 2026-12-23
 
 The [independent checks](testing.md#independent-execution) exercised herdr-core 0.1.23 on Linux x86-64 and Ghostty in desktop and touch Chromium. A Vim Ctrl+V block selection removed the expected first column despite text on the clipboard. A phone could type without resizing the desktop grid. Reconnecting the desktop left it read-only and the prior write occurred once. Hiding a terminal preserved its process. Confirming the close removed only the chosen terminal. In a separate mixed split, both the Rex and independent shells restored read-only. Ending one left the other shell's environment intact.

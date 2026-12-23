@@ -42,6 +42,8 @@ function setFleet(data) {
     data.hosts.length > 0 && data.hosts.every((h) => h.runtime === "ade");
   document.body.classList.toggle("independent", independent);
   $("#addMachine").hidden = independent;
+  setMessage($("#addMachine summary"), data.adePairing ? "添加 Rex 主机" : "添加机器");
+  $("#pairOpen").hidden = !data.adePairing;
   $("#adeHostHint").hidden = !data.hosts.some((h) => h.runtime === "ade");
   window.agents?.watch?.();
   const root = $("#hosts");
@@ -101,16 +103,16 @@ function report(text, bad = false) {
 }
 async function change(body) {
   const rev = editRevision;
+  const paired = machine(body.id)?.address;
   try {
     report(tr("保存中…"));
     const data = await machineRequest({ ...body, revision: rev });
     setFleet(data);
     renderManager();
-    report(
-      body.action === "remove"
-        ? tr("已移除连接，远端进程仍由 Rex 管理")
-        : tr("配置已保存"),
-    );
+    if (body.action !== "remove") report(tr("配置已保存"));
+    else if (!paired) report(tr("已移除连接，远端进程仍由 Rex 管理"));
+    else if (data.revoked) report(tr("已移除主机并撤销此网关的访问权限，远端进程继续运行"));
+    else report(tr("已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。") + " mise run ade-remote -- --revoke", true);
     return true;
   } catch (e) {
     report(e.message, true);
@@ -309,10 +311,22 @@ function appearancePicker(head, container, host) {
   return style;
 }
 let newStyle;
+function machineStatus(h) {
+  if (!h.enabled) return tr("已停用");
+  if (h.runtime === "ade") return tr("ADE 主机");
+  if (h.fixed) return tr("本机 Rex");
+  return tr(h.available ? "已启用" : "未授权");
+}
+
+function registeredOrigin(url) {
+  const origin = url.replace(/:443$/, "");
+  return fleet.hosts.some((h) => (h.url || h.address)?.replace(/:443$/, "") === origin);
+}
+
 function renderManager() {
   editRevision = fleet.revision;
   const trusted = fleet.httpsTargets.filter(
-    (url) => !url.includes("*") && !fleet.hosts.some((h) => h.url === url),
+    (url) => !url.includes("*") && !registeredOrigin(url),
   );
   $("#trustedOrigins").replaceChildren(
     ...trusted.map((url) => new Option(url, url)),
@@ -324,10 +338,7 @@ function renderManager() {
     : "";
 
   const input = $("#httpsTarget");
-  if (
-    !allowedOrigin(input.value) ||
-    fleet.hosts.some((h) => h.url === input.value)
-  )
+  if (!allowedOrigin(input.value) || registeredOrigin(input.value))
     input.value = !patterns.length && trusted.length === 1 ? trusted[0] : "";
   input.placeholder =
     patterns[0]?.replace("*", "devbox") || "https://rex.example.com";
@@ -346,20 +357,16 @@ function renderManager() {
     card.dataset.host = h.id;
     const head = element("div", "", card);
     element("strong", h.label, head);
-    element(
-      "small",
-      h.runtime === "ade" ? tr("ADE 主机") : h.fixed
-        ? tr("本机 Rex")
-        : h.available
-          ? tr("已启用")
-          : h.enabled
-            ? tr("未授权")
-            : tr("已停用"),
-      head,
-    );
+    element("small", machineStatus(h), head);
+    if (h.address) element("code", h.address, card);
     if (h.url) element("code", h.url + " · " + tr("终端与文件传输"), card);
     const controls = element("div", "", card);
+    controls.className = "machineControls";
     const output = element("output", "", card);
+    if (h.address && h.available) {
+      const start = element("button", tr("新建终端"), controls);
+      start.onclick = () => createSession(h.id, { newTab: true });
+    }
     const test = element("button", tr("检测"), controls);
     test.disabled = !h.available;
     test.onclick = () => check(test, output, { id: h.id });
@@ -377,7 +384,7 @@ function renderManager() {
       h.enabled ? tr("停用") : tr("启用"),
       controls,
     );
-    enable.disabled = !h.enabled && !allowedOrigin(h.url);
+    enable.disabled = !h.enabled && !h.address && !allowedOrigin(h.url);
     enable.onclick = () =>
       change({ action: h.enabled ? "disable" : "enable", id: h.id });
     const remove = element("button", tr("移除"), controls);
@@ -385,7 +392,9 @@ function renderManager() {
     remove.onclick = () =>
       confirmAction(remove, {
         title: tr("移除连接 · ") + h.label,
-        detail: tr("所有设备都会断开此连接，远端进程保留。"),
+        detail: tr(h.address
+          ? "移除会撤销此网关的访问权限，远端进程保留。要保留配对，请选择停用。"
+          : "所有设备都会断开此连接，远端进程保留。"),
         accept: tr("确认移除"),
         danger: true,
         run: () => change({ action: "remove", id: h.id }),
@@ -398,7 +407,7 @@ function selectedOrigin() {
 function updateSelection() {
   const url = selectedOrigin();
   $("#httpsPatterns").hidden = !$("#httpsPatterns").textContent;
-  const valid = allowedOrigin(url) && !fleet.hosts.some((h) => h.url === url);
+  const valid = allowedOrigin(url) && !registeredOrigin(url);
   $("#machineLabel").placeholder = valid
     ? new URL(url).hostname
     : tr("机器名称");
@@ -458,3 +467,101 @@ window.addEventListener("rex-language", () => {
   renderManager();
   report("");
 });
+
+// A pairing invitation is short-lived. Keep it out of URLs, drafts and storage.
+(() => {
+  const dialog = $("#pairDialog"), start = $("#pairOpen"), form = $("#pairForm");
+  const url = $("#pairUrl"), code = $("#pairCode"), label = $("#pairLabel");
+  const submit = $("#pairSubmit"), cancel = $("#pairCancel"), result = $("#pairResult");
+  function status(text, bad = false) {
+    result.textContent = text;
+    result.classList.toggle("off", bad);
+  }
+  function update() {
+    const address = url.value.trim().replace(/\/$/, "");
+    label.placeholder = /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(address)
+      ? address.slice(8).split(".")[0].slice(0, 40)
+      : tr("机器名称");
+    submit.disabled = !address || !code.value.trim() || start.disabled;
+    status("");
+  }
+  function fill(line) {
+    const match = /^(https:\/\/[^\s]+)\s+([A-Z2-9]{4}(?:-?[A-Z2-9]{4}){3})$/i.exec(line.trim());
+    if (!match) return false;
+    url.value = match[1];
+    code.value = match[2];
+    update();
+    label.focus();
+    return true;
+  }
+  for (const input of [url, code]) {
+    input.onpaste = (event) => {
+      if (fill(event.clipboardData?.getData("text/plain") || "")) event.preventDefault();
+    };
+    input.oninput = () => {
+      if (!fill(input.value)) update();
+    };
+  }
+  start.onclick = () => {
+    if (!fleet.adePairing || start.disabled) return;
+    form.reset();
+    update();
+    // The command palette can open this dialog without a click in Settings.
+    // Give Escape a visible control to return to when the dialog closes.
+    start.focus();
+    dialog.showModal();
+  };
+  cancel.onclick = dialog.querySelector(".closeTool").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    form.reset();
+    status("");
+  };
+  $("#pairCopy").onclick = async () => {
+    const command = dialog.querySelector("code");
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      status(tr("已复制"));
+    } catch {
+      window.getSelection().selectAllChildren(command);
+    }
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (start.disabled || submit.disabled) return;
+    const body = {
+      action: "pair", revision: fleet.revision,
+      url: url.value.trim().replace(/\/$/, ""), code: code.value.trim(),
+      label: label.value.trim() || label.placeholder,
+    };
+    code.value = "";
+    for (const el of [start, submit, url, label, code]) el.disabled = true;
+    setMessage(cancel, "后台继续");
+    status(tr("正在验证 ADE 主机…"));
+    try {
+      const data = await machineRequest(body);
+      if (!$("#login").hidden) return;
+      const host = data.hosts.find((h) => h.address === body.url.replace(/:443$/, ""));
+      setFleet(data);
+      renderManager();
+      report(tr("已添加主机 · ") + body.label);
+      if (dialog.open) {
+        dialog.close();
+        if (host && page === "machines") {
+          const card = document.querySelector('.machineCard[data-host="' + CSS.escape(host.id) + '"]');
+          card?.scrollIntoView({ block: "nearest" });
+          card?.querySelector(".machineControls button")?.focus();
+        }
+      }
+    } catch (error) {
+      const message = error instanceof TypeError
+        ? tr("配对结果未确认，请先刷新主机列表再重试")
+        : error.message;
+      if (dialog.open) status(message, true);
+      else if ($("#login").hidden) report(message, true);
+    } finally {
+      for (const el of [start, url, label, code]) el.disabled = false;
+      setMessage(cancel, "取消");
+      if (dialog.open) code.focus();
+    }
+  };
+})();

@@ -37,10 +37,18 @@ async def forward(request, endpoint, action):
     timeout = aiohttp.ClientTimeout(
         total=None, sock_connect=5, sock_read=130 if action == "delete" else 35
     )
-    response = None
-    try:
+
+    def check_access():
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
+        # A disable followed by an enable replaces even an identical endpoint.
+        # Do not carry a pending request across that gap.
+        if files.remote(request) is not endpoint:
+            raise web.HTTPGone()
+
+    response = None
+    try:
+        check_access()
         async with (
             endpoint.connection() as client,
             client.request(
@@ -53,8 +61,7 @@ async def forward(request, endpoint, action):
                 headers=request_headers,
             ) as upstream,
         ):
-            if not request[files.AUTHORIZED]():
-                raise web.HTTPUnauthorized()
+            check_access()
             if upstream.status != 200:
                 if upstream.status not in {*files.ERRORS, 413, 429}:
                     raise web.HTTPBadGateway()
@@ -70,14 +77,12 @@ async def forward(request, endpoint, action):
                     raise web.HTTPBadGateway()
                 body = bytearray()
                 async for chunk in upstream.content.iter_chunked(65536):
-                    if not request[files.AUTHORIZED]():
-                        raise web.HTTPUnauthorized()
+                    check_access()
                     if len(body) + len(chunk) > _MAX_METADATA:
                         raise web.HTTPBadGateway()
                     body.extend(chunk)
                 # Reading a large directory or diff can outlive this login.
-                if not request[files.AUTHORIZED]():
-                    raise web.HTTPUnauthorized()
+                check_access()
                 return web.Response(body=body, content_type="application/json")
             # A reverse proxy may still compress the response. aiohttp
             # decodes it, but Content-Length counts the encoded bytes.
@@ -103,7 +108,10 @@ async def forward(request, endpoint, action):
                 response.content_length = upstream.content_length
             await response.prepare(request)
             async for chunk in upstream.content.iter_chunked(65536):
-                if not request[files.AUTHORIZED]():
+                if (
+                    not request[files.AUTHORIZED]()
+                    or files.remote(request) is not endpoint
+                ):
                     raise ConnectionError()
                 await response.write(chunk)
             return response
