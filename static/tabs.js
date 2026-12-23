@@ -544,6 +544,12 @@ function renderTabs() {
     const leaves = tabLeaves(tab.layout);
     const targets = leaves.map((item) => item.target).filter(Boolean);
     const title = tabTitle(tab, targets[0]);
+    if (selected) {
+      $("#terminalPanel").classList.toggle(
+        "sessionInTab",
+        leaves.length === 1 && title === targets[0]?.label,
+      );
+    }
     const records = targets.map((t) => window.workInfo?.(t)).filter(Boolean);
     const state = ["blocked", "error", "working", "done"].find((key) =>
       records.some((record) => record.state === key),

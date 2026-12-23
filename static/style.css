@@ -625,9 +625,20 @@ nav b small,
   white-space: nowrap;
 }
 .paneHost:not(:empty) {
-  margin-inline-start: 8px;
-  border-inline-start: 1px solid var(--rule);
-  padding-inline-start: 8px;
+  margin-inline-end: 9px;
+  padding-inline-end: 10px;
+  position: relative;
+  color: var(--text);
+}
+.paneHost:not(:empty)::after {
+  content: "/";
+  position: absolute;
+  right: 0;
+  color: var(--sub);
+  opacity: 0.65;
+}
+.sessionInTab .paneTitle small {
+  display: none;
 }
 nav svg {
   width: 15px;
@@ -1057,6 +1068,15 @@ summary {
     font-size: 0;
     gap: 0;
     padding: 8px;
+  }
+  nav [data-part="access"] {
+    margin-inline: 4px;
+    padding-inline: 8px;
+    background: var(--hover);
+  }
+  nav [data-part="access"]:hover {
+    color: var(--accent);
+    background: var(--tint);
   }
   .split nav [data-part="access"] {
     font-size: 0;
@@ -2741,9 +2761,11 @@ mark.diffWord {
 }
 
 [data-part="latency"] {
-  flex: 0 0 6.5ch;
+  flex: 0 0 8ch;
   text-align: right;
-  margin-right: 5px;
+  margin-right: 6px;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--rule);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3460,6 +3482,10 @@ nav [data-part="historyBottom"] {
 #tabBar {
   position: relative;
   flex: none;
+  padding: 2px 4px;
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shade);
 }
 #tabBar > button,
 .layoutActions button {
@@ -3489,16 +3515,25 @@ nav [data-part="historyBottom"] {
 #terminalTabs > div {
   flex: none;
   position: relative;
-  background: var(--hover);
-  border-radius: 8px;
-  padding: 0 3px;
+  border-radius: 6px;
+  padding: 0 4px;
   gap: 0;
 }
+#terminalTabs > div:hover {
+  background: var(--hover);
+}
 #terminalTabs > div.selected {
-  background: var(--card);
-  box-shadow:
-    var(--shade),
-    inset 0 -2px var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+}
+#terminalTabs [role="tab"]:hover {
+  background: transparent;
+}
+#terminalTabs button {
+  min-height: 28px;
+}
+#terminalTabs > div:not(.selected, :hover, :focus-within) > button:last-of-type {
+  opacity: 0.5;
 }
 #terminalTabs [role="tab"] {
   display: block;

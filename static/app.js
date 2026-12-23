@@ -622,15 +622,15 @@ function makePane(root) {
       }
       if (current) {
         hostBadge(root.querySelector(".paneGlyph"), machine(current.host));
-        const detail = info?.conversation || info?.work;
-        const suffix =
-          detail && detail !== "~" && detail !== current.label
-            ? " · " + detail
-            : "";
-        if (route.textContent !== name + suffix) {
-          route.textContent = name;
+        const detail = info?.work || info?.conversation;
+        const showDetail = detail && detail !== current.label;
+        const title = showDetail ? detail : name;
+        const suffix = showDetail ? " · " + name : "";
+        if (route.textContent !== title + suffix) {
+          route.textContent = title;
           if (suffix) element("small", suffix, route);
         }
+        updateProgramTitle(info);
         const host = displayHost(current.host);
         if (hostName.textContent !== host) hostName.textContent = host;
         route.title = [
@@ -716,6 +716,10 @@ function makePane(root) {
     heading = root.querySelector(".paneTitle"),
     hostName = root.querySelector(".paneHost"),
     program = $("#programTitle");
+  function updateProgramTitle(info) {
+    // Activity and OSC titles can arrive in either order.
+    program.hidden = [info?.cwd, info?.work, current?.label].includes(program.textContent);
+  }
   function endRename() {
     rename.hidden = true;
     heading.hidden = false;
@@ -1291,6 +1295,7 @@ function makePane(root) {
         .trim()
         .slice(0, 160);
       program.title = program.textContent;
+      updateProgramTitle(window.workInfo?.(current));
     }
     function isBlank() {
       const buffer = term.buffer.active;

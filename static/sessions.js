@@ -83,9 +83,29 @@ async function terminalDirectory(target, signal) {
 function createHere(target, split) {
   return createSession(target.host, { target, split });
 }
+function nextTerminalLabel() {
+  // Tabs from different hosts share a strip. Skip names already in use.
+  const labels = new Set(
+    Array.from(
+      document.querySelectorAll("#hosts button[data-label]"),
+      (b) => b.dataset.label,
+    ),
+  );
+  const prefix = tr("终端") + " ";
+  let n = 1;
+  while (labels.has(prefix + n)) n++;
+  return prefix + n;
+}
 async function createSession(
   host = lastHost,
-  { target, cwd, split, newTab, key = crypto.randomUUID() } = {},
+  {
+    target,
+    cwd,
+    split,
+    newTab,
+    key = crypto.randomUUID(),
+    label = nextTerminalLabel(),
+  } = {},
 ) {
   if (creating || !machine(host)?.available) return;
   creating = true;
@@ -113,6 +133,7 @@ async function createSession(
     if (!unchanged()) return;
     const { cwd_verified, ...item } = await sessionRequest(host, {
       action: "create",
+      label,
       key,
       cwd,
     });
@@ -151,7 +172,7 @@ async function createSession(
       title: tr("新建失败 · ") + displayHost(host),
       detail: e.message,
       accept: tr("重试"),
-      run: () => createSession(host, { target, cwd, split, newTab, key }),
+      run: () => createSession(host, { target, cwd, split, newTab, key, label }),
     });
   } finally {
     creating = false;
