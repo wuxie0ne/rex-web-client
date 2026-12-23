@@ -141,8 +141,13 @@ async def revisions(browser):
         await expect(patch).to_contain_text("+value = 2")
         await expect(rows).to_have_count(1)
         await expect(
-            pane.locator(".resourceEntry small, .resourcePreview, .resourceEdit")
+            pane.locator(
+                ".resourceEntry small, .resourcePreview, .resourceQuick, .resourceEdit"
+            )
         ).to_have_count(0)
+        await rows.press("Space")
+        await expect(pg.locator(".quickLook")).to_have_count(0)
+        await expect(patch).to_contain_text("+value = 2")
         await pg.wait_for_function(
             """async head => {
                 const { workspaces } = await (await fetch('/api/workspaces', {

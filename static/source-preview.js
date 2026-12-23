@@ -135,7 +135,8 @@ const sourcePreview = (() => {
   }
 
   function quick(sources, index, signal, finish) {
-    if (index < 0 || signal.aborted || document.querySelector("dialog[open]")) return;
+    // A nonmodal draft in a neighbouring terminal can stay open.
+    if (index < 0 || signal.aborted || document.querySelector("dialog:modal")) return;
     const dialog = node($("main"), "dialog", "referenceDialog quickLook");
     const title = tr("快速预览");
     dialog.setAttribute("aria-label", title);

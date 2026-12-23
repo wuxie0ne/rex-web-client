@@ -104,6 +104,16 @@ window.resources = (() => {
     }, { signal });
   }
 
+  function quickFiles(panel, host, rows, selected, signal) {
+    const sources = rows.map((row) => ({ kind: "file", host, path: row.dataset.path }));
+    sourcePreview.quick(sources, rows.indexOf(selected), signal, (index, open) => {
+      if (page !== "panes" || !form.hidden || active !== panel || !rows[index].isConnected)
+        return;
+      rows[index].focus();
+      if (open) openResource(panel, "preview", sources[index].path, host);
+    });
+  }
+
   function files({ host, path, area, panel, controls, signal, state }) {
     area.role = "tree";
     area.setAttribute("aria-label", tr("文件树"));
@@ -122,13 +132,7 @@ window.resources = (() => {
 
     function quick() {
       const rows = visibleRows().filter((row) => row.dataset.kind === "file");
-      const sources = rows.map((row) => ({ kind: "file", host, path: row.dataset.path }));
-      sourcePreview.quick(sources, rows.indexOf(selected), signal, (index, open) => {
-        if (page !== "panes" || !form.hidden || active !== panel || !rows[index].isConnected)
-          return;
-        rows[index].focus();
-        if (open) openResource(panel, "preview", sources[index].path, host);
-      });
+      quickFiles(panel, host, rows, selected, signal);
     }
 
     function select(row, restoring = false) {
@@ -358,6 +362,9 @@ window.resources = (() => {
       const list = node(area, "div", "resourceList");
       const detail = node(area, "div", "resourceDetail");
       detail.hidden = true;
+      // Quick Look reads working files only. Opening it must leave the
+      // current patch, its reading position and any selected reference intact.
+      const files = [];
       function setTabStop(row) {
         if (row.tabIndex === 0) return;
         list.querySelector("[tabindex='0']").tabIndex = -1;
@@ -379,8 +386,10 @@ window.resources = (() => {
         const bar = node(detail, "div", "resourceBar");
         const file = join(root, item.path);
         node(bar, "bdi", "resourceName", item.path).title = file;
-        if (!head && item.stamp !== "missing") {
-          action(bar, "resourcePreview", "在窗格中预览", "eye",
+        if (row.dataset.path) {
+          action(bar, "resourceQuick", "快速预览（空格）", "eye",
+            () => quickFiles(panel, host, files, row, signal));
+          action(bar, "resourcePreview", "在窗格中预览", "split",
             () => openResource(panel, "preview", file, host));
           action(bar, "resourceEdit", "在编辑器中打开", "pencil",
             () => openFileAt(host, file));
@@ -421,6 +430,10 @@ window.resources = (() => {
         node(row, "span", "gitBadge " + style, status.trim());
         node(row, "bdi", "", item.path);
         row.title = join(root, item.path);
+        if (!head && item.stamp !== "missing" && validResource("preview", row.title)) {
+          row.dataset.path = row.title;
+          files.push(row);
+        }
         if (!head && item.staged) setMessage(node(row, "small", ""), "已暂存");
         row.onclick = () => select(row, item);
         if (item.path === state.selected) select(row, item);
@@ -430,6 +443,11 @@ window.resources = (() => {
         const current = event.target;
         const first = current === area && event.key === "ArrowDown";
         if (!first && !list.contains(current)) return;
+        if (event.key === " " && current.dataset.path) {
+          event.preventDefault();
+          if (!event.repeat) quickFiles(panel, host, files, current, signal);
+          return;
+        }
         const next = first ? list.querySelector("[tabindex='0']")
           : event.key === "ArrowUp" ? current.previousElementSibling
           : event.key === "ArrowDown" ? current.nextElementSibling : null;
