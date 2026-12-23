@@ -109,6 +109,7 @@ def main():
                 continue
             if text in (
                 "permission",
+                "permission child",
                 "permission large",
                 "permission delegate",
                 "permission diff",
@@ -116,6 +117,27 @@ def main():
             ):
                 tool = {"toolCallId": "x", "title": "Write file", "kind": "edit"}
                 tool["rawInput"] = {"path": "./example.txt", "text": "hello"}
+                if text == "permission child":
+                    say("Checking review\n")
+                    meta = {
+                        "opencode/child-session": {
+                            "id": "private-child",
+                            "parentID": "s",
+                            "depth": 1,
+                            "title": "Reviewer",
+                        }
+                    }
+                    update(
+                        "agent_message_chunk",
+                        content={"type": "text", "text": "Child analysis"},
+                        _meta=meta,
+                    )
+                    tool.update(
+                        toolCallId="private-child:x",
+                        title="Reviewer: Write file",
+                        _meta=meta,
+                    )
+                    tool["rawInput"]["path"] = "./child.txt"
                 if text == "permission large":
                     tool["rawInput"]["text"] = "x" * 9000
                 if text == "permission diff":
@@ -131,6 +153,7 @@ def main():
                 if text == "permission extra":
                     tool["rawInput"]["replaceAll"] = True
                 update("tool_call", **tool, status="pending")
+                request = {k: tool[k] for k in ("toolCallId", "_meta") if k in tool}
                 options = [
                     {"kind": "allow_once", "optionId": "yes", "name": "Allow once"},
                     {"kind": "reject_once", "optionId": "no", "name": "Reject once"},
@@ -142,7 +165,7 @@ def main():
                     method="session/request_permission",
                     params={
                         "sessionId": "s",
-                        "toolCall": {"toolCallId": "x"},
+                        "toolCall": request,
                         "options": options,
                     },
                 )
@@ -174,8 +197,10 @@ def main():
             else:
                 assert outcome["outcome"] == "selected"
                 allow = outcome["optionId"] == "yes"
-                update("tool_call_update", toolCallId="x", status="completed")
-                if allow and text == "permission delegate":
+                update("tool_call_update", **request, status="completed")
+                if text == "permission child":
+                    say("Review allowed" if allow else "Review rejected")
+                elif allow and text == "permission delegate":
                     turn = json.loads(blocks[-1]["text"])["turn"]
                     say(mcp(servers[0], turn, "review"))
                 else:

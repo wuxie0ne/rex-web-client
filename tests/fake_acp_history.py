@@ -54,6 +54,12 @@ def listing(params):
         "sessions": [
             dict(row, cwd=CWD + "/other", title="private-title", sessionId="outside"),
             {"sessionId": "orphan", "title": "private-orphan"},
+            dict(
+                row,
+                title="private-child",
+                sessionId="child",
+                _meta={"opencode/child-session": {"id": "child", "parentID": SESSION}},
+            ),
             row,
             dict(row, title="private-duplicate"),
         ],

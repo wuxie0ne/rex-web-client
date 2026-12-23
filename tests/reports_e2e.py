@@ -62,7 +62,37 @@ async def review(browser):
         )
         await expect(pane.locator("textarea")).to_have_value("my follow-up draft")
         await expect(pane.locator(".agentSend")).to_be_enabled()
+        await child_permission(pg)
     assert not errors, errors
+
+
+async def child_permission(pg):
+    # An adapter may project a child into the worker's conversation. Its
+    # actions need a visible origin and its answer belongs to the worker.
+    pane = chat(pg)
+    await pane.locator(".agentMode").select_option("request_report")
+    await pane.locator(".agentChoose").select_option(index=1)
+    await send(pg, "permission child")
+    await pg.locator(".agentRow").filter(has_text="Reviewer").click()
+    card = pane.locator(".agentRequest")
+    await expect(card.locator(".agentChild")).to_contain_text("Subagent")
+    await expect(card.locator(".agentChild bdi")).to_have_text("Reviewer")
+    await expect(card).to_contain_text("./child.txt")
+    await expect(pane).not_to_contain_text("private-child")
+    message = pane.locator("[data-child][data-kind=agent]")
+    await expect(message).to_contain_text("Child analysis")
+    await expect(message).to_have_accessible_name("Subagent · Reviewer")
+    await card.get_by_role("button", name="Allow once").press("Enter")
+    await expect(pane.locator("[data-child][data-kind=permission]")).to_contain_text(
+        "Allow once"
+    )
+    await expect(pane.locator("[data-child][data-kind=tool]")).to_contain_text(
+        "Completed"
+    )
+    await pg.locator(".agentRow").filter(has_text="Lead").click()
+    report = pane.locator("[data-kind=report][data-pending=true]")
+    await expect(report).to_contain_text("Review allowed")
+    await expect(report).not_to_contain_text("Child analysis")
 
 
 async def main():

@@ -16,6 +16,8 @@ window.agents = (() => {
     "对话记录": "Conversation",
     "我的消息": "Your message",
     "Agent 回复": "Agent reply",
+    "子 Agent": "Subagent",
+    "子任务指令": "Subtask instructions",
     "已从程序恢复对话": "Conversation restored from the program",
     "早期内容已省略": "Earlier messages omitted",
     "最新消息": "Latest",
@@ -211,6 +213,13 @@ window.agents = (() => {
     return button;
   }
 
+  function childLabel(parent, child, instructions = false) {
+    const label = node(parent, "span", "agentChild", tr("子 Agent"));
+    if (child.title) node(label, "bdi", "", child.title);
+    if (instructions) node(label, "span", "", tr("子任务指令"));
+    return [tr("子 Agent"), child.title, instructions && tr("子任务指令")].filter(Boolean).join(" · ");
+  }
+
   // Keep selected text and open tool details when the last answer grows.
   // Tool data and model output are plain text, including links and markup.
   function transcript(container, host, panel, respond) {
@@ -281,14 +290,14 @@ window.agents = (() => {
         const old = row?.message;
         const stamp = JSON.stringify([
           language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status,
-          m.peer && host.rows.has(m.peer),
+          m.peer && host.rows.has(m.peer), m.child?.title,
         ]);
         if (old?.stamp === stamp && old.detail === m.detail) {
           if (old.text === m.text) continue;
           if (["user", "agent"].includes(m.kind)) {
-            if (row.firstChild && m.text.startsWith(old.text))
-              row.firstChild.appendData(m.text.slice(old.text.length));
-            else row.textContent = m.text;
+            if (m.text.startsWith(old.text))
+              row.lastChild.appendData(m.text.slice(old.text.length));
+            else row.lastChild.data = m.text;
             old.text = m.text;
             continue;
           }
@@ -301,7 +310,10 @@ window.agents = (() => {
         row.message = { stamp, text: m.text, detail: m.detail };
         row.dataset.kind = m.kind;
         row.role = "group";
-        if (m.kind === "user" || m.kind === "agent")
+        row.toggleAttribute("data-child", !!m.child);
+        if (m.child) {
+          row.setAttribute("aria-label", childLabel(row, m.child, m.kind === "user"));
+        } else if (m.kind === "user" || m.kind === "agent")
           row.setAttribute("aria-label", tr(m.kind === "user" ? "我的消息" : "Agent 回复"));
         else row.removeAttribute("aria-label");
         if (m.kind === "status") {
@@ -323,7 +335,7 @@ window.agents = (() => {
           node(head, "small", "", tr(messageStates[m.status] || ""));
           node(row, "div", "", m.text);
           if (m.kind === "report") reportActions(row, m);
-        } else row.textContent = m.text;
+        } else row.append(document.createTextNode(m.text));
       }
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
       for (const button of feed.querySelectorAll(".agentReview"))
@@ -378,6 +390,7 @@ window.agents = (() => {
     const card = node(box, "div", "agentRequest");
     const heading = node(card, "strong", "", tr("请核对本次操作"));
     icon(heading, "lock");
+    if (permission.child) childLabel(card, permission.child);
     // The pane path can be ellipsized on phones. Keep the full base path
     // beside the action when a tool proposes a relative file operation.
     node(card, "bdi", "agentScope", scope);
@@ -396,7 +409,7 @@ window.agents = (() => {
       const button = action(
         buttons, allow ? "primary" : "",
         allow ? "允许一次" : "拒绝", "",
-        () => reply(permission.id, option.id),
+        () => reply(permission.id, option.id, allow && !!permission.child),
       );
       if (option.name && options.filter((o) => o.kind === option.kind).length > 1)
         node(button, "bdi", "", option.name);
@@ -664,7 +677,8 @@ window.agents = (() => {
       }
     }
 
-    const reply = (permission, option) => submit("reply", { permission, option });
+    const reply = (permission, option, child) =>
+      submit("reply", { permission, option, ...(child && { child }) });
     async function stopTurn() {
       const agent = host.rows.get(id);
       if (!agent) return;

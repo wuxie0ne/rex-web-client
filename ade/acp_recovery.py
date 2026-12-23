@@ -5,6 +5,7 @@ import secrets
 from datetime import datetime
 
 from .acp import Connection, ProtocolError
+from .acp_history import child_session
 
 DISCOVERY_TIMEOUT = 15
 SELECTION_TTL = 300
@@ -73,7 +74,11 @@ class Page:
         for item in data["sessions"]:
             # Filter again even when the provider claims to honour cwd. Never
             # resolve paths supplied by the provider or pass metadata through.
-            if not isinstance(item, dict) or item.get("cwd") != cwd:
+            if (
+                not isinstance(item, dict)
+                or item.get("cwd") != cwd
+                or child_session(item)
+            ):
                 continue
             session = item.get("sessionId")
             if (

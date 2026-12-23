@@ -13,7 +13,7 @@ import signal
 import sys
 from pathlib import Path
 
-from ade.acp_history import History
+from ade.acp_history import History, child_session
 from ade.settings import child_environment
 
 
@@ -156,6 +156,9 @@ class Replay:
         self.client.permission(number, None)
 
     def update(self, update):
+        child = child_session(update)
+        if child and not child.id:
+            return
         kind = update.get("sessionUpdate")
         if kind in ("user_message_chunk", "agent_message_chunk"):
             content = update["content"]
@@ -165,8 +168,8 @@ class Replay:
             if role == "user" and self.history.tools:
                 # Tool IDs may be reused on later turns. A new user
                 # message separates turns, even during a single replay.
-                self.history.finish_turn("interrupted")
-            self.history.chunk(content["text"], role)
+                self.history.finish_turn("interrupted", child)
+            self.history.chunk(content["text"], role, child)
         elif kind in ("tool_call", "tool_call_update"):
             # Keep the outcome without importing raw historical parameters
             # or executable proposals from another client.
@@ -175,7 +178,8 @@ class Replay:
                     key: update[key]
                     for key in ("toolCallId", "title", "status")
                     if key in update
-                }
+                },
+                child,
             )
 
 

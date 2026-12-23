@@ -14,7 +14,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .acp import Client, ProtocolError
-from .acp_history import History
+from .acp_history import History, child_session
 from .acp_recovery import Recovery
 
 CANCEL_TIMEOUT = 10
@@ -163,19 +163,23 @@ class Agent:
     def update(self, update):
         if self.state not in ("running", "waiting", "cancelling"):
             return
+        child = child_session(update)
+        if child and not child.id:
+            return
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
+            report = self.incoming if not child else None
             content = update["content"]
             if content.get("type") != "text":
-                if self.incoming:
-                    self.incoming.answer = None
+                if report:
+                    report.answer = None
                 return
             chunk = content["text"]
-            self.history.chunk(chunk)
-            if self.incoming:
-                self.incoming.collect(chunk)
+            self.history.chunk(chunk, child=child)
+            if report:
+                report.collect(chunk)
         elif kind in ("tool_call", "tool_call_update"):
-            self.history.tool(update)
+            self.history.tool(update, child)
         else:
             return
         self.changed()
@@ -191,13 +195,16 @@ class Agent:
         self.state = "waiting"
         self.changed()
 
-    def answer(self, key, option):
+    def answer(self, key, option, child=False):
         if key not in self.permissions:
             raise Rejected("stale")
         number, item = self.permissions[key]
         choice = next((o for o in item["options"] if o["id"] == option), None)
         if option is not None and not choice:
             raise Rejected("bad_request", 400)
+        # Earlier browsers cannot display the origin of a child request.
+        if choice and choice["kind"] == "allow_once" and child is not ("child" in item):
+            raise Rejected("stale")
         self.client.permission(number, option)
         # A submitted permission and the outcome of the requested operation
         # are different events. Retain both for other connected views.
@@ -206,12 +213,13 @@ class Agent:
             item["title"],
             detail=item["detail"],
             status=choice["kind"] if choice else "cancelled",
+            **({"child": item["child"]} if "child" in item else {}),
         )
         del self.permissions[key]
 
-    def reply(self, key, option):
+    def reply(self, key, option, child=False):
         with self.sending():
-            self.answer(key, option)
+            self.answer(key, option, child)
         if not self.permissions:
             self.state = "running"
         self.changed()
@@ -489,7 +497,7 @@ class Agents:
             return self.create(data)
         actor = self.lookup(data["id"])
         if action == "reply":
-            actor.reply(data["permission"], data["option"])
+            actor.reply(data["permission"], data["option"], data.get("child", False))
             return actor
         actor.require_turn(data["turn"])
         if action in ("prompt", "delegate", "request_report"):

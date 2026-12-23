@@ -201,7 +201,7 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   white-space: pre-wrap;
   unicode-bidi: plaintext;
 }
-.agentTranscript [data-kind="user"] {
+.agentTranscript [data-kind="user"]:not([data-child]) {
   align-self: flex-end;
   max-width: 90%;
   padding: 9px 14px;
@@ -211,6 +211,24 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
 .agentTranscript [data-kind="status"] {
   font-size: 12px;
   color: var(--sub);
+}
+.agentTranscript [data-child] {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--rule);
+}
+.agentChild {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.agentChild bdi,
+.agentChild span {
+  color: var(--text);
+  font-weight: 400;
 }
 .agentTranscript :is([data-kind="delegate"], [data-kind="report"]),
 .agentTranscript details,

@@ -35,6 +35,12 @@ Start the host with `mise run ade-host` in the checkout or use `mise exec -- pyt
 
 A lost acknowledgement means delivery is uncertain. Reopen the conversation and check the last turn before submitting anything again. The host deduplicates the latest 2,048 successful operations by request key and rejects stale turn numbers. Reconnecting only refreshes state. The host never automatically resubmits a prompt or approval.
 
+### Recognize a subagent
+
+Some programs run their own subagents. When [OpenCode identifies a child session](https://github.com/anomalyco/opencode/blob/dev/services/site/src/docs/content/cli/acp.mdx#child-sessions), the conversation and its permission cards show **Subagent** with the available name. Check the proposed operation in that context. The name is supplied by the program. An incomplete child request offers no approval.
+
+These events stay inside the parent conversation. ADE omits child messages from a delegated report and excludes marked child sessions from the history picker. A program that omits the marker can make its child output indistinguishable from its own answer.
+
 ## Delegate a review
 
 Start two agents on the same ADE host. In the lead conversation, choose a send mode, then select an idle collaborator or use **+** to start one on this host.
