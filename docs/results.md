@@ -4,6 +4,10 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested.
 
+## Terminal symbols · 2026-12-23
+
+In Chromium at 15 px with the default text face, a cell measured 9 px. Before adding the symbol fallback, ⌘, ⇧, ⌥ and ⌫ measured 15, 13, 17 and 21 px respectively. Afterward each measured 9 px. The [display check](testing.md#local-checks) compares widths and distinct glyph images at regular and bold weights. A separate manual browser check delayed the icon request until after drawing the first row. DOM and WebGL both replaced missing glyphs in that row when the font arrived. These checks used Linux, without testing native macOS fonts.
+
 ## ADE preview · 2026-12-22
 
 The [ADE checks](testing.md#local-checks) used two disposable Rex servers, one over a Unix socket and the other through loopback HTTPS. A single task launched programs on both hosts. Opening them together kept the input, drafts and terminal sizes separate. A phone reply reached only its intended terminal. The local Git checks covered review of a commit made after worktree creation and comparison of an edit with the last viewed text.

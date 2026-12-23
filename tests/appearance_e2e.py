@@ -130,6 +130,14 @@ async def exercise(browser, state):
     )
     await pg.keyboard.press("Enter")
     await expect(pg.locator("#shortcutGroups")).to_be_hidden()
+    await expect(pg.locator(".fontPreview")).to_contain_text("Nerd Fonts")
+    await expect(pg.locator("#sample")).to_contain_text("⌘C")
+    for family in ["Menlo", "Consolas", "Cascadia Mono", "JetBrains Mono"]:
+        await pg.select_option("#family", family)
+        stack = await pg.locator("#sample").evaluate(
+            "el=>getComputedStyle(el).fontFamily"
+        )
+        assert all(name in stack for name in (family, "Rex Symbols", "Rex Icons"))
     assert await pg.evaluate("Object.keys(hostColors)") == list(COLORS)
     assert await pg.evaluate("Object.keys(hostIcons)") == list(ICONS)
     local = pg.locator(".machineCard[data-host=local]")
@@ -176,6 +184,7 @@ async def exercise(browser, state):
     await mobile.select_option("#language", "zh-CN")
     await expect(mobile.locator("#shortcutHelp summary")).to_have_text("键盘快捷键")
     await expect(mobile.locator("#shortcutGroups")).to_contain_text("开启输入")
+    await expect(mobile.locator(".fontPreview")).to_contain_text("内置 Nerd Fonts")
     assert await mobile.locator(".settingsBody").evaluate(
         "el=>el.scrollWidth<=el.clientWidth+1"
     )

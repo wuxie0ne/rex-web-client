@@ -81,3 +81,17 @@ The adapter follows the [official API](https://www.superlogical.com/rex/docs/ref
 - SHA-256 — `1ffc6ea66cf61cc230ffd5a5454555ce6334b3c0604787f8e5b820db2f89793d`
 
 The tip release changes over time. Verify the snapshot ABI and protocol schema and repeat the multi-host tests before updating the binary.
+
+### Terminal symbols
+
+System fallback fonts can draw a single-cell character such as ⌘ over the next cell. The terminal uses two local subsets of [JetBrains Mono NL Nerd Font Mono 3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1) under the [SIL Open Font License](../static/nerd.LICENSE). Both use a 600-unit advance per 1000 units. The ranges exclude Latin and CJK text so the selected text face and system CJK fallback still apply.
+
+The small symbol face loads with the text fonts. The larger private-use face loads asynchronously on first terminal use or settings preview. Adding it to open and parked terminals once it loads forces a redraw with the new glyphs. Color emoji depend on the client operating system. Keep the two assets separate while loading the icons would delay terminal startup.
+
+To regenerate the assets, verify the [release archive](https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz) against SHA-256 `04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf`. Extract the font and OFL.txt in a temporary directory and run these commands with FontTools 4.69.1 and Brotli 1.2.1 installed. Copy both outputs into `static/` and OFL.txt to `static/nerd.LICENSE`. Run `mise run check appearance display` and inspect `⌘C ⌘⇧K ⌥Z` with adjacent icons in the terminal after updates.
+
+```sh
+font=JetBrainsMonoNLNerdFontMono-Regular.ttf
+pyftsubset "$font" --unicodes=U+2190-2BFF --flavor=woff2 --name-IDs='*' --no-recalc-timestamp --output-file=symbols.woff2
+pyftsubset "$font" --unicodes=U+E000-F8FF,U+F0000-FFFFD --flavor=woff2 --name-IDs='*' --no-recalc-timestamp --output-file=nerd.woff2
+```

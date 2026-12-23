@@ -184,7 +184,9 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom session bars scroll horizontally. JetBrains Mono ships locally for Latin text. Other scripts use system fonts. Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
+In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size, line height and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
+
+Automatic rendering prefers WebGL 2, avoids known software renderers and falls back to DOM if initialization or context recovery fails. You can select a renderer manually.
 
 The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures the round trip from browser through Rex Web to the Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling.
 

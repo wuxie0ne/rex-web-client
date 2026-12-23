@@ -1332,6 +1332,7 @@ function makePane(root) {
           term.resize(m.cols, m.rows);
           window.refreshTerminalSize?.(panel);
         } else {
+          loadTerminalIcons();
           term = new Terminal({
             cols: m.cols,
             rows: m.rows,
@@ -1637,6 +1638,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     refresh(false),
     document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
     document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
+    document.fonts.load('15px "Rex Symbols"', "⌘").catch(() => {}),
   ]);
   const saved = storedJSON(sessionStorage.pane);
   if (!form.hidden) return;

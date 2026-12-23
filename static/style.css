@@ -10,6 +10,20 @@
   font-weight: 700;
   font-display: swap;
 }
+@font-face {
+  font-family: "Rex Symbols";
+  src: url(/symbols.woff2) format("woff2");
+  unicode-range: U+2190-2BFF;
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Rex Icons";
+  src: url(/nerd.woff2) format("woff2");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+  font-weight: 400 700;
+  font-display: swap;
+}
 :root {
   color-scheme: light;
   --bg: #f1f2f6;
@@ -907,9 +921,17 @@ details {
 .prefs select {
   width: 58%;
 }
+.fontPreview {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.fontPreview > span {
+  font-size: 12px;
+  color: var(--sub);
+}
 #sample {
   display: block;
-  grid-column: 1/-1;
+  margin-top: 6px;
   overflow: auto;
   background: var(--hover);
   border-radius: 7px;

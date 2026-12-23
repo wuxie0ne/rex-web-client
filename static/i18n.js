@@ -610,6 +610,8 @@ const messages = {
   浅色: "Light",
   深色: "Dark",
   等宽字体: "Monospace font",
+  "所有字体均支持内置 Nerd Fonts 图标":
+    "Built-in Nerd Fonts icons work with every font above",
   字号: "Font size",
   行高: "Line height",
   桌面自动适应窗口: "Auto-fit desktop terminals",

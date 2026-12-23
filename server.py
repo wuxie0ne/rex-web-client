@@ -902,6 +902,9 @@ async def assets(request):
         "decode.js",
         "images.js",
         "ghostty.wasm",
+        "symbols.woff2",
+        "nerd.woff2",
+        "nerd.LICENSE",
     ):
         return web.FileResponse(Path("static") / name)
     if name == "addon-webgl.js":

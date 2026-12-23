@@ -39,6 +39,7 @@ async def run(tmp, registry, sid):
                 await pg.click("#login button")
                 await session_button(pg, sid).click()
                 await expect(pg.locator("#access")).to_have_text("Disable input")
+                await terminal_symbols(pg)
                 await draft_input(pg)
                 await image_packets(pg)
                 await exercise(pg)
@@ -47,6 +48,32 @@ async def run(tmp, registry, sid):
                 await b.close()
     finally:
         await app.close()
+
+
+async def terminal_symbols(pg):
+    await until(pg, """term.options.fontFamily.includes('Rex Icons')""")
+    # A missing icon can still measure one cell. Compare the rasterized glyphs
+    # too so repeated missing-character boxes cannot pass on a minimal host.
+    await pg.evaluate(r"""() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext("2d");
+      for (const weight of ["normal", "bold"]) {
+        ctx.font = weight + " 15px " + term.options.fontFamily;
+        const cell = ctx.measureText("M").width;
+        const seen = new Set();
+        for (const glyph of "⌘⇧⌥⌫⌃⎋\ue0b0\uf120\uf07b\uea60\u{f04c5}") {
+          if (Math.abs(ctx.measureText(glyph).width - cell) > 0.1)
+            throw Error("Wrong terminal width for " + glyph);
+          ctx.clearRect(0, 0, 32, 32);
+          ctx.fillText(glyph, 2, 22);
+          const pixels = canvas.toDataURL();
+          if (seen.has(pixels)) throw Error("Duplicate glyph for " + glyph);
+          seen.add(pixels);
+        }
+      }
+    }""")
+    print("Keyboard symbols, Powerline and Nerd Fonts occupy one cell each")
 
 
 async def draft_input(pg):

@@ -141,6 +141,26 @@ function loadPreferences() {
   return result;
 }
 let prefs = loadPreferences();
+let iconsReady = false;
+let iconsLoading;
+function terminalFontFamily(withIcons = iconsReady) {
+  const icons = withIcons ? '"Rex Icons", ' : "";
+  return `"Rex Symbols", ${icons}"${prefs.family}", "JetBrains Mono", "Microsoft YaHei UI", "PingFang SC", monospace`;
+}
+function loadTerminalIcons() {
+  // Change the stack once the icon face is ready so the first frame does
+  // not wait on a large font and existing panes repaint with the new glyphs.
+  iconsLoading ??= document.fonts
+    .load('15px "Rex Icons"', "\uf120")
+    .then((faces) => {
+      if (!faces.length) return;
+      iconsReady = true;
+      for (const pane of [...panels, ...parked.keys()]) {
+        if (pane.term) pane.term.options.fontFamily = terminalFontFamily();
+      }
+    })
+    .catch(() => {});
+}
 function appearance() {
   const night =
     prefs.theme === "dark" || (prefs.theme === "system" && dark.matches);
@@ -152,10 +172,7 @@ function appearance() {
       small.matches || matchMedia("(prefers-reduced-motion: reduce)").matches
         ? 0
         : 75,
-    fontFamily:
-      '"' +
-      prefs.family +
-      '", "JetBrains Mono", "Microsoft YaHei UI", "PingFang SC", monospace',
+    fontFamily: terminalFontFamily(),
     fontSize: small.matches ? Math.min(14, prefs.fontSize) : prefs.fontSize,
     lineHeight: prefs.leading,
     theme: night
@@ -202,7 +219,7 @@ function applyPrefs() {
     else $("#" + k).value = prefs[k];
   }
   Object.assign($("#sample").style, {
-    fontFamily: opt.fontFamily,
+    fontFamily: terminalFontFamily(true),
     fontSize: opt.fontSize + "px",
     lineHeight: opt.lineHeight,
   });
