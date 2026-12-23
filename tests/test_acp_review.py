@@ -139,6 +139,51 @@ class FixedReviews(AgentFixture):
             "stale",
         )
 
+    async def test_lookup_review_only_reads_an_exact_dispatch_receipt(self):
+        self.assertTrue((await self.state())["capabilities"]["review_receipts"])
+        data = await self.confirm() | {"key": uuid.uuid4().hex}
+        # A lookup that races ahead of dispatch must not reserve the key.
+        with (
+            patch("git_review.run_git") as check,
+            patch.object(Client, "prompt") as send,
+        ):
+            self.assertEqual(
+                await self.post("lookup_review", 409, **data), "unknown_review"
+            )
+            check.assert_not_called()
+            send.assert_not_called()
+        receipt = await self.send("request_review", data)
+        await self.wait(self.target, "idle", 1)
+        await self.post("end", id=self.target, turn=1)
+        await self.post("remove", id=self.target, turn=1)
+        git(self.worker, "checkout", "-q", self.base)
+        before = await self.state(self.lead)
+        with (
+            patch("git_review.run_git") as check,
+            patch.object(Client, "prompt") as send,
+        ):
+            for mismatch in (
+                {"key": uuid.uuid4().hex},
+                {"id": self.target},
+                {"target": self.lead},
+                {"turn": 1},
+                {"target_turn": 1},
+                {"text": data["text"].strip()},
+                {"base": self.head},
+                {"head": self.base},
+                {"preview": ""},
+                {"extra": True},
+            ):
+                self.assertEqual(
+                    await self.post("lookup_review", 409, **(data | mismatch)),
+                    "unknown_review",
+                )
+            self.assertEqual(await self.send("lookup_review", data), receipt)
+            self.assertEqual(await self.send("lookup_review", data), receipt)
+            self.assertEqual(await self.state(self.lead), before)
+            check.assert_not_called()
+            send.assert_not_called()
+
     async def test_changed_inputs_and_worktrees_cannot_be_sent(self):
         data = await self.confirm()
         for change in (

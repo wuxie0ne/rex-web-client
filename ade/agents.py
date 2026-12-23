@@ -496,6 +496,7 @@ class Agents:
                     "report_review": True,
                     "parallel_reports": True,
                     "fixed_review": True,
+                    "review_receipts": True,
                     "recovery": True,
                 },
                 "profiles": list(self.profiles),
@@ -596,12 +597,17 @@ class Agents:
             raise Rejected("bad_request", 400)
         return actor
 
-    def lookup_start(self, data):
-        # A missing receipt is inconclusive, even for an otherwise unique
-        # profile and directory. Never run create or consume a cache slot.
+    def lookup_receipt(self, data):
+        # A missing receipt is inconclusive. Never replay the action or
+        # consume a cache slot while checking for its acknowledgement.
+        review = data["action"] == "lookup_review"
+        original = "request_review" if review else "create"
         receipt = self.actions.get(data["key"])
-        if not receipt or receipt[0] != action_digest(dict(data, action="create")):
-            raise Rejected("unknown_start")
+        if not receipt or receipt[0] != action_digest(dict(data, action=original)):
+            raise Rejected("unknown_review" if review else "unknown_start")
+        if review:
+            # Accepted at dispatch, independent of later turns or checkouts.
+            return receipt[1]
         agent = self.lookup(receipt[1]["id"])
         if (agent.profile, agent.cwd) != self.scope(data):
             raise Rejected("unknown_start")
@@ -667,9 +673,9 @@ class Agents:
             key = data["key"]
             if not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", key):
                 raise Rejected("bad_request", 400)
-            if data["action"] == "lookup_start":
+            if data["action"] in ("lookup_start", "lookup_review"):
                 return web.json_response(
-                    self.lookup_start(data), headers={"Cache-Control": "no-store"}
+                    self.lookup_receipt(data), headers={"Cache-Control": "no-store"}
                 )
             digest = action_digest(data)
             fixed = data["action"] in ("preview_review", "request_review")
