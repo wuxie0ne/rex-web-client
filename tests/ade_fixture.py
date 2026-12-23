@@ -59,12 +59,12 @@ def ade_registry(root, socket):
 
 
 @asynccontextmanager
-async def web_ade():
+async def web_ade(profiles=None):
     with tempfile.TemporaryDirectory(prefix="ade-web-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with (
             isolated_hc() as hc,
-            host_at(root, hc) as socket,
+            host_at(root, hc, profiles) as socket,
             workspace(ade_registry(root, socket)) as url,
         ):
             yield root, url

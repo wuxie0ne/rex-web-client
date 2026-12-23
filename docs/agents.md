@@ -53,6 +53,14 @@ For **Collect report only**, choose **Report ready** to find the oldest unread r
 
 In the automatic modes, a complete text result starts one follow-up turn on the lead. The result waits while the lead is busy or needs permission. The follow-up can incur another model charge. The host labels the report as untrusted input. Check both conversations before authorizing actions. A cancelled, failed, empty, mixed-media or oversized result stays with the collaborator and starts no follow-up. Stopping the lead's turn or ending the lead detaches the collaborator. Stop its own turn separately if needed.
 
+## Reopen history saved by a program
+
+After a host restart, or to pick up a past conversation, open **Agents → New agent → From history**. Choose the original host, profile and directory. Enter an absolute path or `~` and choose **Find conversations**. This runs the configured program. It may show sessions created in other clients in that directory. Only programs advertising both ACP v1 [session listing](https://agentclientprotocol.com/protocol/v1/session-list) and [session loading](https://agentclientprotocol.com/protocol/v1/session-setup) are supported.
+
+Select a session and choose **Restore conversation**. A session already open through the same program on this host is disabled. Check other clients first. The program may take over work still active elsewhere. Choose a new name if useful. ADE leaves the program's history title out of the workspace. If a selection expires, search again.
+
+The new pane shows the available text and tool summaries followed by **Conversation restored from the program**. Check the replay and the current worktree before continuing. The host sends no prompt, grants no permissions and restores no delegation. Old task links stay with their original pane. Use **Edit → Link more panes** on a task to link the new conversation.
+
 ## Limits and recovery
 
 - The host keeps up to 32 conversations, including ended ones, in memory. Each transcript retains the latest 256 entries within a budget of 131,072 characters. Restarting the ADE host ends these sessions and clears its copies. Restarting the web gateway leaves them running.

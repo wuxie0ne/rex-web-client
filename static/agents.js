@@ -576,7 +576,9 @@ window.agents = (() => {
       // A different device can end the agent while a draft is still being
       // written. Leave that text available to copy.
       const editable = !composer.hidden && !input.readOnly;
-      composer.hidden = !draft.text && (!!done || (!agent && online));
+      // A newly opened pane can precede its first host snapshot. Keep the
+      // read-only input focusable now, without stealing focus when it arrives.
+      composer.hidden = !draft.text && (!!done || (!agent && online && view.detail !== undefined));
       renderControls();
       if (active === panel && editable !== (!composer.hidden && !input.readOnly))
         window.updateReviewPermission?.();

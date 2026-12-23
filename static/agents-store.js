@@ -86,22 +86,30 @@ const agentStore = (() => {
 
   // Key each user gesture once. A lost acknowledgement does not tell us
   // whether an agent accepted the turn, so only the reads are retried.
-  async function post(host, action) {
+  async function post(host, action, signal) {
     const closed = host.lifetime.signal;
+    const discovery = action.action === "discover";
+    const signals = [closed, AbortSignal.timeout(30000)];
+    if (discovery && signal) signals.push(signal);
     let res, data;
     try {
       res = await fetch(endpoint(host), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...action, key: crypto.randomUUID() }),
-        signal: AbortSignal.any([closed, AbortSignal.timeout(30000)]),
+        signal: AbortSignal.any(signals),
       });
       if (res.status === 401 && !closed.aborted) login();
       data = await res.json();
     } catch {
-      throw Error("unconfirmed");
+      throw Error(discovery ? "history_unavailable" : "unconfirmed");
     } finally {
-      refresh(host);
+      if (!discovery) refresh(host);
+    }
+    if (discovery) {
+      if (!res.ok || !Array.isArray(data?.sessions) || !data.cwd?.startsWith("/"))
+        throw Error(data?.error || "history_unavailable");
+      return data;
     }
     if (!res.ok || !data.id || (action.id && data.id !== action.id))
       throw Error(data.error || "unconfirmed");
