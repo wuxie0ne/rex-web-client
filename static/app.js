@@ -369,12 +369,17 @@ function workName(t) {
 function terminalName(name, info) {
   return info?.blockTag ? name + " " + info.blockTag : name;
 }
+function paneLabel(t, info) {
+  if (isAgent(t)) return info?.conversation || t.label;
+  return terminalName(t.label, info);
+}
 function routeName(t) {
   const info = window.workInfo?.(t);
   const heading = info?.conversation || workName(t);
+  const label = paneLabel(t, info);
   return [
-    terminalName(t.label, info),
-    heading !== t.label && heading,
+    label,
+    heading !== label && heading !== t.label && heading,
     displayHost(t.host),
   ]
     .filter(Boolean)
@@ -599,7 +604,7 @@ function makePane(root) {
     },
     title() {
       const info = current && window.workInfo?.(current);
-      const name = current ? terminalName(current.label, info) : tr("终端");
+      const name = current ? paneLabel(current, info) : tr("终端");
       root.dataset.state = info?.state || "";
       const owned = isHostTerminal(current) && !panel.missing;
       $("#hidePane").hidden = !owned;
@@ -637,15 +642,27 @@ function makePane(root) {
             .join(" · "),
         );
       }
+      const editable = isTerminal(current) && !panel.missing;
+      if (editable) {
+        route.setAttribute("role", "button");
+        route.tabIndex = 0;
+        route.setAttribute("aria-label", tr("点击改名") + " · " + name);
+      } else {
+        route.removeAttribute("role");
+        route.removeAttribute("tabindex");
+        route.removeAttribute("aria-label");
+      }
       if (current) {
         hostBadge(root.querySelector(".paneGlyph"), machine(current.host));
-        const detail = isAgent(current) ? null : info?.work || info?.conversation;
-        const showDetail = detail && detail !== current.label;
-        const title = showDetail ? detail : name;
-        const suffix = showDetail ? " · " + name : "";
-        if (route.textContent !== title + suffix) {
-          route.textContent = title;
-          if (suffix) element("small", suffix, route);
+        const detail = isTerminal(current) && (info?.work || info?.conversation);
+        const context = detail && detail !== name ? detail : "";
+        // In a split, keep the actual name ahead of a shared directory.
+        // A single tab that already shows the name can omit it in CSS.
+        if (route.firstElementChild?.textContent !== name ||
+            (route.children[1]?.textContent || "") !== context) {
+          route.replaceChildren();
+          element("bdi", name, route);
+          if (context) element("small", context, route);
         }
         updateProgramTitle(info);
         const host = displayHost(current.host);
@@ -653,7 +670,7 @@ function makePane(root) {
         route.title = [
           routeName(current),
           info?.cwd,
-          isTerminal(current) && !panel.missing && tr("点击改名"),
+          editable && tr("点击改名"),
           tr("拖动以移动窗格"),
         ]
           .filter(Boolean)
@@ -682,7 +699,7 @@ function makePane(root) {
       program.title = program.textContent = "";
       hostBadge(root.querySelector(".paneGlyph"), null);
       route.textContent = tr("终端");
-      route.title = tr("点击改名");
+      route.removeAttribute("title");
       hostName.textContent = "";
       status(message);
       $("#pasteStatus").textContent = "";

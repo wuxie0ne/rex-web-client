@@ -674,8 +674,30 @@ nav b small,
   color: var(--sub);
   opacity: 0.65;
 }
-.sessionInTab .paneTitle small {
+.paneTitle b {
+  display: flex;
+  align-items: baseline;
+}
+.paneTitle :is(bdi, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paneTitle bdi {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.paneTitle small::before {
+  content: "· ";
+  margin-inline-start: 0.35em;
+}
+.sessionInTab .paneTitle bdi:has(+ small),
+.sessionInTab .paneTitle small::before {
   display: none;
+}
+.sessionInTab .paneTitle small {
+  font: inherit;
+  color: inherit;
 }
 nav svg {
   width: 15px;
@@ -1294,7 +1316,6 @@ summary {
     }
   }
   @container (max-width:520px) {
-    nav b small,
     nav [data-part="programTitle"],
     nav [data-part="latency"] {
       display: none;
@@ -1307,13 +1328,13 @@ summary {
     }
     nav [data-part="hidePane"],
     nav [data-part="closePane"],
-    nav [data-part="copy"],
-    nav .paneHost {
+    nav [data-part="copy"] {
       display: none;
     }
   }
   @container (max-width:230px) {
     nav [data-part="draftOpen"],
+    nav .paneHost,
     nav .paneGlyph {
       display: none;
     }
@@ -2747,10 +2768,12 @@ mark.diffWord {
 }
 [data-part="route"] {
   flex: 0 1 auto;
-  cursor: pointer;
   min-width: 0;
 }
-[data-part="route"]:hover {
+[data-part="route"][role="button"] {
+  cursor: pointer;
+}
+[data-part="route"][role="button"]:hover {
   color: var(--accent);
 }
 [data-part="rename"] {

@@ -12,7 +12,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
 | Opt-in official Rex actions, desktop chooser, partial execution and lost replies | `rex-actions` with a private Rex server. Use `tests.test_rex_actions` for scope and ticket checks. |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
-| Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `sessions` |
+| Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `pane-identity`, `sessions` |
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |

@@ -179,13 +179,14 @@
     for (const t of window.agents.targets()) {
       const info = workInfo(t);
       if (!info || info.state === "done") continue;
+      const title = paneLabel(t, info);
       const detail = [displayHost(t.host), info.program, info.cwd].join("  /  ");
       const index = recent.findIndex((other) => samePane(other, t));
       const here = samePane(t, current);
       all.push({
-        target: t, title: t.label, detail, programDetail: detail,
+        target: t, title, detail, programDetail: detail,
         programs: [info.program], state: info.state, hint: info.status,
-        text: [t.label, detail, t.host, "ACP", window.ade.find(t)?.title],
+        text: [title, detail, t.host, "ACP", window.ade.find(t)?.title],
         recentIndex: here ? -1 : index,
         rank: here ? 100 : info.state === "blocked" ? -2 : index === -1 ? 9 : index,
         run: () => visitPane(t),
@@ -446,10 +447,12 @@
   function select(index, scroll = true) {
     results.children[selection]?.setAttribute("aria-selected", "false");
     if (!rows.length) {
+      write.hidden = true;
       input.removeAttribute("aria-activedescendant");
       return;
     }
     selection = (index + rows.length) % rows.length;
+    write.hidden = !isTerminal(rows[selection].target);
     const option = results.children[selection];
     option.setAttribute("aria-selected", "true");
     input.setAttribute("aria-activedescendant", option.id);
@@ -529,7 +532,6 @@
       " 条结果",
     );
     $("#quickVerb").textContent = tr(actions ? "执行" : "查看");
-    write.hidden = actions || !rows.length;
     const index = selected
       ? rows.findIndex(
           (r) =>

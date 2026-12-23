@@ -103,6 +103,12 @@ On a [configured official Rex host](setup.md#allow-rex-actions), enable input in
 
 A server script can start programs, change files and affect other sessions. Inspect the result on the host. Rex Web skips any returned client commands. Closing this dialog cannot cancel an action already sent. If the result is unclear, check the affected sessions before running another action. A script can fail after creating a window.
 
+### Recognize the focused pane
+
+In a split, a terminal shows its host and saved name first. A shared directory can appear after that name when space permits. If a single pane’s tab already shows its name, the header can use that space for the folder and program. Click a terminal title to rename that session. Drag any pane title to move the view.
+
+When two ACP conversations on a host have the same name, a short ID distinguishes them in the sidebar, pane, quick switcher and recipient list. You can search by that ID. Switching to a file or agent never requests terminal input.
+
 ### Automatic locking
 
 Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. All tabs using the same login share activity, while other browsers and devices keep their own timers.
