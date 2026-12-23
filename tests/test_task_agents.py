@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import web
+
 import server
 from tasks import Tasks
 from tests.ade_fixture import ade_registry, echo_profiles, host_at
@@ -205,6 +207,17 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.path.exists())
         self.assertEqual((await self.host.request("agents"))["agents"], [])
 
+    async def test_logout_during_profile_check_prevents_worktree_probe(self):
+        async def logout(path):
+            reply = await self.host.request(path)
+            server.sessions.clear()
+            return reply
+
+        self.remote.request.side_effect = logout
+        await self.save(task(launch=await self.checkout()), 401)
+        self.remote.request.assert_awaited_once_with("agents")
+        self.assertFalse(self.path.exists())
+
     async def test_find_start_restores_checkout_without_sending_or_restarting(self):
         saved = await self.missed(await self.checkout())
         launch = saved["launches"][0]
@@ -270,6 +283,21 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
 
         self.remote.request.side_effect = revoked
         await self.recover(saved, 401)
+        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
+
+    async def test_recovery_never_queries_a_host_replaced_while_reading(self):
+        saved = await self.missed(self.launch)
+        replacement = AsyncMock(wraps=self.host)
+        read = web.Request.read
+
+        async def changed(request):
+            self.registry.ade["studio"] = replacement
+            return await read(request)
+
+        with patch.object(web.Request, "read", changed):
+            await self.recover(saved, 409)
+        self.remote.request.assert_not_awaited()
+        replacement.request.assert_not_awaited()
         self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
 
     async def test_late_creation_cannot_link_to_replaced_host(self):

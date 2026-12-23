@@ -37,6 +37,32 @@ def target_key(target):
     return target["host"], target["session_id"], target["block_id"]
 
 
+def host_lookup(request):
+    # The body names the host. Pin ADE endpoints before reading it, then check
+    # only that host. Re-enabling the same address installs a new endpoint.
+    registry = request.app[REGISTRY]
+    initial = registry.ade.copy()
+
+    def lookup(host):
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
+        endpoint = initial.get(host)
+        if registry.ade.get(host) is not endpoint:
+            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+        return endpoint
+
+    return lookup
+
+
+def permitted(request, host, endpoint):
+    registry = request.app[REGISTRY]
+    return (
+        request[files.AUTHORIZED]()
+        and registry.available(host)
+        and registry.ade.get(host) is endpoint
+    )
+
+
 def rex_block(sid, bid):
     return (
         session_ops.SID.fullmatch(sid)
@@ -131,7 +157,7 @@ def check_reference(registry, data):
         require(COMMIT.fullmatch(source["base"]))
 
 
-async def prepare(registry, task, options):
+async def prepare(registry, task, options, lookup):
     require(isinstance(options, dict))
     fields = {"host", "program", "cwd"}
     if options.get("program") == "acp":
@@ -141,12 +167,8 @@ async def prepare(registry, task, options):
     require(options.keys() in (fields, fields | {"branch", "base"}))
     host, program, cwd = options["host"], options["program"], options["cwd"]
     host_id(host)
+    endpoint = lookup(host)
     require(registry.available(host))
-    endpoint = registry.ade.get(host)
-
-    def check_endpoint():
-        if registry.ade.get(host) is not endpoint:
-            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
 
     if program == "acp":
         profile = options["profile"]
@@ -185,7 +207,7 @@ async def prepare(registry, task, options):
             listing = await endpoint.request("agents")
         except (HostError, OSError, ClientError, ValueError):
             raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-        check_endpoint()
+        lookup(host)
         profiles = listing.get("profiles") if isinstance(listing, dict) else None
         if not isinstance(profiles, list):
             raise web.HTTPBadGateway(text="无法连接 ADE 主机")
@@ -211,7 +233,7 @@ async def prepare(registry, task, options):
                 raise web.HTTPBadRequest(text="请检查仓库和分支名称")
             except (OSError, ClientError, ValueError):
                 raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-            check_endpoint()
+            lookup(host)
             dest = response.get("cwd") if isinstance(response, dict) else None
             if not isinstance(dest, str) or not dest.startswith("/"):
                 raise web.HTTPBadGateway(text="无法连接 ADE 主机")
@@ -246,14 +268,7 @@ async def start(request, task, argv, endpoint):
     host, cwd = launch["host"], launch["cwd"]
     registry = request.app[REGISTRY]
 
-    def permitted():
-        return (
-            request[files.AUTHORIZED]()
-            and registry.available(host)
-            and registry.ade.get(host) is endpoint
-        )
-
-    if not permitted():
+    if not permitted(request, host, endpoint):
         return "stopped"
     if "branch" in launch:
         if endpoint:
@@ -271,7 +286,7 @@ async def start(request, task, argv, endpoint):
             )
         if not created:
             return "worktree"
-    if not permitted():
+    if not permitted(request, host, endpoint):
         return "stopped"
     if launch["program"] == "acp":
         # Acknowledgement identifies the conversation. ACP initialization and
@@ -300,7 +315,7 @@ async def start(request, task, argv, endpoint):
             result = await gateway.change(endpoint, data, argv=argv)
         else:
             async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                if not permitted():
+                if not permitted(request, host, endpoint):
                     return "stopped"
                 result = await session_ops.change(r, data, argv=argv)
     if registry.ade.get(host) is not endpoint:
@@ -415,6 +430,7 @@ class Tasks(SharedState):
 
     async def recover(self, request):
         """Reconcile a lost acknowledgement. Only the task record may change."""
+        lookup = host_lookup(request)
         try:
             body = await request.clone(client_max_size=1024).json()
         except (ValueError, RecursionError):
@@ -438,13 +454,10 @@ class Tasks(SharedState):
             None,
         )
         require(launch)
-        registry = request.app[REGISTRY]
         host = launch["host"]
-        endpoint = registry.ade.get(host)
-        if not endpoint or not registry.available(host):
+        endpoint = lookup(host)
+        if not endpoint:
             raise web.HTTPConflict(text="无法连接 ADE 主机")
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
         try:
             reply = await endpoint.request(
                 "agents", agent_intent(launch, "lookup_start")
@@ -457,12 +470,9 @@ class Tasks(SharedState):
         except (OSError, ClientError, ValueError):
             raise web.HTTPBadGateway()
         # The network round trip can outlive this login, host or task version.
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+        lookup(host)
         if self.snapshot["tasks"].get(tid) is not task:
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
-        if registry.ade.get(host) is not endpoint or not registry.available(host):
-            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
         if launch.get("target", target) != target:
             raise web.HTTPConflict(text="未找到匹配的启动记录，请检查对话列表")
         if self.occupied([target], task):
@@ -476,6 +486,8 @@ class Tasks(SharedState):
             for item in task["launches"]
         ]
         record = await self.save({**task, "targets": targets, "launches": launches})
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
         return web.json_response(visible_task(request, record))
 
     async def api(self, request):
@@ -490,6 +502,7 @@ class Tasks(SharedState):
                     },
                 )
             return web.json_response(snapshot)
+        lookup = host_lookup(request)
         try:
             data = await request.clone(client_max_size=65536).json()
             check_task(data)
@@ -497,7 +510,7 @@ class Tasks(SharedState):
             if launching:
                 require(len(data["targets"]) < 32 and not data["archived"])
                 launch, argv, endpoint = await prepare(
-                    request.app[REGISTRY], data, data.pop("launch")
+                    request.app[REGISTRY], data, data.pop("launch"), lookup
                 )
         except (ValueError, RecursionError):
             raise web.HTTPBadRequest()

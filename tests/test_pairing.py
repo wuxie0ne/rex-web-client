@@ -7,6 +7,7 @@ import os
 import secrets
 import tempfile
 import unittest
+import uuid
 from argparse import Namespace
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -14,12 +15,15 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 
+import server
 from ade import link, pairing, remote, tailnet
 from ade.endpoint import Endpoint
 from machines import HttpsTargets, Machines
+from task_checks import CHECKS
 from tests.ade_fixture import host_at
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
+from tests.test_tasks import task
 from tests.web_client import signed_in_client
 
 
@@ -159,6 +163,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         }
         self.registry = self.load()
         self.client, self.headers = await signed_in_client(self, self.registry)
+        self.checks = self.client.server.app[CHECKS]
         self.code = await self.issue()
 
     def load(self):
@@ -267,8 +272,11 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(web.HTTPForbidden):
                 await link.check_target(url + ":8443", targets)
 
-    async def assert_rejected_across_pause(self, h, route, payload):
-        path = f"/api/{h}/{route}"
+    async def pause_and_resume(self, h):
+        await self.post("disable", id=h)
+        await self.post("enable", id=h)
+
+    async def assert_rejected_across_pause(self, h, path, payload, status=410):
         blocked, resume = asyncio.Event(), asyncio.Event()
         read = web.Request.read
 
@@ -285,24 +293,134 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                 )
                 await blocked.wait()
                 try:
-                    await self.post("disable", id=h)
-                    await self.post("enable", id=h)
+                    await self.pause_and_resume(h)
                 finally:
                     resume.set()
         async with pending.result() as response:
-            self.assertEqual(response.status, 410)
+            self.assertEqual(response.status, status)
 
     async def test_pausing_during_a_slow_save_rejects_the_original_request(self):
         h = (await self.post())["hosts"][-1]["id"]
-        await self.assert_rejected_across_pause(h, "files/save", {})
+        await self.assert_rejected_across_pause(h, f"/api/{h}/files/save", {})
 
     async def test_pausing_during_a_session_request_prevents_launch(self):
         h = (await self.post())["hosts"][-1]["id"]
         await self.assert_rejected_across_pause(
-            h, "sessions", {"action": "create", "key": secrets.token_hex(16)}
+            h, f"/api/{h}/sessions", {"action": "create", "key": secrets.token_hex(16)}
         )
         snapshot = await self.registry.ade[h].request("terminals")
         self.assertEqual(snapshot["terminals"], [])
+
+    async def test_task_launch_does_not_cross_a_pause_while_reading_the_body(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        data = task(launch={"host": h, "program": "shell", "cwd": str(self.root)})
+        await self.assert_rejected_across_pause(h, "/api/tasks", data, 409)
+        self.assertNotIn(data["id"], self.checks.store.snapshot["tasks"])
+        await self.assert_terminal_count(0)
+
+    async def assert_terminal_count(self, count):
+        # The private listener remains available even while the gateway is paused.
+        local = Endpoint.from_config({"socket": self.socket})
+        self.assertEqual(len((await local.request("terminals"))["terminals"]), count)
+
+    async def check_request(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        data = task(launch={"host": h, "program": "shell", "cwd": str(self.root)})
+        response = await self.client.post("/api/tasks", headers=self.headers, json=data)
+        self.assertEqual(response.status, 200)
+        entry = await response.json()
+        check = {
+            "action": "run",
+            "version": entry["version"],
+            "source": entry["targets"][0],
+            "id": str(uuid.uuid4()),
+            "name": "pause",
+            "cwd": str(self.root),
+            "command": "exec sleep 30",
+            "remember": False,
+        }
+        return h, f"/api/tasks/{entry['id']}/checks", check
+
+    def after_reservation(self, change):
+        save = self.checks.save
+
+        async def interrupt(*runs):
+            await save(*runs)
+            if runs[0]["state"] == "starting":
+                await change()
+
+        return patch.object(self.checks, "save", interrupt)
+
+    async def interrupt_check(self, h, path, body, change):
+        # Interrupt the first host reply before the gateway can act on it.
+        send = Endpoint.request
+        original = self.registry.ade[h]
+        calls = []
+
+        async def interrupt(endpoint, route, data=None, **query):
+            result = await send(endpoint, route, data, **query)
+            if endpoint is original:
+                calls.append((route, data and data["action"]))
+                if len(calls) == 1:
+                    await change()
+            return result
+
+        with patch.object(Endpoint, "request", interrupt):
+            response = await self.client.post(path, headers=self.headers, json=body)
+        expected = "create" if body["action"] == "run" else None
+        self.assertEqual(calls, [("terminals", expected)])
+        return response
+
+    async def test_check_pause_before_and_after_reservation(self):
+        h, path, body = await self.check_request()
+        await self.assert_rejected_across_pause(h, path, body, 409)
+        self.assertNotIn(body["id"], self.checks.store.snapshot["checks"])
+        with self.after_reservation(lambda: self.pause_and_resume(h)):
+            response = await self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual((await response.json())["state"], "skipped")
+        retry = await self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual(retry.status, 409)
+        await self.assert_terminal_count(1)
+
+    async def test_check_sent_before_pause_stays_unknown_and_never_replays(self):
+        h, path, body = await self.check_request()
+        response = await self.interrupt_check(
+            h, path, body, lambda: self.pause_and_resume(h)
+        )
+        run = await response.json()
+        self.assertEqual(run["state"], "unknown")
+        self.assertNotIn("target", run)
+        retry = await self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual(retry.status, 409)
+        await self.assert_terminal_count(2)
+
+    async def test_close_rechecks_only_the_chosen_host_before_destroy(self):
+        h, path, body = await self.check_request()
+        with self.after_reservation(
+            lambda: self.post("rename", id="studio", label="Other")
+        ):
+            response = await self.client.post(path, headers=self.headers, json=body)
+        self.assertEqual((await response.json())["state"], "running")
+        close = {"action": "close", "id": body["id"]}
+        await self.assert_rejected_across_pause(h, path, close, 409)
+        response = await self.interrupt_check(
+            h, path, close, lambda: self.post("disable", id=h)
+        )
+        self.assertEqual(response.status, 409)
+        self.assertNotIn("closed", self.checks.store.snapshot["checks"][body["id"]])
+        await self.assert_terminal_count(2)
+
+    async def test_check_logout_after_dispatch_keeps_receipt_without_followup(self):
+        h, path, body = await self.check_request()
+
+        async def logout():
+            server.sessions.clear()
+
+        response = await self.interrupt_check(h, path, body, logout)
+        self.assertEqual(response.status, 401)
+        run = self.checks.store.snapshot["checks"][body["id"]]
+        self.assertEqual(run["state"], "running")
+        self.assertEqual(run["target"]["host"], h)
 
     async def test_mismatch_no_partial_host_and_no_code_replay(self):
         wrong = ("B" if self.code[0] == "A" else "A") + self.code[1:]

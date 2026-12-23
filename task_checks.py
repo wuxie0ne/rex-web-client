@@ -11,7 +11,7 @@ from ade import gateway
 from file_worker import validate
 from machines import REGISTRY
 from rexapi import TERM, Rex, attach
-from tasks import ID, require, target_key
+from tasks import ID, host_lookup, permitted, require, target_key
 
 ERRORS = (ClientError, OSError, ValueError, RuntimeError, KeyError, IndexError)
 
@@ -89,7 +89,7 @@ class Checks:
         if updates:
             await self.save(*updates)
 
-    async def start(self, request, task, data):
+    async def start(self, request, task, data, lookup):
         require(
             data.keys()
             == {
@@ -124,6 +124,7 @@ class Checks:
         source = data["source"]
         host, sid, bid = target_key(source)
         registry = request.app[REGISTRY]
+        endpoint = lookup(host)
         require(registry.available(host))
         snapshot = self.store.snapshot
         if key in snapshot["checks"] or any(
@@ -135,8 +136,6 @@ class Checks:
             for other in snapshot["checks"].values()
         ):
             raise web.HTTPConflict(text="验证已提交，请先检查运行记录")
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
         run = {
             "id": key,
             "task_id": task["id"],
@@ -150,10 +149,19 @@ class Checks:
         }
         if data["remember"]:
             run["command"] = command
+
+        def check_start():
+            if (
+                not permitted(request, host, endpoint)
+                or self.store.snapshot["tasks"][task["id"]] is not task
+            ):
+                raise RuntimeError()
+
         await self.save(run)
         sent = False
         try:
-            if endpoint := registry.ade.get(host):
+            check_start()
+            if endpoint:
                 args = {
                     "action": "create",
                     "label": run["label"],
@@ -163,20 +171,22 @@ class Checks:
                 }
                 if sid == "agent:" + bid:
                     agents = (await endpoint.request("agents"))["agents"]
+                    check_start()
                     if not any(a["id"] == bid for a in agents):
                         raise RuntimeError()
                 else:
                     args["source"] = gateway.terminal_id(sid, bid)
-                if (
-                    not request[files.AUTHORIZED]()
-                    or self.store.snapshot["tasks"][task["id"]] is not task
-                ):
-                    raise RuntimeError()
                 sent = True
                 created = await endpoint.request("terminals", args)
+                # A reply from a replaced host cannot identify a target there
+                # now. A lost login alone still permits recording the receipt.
+                if registry.ade.get(host) is not endpoint:
+                    raise RuntimeError()
                 target = {"host": host, **gateway.target(created)}
                 run = {**run, "target": target, "state": "running"}
                 await self.save(run)
+                if not permitted(request, host, endpoint):
+                    raise RuntimeError()
                 row = await gateway.describe(
                     endpoint, target["session_id"], target["block_id"]
                 )
@@ -184,12 +194,7 @@ class Checks:
             else:
                 async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
                     await attach(r, sid, bid)
-                    if (
-                        not request[files.AUTHORIZED]()
-                        or not registry.available(host)
-                        or self.store.snapshot["tasks"][task["id"]] is not task
-                    ):
-                        raise RuntimeError()
+                    check_start()
                     block = {
                         "flavor": TERM + ".shell",
                         "options": options(cwd, command),
@@ -218,22 +223,25 @@ class Checks:
             if run["state"] == "starting":
                 state = "unknown" if sent else "skipped"
                 await self.save({**run, "state": state, "finished": now()})
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
         return self.store.snapshot["checks"][key]
 
-    async def close(self, request, run):
+    async def close(self, request, run, lookup):
         if "target" not in run or run.get("closed"):
             raise web.HTTPConflict(text="验证状态已变化，请刷新")
         host, sid, bid = target_key(run["target"])
         registry = request.app[REGISTRY]
+        endpoint = lookup(host)
         if not registry.available(host):
             raise web.HTTPNotFound()
         try:
-            if endpoint := registry.ade.get(host):
+            if endpoint:
                 row = await gateway.describe(endpoint, sid, bid)
+                lookup(host)
                 code = row["exit_code"]
                 if (
-                    not request[files.AUTHORIZED]()
-                    or row["label"] != run["label"]
+                    row["label"] != run["label"]
                     or self.store.snapshot["checks"][run["id"]] is not run
                     or (run["state"] != "running" and code is None)
                 ):
@@ -276,10 +284,13 @@ class Checks:
                 else {"state": "stopped", "finished": now()}
             )
         await self.save(result)
+        if not request[files.AUTHORIZED]():
+            raise web.HTTPUnauthorized()
         return result
 
     async def api(self, request):
         task_id = request.match_info["task"]
+        lookup = host_lookup(request)
         try:
             data = await request.clone(client_max_size=65536).json()
         except (ValueError, RecursionError):
@@ -289,7 +300,7 @@ class Checks:
         if not task:
             raise web.HTTPNotFound()
         if data.get("action") == "run":
-            return web.json_response(await self.start(request, task, data))
+            return web.json_response(await self.start(request, task, data, lookup))
         require(data.keys() == {"action", "id"} and isinstance(data["id"], str))
         run = self.store.snapshot["checks"].get(data["id"])
         if not run or run["task_id"] != task_id:
@@ -306,7 +317,7 @@ class Checks:
             await self.save(result)
             return web.json_response(result)
         require(data["action"] == "close")
-        return web.json_response(await self.close(request, run))
+        return web.json_response(await self.close(request, run, lookup))
 
 
 CHECKS = web.AppKey("task_checks", Checks)
