@@ -41,19 +41,22 @@ Start two agents on the same ADE host. In the lead conversation, choose a send m
 
 | Mode | What the host sends |
 | --- | --- |
-| **Delegate** | Your task goes directly to the collaborator. You can do this while the lead is running. |
+| **Collect report only** | Send your task directly to the collaborator. Only the collaborator starts a turn. The report returns for your review. |
+| **Delegate and summarize** | Send your task directly to the collaborator, then start a summary turn on the lead when it is idle. Older hosts label this **Delegate**. |
 | **Allow one delegation** | Your message goes to the lead with permission to send one task to the selected collaborator during this turn. This requires a program that uses client-provided stdio MCP servers. |
 
-Use **Delegate** when Pi is the lead. [Pi ACP](https://github.com/svkozak/pi-acp#limitations) 0.0.36 accepts client-provided MCP settings but does not pass them to Pi. Pi can still receive a task from another lead and return its report.
+Either direct mode works when Pi is the lead. [Pi ACP](https://github.com/svkozak/pi-acp#limitations) 0.0.36 accepts client-provided MCP settings but does not pass them to Pi. Pi can still receive a task from another lead and return its report.
 
 The MCP tool accepts a task and a turn number. It cannot select a recipient, create processes or answer permission prompts. The host checks both agents' turns at dispatch. If the collaborator has moved on, select it again. There is one outstanding delegation per lead and no nested delegation.
 
-A complete text result starts one follow-up turn on the lead. The result waits while the lead is busy or needs permission. The follow-up can incur another model charge. The host labels the report as untrusted input. Check both conversations before authorizing actions. A cancelled, failed, empty, mixed-media or oversized result stays with the collaborator and starts no follow-up. Stopping the lead's turn or ending the lead detaches the collaborator. Stop its own turn separately if needed.
+For **Collect report only**, choose **Report ready** to find the oldest unread report. Expand **Original task** to compare it with the answer. **View changes** opens the current Git worktree at the collaborator's host and directory. This includes edits by other people or tools. The report is plain text and never chooses a directory. **Mark reviewed** clears the shared reminder without starting a turn. **Summarize in new turn** sends the original task and report to the lead once, even after you mark it reviewed. The lead must be idle. Unsent drafts stay in the composer.
+
+In the automatic modes, a complete text result starts one follow-up turn on the lead. The result waits while the lead is busy or needs permission. The follow-up can incur another model charge. The host labels the report as untrusted input. Check both conversations before authorizing actions. A cancelled, failed, empty, mixed-media or oversized result stays with the collaborator and starts no follow-up. Stopping the lead's turn or ending the lead detaches the collaborator. Stop its own turn separately if needed.
 
 ## Limits and recovery
 
 - The host keeps up to 32 conversations, including ended ones, in memory. Each transcript retains the latest 256 entries within a budget of 131,072 characters. Restarting the ADE host ends these sessions and clears its copies. Restarting the web gateway leaves them running.
-- Messages and delegated tasks are limited to 32 KiB of UTF-8. Automatic reports require at most 32,768 characters of text. The client displays text and tool updates, omits private reasoning and media, and offers no ACP filesystem or terminal methods.
+- Messages and delegated tasks are limited to 32 KiB of UTF-8. Reports require at most 32,768 characters of text. The client displays text and tool updates, omits private reasoning and media, and offers no ACP filesystem or terminal methods.
 - Ending a session closes its input and stops remaining helpers in its process group. A service that detached into its own session may keep running.
 - A failed start can mean a missing executable, missing authentication or incompatible protocol. Check the profile and sign in on the execution host. The host discards adapter stderr and does not forward raw protocol errors to browsers.
 

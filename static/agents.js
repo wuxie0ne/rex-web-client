@@ -24,6 +24,14 @@ window.agents = (() => {
     "排队中": "Queued",
     "已委派": "Delegated",
     "协作回报": "Report",
+    "报告待审": "Report ready",
+    "已审阅": "Reviewed",
+    "标记已审阅": "Mark reviewed",
+    "新一轮汇总": "Summarize in new turn",
+    "查看工作树": "View changes",
+    "显示此工作树当前的所有变更，可能包含其他人的工作。":
+      "Shows all current changes in this worktree, including other people's edits.",
+    "原始任务": "Original task",
     "允许一次": "Allow once",
     "拒绝": "Deny",
     "请核对本次操作": "Review this action",
@@ -38,6 +46,10 @@ window.agents = (() => {
     "发送方式": "Send mode",
     "发消息": "Message",
     "委派": "Delegate",
+    "委派并汇总": "Delegate and summarize",
+    "仅收报告": "Collect report only",
+    "只启动协作对象。收到报告后，由你决定是否开始新一轮汇总。":
+      "Only the collaborator will run. You can start a summary turn after reviewing the report.",
     "允许委派一次": "Allow one delegation",
     "协作对象": "Collaborator",
     "新建协作对象": "Create collaborator",
@@ -68,6 +80,7 @@ window.agents = (() => {
     cancelling: "停止中", ended: "已结束", failed: "出现错误",
   };
   const messageStates = {
+    received: "报告待审", reviewed: "已审阅",
     pending: "未开始", queued: "排队中", running: "运行中", in_progress: "运行中",
     completed: "已完成", failed: "出现错误", cancelled: "已取消",
     allow_once: "允许一次", reject_once: "拒绝",
@@ -80,6 +93,7 @@ window.agents = (() => {
   const finished = (a) => a.state === "ended" || a.state === "failed";
   const stateLabel = (agent) =>
     tr(agent.state === "idle" && agent.delegated_to ? "待回报"
+      : agent.state === "idle" && agent.reports ? "报告待审"
       : states[agent.state] || "暂时不可用");
   // Keep buttons stable while streaming. A new token must not steal focus
   // from keyboard users or reset the sidebar's scroll position.
@@ -158,7 +172,7 @@ window.agents = (() => {
         row.dataset.state = !host.online ? "offline" :
           agent.state === "idle" && agent.delegated_to ? "running" : agent.state;
         row.querySelector("bdi").textContent = agent.name;
-        const detail = row.dataset.state === "idle"
+        const detail = row.dataset.state === "idle" && !agent.reports
           ? (hosts.size > 1 ? hostLabel : agent.cwd.split("/").pop() || "/")
           : status;
         row.querySelector("small").textContent = detail;
@@ -184,9 +198,9 @@ window.agents = (() => {
     highlight();
   }
 
-  function peer(parent, host, id) {
+  function peer(parent, host, id, name) {
     const other = host.rows.get(id);
-    if (!other) return node(parent, "span", "", tr("Agent 已不可用"));
+    if (!other) return node(parent, "bdi", "", name || tr("Agent 已不可用"));
     const button = action(parent, "agentPeer", "", "chip", () =>
       visitPane(destination(host, other)),
     );
@@ -197,7 +211,7 @@ window.agents = (() => {
 
   // Keep selected text and open tool details when the last answer grows.
   // Tool data and model output are plain text, including links and markup.
-  function transcript(container, host) {
+  function transcript(container, host, panel, respond) {
     const scroller = node(container, "div", "agentScroll");
     const feed = node(scroller, "div", "agentTranscript");
     feed.role = "region";
@@ -217,7 +231,44 @@ window.agents = (() => {
     };
     const resize = new ResizeObserver(scroll);
     resize.observe(scroller);
-    function render(detail) {
+    function reportActions(row, m) {
+      row.tabIndex = -1;
+      if (m.id && m.detail) {
+        const task = node(row, "details", "agentOriginal");
+        node(task, "summary", "", tr("原始任务"));
+        node(task, "div", "", m.detail);
+      }
+      const scope = validResource("changes", m.cwd);
+      if (scope) node(row, "bdi", "agentScope", displayHost(host.id) + " · " + m.cwd);
+      const buttons = node(row, "div", "agentReportActions");
+      if (scope && machine(host.id)?.files) {
+        const open = action(buttons, "agentChanges", "查看工作树", "branch", () => {
+          if (row.isConnected) openResource(panel, "changes", m.cwd, host.id);
+        });
+        open.title = tr("显示此工作树当前的所有变更，可能包含其他人的工作。");
+      }
+      if (!m.id || !["received", "reviewed"].includes(m.status)) return;
+      const send = (action) => {
+        if (!row.isConnected) return;
+        row.focus({ preventScroll: true });
+        respond(action, m.id);
+      };
+      if (m.status === "received") {
+        row.dataset.pending = "true";
+        action(buttons, "agentReview", "标记已审阅", "check", () =>
+          send("review_report"));
+      }
+      action(buttons, "agentSummarize", "新一轮汇总", "", () =>
+        send("summarize"));
+    }
+    function showReport() {
+      const row = feed.querySelector("[data-pending=true]");
+      if (!row) return;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "start" });
+      latest.hidden = following();
+    }
+    function render(detail, canReview, canSummarize) {
       const language = document.documentElement.lang;
       feed.setAttribute("aria-label", tr("对话记录"));
       title(latest, "最新消息");
@@ -226,7 +277,10 @@ window.agents = (() => {
       for (const [i, m] of messages.entries()) {
         let row = feed.children[i];
         const old = row?.message;
-        const stamp = [language, m.kind, m.peer, m.status].join("/");
+        const stamp = JSON.stringify([
+          language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status,
+          m.peer && host.rows.has(m.peer),
+        ]);
         if (old?.stamp === stamp && old.detail === m.detail) {
           if (old.text === m.text) continue;
           if (["user", "agent"].includes(m.kind)) {
@@ -240,6 +294,8 @@ window.agents = (() => {
         if (!row) row = node(feed, "div");
         const expanded = row.querySelector("details")?.open;
         row.replaceChildren();
+        delete row.dataset.pending;
+        if (m.kind !== "report") row.removeAttribute("tabindex");
         row.message = { stamp, text: m.text, detail: m.detail };
         row.dataset.kind = m.kind;
         row.role = "group";
@@ -261,15 +317,20 @@ window.agents = (() => {
           const head = node(row, "div", "agentTransfer");
           node(head, "span", "", tr(m.kind === "report" ? "协作回报"
             : m.status ? "已委派" : "任务来自"));
-          peer(head, host, m.peer);
+          peer(head, host, m.peer, m.peer_name);
           node(head, "small", "", tr(messageStates[m.status] || ""));
           node(row, "div", "", m.text);
+          if (m.kind === "report") reportActions(row, m);
         } else row.textContent = m.text;
       }
       while (feed.childElementCount > messages.length) feed.lastChild.remove();
+      for (const button of feed.querySelectorAll(".agentReview"))
+        button.disabled = !canReview;
+      for (const button of feed.querySelectorAll(".agentSummarize"))
+        button.disabled = !canSummarize;
       scroll();
     }
-    return { render, dispose: () => resize.disconnect() };
+    return { render, showReport, scroller, dispose: () => resize.disconnect() };
   }
 
   const inputNames = {
@@ -372,12 +433,17 @@ window.agents = (() => {
     const location = node(top, "bdi");
     const end = action(top, "agentEnd", "", "", endSession);
     const history = node(root, "div", "agentHistoryView");
-    const conversation = transcript(history, host);
+    const conversation = transcript(history, host, panel, (action, report) => {
+      const agent = host.rows.get(id);
+      if (agent && active === panel && panel.target === target)
+        submit(action, { report, turn: agent.turn });
+    });
     const welcome = node(history, "div", "agentWelcome");
     icon(welcome, "chip");
     const greeting = node(welcome, "strong");
     const hint = node(welcome, "span");
     const activity = node(root, "div", "agentActivity");
+    const jump = action(root, "agentReportJump", "", "up", conversation.showReport);
     const error = node(root, "output", "agentError");
     error.role = "alert";
     const permissions = node(root, "div", "agentPermissions");
@@ -405,16 +471,31 @@ window.agents = (() => {
     const stop = action(controls, "agentStop", "", "", stopTurn);
     const send = node(controls, "button", "agentSend primary");
     icon(send, "up");
-    const view = { id, render };
+    let revealReport = false;
+    const view = {
+      id, render,
+      showReport() {
+        if (view.detail) return conversation.showReport();
+        // A stopped lead has no composer. Anchor focus in this pane while
+        // loading and relinquish it if the reader moves on before the reply.
+        revealReport = true;
+        conversation.scroller.focus({ preventScroll: true });
+      },
+    };
     const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
     const unsubscribe = agentStore.subscribe(host, view);
 
     function loadChoices() {
+      const supportsReports = host.capabilities.report_review;
       mode.replaceChildren(
         new Option(tr("发消息"), "prompt"),
-        new Option(tr("委派"), "delegate"),
+        new Option(tr(supportsReports ? "委派并汇总" : "委派"), "delegate"),
         new Option(tr("允许委派一次"), "grant"),
       );
+      // Never convert a saved report-only draft into a paid follow-up
+      // when reconnecting to an older host.
+      if (supportsReports || draft.mode === "request_report")
+        mode.add(new Option(tr("仅收报告"), "request_report"));
       mode.value = draft.mode;
       title(mode, "发送方式");
       title(choose, "协作对象");
@@ -444,8 +525,9 @@ window.agents = (() => {
       const online = host.online;
       const done = agent && finished(agent);
       const live = online && !!agent && !done;
-      if (mode.dataset.lang !== document.documentElement.lang) {
-        mode.dataset.lang = document.documentElement.lang;
+      const options = document.documentElement.lang + "/" + !!host.capabilities.report_review;
+      if (mode.stamp !== options) {
+        mode.stamp = options;
         loadChoices();
       }
       const label = !online || (!agent && view.detail === undefined)
@@ -471,6 +553,14 @@ window.agents = (() => {
         ));
         peer(activity, host, agent.from || agent.delegated_to || agent.grant_to);
       }
+      jump.hidden = !agent?.reports;
+      if (!jump.hidden) {
+        const label = tr("报告待审") + " · " + agent.reports;
+        if (jump.textContent !== label) {
+          jump.textContent = label;
+          icon(jump, "up");
+        }
+      }
       const requests = view.detail?.permissions || [];
       const scope = agent && displayHost(host.id) + " · " + agent.cwd;
       const stamp = JSON.stringify([document.documentElement.lang, scope, requests]);
@@ -488,7 +578,14 @@ window.agents = (() => {
       renderControls();
       if (active === panel && editable !== (!composer.hidden && !input.readOnly))
         window.updateReviewPermission?.();
-      conversation.render(view.detail);
+      const canReview = online && !!agent && !!host.capabilities.report_review && !draft.pending;
+      conversation.render(view.detail, canReview, canReview && agent.state === "idle" &&
+        !agent.from && !agent.delegated_to && !agent.grant_to);
+      if (revealReport && view.detail) {
+        revealReport = false;
+        if (active === panel && page === "panes" && conversation.scroller === document.activeElement)
+          conversation.showReport();
+      }
     }
 
     function renderControls() {
@@ -497,7 +594,8 @@ window.agents = (() => {
       const working = agent?.state === "running" || agent?.state === "waiting";
       const available = agent?.state === "idle";
       const modeFree = !agent?.grant_to && !agent?.delegated_to && !agent?.from;
-      const direct = draft.mode === "delegate";
+      const manual = draft.mode === "request_report";
+      const direct = draft.mode === "delegate" || manual;
       const sharing = draft.mode !== "prompt";
       const problem = draft.error || (agent?.error ? failure(agent.error) : "");
       if (error.textContent !== problem) error.textContent = problem;
@@ -509,7 +607,9 @@ window.agents = (() => {
       choose.hidden = addPeer.hidden = effect.hidden = !sharing;
       if (sharing) {
         collaborators();
-        effect.textContent = tr(direct
+        effect.textContent = tr(manual
+          ? "只启动协作对象。收到报告后，由你决定是否开始新一轮汇总。"
+          : direct
           ? "将任务直接交给对方。结果会自动发回并继续此对话。"
           : "本轮允许当前 Agent 向对方委派一次。结果会自动发回并继续此对话。");
       }
@@ -521,12 +621,16 @@ window.agents = (() => {
           tr(draft.starting ? "启动中" : "协作对象已变化，请重新选择");
       }
       mode.disabled = choose.disabled = addPeer.disabled = !live || !!draft.pending;
-      mode.options[1].disabled = mode.options[2].disabled = !modeFree;
+      for (const option of mode.options) {
+        option.disabled = option.value !== "prompt" && (!modeFree ||
+          (option.value === "request_report" && !host.capabilities.report_review));
+      }
       stop.hidden = !working;
       stop.disabled = !live || !!draft.pending;
       stop.textContent = tr("停止本轮");
-      title(send, direct ? "委派" : "发送消息");
+      title(send, manual ? "仅收报告" : direct ? "委派" : "发送消息");
       send.disabled = !live || !!draft.pending || !draft.text.trim()
+        || (manual && !host.capabilities.report_review)
         || (sharing && (!modeFree || !choose.value))
         || (!available && !(direct && agent?.state === "running"));
     }
@@ -540,7 +644,7 @@ window.agents = (() => {
       render();
       try {
         await agentStore.post(host, { action, id, ...extra });
-        if (action === "prompt" || action === "delegate") {
+        if (["prompt", "delegate", "request_report"].includes(action)) {
           draft.text = "";
           draft.mode = "prompt";
           draft.peer = null;
@@ -613,7 +717,7 @@ window.agents = (() => {
       }
       const turn = host.rows.get(id).turn;
       const peerId = draft.mode !== "prompt" && draft.peer;
-      await submit(draft.mode === "delegate" ? "delegate" : "prompt", {
+      await submit(draft.mode === "grant" ? "prompt" : draft.mode, {
         text, turn, ...(peerId && { target: peerId, target_turn: draft.peerTurn }),
       });
     };
@@ -642,6 +746,12 @@ window.agents = (() => {
         [...host.rows.values()].map((agent) => destination(host, agent)));
     },
     watch: () => agentStore.watch(renderList),
+    showReport(target) {
+      visitPane(target);
+      if (!samePane(active?.target, target)) return;
+      for (const view of hosts.get(target.host)?.views || [])
+        if (view.id === target.block_id) view.showReport();
+    },
     stop() {
       agentStore.stop();
       drafts.clear();

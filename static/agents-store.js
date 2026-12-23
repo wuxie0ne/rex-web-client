@@ -60,10 +60,13 @@ const agentStore = (() => {
             (key) => key !== "revision" && row[key] !== old[key],
           );
         });
-      redraw = !host.online || summariesChanged;
+      const capabilities = snapshot.capabilities || {};
+      redraw = !host.online || summariesChanged ||
+        JSON.stringify(host.capabilities) !== JSON.stringify(capabilities);
       host.online = true;
       host.revision = snapshot.revision;
       host.profiles = snapshot.profiles;
+      host.capabilities = capabilities;
       host.rows = rows;
       for (const [i, view] of views.entries()) {
         if (view.detail !== details[i]) dirty.push(view);
@@ -122,6 +125,7 @@ const agentStore = (() => {
         lifetime: new AbortController(),
         rows: new Map(),
         views: new Set(),
+        capabilities: {},
         profiles: [],
         update() {
           update();

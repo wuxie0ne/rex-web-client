@@ -41,6 +41,7 @@ STANDALONE = {
     "pairing": "pairing_e2e",
     "mixed": "mixed_e2e",
     "agents": "agents_e2e",
+    "reports": "reports_e2e",
     "resources": "resources_e2e",
     "targets": "ade_targets_e2e",
     "input": "terminal_input_e2e",
@@ -62,7 +63,15 @@ INTEGRATION = {
     "tui": "tui_e2e",
 }
 GROUPS = {
-    "independent": ("host", "stall", "pairing", "agents", "resources", "targets"),
+    "independent": (
+        "host",
+        "stall",
+        "pairing",
+        "agents",
+        "reports",
+        "resources",
+        "targets",
+    ),
     "ade": (*ADE, *CROSS_HOST),
     "tools": TOOLS,
     "arrange": ARRANGE,
