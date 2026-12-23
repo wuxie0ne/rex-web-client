@@ -21,9 +21,19 @@ from .acp_history import PLAN_EVENTS, History, child_session
 from .acp_recovery import Recovery
 
 CANCEL_TIMEOUT = 10
+MAX_ACTIONS = 2048
 MAX_REVIEWERS = 3
 MAX_OPEN_REPORTS = 6
 SUMMARY_BYTES = 64 << 10
+RECEIPT_ACTIONS = {
+    "lookup_start": ("create", "unknown_start"),
+    "lookup_review": ("request_review", "unknown_review"),
+    "lookup_summary": ("summarize_checked", "unknown_review"),
+    "lookup_prompt": ("prompt", "unknown_action"),
+    "lookup_delegate": ("delegate", "unknown_action"),
+    "lookup_request_report": ("request_report", "unknown_action"),
+    "lookup_reply": ("reply", "unknown_action"),
+}
 
 
 class Rejected(Exception):
@@ -567,6 +577,7 @@ class Agents:
                     "fixed_review": True,
                     "review_checks": True,
                     "review_receipts": True,
+                    "action_receipts": True,
                     "recovery": True,
                 },
                 "profiles": list(self.profiles),
@@ -690,16 +701,10 @@ class Agents:
     def lookup_receipt(self, data):
         # A missing receipt is inconclusive. Never replay the action or
         # consume a cache slot while checking for its acknowledgement.
-        original = {
-            "lookup_start": "create",
-            "lookup_review": "request_review",
-            "lookup_summary": "summarize_checked",
-        }[data["action"]]
+        original, missing = RECEIPT_ACTIONS[data["action"]]
         receipt = self.actions.get(data["key"])
         if not receipt or receipt[0] != action_digest(dict(data, action=original)):
-            raise Rejected(
-                "unknown_start" if original == "create" else "unknown_review"
-            )
+            raise Rejected(missing)
         if original != "create":
             # Accepted at dispatch, independent of later turns or checkouts.
             return receipt[1]
@@ -774,7 +779,7 @@ class Agents:
             checked = data["action"] in ("summarize_checked", "lookup_summary")
             if checked != (request.path == "/v1/review-summary"):
                 raise Rejected("bad_request", 400)
-            if data["action"] in ("lookup_start", "lookup_review", "lookup_summary"):
+            if data["action"] in RECEIPT_ACTIONS:
                 return web.json_response(
                     self.lookup_receipt(data), headers={"Cache-Control": "no-store"}
                 )
@@ -820,7 +825,7 @@ class Agents:
                 else:
                     actor = self.act(data)
                     result = {"id": actor.id, "name": actor.name}
-                if len(self.actions) >= 2048:
+                if len(self.actions) >= MAX_ACTIONS:
                     self.actions.pop(next(iter(self.actions)))
                 self.actions[key] = (digest, result)
             if result is None:

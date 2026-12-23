@@ -22,7 +22,7 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
         ).resolve()
         fake = [sys.executable, "-I", str(Path(__file__).with_name("fake_acp.py"))]
         app = web.Application()
-        install(
+        self.store = install(
             app,
             {
                 "Echo": fake,
@@ -106,6 +106,124 @@ class AgentTests(AgentFixture):
             await self.post("lookup_start", 404, **intent), "unknown_agent"
         )
         self.assertFalse((await self.state())["agents"])
+
+    async def check_receipt(self, action, data, name, mismatches):
+        before = await self.state(data["id"])
+        cached = list(self.store.actions.items())
+        lookup = "lookup_" + action
+        with patch.object(self.store, "act") as dispatch:
+            for mismatch in mismatches:
+                self.assertEqual(
+                    await self.post(lookup, 409, **(data | mismatch)), "unknown_action"
+                )
+            for _ in range(2):
+                res = await self.client.post(
+                    "/v1/agents", json=dict(data, action=lookup)
+                )
+                self.assertEqual(res.status, 200)
+                self.assertEqual(res.headers["Cache-Control"], "no-store")
+                self.assertEqual(await res.json(), {"id": data["id"], "name": name})
+            dispatch.assert_not_called()
+        self.assertEqual(list(self.store.actions.items()), cached)
+        self.assertEqual(await self.state(data["id"]), before)
+
+    async def test_grant_and_delegation_receipts_bind_peer_and_turns(self):
+        self.assertTrue((await self.state())["capabilities"]["action_receipts"])
+        lead, worker = await self.create("Lead"), await self.create("Worker")
+        receipts = {}
+        # The grant goes unused, delegate produces an automatic summary,
+        # and request_report leaves the lead's turn unchanged.
+        for action, turn, target_turn in (
+            ("prompt", 0, 0),
+            ("delegate", 1, 0),
+            ("request_report", 2, 1),
+        ):
+            data = {
+                "key": uuid.uuid4().hex,
+                "id": lead,
+                "turn": turn,
+                "target": worker,
+                "target_turn": target_turn,
+                "text": " review ",
+            }
+            await self.post(action, **data)
+            receipts[action] = data
+            if action == "request_report":
+                await self.wait(worker, "idle", target_turn + 1)
+            else:
+                await self.wait(lead, "idle", turn + 1)
+        await self.post("end", id=worker, turn=2)
+        await self.post("remove", id=worker, turn=2)
+        for action, data in receipts.items():
+            await self.check_receipt(
+                action,
+                data,
+                "Lead",
+                [
+                    {"key": uuid.uuid4().hex},
+                    {"id": worker},
+                    {"target": lead},
+                    {"turn": data["turn"] + 1},
+                    {"target_turn": data["target_turn"] + 1},
+                    {"text": "review"},
+                    {"extra": True},
+                ],
+            )
+        self.assertEqual(
+            await self.post("lookup_delegate", 409, **receipts["prompt"]),
+            "unknown_action",
+        )
+
+    async def test_reply_receipts_preserve_null_and_child_permissions(self):
+        agent = await self.create()
+        for turn, message in enumerate(("permission", "permission child")):
+            await self.post("prompt", id=agent, turn=turn, text=message)
+            pending = await self.wait(agent, "waiting")
+            data = {
+                "key": uuid.uuid4().hex,
+                "id": agent,
+                "permission": pending["permissions"][0]["id"],
+                "option": None,
+            }
+            if turn:
+                data.update(child=True, option="yes")
+            await self.post("reply", **data)
+            await self.wait(agent, "idle", turn + 1)
+            await self.check_receipt(
+                "reply",
+                data,
+                "Test",
+                [{"permission": "other"}, {"option": "no"}, {"child": False}],
+            )
+            data.pop("child" if turn else "option")
+            self.assertEqual(
+                await self.post("lookup_reply", 409, **data), "unknown_action"
+            )
+
+    async def test_prompt_receipt_requires_a_live_cache_entry(self):
+        agent = await self.create()
+        data = {"key": uuid.uuid4().hex, "id": agent, "turn": 0, "text": "once"}
+        self.assertEqual(
+            await self.post("lookup_prompt", 409, **data), "unknown_action"
+        )
+        with patch("ade.agents.MAX_ACTIONS", 1):
+            await self.post("prompt", **data)
+            await self.wait(agent, "idle", 1)
+            await self.check_receipt("prompt", data, "Test", [{"target": None}])
+            query = dict(data, action="lookup_prompt")
+            res = await self.client.post("/v1/review-summary", json=query)
+            self.assertEqual(res.status, 400)
+            fresh = web.Application()
+            install(fresh, {}, self.directory)
+            async with TestClient(TestServer(fresh)) as client:
+                res = await client.post("/v1/agents", json=query)
+                self.assertEqual(res.status, 409)
+                self.assertEqual(await res.json(), {"error": "unknown_action"})
+            await self.post("prompt", id=agent, turn=1, text="new turn")
+            await self.wait(agent, "idle", 2)
+            self.assertEqual(
+                await self.post("lookup_prompt", 409, **data), "unknown_action"
+            )
 
     async def test_startup_validation_and_missing_agent(self):
         listing = await self.state("removed")
