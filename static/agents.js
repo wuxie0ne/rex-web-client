@@ -250,10 +250,11 @@ window.agents = (() => {
         node(task, "summary", "", tr("原始任务"));
         node(task, "div", "", m.detail);
       }
-      const scope = validResource("changes", m.cwd);
-      if (scope) node(row, "bdi", "agentScope", displayHost(host.id) + " · " + m.cwd);
+      const scope = validResource("changes", m.cwd) && node(row, "bdi", "agentScope");
       const buttons = node(row, "div", "agentReportActions");
       const review = agentFixedReview.report(row, buttons, m, host, panel);
+      if (scope) scope.textContent = [review && tr("评审工作树"), displayHost(host.id), m.cwd]
+        .filter(Boolean).join(" · ");
       if (scope && machine(host.id)?.files) {
         const label = review ? "查看评审工作树" : "查看工作树";
         const open = action(buttons, "agentChanges", label, "branch", () => {
@@ -305,7 +306,7 @@ window.agents = (() => {
         let row = feed.children[i];
         const old = row?.message;
         const stamp = JSON.stringify([
-          language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason,
+          language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason, m.review,
           m.peer && host.rows.has(m.peer), m.child?.title,
         ]);
         if (old?.stamp === stamp && old.detail === m.detail) {

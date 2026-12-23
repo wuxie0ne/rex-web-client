@@ -11,6 +11,8 @@ const agentFixedReview = (() => {
     "评审已提交变更": "Review committed changes",
     "起始提交": "Starting commit",
     "评审范围": "Requested range",
+    "作者工作树": "Author worktree",
+    "评审工作树": "Reviewer worktree",
     "新建评审工作树…": "New reviewer worktree…",
     "选择此主机上空闲的 Agent，每位评审者需要独立、干净的工作树，且与作者位于同一提交。":
       "Choose idle agents on this host. Each reviewer needs a separate, clean worktree at the author’s commit.",
@@ -63,18 +65,26 @@ const agentFixedReview = (() => {
 
   function report(row, buttons, m, host, panel) {
     const r = m.review;
+    const author = panel.target;
     if (!r || !r.base || !r.head || r.worker !== m.cwd ||
-        !validResource("changes", r.worker, r.base, r.head)) return;
+        !validResource("changes", r.worker) || r.source === r.worker ||
+        !validResource("changes", r.source, r.base, r.head) ||
+        author?.host !== host.id || host.rows.get(author.block_id)?.cwd !== r.source) return;
+    // Reviewers can be retired as soon as their reports arrive. Both commits
+    // were verified on the author’s host and remain readable from that checkout.
+    const source = node(row, "bdi", "agentScope fixedSource",
+      [tr("作者工作树"), displayHost(host.id), r.source].join(" · "));
+    row.insertBefore(source, buttons);
     const where = node(row, "bdi", "agentScope fixedRange",
       tr("评审范围") + " · " + rangeLabel(r));
     where.title = r.base + " → " + r.head;
     row.insertBefore(where, buttons);
     if (machine(host.id)?.files) {
       const b = action(buttons, "agentCommittedChanges", "查看送审变更", "branch", () => {
-        if (b.isConnected && active === panel)
-          openResource(panel, "changes", r.worker, host.id, r.base, r.head);
+        if (b.isConnected && active === panel && panel.target === author)
+          openResource(panel, "changes", r.source, host.id, r.base, r.head);
       });
-      b.title = where.title;
+      b.title = source.textContent + " · " + where.title;
     }
     return r;
   }

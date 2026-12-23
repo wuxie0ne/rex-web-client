@@ -130,22 +130,34 @@ async def review(pg, root):
     await expect(reports).to_have_count(2)
     for report in await reports.all():
         await expect(report).to_contain_text("Echo: " + prompt)
+        await expect(report.locator(".fixedSource")).to_have_text(
+            f"Author worktree · Studio · {work}"
+        )
         await expect(report.locator(".fixedRange")).to_have_attribute(
             "title", f"{author['base']} → {head}"
         )
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
 
-    # A report must still show B → H after another commit and a working edit.
+    # Free one reviewer's checkout, then advance the author past the review.
+    retired = reports.filter(has_text="Logic")
+    await retired.locator(".agentPeer").click()
+    await pane.locator(".agentEnd").click()
+    await pg.locator(".confirmation .danger").click()
+    await expect(pane.locator(".agentEnd")).to_have_text("Delete conversation")
+    git(work, "worktree", "remove", reviewers[0]["cwd"])
+    assert not Path(reviewers[0]["cwd"]).exists()
+    lead = pg.locator(".agentRow").filter(has_text="Author")
+    await lead.click()
     file = work / "app.py"
     file.write_text("value = 4\n")
     git(work, "commit", "-qam", "Advance author HEAD")
-    for reviewer in reviewers:
-        (Path(reviewer["cwd"]) / "app.py").write_text("value = 5\n")
-    await reports.first.locator(".agentCommittedChanges").press("Enter")
+    file.write_text("value = 5\n")
+    await retired.locator(".agentCommittedChanges").press("Enter")
     entries = pg.locator("article.focused .resourceEntry")
     async with pg.expect_response("**/api/studio/files/git-diff?**") as pending:
         await entries.filter(has_text="app.py").click()
     patch = await (await pending.value).json()
+    assert patch["root"] == author["cwd"]
     assert patch["base"] == author["base"] and patch["head"] == head
     diff = pg.get_by_role("region", name="File diff")
     await expect(diff).to_contain_text("-value = 1")
@@ -153,7 +165,18 @@ async def review(pg, root):
     await expect(diff).not_to_contain_text("value = 4")
     await expect(diff).not_to_contain_text("value = 5")
 
-    await pg.locator(".agentRow").filter(has_text="Author").click()
+    # The other action still opens the worker's current changes since H.
+    await lead.click()
+    (Path(reviewers[1]["cwd"]) / "app.py").write_text("value = 6\n")
+    await reports.filter(has_text="Regression").locator(".agentChanges").click()
+    await expect(pg.locator("article.focused .resourceBase")).to_have_attribute(
+        "title", head
+    )
+    await entries.filter(has_text="app.py").click()
+    live = pg.locator("article.focused .resourcePatch")
+    await expect(live).to_contain_text("-value = 3")
+    await expect(live).to_contain_text("+value = 6")
+    await lead.click()
     await reports.first.locator(".agentSummarize").click()
     summary = pg.locator(".agentSummaryDialog")
     await summary.locator("input").last.check()
