@@ -98,11 +98,28 @@ window.resources = (() => {
     area.role = "tree";
     area.setAttribute("aria-label", tr("文件树"));
     area.dataset.msgAriaLabel = "文件树";
+    const peek = action(controls, "resourceQuick", "快速预览（空格）", "eye", quick);
     const edit = action(controls, "resourceEdit", "在编辑器中打开", "pencil",
       () => openFileAt(host, selected.dataset.path));
-    edit.disabled = true;
+    peek.disabled = edit.disabled = true;
     let selected;
     let restore = state.selected;
+
+    function visibleRows() {
+      return [...area.querySelectorAll(".resourceEntry:enabled")]
+        .filter((row) => !row.closest("[hidden]"));
+    }
+
+    function quick() {
+      const rows = visibleRows().filter((row) => row.dataset.kind === "file");
+      const sources = rows.map((row) => ({ kind: "file", host, path: row.dataset.path }));
+      sourcePreview.quick(sources, rows.indexOf(selected), signal, (index, open) => {
+        if (page !== "panes" || !form.hidden || active !== panel || !rows[index].isConnected)
+          return;
+        rows[index].focus();
+        if (open) openResource(panel, "preview", sources[index].path, host);
+      });
+    }
 
     function select(row, restoring = false) {
       if (!restoring) restore = null;
@@ -113,7 +130,7 @@ window.resources = (() => {
       selected = row;
       row.tabIndex = 0;
       row.ariaSelected = "true";
-      edit.disabled = row.dataset.kind !== "file";
+      peek.disabled = edit.disabled = row.dataset.kind !== "file";
       if (edit.disabled) selections.delete(panel);
       else selections.set(panel, { kind: "file", host, path: row.dataset.path });
       if (!restore || row.dataset.path === restore) state.selected = row.dataset.path;
@@ -200,6 +217,11 @@ window.resources = (() => {
       if (!row || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
         return;
       const key = event.key;
+      if (key === " " && row.dataset.kind === "file") {
+        event.preventDefault();
+        if (!event.repeat) quick();
+        return;
+      }
       if (!["ArrowUp", "ArrowDown", "Home", "End", "ArrowRight", "ArrowLeft"].includes(key))
         return;
       event.preventDefault();
@@ -211,8 +233,7 @@ window.resources = (() => {
         else if (row.ariaExpanded === "true")
           row.nextElementSibling.querySelector("button:enabled")?.focus();
       } else {
-        const rows = [...area.querySelectorAll(".resourceEntry:enabled")]
-          .filter((button) => !button.closest("[hidden]"));
+        const rows = visibleRows();
         const index = rows.indexOf(row);
         const next = key === "Home" ? 0 : key === "End" ? rows.length - 1
           : key === "ArrowDown" ? index + 1 : index - 1;

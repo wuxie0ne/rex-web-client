@@ -327,12 +327,69 @@ async def phone(browser):
         assert await focused(pg).evaluate("el => el.scrollWidth <= el.clientWidth + 1")
 
 
+async def quick_look(browser):
+    async with environment(browser) as (pg, root):
+        await open_pane(pg, "files", root)
+        row = pg.get_by_role("treeitem", name="docs", exact=True)
+        await row.press("Space")
+        guide = pg.get_by_role("treeitem", name="guide.md")
+        source = pg.get_by_role("treeitem", name="source file.py")
+        preview = pg.locator(".quickLook")
+        body = preview.locator(".referenceBody")
+        layout = await pg.evaluate("JSON.stringify(terminalTabs)")
+        wait, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(route):
+            response = await route.fetch()
+            wait.set()
+            await release.wait()
+            await route.fulfill(response=response)
+
+        await pg.route("**/files/preview?*guide.md", hold)
+        try:
+            await guide.press("Space")
+            await asyncio.wait_for(wait.wait(), 5)
+            await expect(preview.locator(".quickOpen")).to_be_disabled()
+            await pg.keyboard.press("ArrowDown")
+            await expect(body).to_contain_text("print('sample')")
+        finally:
+            release.set()
+            await pg.unroute_all(behavior="wait")
+        await expect(body).not_to_contain_text("Review")
+        await pg.keyboard.press("Space")
+        await expect(preview).to_have_count(0)
+        await expect(source).to_be_focused()
+        await pg.locator(".resourceQuick").click()
+        await pg.keyboard.press("ArrowUp")
+        await expect(body).to_contain_text("<script>")
+        assert await pg.evaluate("!window.untrusted")
+        await pg.keyboard.press("Escape")
+        await expect(guide).to_be_focused()
+        await row.press("ArrowLeft")
+        await pg.get_by_role("treeitem", name="image.png", exact=True).press("Space")
+        await expect(body.locator("img")).to_be_visible()
+        await pg.keyboard.press("ArrowUp")
+        await expect(preview.locator(".referenceStatus")).to_have_attribute(
+            "data-state", "unavailable"
+        )
+        await expect(preview.locator(".quickOpen")).to_be_disabled()
+        await expect(body.locator("img")).to_have_count(0)
+        assert await pg.evaluate("JSON.stringify(terminalTabs)") == layout
+        await pg.keyboard.press("ArrowDown")
+        await expect(body.locator("img")).to_be_visible()
+        await pg.keyboard.press("Enter")
+        await expect(preview).to_have_count(0)
+        await expect(pg.locator(".resourceBody")).to_have_count(2)
+        await expect(focused(pg).locator("img")).to_be_visible()
+
+
 async def main():
     async with (
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
     ):
         await files_and_reload(browser)
+        await quick_look(browser)
         await review(browser)
         await resume_reading(browser)
         await presets(browser)

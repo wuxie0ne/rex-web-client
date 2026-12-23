@@ -955,6 +955,7 @@ async def assets(request):
         "views.js",
         "resources.js",
         "reference-reader.js",
+        "source-preview.js",
         "task-references.js",
         "task-references.css",
         "resources.css",

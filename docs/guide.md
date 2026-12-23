@@ -7,6 +7,7 @@
 Start with **+** beside a host. On an independent host or the local Rex host, enter a repository and use the pane's **…** menu to add a companion view.
 
 - Choose **Open file tree in pane**. Use the arrow keys to browse and Enter to expand a folder or open a preview. Markdown, text and images stay read-only. **Open in editor** takes you to Files for editing. You can also open a clean file from the inspector in its own pane.
+- To skim files without changing the split, focus a file in the tree and press **Space** or choose **Quick Look**. **↑** and **↓** move through the files already visible in the tree. Press **Space** or **Esc** to return to the current file, or **Enter** to keep it in a pane. Quick Look shows plain source text and images.
 - Choose **Open Git changes in pane**. Select a file to see its diff. **Refresh** reads the latest changes. **Preview in pane** opens the working file alongside the diff. Use [task review](#review-a-task) for comments and checkpoints.
 - Start an [agent conversation](agents.md#run-and-review) on an independent host. Review the host, directory and proposed change before approving a tool. Use **Delegate** to send work to another agent or **Allow one delegation** to let the lead assign one task this turn.
 

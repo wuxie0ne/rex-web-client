@@ -169,3 +169,23 @@
 .referenceRemove {
   color: var(--danger);
 }
+.quickLook {
+  width: min(860px, 93vw);
+}
+.quickLook .referenceBody {
+  height: min(60dvh, 600px);
+  max-height: none;
+}
+.quickLook .referenceBody:focus-visible {
+  outline: 1px solid var(--rule);
+}
+.quickLook .referenceBody img {
+  max-height: 100%;
+}
+.quickLook .quickCount {
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.quickLook .referenceOrigin bdi {
+  color: var(--fg);
+}

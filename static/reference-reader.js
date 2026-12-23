@@ -100,24 +100,25 @@ const referenceReader = (() => {
         const image = new Image();
         image.src = url;
         await image.decode();
+        return { format: "image", partial: false, blob, size: blob.size,
+          dimensions: image.naturalWidth + " × " + image.naturalHeight };
       } catch {
         fail("图片已变化或无法读取，请刷新");
       } finally {
         URL.revokeObjectURL(url);
       }
-      return { format: "image", partial: false, blob };
     }
     if (typeof data.text !== "string") fail("二进制或非 UTF-8 文件，无法预览");
     const size = new TextEncoder().encode(data.text).length;
     if (size > limit || !Number.isSafeInteger(data.size) ||
         data.truncated !== (data.size > limit) ||
         (!data.truncated && data.size !== size)) fail(changed);
-    return { format: "text", partial: data.truncated, text: data.text };
+    return { format: "text", partial: data.truncated, text: data.text, size: data.size };
   }
 
-  async function read(input, signal = new AbortController().signal) {
+  async function read(input, signal = new AbortController().signal, { fingerprint = true } = {}) {
     signal.throwIfAborted();
-    if (!globalThis.crypto?.subtle) fail("请通过 HTTPS 或本机地址打开以核对资料");
+    if (fingerprint && !globalThis.crypto?.subtle) fail("请通过 HTTPS 或本机地址打开以核对资料");
     const endpoint = machine(input?.host);
     if (!endpoint?.available) fail(unavailable);
     const source = address(input, endpoint);
@@ -131,6 +132,7 @@ const referenceReader = (() => {
     try {
       const body = await preview(source, signal, check);
       check();
+      if (!fingerprint) return { source, ...body };
       const bytes = body.blob ? await body.blob.arrayBuffer() : new TextEncoder().encode(body.text);
       const hash = await crypto.subtle.digest("SHA-256", bytes);
       check();
