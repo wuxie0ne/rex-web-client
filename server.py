@@ -25,6 +25,7 @@ import tasks
 import terminal_tools
 import workspaces
 from ade import gateway
+from ade.endpoint import CredentialsRejected
 from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
@@ -570,6 +571,8 @@ async def overview(request):
             )
             del data["tree"]
             return web.json_response({"label": label, **data})
+    except CredentialsRejected:
+        return web.json_response({"label": label, "error": "credentials"}, status=502)
     except RevisionError:
         return web.json_response({"label": label, "error": "revision"}, status=502)
     except REX_ERRORS:
@@ -931,6 +934,8 @@ async def terminal(request):
                 asyncio.get_running_loop().call_later(30, expire)
     except web.HTTPGone:
         await ws.close(code=4004)
+    except CredentialsRejected:
+        await ws.close(code=CredentialsRejected.close_code)
     except REX_ERRORS as exc:
         log_stream_error(h, "attach", exc)
     finally:

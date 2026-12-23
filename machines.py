@@ -14,7 +14,7 @@ from aiohttp import ClientError, web
 
 import files
 from ade import link, pairing
-from ade.endpoint import Endpoint
+from ade.endpoint import CredentialsRejected, Endpoint
 from ade.settings import default_dir
 from rexapi import HttpsEndpoint, RevisionError, Rex
 
@@ -472,6 +472,11 @@ class Machines:
                         "count": len(snapshot["terminals"]),
                         "rpcMs": round((time.monotonic() - start) * 1000),
                     }
+                except CredentialsRejected:
+                    raise web.HTTPBadGateway(
+                        text="ADE 主机拒绝了连接凭证",
+                        headers={"X-ADE-Error": "credentials"},
+                    )
                 except (OSError, RuntimeError, KeyError, ValueError, ClientError):
                     raise web.HTTPBadGateway(text="无法连接 ADE 主机")
         if isinstance(h, str) and self.available(h):

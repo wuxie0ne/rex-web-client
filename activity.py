@@ -8,6 +8,7 @@ import time
 from aiohttp import web
 
 import files
+from ade.endpoint import CredentialsRejected
 from machines import REGISTRY
 from rexapi import TERM, Rex
 
@@ -72,6 +73,7 @@ def stable_title(value):
 
 class Watch:
     def __init__(self):
+        self.close_code = 1000
         self.listeners = set()
         self.latest = None
         self.changed = asyncio.Event()
@@ -204,6 +206,8 @@ class Watch:
                         finally:
                             signal.cancel()
                     await asyncio.sleep(0.18)
+        except CredentialsRejected:
+            self.close_code = CredentialsRejected.close_code
         finally:
             self.publish(None)
 
@@ -242,7 +246,7 @@ async def subscribe(request, h, snapshot, errors):
                 async with asyncio.timeout(10):
                     await ws.send_str(message)
         finally:
-            await ws.close()
+            await ws.close(code=watch.close_code)
 
     sender = asyncio.create_task(send())
     try:

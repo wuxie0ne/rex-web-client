@@ -13,7 +13,16 @@ from tests.ade_host_e2e import command
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
 from tests.isolated import workspace
-from tests.ui import browser_env, palette, ready, session_button, sign_in, until
+from tests.ui import (
+    browser_env,
+    draft,
+    palette,
+    part,
+    ready,
+    session_button,
+    sign_in,
+    until,
+)
 
 
 async def enter(pg, invitation):
@@ -28,6 +37,46 @@ async def enter(pg, invitation):
     await expect(pg.locator("#pairLabel")).to_be_focused()
     await pg.locator("#pairLabel").fill("Build")
     await pg.keyboard.press("Enter")
+
+
+async def rejected(pg, token, card, h, sid):
+    # Rotate only the disposable gateway credential so it can be fixed in
+    # place. Actual remote revocation is covered by the private TLS API test.
+    saved = token.read_bytes()
+    await part(pg, "draftOpen").click()
+    await draft(pg).locator("textarea").fill("unsent")
+    token.write_text("x" * 43)
+    recovery = pg.locator('article.focused .paneRecovery[data-state="credentials"]')
+    try:
+        await pg.evaluate("active.socket.close()")
+        await expect(recovery).to_be_visible()
+        await expect(pg.locator("#login")).to_be_hidden()
+        await expect(pg.locator("#hosts > [data-host=studio] .online")).to_be_visible()
+        await expect(pg.locator(f"#hosts > [data-host={h}]")).to_contain_text(
+            "Credentials rejected"
+        )
+        await expect(part(pg, "screen").locator("canvas").first).to_be_visible()
+        await recovery.locator(".recoveryDraft").click()
+        await expect(pg.locator(".recoveryPreview textarea")).to_have_value("unsent")
+        await pg.keyboard.press("Escape")
+        await recovery.locator(".recoveryRetry").click()
+        check = card.locator(".hostCheck")
+        await expect(check).to_be_focused()
+        await expect(card.locator(".credentialHint")).to_contain_text(
+            "save your drafts"
+        )
+        await check.click()
+        await expect(card.locator("output")).to_contain_text("rejected")
+        await pg.evaluate('window.dispatchEvent(new Event("online"))')
+        assert await pg.evaluate("!active.socket && !active.term && !active.owner")
+    finally:
+        token.write_bytes(saved)
+    await check.click()
+    await expect(card.locator(".credentialHint")).to_be_hidden()
+    await pg.click("#machineClose")
+    await ready(pg, sid, True)
+    await expect(session_button(pg, sid, h)).to_be_visible()
+    await until(pg, "id => agentStore.hosts.get(id)?.online", h)
 
 
 async def exercise(browser, registry, root, url):
@@ -79,6 +128,7 @@ async def exercise(browser, registry, root, url):
         async with asyncio.timeout(5):
             while not marker.exists():
                 await asyncio.sleep(0.025)
+        await rejected(pg, Path(registry.ade[h].token_file), card, h, sid)
         await pg.reload()
         await ready(pg, sid, True)
         assert marker.read_text() == "x"

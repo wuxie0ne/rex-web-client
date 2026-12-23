@@ -114,6 +114,7 @@ async function createSession(
   } = {},
 ) {
   if (creating || !machine(host)?.available) return;
+  if (deniedHosts.has(host)) return openMachines(host);
   creating = true;
   const pane = active,
     previous = pane.target,
@@ -128,6 +129,7 @@ async function createSession(
     page === oldPage &&
     form.hidden &&
     machine(host)?.available &&
+    !deniedHosts.has(host) &&
     !document.querySelector("dialog[open]") &&
     (!split || (!small.matches && panels.size < 4));
   const controls = document.querySelectorAll(

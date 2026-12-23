@@ -7,6 +7,27 @@ const hostSection = (id) => document.querySelector(
 );
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
+// A rejected credential pauses this page's automatic connections. Disabling
+// a host in the registry would also remove its layout and unsent drafts.
+const deniedHosts = new Set();
+function setHostDenied(id, denied) {
+  const h = machine(id);
+  if (!form.hidden || !h?.available || h.runtime !== "ade" || deniedHosts.has(id) === denied) return;
+  if (denied) {
+    deniedHosts.add(id);
+    for (const group of workspaces)
+      for (const tab of group.tabs)
+        for (const { target } of tabLeaves(tab.layout))
+          if (target?.host === id) resumeInput.delete(target);
+    for (const p of parked.keys()) if (p.target.host === id) dropParked(p);
+  } else deniedHosts.delete(id);
+  for (const p of panels) if (p.target?.host === id) p.hostAccessChanged?.();
+  list(id, null);
+  const card = machineCard(id);
+  if (card) paintCredentials(card, h);
+  window.dispatchEvent(new CustomEvent("ade-host-access", { detail: id }));
+}
+
 function hostVersion(host, data) {
   return machine(host)?.runtime === "ade"
     ? "ADE · herdr-core " + data.version
@@ -17,6 +38,8 @@ let checkNumber = 0;
 let editRevision;
 
 async function machineRequest(body) {
+  const tested = body?.action === "check" && machine(body.id);
+  const rechecking = tested && deniedHosts.has(tested.id);
   const res = await fetch(
     "/api/machines",
     body
@@ -31,6 +54,11 @@ async function machineRequest(body) {
     login();
     throw Error(tr("登录已失效"));
   }
+  if (tested && machine(tested.id) === tested) {
+    if (res.ok && rechecking) setHostDenied(tested.id, false);
+    else if (res.headers.get("X-ADE-Error") === "credentials")
+      setHostDenied(tested.id, true);
+  }
   if (!res.ok) throw Error(tr(await res.text()) || tr("请求失败"));
   return res.json();
 }
@@ -38,6 +66,7 @@ let requestNumber = 0;
 function setFleet(data) {
   requestNumber++;
   fleet = data;
+  for (const id of deniedHosts) if (!machine(id)?.available) deniedHosts.delete(id);
   const independent = !data.httpsTargets.length &&
     data.hosts.length > 0 && data.hosts.every((h) => h.runtime === "ade");
   document.body.classList.toggle("independent", independent);
@@ -318,6 +347,21 @@ function machineStatus(h) {
   return tr(h.available ? "已启用" : "未授权");
 }
 
+function machineCard(id) {
+  return document.querySelector('.machineCard[data-host="' + CSS.escape(id) + '"]');
+}
+
+function paintCredentials(card, host) {
+  const denied = deniedHosts.has(host.id);
+  const start = card.querySelector(".hostStart");
+  if (start) start.disabled = denied;
+  const hint = card.querySelector(".credentialHint");
+  hint.hidden = !denied;
+  if (denied) setMessage(hint, host.address
+    ? "凭证被拒，已暂停重连。请检测连接。若已撤销配对，请先保存草稿，再移除主机并重新配对。"
+    : "凭证被拒，已暂停重连。请检查网关与主机的凭证配置，再检测连接。");
+}
+
 function registeredOrigin(url) {
   const origin = url.replace(/:443$/, "");
   return fleet.hosts.some((h) => (h.url || h.address)?.replace(/:443$/, "") === origin);
@@ -360,14 +404,18 @@ function renderManager() {
     element("small", machineStatus(h), head);
     if (h.address) element("code", h.address, card);
     if (h.url) element("code", h.url + " · " + tr("终端与文件传输"), card);
+    if (h.runtime === "ade") element("p", "", card).className = "credentialHint off";
     const controls = element("div", "", card);
     controls.className = "machineControls";
     const output = element("output", "", card);
     if (h.address && h.available) {
       const start = element("button", tr("新建终端"), controls);
+      start.className = "hostStart";
       start.onclick = () => createSession(h.id, { newTab: true });
     }
+    if (h.runtime === "ade") paintCredentials(card, h);
     const test = element("button", tr("检测"), controls);
+    test.className = "hostCheck";
     test.disabled = !h.available;
     test.onclick = () => check(test, output, { id: h.id });
     const rename = element("button", tr("改名"), controls);
@@ -451,11 +499,13 @@ async function reloadManager() {
     report(e.message, true);
   }
 }
-$("#machineOpen").onclick = () => {
+async function openMachines(id) {
   $("#addMachine").open = !small.matches;
   navigate("machines");
-  reloadManager();
-};
+  await reloadManager();
+  if (id && page === "machines") machineCard(id)?.querySelector(".hostCheck")?.focus();
+}
+$("#machineOpen").onclick = () => openMachines();
 $("#machineReload").onclick = reloadManager;
 $("#machineClose").onclick = () => goBack();
 
@@ -547,7 +597,7 @@ window.addEventListener("rex-language", () => {
       if (dialog.open) {
         dialog.close();
         if (host && page === "machines") {
-          const card = document.querySelector('.machineCard[data-host="' + CSS.escape(host.id) + '"]');
+          const card = machineCard(host.id);
           card?.scrollIntoView({ block: "nearest" });
           card?.querySelector(".machineControls button")?.focus();
         }

@@ -10,16 +10,29 @@ const agentStore = (() => {
     if (since != null) query.set("since", since);
     const res = await fetch(endpoint(host) + "?" + query, { signal });
     if (res.status === 401 && !signal.aborted) login();
+    if (!signal.aborted && res.headers.get("X-ADE-Error") === "credentials")
+      setHostDenied(host.id, true);
     if (!res.ok) throw Error();
     return res.json();
   }
 
   function refresh(host, delay = 0) {
-    if (host.lifetime.signal.aborted) return;
+    if (host.lifetime.signal.aborted || deniedHosts.has(host.id)) return;
     clearTimeout(host.timer);
     host.poll?.abort();
     host.timer = setTimeout(() => poll(host), delay);
   }
+
+  window.addEventListener("ade-host-access", ({ detail: id }) => {
+    const host = hosts.get(id);
+    if (!host) return;
+    if (!deniedHosts.has(id)) return refresh(host);
+    clearTimeout(host.timer);
+    host.poll?.abort();
+    host.online = false;
+    host.update();
+    window.dispatchEvent(new Event("ade-agents-changed"));
+  });
 
   async function poll(host) {
     const controller = (host.poll = new AbortController());
@@ -90,6 +103,7 @@ const agentStore = (() => {
   // Key each user gesture once. A lost acknowledgement does not tell us
   // whether an agent accepted the turn, so only the reads are retried.
   async function post(host, action, signal) {
+    if (deniedHosts.has(host.id)) throw Error("unavailable");
     const closed = host.lifetime.signal;
     const discovery = action.action === "discover";
     const preview = action.action === "preview_review";
@@ -107,6 +121,8 @@ const agentStore = (() => {
           signal: AbortSignal.any(signals),
         });
         if (res.status === 401 && !closed.aborted) login();
+        if (!closed.aborted && res.headers.get("X-ADE-Error") === "credentials")
+          setHostDenied(host.id, true);
         data = await res.json();
       } catch {
         throw Error(unavailable);

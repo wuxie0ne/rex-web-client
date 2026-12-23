@@ -10,6 +10,12 @@ from ade.settings import read_token
 from https_endpoint import HttpsEndpoint, reject_redirect
 
 
+class CredentialsRejected(aiohttp.ClientError):
+    """The host rejected this gateway. The browser login is independent."""
+
+    close_code = 4403
+
+
 @dataclass(frozen=True)
 class Endpoint:
     """Never serialize connection details into the public machine registry."""
@@ -67,6 +73,9 @@ class Endpoint:
                 allow_redirects=False,
             ) as response,
         ):
+            # Authentication runs before the host's JSON error handler.
+            if response.status == 401:
+                raise CredentialsRejected()
             data = await response.json()
             if response.status != 200:
                 raise HostError(response.status, data.get("error"))
@@ -74,13 +83,18 @@ class Endpoint:
 
     @asynccontextmanager
     async def stream(self, path):
-        async with (
-            self.connection() as client,
-            client.ws_connect(
-                "/v1/" + path, heartbeat=20, max_msg_size=17 << 20, compress=0
-            ) as ws,
-        ):
-            yield ws
+        try:
+            async with (
+                self.connection() as client,
+                client.ws_connect(
+                    "/v1/" + path, heartbeat=20, max_msg_size=17 << 20, compress=0
+                ) as ws,
+            ):
+                yield ws
+        except aiohttp.WSServerHandshakeError as exc:
+            if exc.status == 401:
+                raise CredentialsRejected() from None
+            raise
 
 
 class HostError(RuntimeError):

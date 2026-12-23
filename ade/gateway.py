@@ -7,7 +7,7 @@ from aiohttp import ClientError, WSServerHandshakeError, web
 import files
 from machines import REGISTRY
 
-from .endpoint import HostError
+from .endpoint import CredentialsRejected, HostError
 from .terminals import ID, status_records
 
 
@@ -233,6 +233,10 @@ async def agents(request):
         else:
             query = {k: request.query[k] for k in ("id", "since") if k in request.query}
             result = await endpoint.request("agents", **query)
+    except CredentialsRejected:
+        return web.json_response(
+            {"error": "unavailable"}, status=502, headers={"X-ADE-Error": "credentials"}
+        )
     except HostError as exc:
         if exc.status in (400, 404, 409, 429, 422, 413, 503):
             return web.json_response({"error": exc.error}, status=exc.status)

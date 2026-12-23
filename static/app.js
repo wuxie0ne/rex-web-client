@@ -21,6 +21,7 @@ function login(keepDrafts = true) {
   transfers.reset();
   clearParked();
   window.stopActivity?.();
+  deniedHosts.clear();
   window.clearUndo?.();
   $("#contextActions").hidden = true;
   for (const popup of document.querySelectorAll(":popover-open"))
@@ -247,6 +248,18 @@ async function list(host, rows) {
   const tag = element("span", "", h);
   setMessage(tag, "连接中");
   const more = element("button", "", h);
+  const symbol = element("i", "", h);
+  hostBadge(symbol, machine(host));
+  if (deniedHosts.has(host)) {
+    box.replaceChildren(h);
+    setMessage(tag, "凭证被拒");
+    tag.className = "off";
+    more.dataset.msgTitle = "机器管理";
+    more.title = tr("机器管理");
+    icon(more, "settings");
+    more.onclick = () => openMachines(host);
+    return;
+  }
   more.dataset.msgTitle = "新建会话";
   more.title = tr("新建会话");
   icon(more, "plus");
@@ -255,8 +268,6 @@ async function list(host, rows) {
     [tr("新建会话"), "plus", () => createSession(host)],
     [tr("刷新会话"), "refresh", () => list(host)],
   ]);
-  const symbol = element("i", "", h);
-  hostBadge(symbol, machine(host));
   try {
     if (rows === null) return;
     if (!rows) {
@@ -1146,9 +1157,24 @@ function makePane(root) {
     panel.title();
     $("#access").hidden = true;
     $("#pasteStatus").textContent = "";
-    if (!isTerminal(target)) {
+    panel.hostAccessChanged = null;
+    if (isHostTerminal(target)) {
+      panel.hostAccessChanged = () => {
+        if (id === generation) connect(target);
+      };
+    }
+    const denied = isHostTerminal(target) && deniedHosts.has(host);
+    if (!isTerminal(target) || denied) {
       panel.lockInput = () => {};
       panel.busy = () => false;
+      if (denied) {
+        resumeInput.delete(target);
+        panel.transfer.bind(null);
+        status("凭证被拒");
+        recovery.show("credentials", () => openMachines(host));
+        panel.title();
+        return;
+      }
       status("");
       const provider = isAgent(target) ? window.agents :
         machine(target.host)?.files && window.resources;
@@ -1349,6 +1375,7 @@ function makePane(root) {
       };
     }
     function finishPane(code, missing = false) {
+      panel.hostAccessChanged = null;
       if (parked.has(panel)) {
         dropParked(panel);
         list(host);
@@ -1740,11 +1767,15 @@ function makePane(root) {
           ws.close();
         });
     };
-    ws.onclose = async () => {
+    ws.onclose = async (event) => {
       if (id === generation) resumeInput.delete(target);
       if (id === generation && parked.has(panel)) return dropParked(panel);
       await chain;
       if (id !== generation || failed || ended) return;
+      if (event?.code === 4403 && isHostTerminal(target)) {
+        setHostDenied(host, true);
+        return;
+      }
       ready = false;
       resetControls(true);
       $("#access").hidden = true;

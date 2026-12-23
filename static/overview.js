@@ -545,6 +545,8 @@
         "p",
         data.error === "revision"
           ? tr("版本不兼容，需要 API 31")
+          : data.error === "credentials"
+          ? tr("ADE 主机拒绝了连接凭证")
           : tr("暂时不可用"),
         content,
       ).className = "off";
@@ -719,6 +721,10 @@
       !machine(host)?.available
     )
       return;
+    if (data.error === "credentials" && !deniedHosts.has(host)) {
+      setHostDenied(host, true);
+      return;
+    }
     // A manual HTTP refresh has no event stream. Retain live progress,
     // notification stamps and optional methods from this host's feed.
     const events = pushed || feeds.get(host)?.data;
@@ -795,8 +801,9 @@
       paintTree(host, feed);
       update(host, cycle, { ...feed.data, label: displayHost(host) });
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (feeds.get(host) !== feed) return;
+      if (event.code === 4403) return setHostDenied(host, true);
       feed.data = null;
       if (delay === 1000) {
         list(host);
@@ -809,8 +816,16 @@
     };
   }
 
+  window.addEventListener("ade-host-access", ({ detail: host }) => {
+    stop(host);
+    clearTimeout(pending.get(host));
+    pending.delete(host);
+    if (deniedHosts.has(host)) update(host, cycle, { error: "credentials" });
+    else if (!document.hidden || enabled()) watch(host);
+  });
+
   window.scheduleWorkUpdate = (host) => {
-    if (feeds.get(host)?.data) return;
+    if (deniedHosts.has(host) || feeds.get(host)?.data) return;
     clearTimeout(pending.get(host));
     pending.set(
       host,
@@ -859,6 +874,7 @@
     if (document.hidden && !enabled()) return;
     await Promise.all(
       activeHosts().map(({ id }) => {
+        if (deniedHosts.has(id)) return;
         const feed = feeds.get(id);
         if (!feed) watch(id);
         if (force || feed?.retry) {

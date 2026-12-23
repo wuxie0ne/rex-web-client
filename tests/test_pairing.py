@@ -17,7 +17,7 @@ from aiohttp import web
 
 import server
 from ade import link, pairing, remote, tailnet
-from ade.endpoint import Endpoint
+from ade.endpoint import CredentialsRejected, Endpoint
 from machines import HttpsTargets, Machines
 from task_checks import CHECKS
 from tests.ade_fixture import host_at
@@ -485,7 +485,32 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(remote_feed.closed)
             self.assertFalse(local_feed.closed)
             self.assertEqual((await local.request("terminals"))["terminals"], [])
-            await self.post("check", status=502, id=row["id"])
+        # The remote listener may return a text/plain 401. Never expose this
+        # as a browser login failure or treat it as a transient transport loss.
+        with self.assertRaises(CredentialsRejected):
+            await peer.request("terminals")
+        h = row["id"]
+        check = await self.client.post(
+            "/api/machines", headers=self.headers, json={"action": "check", "id": h}
+        )
+        self.assertEqual(check.status, 502)
+        self.assertEqual(check.headers.get("X-ADE-Error"), "credentials")
+        overview = await self.client.get(f"/api/{h}/overview", headers=self.headers)
+        self.assertEqual(overview.status, 502)
+        self.assertEqual((await overview.json())["error"], "credentials")
+        agents = await self.client.get(f"/api/ade/{h}/agents", headers=self.headers)
+        self.assertEqual(agents.status, 502)
+        self.assertEqual(agents.headers.get("X-ADE-Error"), "credentials")
+        tid = str(uuid.uuid4())
+        for route, query in (
+            ("events", {}),
+            ("terminal", {"session_id": "term:" + tid, "block_id": tid}),
+        ):
+            async with self.client.ws_connect(
+                f"/api/{h}/{route}", headers=self.headers, params=query
+            ) as ws:
+                await asyncio.wait_for(ws.receive(), 3)
+                self.assertEqual(ws.close_code, 4403)
         result = await self.post("remove", id=row["id"])
         self.assertFalse(result["revoked"])
         self.assert_not_paired()

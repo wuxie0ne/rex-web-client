@@ -30,6 +30,12 @@ const messages = {
   "正在验证 ADE 主机…": "Checking ADE host…",
   "ADE 主机": "ADE host",
   "无法连接 ADE 主机": "Could not connect to the ADE host",
+  "凭证被拒": "Credentials rejected",
+  "ADE 主机拒绝了连接凭证": "The ADE host rejected the gateway credentials",
+  "凭证被拒，已暂停重连。请检测连接。若已撤销配对，请先保存草稿，再移除主机并重新配对。":
+    "Credentials rejected. Reconnecting is paused. Test the connection. If pairing was revoked, save your drafts before removing and pairing this host again.",
+  "凭证被拒，已暂停重连。请检查网关与主机的凭证配置，再检测连接。":
+    "Credentials rejected. Reconnecting is paused. Check the gateway and host credentials, then test the connection.",
   "请检查终端名称和目录": "Check the terminal name and directory",
   任务: "Tasks",
   "运行验证": "Run check",

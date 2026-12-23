@@ -629,7 +629,8 @@ window.agents = (() => {
         mode.stamp = options;
         loadChoices();
       }
-      const label = !online || (!agent && view.detail === undefined)
+      const label = deniedHosts.has(host.id) ? tr("ADE 主机拒绝了连接凭证")
+        : !online || (!agent && view.detail === undefined)
         ? tr(host.online === false ? "主机连接中断，正在重试" : "加载中…")
         : agent?.state === "waiting" ? tr("等待授权")
           : agent ? stateLabel(agent) : tr("上次对话已被移除");

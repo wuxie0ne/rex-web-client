@@ -83,18 +83,22 @@ function terminalRecovery(panel) {
 
   return {
     get missing() {
-      return bar.dataset.state === "missing";
+      // Neither case provides an identity we can safely rename or destroy.
+      return ["missing", "credentials"].includes(bar.dataset.state);
     },
     show(state, retryNow) {
       const { generation, target } = panel;
       const valid = () => !bar.hidden && panel.generation === generation && panel.target === target;
       bar.dataset.state = state;
       const exited = state === "exited";
+      const denied = state === "credentials";
       setMessage(label, exited ? "进程已退出" :
+        denied ? "ADE 主机拒绝了连接凭证" :
         this.missing ? "此主机找不到原终端" : "已断开 · 等待重连");
       screen.hidden = exited || !panel.root.querySelector('[data-part="screen"] canvas');
       draft.hidden = !panel.draft.hasDraft();
       retry.hidden = exited;
+      setMessage(retry, denied ? "机器管理" : "重试");
       retry.disabled = !retryNow;
       retry.onclick = () => {
         if (valid()) retryNow?.();
