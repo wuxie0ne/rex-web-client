@@ -1471,6 +1471,10 @@
   window.inspectorTab = () => activeInspector;
   window.openInspector = (tabName = "files") => {
     const opening = panel.hidden;
+    // Following a different terminal can refresh Details in place. All
+    // explicit opens must give the inspector focus before navigate's frame
+    // can route the next keystroke to a terminal or an unsent ACP draft.
+    const following = !opening && activeInspector === "details" && tabName === "details";
     activeInspector = tabName;
     shown = true;
     if (small.matches) {
@@ -1480,6 +1484,8 @@
       navigate("panes");
     }
     syncFiles();
+    if (!small.matches && !following)
+      inspectorTabs.find((button) => button.dataset.tab === tabName)?.focus({ preventScroll: true });
     // Returning to the same pane should keep the folder the user browsed to.
     if (tabName === "files") followFiles(opening || !folder);
     else if (tabName === "changes") window.refreshChanges?.();
@@ -1520,7 +1526,10 @@
     if (location?.path?.startsWith("/"))
       openInPane(location.kind, location.path, location.host);
   };
-  $("#inspectorClose").onclick = closeFiles;
+  $("#inspectorClose").onclick = () => {
+    closeFiles();
+    window.activePane()?.focus();
+  };
   $("#quoteToDraft").onclick = () => {
     if (tab) quoteFileToDraft(tab.host, tab.path, ...currentSelectionRange(tab));
   };

@@ -83,6 +83,20 @@ async def roles(browser):
         assert (source / "app.py").read_text() == "value = 2\n"
         await chat(pg).locator("textarea").fill("Writer notes")
 
+        # Deferred pane navigation must not route inspector keystrokes to a
+        # draft. A misplaced Enter here would submit a real ACP turn.
+        await pg.locator("#contextReview").press("Enter")
+        inspector = pg.locator("#inspectorTabs [data-tab=changes]")
+        await expect(inspector).to_be_visible()
+        await pg.evaluate(
+            "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        await expect(inspector).to_be_focused(timeout=900)
+        await pg.keyboard.press("Enter")
+        await pg.locator("#inspectorClose").press("Enter")
+        await expect(chat(pg).locator("textarea")).to_be_focused()
+        await unsent(pg, "Writer", "Writer notes")
+
         # The goal syncs as task data, never as another client's draft.
         await sign_in(peer, "zh-CN")
         await peer.locator(".agentRow").filter(has_text="Writer").click()
