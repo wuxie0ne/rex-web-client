@@ -97,6 +97,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             task(targets=[dict(ref, block_id="block:")]),
             task(stage="blocked"),
             task(launch=dict(launch, program="echo test")),
+            task(launch=dict(launch, program="acp", profile="Echo")),
             task(launch=dict(launch, cwd="")),
             task(launch=dict(launch, branch="--force", base="abcd")),
             task(launch=dict(launch, command=["pi"])),
@@ -113,7 +114,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         started = asyncio.Event()
         finish = asyncio.Event()
 
-        async def slow_start(request, entry, argv):
+        async def slow_start(request, entry, argv, endpoint):
             started.set()
             await finish.wait()
             raise ConnectionError()
@@ -159,9 +160,9 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         addition = dict(data, version=1, launch=launch)
         attached = target()
 
-        async def start(request, entry, argv):
+        async def start(request, entry, argv, endpoint):
             self.assertEqual(argv, ["test-tool", "--flag", "one two"])
-            entry["targets"].append(attached)
+            entry["launches"][-1]["target"] = attached
             return "ready"
 
         with patch("tasks.start", side_effect=start) as start:

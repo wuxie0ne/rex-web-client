@@ -69,15 +69,27 @@ def check_task(data):
 
 async def prepare(registry, task, options):
     require(isinstance(options, dict))
-    command = options.pop("command", None)
-    require(
-        options.keys()
-        in ({"host", "program", "cwd"}, {"host", "program", "cwd", "branch", "base"})
-    )
+    fields = {"host", "program", "cwd"}
+    if options.get("program") == "acp":
+        fields.add("profile")
+    elif options.get("program") == "custom":
+        fields.add("command")
+    require(options.keys() in (fields, fields | {"branch", "base"}))
     host, program, cwd = options["host"], options["program"], options["cwd"]
     host_id(host)
     require(registry.available(host))
-    if program == "custom":
+    endpoint = registry.ade.get(host)
+
+    def check_endpoint():
+        if registry.ade.get(host) is not endpoint:
+            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+
+    if program == "acp":
+        profile = options["profile"]
+        require(endpoint and isinstance(profile, str) and 0 < len(profile) <= 80)
+        argv = None
+    elif program == "custom":
+        command = options.pop("command")
         require(
             isinstance(command, str) and command.isprintable() and len(command) <= 4096
         )
@@ -87,7 +99,7 @@ async def prepare(registry, task, options):
             raise web.HTTPBadRequest(text="请检查程序名和参数的引号")
         require(argv and argv[0] and not argv[0].startswith("-") and len(argv) <= 128)
     else:
-        require(command is None and program in PROGRAMS)
+        require(program in PROGRAMS)
         argv = None if program == "shell" else [program]
     require(isinstance(cwd, str))
     try:
@@ -102,15 +114,29 @@ async def prepare(registry, task, options):
     suffix = "-" + str(task["version"]) if task["version"] else ""
     label = "ade-" + task["id"][:8] + suffix
     launch = {**options, "state": "starting", "label": label}
+    if program == "acp":
+        # Check the selected host before leaving a checkout for a stale profile.
+        # The host validates it again when creating the conversation.
+        try:
+            listing = await endpoint.request("agents")
+        except (HostError, OSError, ClientError, ValueError):
+            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+        check_endpoint()
+        profiles = listing.get("profiles") if isinstance(listing, dict) else None
+        if not isinstance(profiles, list):
+            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+        if profile not in profiles:
+            raise web.HTTPBadRequest(text="未找到所选配置")
+        launch["key"] = task["id"] + "-" + str(task["version"] + 1)
     if "branch" in options:
-        require((host == registry.local or host in registry.ade) and cwd)
+        require((host == registry.local or endpoint) and cwd)
         details = {
             "cwd": cwd,
             "base": options["base"],
             "branch": options["branch"],
             "label": label,
         }
-        if endpoint := registry.ade.get(host):
+        if endpoint:
             try:
                 response = await endpoint.request(
                     "worktree", {**details, "create": False}
@@ -119,62 +145,101 @@ async def prepare(registry, task, options):
                 if exc.status == 409:
                     raise web.HTTPConflict(text="仓库已变化，请重新检查")
                 raise web.HTTPBadRequest(text="请检查仓库和分支名称")
-            except (OSError, ClientError):
+            except (OSError, ClientError, ValueError):
                 raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-            dest = response["cwd"]
+            check_endpoint()
+            dest = response.get("cwd") if isinstance(response, dict) else None
+            if not isinstance(dest, str) or not dest.startswith("/"):
+                raise web.HTTPBadGateway(text="无法连接 ADE 主机")
         else:
             dest = await worktrees.destination(**details)
         launch.update(source=cwd, cwd=dest)
-    return launch, argv
+    return launch, argv, endpoint
 
 
-async def start(request, task, argv):
+def agent_target(result):
+    if not isinstance(result, dict):
+        raise web.HTTPBadGateway()
+    aid, name = result.get("id"), result.get("name")
+    if not (
+        isinstance(aid, str)
+        and ID.fullmatch(aid)
+        and isinstance(name, str)
+        and name.isprintable()
+        and name.strip()
+        and len(name) <= 80
+    ):
+        raise web.HTTPBadGateway()
+    return {"session_id": "agent:" + aid, "block_id": aid, "label": name}
+
+
+async def start(request, task, argv, endpoint):
     launch = task["launches"][-1]
     host, cwd = launch["host"], launch["cwd"]
     registry = request.app[REGISTRY]
 
     def permitted():
-        return request[files.AUTHORIZED]() and registry.available(host)
+        return (
+            request[files.AUTHORIZED]()
+            and registry.available(host)
+            and registry.ade.get(host) is endpoint
+        )
 
     if not permitted():
         return "stopped"
-    endpoint = registry.ade.get(host)
     if "branch" in launch:
         if endpoint:
             origin = {key: launch[key] for key in ("branch", "base", "label")}
-            result = await endpoint.request(
-                "worktree",
-                {
-                    **origin,
-                    "cwd": launch["source"],
-                    "create": True,
-                },
-            )
-            created = result["created"]
+            try:
+                result = await endpoint.request(
+                    "worktree", {**origin, "cwd": launch["source"], "create": True}
+                )
+            except (HostError, OSError, ClientError, ValueError):
+                return "worktree"
+            created = isinstance(result, dict) and result.get("created") is True
         else:
             created = await worktrees.create(
                 launch["source"], launch["branch"], cwd, launch["base"]
             )
         if not created:
             return "worktree"
-    data = {
-        "action": "create",
-        "key": task["id"] + "-" + str(task["version"]),
-        "label": launch["label"],
-        **({"cwd": cwd} if cwd else {}),
-    }
-    if endpoint:
-        if not permitted():
-            return "stopped"
-        result = await gateway.change(endpoint, data, argv=argv)
-    else:
-        async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-            if not permitted():
+    if not permitted():
+        return "stopped"
+    if launch["program"] == "acp":
+        # Acknowledgement identifies the conversation. ACP initialization and
+        # any startup failure belong to that conversation. No prompt is sent.
+        data = {key: launch[key] for key in ("key", "profile", "cwd")}
+        try:
+            result = agent_target(
+                await endpoint.request("agents", {"action": "create", **data})
+            )
+        except HostError as exc:
+            if exc.status in (400, 409) and exc.error in (
+                "invalid_cwd",
+                "unknown_profile",
+                "limit",
+            ):
+                launch["error"] = exc.error
                 return "stopped"
-            result = await session_ops.change(r, data, argv=argv)
+            raise
+    else:
+        data = {
+            "action": "create",
+            "key": task["id"] + "-" + str(task["version"]),
+            "label": launch["label"],
+            **({"cwd": cwd} if cwd else {}),
+        }
+        if endpoint:
+            result = await gateway.change(endpoint, data, argv=argv)
+        else:
+            async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
+                if not permitted():
+                    return "stopped"
+                result = await session_ops.change(r, data, argv=argv)
+    if registry.ade.get(host) is not endpoint:
+        return "unknown"
     verified = result.pop("cwd_verified", True)
     launch["target"] = {"host": host, **result}
-    task["targets"].append(launch["target"])
     return "ready" if verified else "directory"
 
 
@@ -201,6 +266,15 @@ class Tasks(SharedState):
                 if launch["state"] == "starting":
                     launch["state"] = "unknown"
 
+    def occupied(self, targets, previous=None):
+        keys = {target_key(t) for t in targets}
+        return any(
+            target_key(t) in keys
+            for other in self.snapshot["tasks"].values()
+            if other is not previous and not other["archived"]
+            for t in other["targets"]
+        )
+
     async def save(self, task):
         record = {
             **task,
@@ -225,7 +299,7 @@ class Tasks(SharedState):
             launching = "launch" in data
             if launching:
                 require(len(data["targets"]) < 32 and not data["archived"])
-                launch, argv = await prepare(
+                launch, argv, endpoint = await prepare(
                     request.app[REGISTRY], data, data.pop("launch")
                 )
         except (ValueError, RecursionError):
@@ -238,15 +312,8 @@ class Tasks(SharedState):
             or (launching and data["targets"] != previous.get("targets", []))
         ):
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
-        if not data["archived"]:
-            keys = {target_key(t) for t in data["targets"]}
-            for other in records.values():
-                if (
-                    other is not previous
-                    and not other["archived"]
-                    and any(target_key(t) in keys for t in other["targets"])
-                ):
-                    raise web.HTTPConflict(text="终端已关联其他任务")
+        if not data["archived"] and self.occupied(data["targets"], previous):
+            raise web.HTTPConflict(text="终端已关联其他任务")
         if not request[files.AUTHORIZED]():
             raise web.HTTPUnauthorized()
         history = previous.get("launches", [])
@@ -254,7 +321,7 @@ class Tasks(SharedState):
             data["launches"] = [*history, launch]
         elif history:
             data["launches"] = history
-        # Reserve this start durably before either Git or a terminal launch can have effects.
+        # Reserve this start durably before Git or a program launch can have effects.
         record = await self.save(data)
         if launching:
             task = {
@@ -263,7 +330,7 @@ class Tasks(SharedState):
                 "launches": [*history, launch.copy()],
             }
             try:
-                state = await start(request, task, argv)
+                state = await start(request, task, argv, endpoint)
             except (
                 ClientError,
                 OSError,
@@ -274,8 +341,18 @@ class Tasks(SharedState):
                 web.HTTPException,
             ):
                 state = "unknown"
-            task["launches"][-1]["state"] = state
+            launch = task["launches"][-1]
+            if target := launch.get("target"):
+                # Another device can see the new pane on its host before this
+                # acknowledgement arrives. Keep its claim and the launch record.
+                if self.occupied([target]):
+                    state = "conflict"
+                else:
+                    task["targets"].append(target)
+            launch["state"] = state
             record = await self.save(task)
+            if not request[files.AUTHORIZED]():
+                raise web.HTTPUnauthorized()
         return web.json_response(record)
 
 
