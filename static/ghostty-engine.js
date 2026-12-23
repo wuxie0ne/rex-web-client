@@ -99,12 +99,16 @@ function bindCursorFocus(term) {
 
 class GhosttyTerminal extends Terminal {
   engine = "ghostty";
+  // History export yields between batches. Count writes when they actually
+  // reach the grid, including queued frames received before export began.
+  outputRevision = 0;
 
   mount(screen) {
     this.grid = document.createElement("div");
     this.grid.className = "ghostty";
     screen.append(this.grid);
     this.open(this.grid);
+    this.onResize(() => this.outputRevision++);
     // Each blank cell otherwise goes through text shaping on every redraw.
     // Ghostty paints backgrounds, selections, decorations and the cursor
     // separately. Scope this to the pane's text canvas. Remove when the
@@ -269,6 +273,7 @@ class GhosttyTerminal extends Terminal {
       osc = null,
       pending = null;
     return (bytes) => {
+      this.outputRevision++;
       while (bytes.length) {
         const { consumed, reached, end } = this.writeUntil(bytes, stops);
         if (!consumed) throw Error("VT parser stalled");

@@ -302,7 +302,13 @@ Choose **Terminal details** in the pane menu or command palette. The size row sh
 
 On Rex hosts, **Listening ports** lists TCP addresses reported by Rex for processes in this terminal. A count appears on wider pane toolbars. Copy an address or refresh the list from the dialog. A loopback address belongs to the machine running the terminal. The web client never forwards traffic to the listener or probes it. An HTTP shortcut is offered only for a matching non-loopback IP on the local Web host. A service may still require TLS or another protocol.
 
-**Copy screen** uses the visible browser viewport. On independent hosts the connection requests 1,000 recent lines. **Copy history** and TXT request up to 2,000 lines of plain text. On Rex, **Copy history**, TXT, HTML and VT use the screen and scrollback retained by the Rex server, up to 32 MiB. VT contains terminal escape sequences. Inspect a file before replaying it. Clipboard access requires browser permission.
+**Copy screen** uses the visible browser viewport. Clipboard access requires browser permission.
+
+For a live independent terminal, **Copy history** and TXT use the active screen and up to 2,000 scrollback rows loaded in this pane (4 MiB limit). A new connection requests 1,000 recent rows. A full-screen program may offer only its current screen. The result tells you which portion was available. If output changes during a long copy, wait for a pause and try again. After exit you can still retrieve the output retained by the host.
+
+When copying a long command after reconnecting, check the line breaks before running it. The current independent core can turn a soft wrap into a newline on restore.
+
+On Rex, **Copy history**, TXT, HTML and VT use the screen and scrollback retained by the Rex server, up to 32 MiB. VT contains terminal escape sequences. Inspect a file before replaying it.
 
 When the current program has a recovery record, **Resume available** indicates what Rex reported. Rex Web leaves the choice to resume a program to the user.
 
@@ -318,7 +324,7 @@ For a reliable copy, drag to select and check that **Copy** is enabled in the pa
 | Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
 | Right-click | With a Web selection or ordinary shell, open the Rex Web menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
 | Paste into a writable terminal | Press Ctrl+Shift+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
-| Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for server scrollback. Read-only panes allow copying. |
+| Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for available scrollback. Read-only panes allow copying. |
 | Paste on a phone | Use **Write a message**, long-press in the text box and choose the system paste action. Review before inserting or sending. The terminal key bar’s **Paste** button goes directly to the terminal. Its Ctrl+C and Ctrl+V buttons send control characters to the program. |
 | Copy or paste in a draft or editor | Use the usual text field shortcuts. A draft holds pasted files until you confirm. Vim and tmux use their own registers or buffers for internal copy and paste. |
 

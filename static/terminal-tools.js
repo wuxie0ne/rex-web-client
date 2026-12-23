@@ -72,11 +72,79 @@ function downloadCapture(data, target, format) {
     }
     return result.trimEnd();
   }
-  async function copy(pane, value) {
+  // A live ADE host can safely return a screen, but asking hc for TUI
+  // history may send wheel input. Use one source, never join two snapshots.
+  async function loadedOutput(pane, current) {
+    const { term } = pane;
+    const { outputRevision, rows } = term;
+    const buffer = term.buffer.active;
+    const base = buffer.baseY;
+    const first = Math.max(0, base - 2000);
+    const limit = 4 * 1024 * 1024;
+    const parts = [];
+    let length = 0, start = performance.now();
+    const stale = () => Error(tr("输出已变化，请重新导出"));
+    // Keep the user's selection and search intact. Reading every cell
+    // through Ghostty can take several frames on a long history.
+    for (let i = first; i < base + rows; i++) {
+      const line = buffer.getLine(i);
+      if (!line) throw stale();
+      // Keep real spaces at a wrap boundary but omit empty cells, e.g.
+      // the spare column before a wide character wraps to the next row.
+      let end = line.length;
+      while (end && !line.getCell(end - 1)?.getChars()) end--;
+      const text =
+        (i > first && !line.isWrapped ? "\n" : "") +
+        line.translateToString(false, 0, end);
+      length += text.length;
+      if (length > limit) throw Error(tr("输出超过限制"));
+      parts.push(text);
+      if (i + 1 === base + rows || performance.now() - start < 5) continue;
+      if (window.scheduler?.yield) await window.scheduler.yield();
+      else await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!current()) return;
+      if (term !== pane.term || term.outputRevision !== outputRevision ||
+          term.buffer.active !== buffer || buffer.baseY !== base)
+        throw stale();
+      start = performance.now();
+    }
+    const data = new Blob([parts.join("").trimEnd()], {
+      type: "text/plain;charset=utf-8",
+    });
+    if (data.size > limit) throw Error(tr("输出超过限制"));
+    const scope = base ? tr("已加载的输出（最多 2000 行历史）") : tr("仅当前屏幕");
+    return { data, scope };
+  }
+  async function capture(pane, format, signal, current) {
+    const { target, term } = pane;
+    const ade =
+      format === "text" && isHostTerminal(target) && term.engine === "ghostty";
+    const buffer = ade ? term.buffer.active : null;
+    if (
+      buffer?.type === "alternate" ||
+      (buffer?.baseY && workInfo(target)?.live !== false)
+    )
+      return loadedOutput(pane, current);
+    const response = await fetch(
+      terminalURL(target, "terminal/capture", { format }),
+      { signal },
+    );
+    if (response.status === 401) return login();
+    if (!current()) return;
+    if (buffer && buffer !== term.buffer.active)
+      throw Error(tr("输出已变化，请重新导出"));
+    if (ade && response.status === 501) return loadedOutput(pane, current);
+    if (!response.ok)
+      throw Error(tr(response.status === 413 ? "输出超过限制" : "导出失败"));
+    const scope = ade && response.headers.get("X-Capture-Scope") === "screen"
+      ? tr("仅当前屏幕") : "";
+    return { data: await response.blob(), scope };
+  }
+  async function copy(pane, value, suffix = "") {
     if (!value) return report(pane, tr("没有可复制的内容"));
     try {
       await navigator.clipboard.writeText(value);
-      report(pane, tr("已复制"), "check");
+      report(pane, tr("已复制") + suffix, "check");
     } catch {
       report(pane, tr("无法写入剪贴板，请检查浏览器权限"), "error");
     }
@@ -84,32 +152,27 @@ function downloadCapture(data, target, format) {
   window.captureTerminal = async (pane, mode) => {
     if (!available(pane) || pane.exporting) return;
     if (mode === "screen") return copy(pane, screenText(pane.term));
-    const { generation, target } = pane,
+    const { generation, target, term } = pane,
       format = mode === "copy" ? "text" : mode;
     const task = (pane.exporting = new AbortController());
     const current = () =>
       !task.signal.aborted &&
       generation === pane.generation &&
       target === pane.target &&
-      pane === active &&
-      form.hidden;
+      term === pane.term &&
+      available(pane);
     report(pane, tr("读取中…"));
     try {
-      const response = await fetch(
-        terminalURL(target, "terminal/capture", { format }),
-        { signal: task.signal },
-      );
-      if (response.status === 401) return login();
-      if (!response.ok)
-        throw Error(tr(response.status === 413 ? "输出超过限制" : "导出失败"));
-      const data = await response.blob();
-      if (!current()) return;
+      const result = await capture(pane, format, task.signal, current);
+      if (!result || !current()) return;
+      const { data, scope } = result;
+      const suffix = scope ? " · " + scope : "";
       if (mode === "copy") {
         const value = await data.text();
-        if (current()) await copy(pane, value);
+        if (current()) await copy(pane, value, suffix);
       } else {
         downloadCapture(data, target, format);
-        report(pane, tr("已交给浏览器"), "check");
+        report(pane, tr("已交给浏览器") + suffix, "check");
       }
     } catch (e) {
       if (current()) report(pane, e.message || tr("导出失败"), "error");
@@ -306,8 +369,12 @@ function downloadCapture(data, target, format) {
     if (capture) $("#captureActions [data-capture=text]").focus();
   };
   for (const btn of $("#detailsContent").querySelectorAll("[data-capture]"))
-    btn.onclick = () => {
-      if (current(shown) && isDetailsOpen()) captureTerminal(shown.pane, btn.dataset.capture);
+    btn.onclick = (event) => {
+      if (!current(shown) || !isDetailsOpen()) return;
+      // Ghostty clears the selection on document clicks outside its canvas.
+      // Remove when the details-target check preserves it without this.
+      if (isHostTerminal(shown.target)) event.stopPropagation();
+      captureTerminal(shown.pane, btn.dataset.capture);
     };
   $("#detailsRefresh").onclick = () => refresh();
   dialog.querySelector(".closeTool").onclick = () => dialog.close();
