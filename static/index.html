@@ -1016,9 +1016,12 @@
           <button data-mode="" aria-pressed="true">会话</button>
           <button data-mode="!"><kbd>!</kbd>待处理</button>
           <button data-mode="@"><kbd>@</kbd>程序</button>
+          <button data-mode="#" hidden><kbd>#</kbd>文件</button>
           <button data-mode=">"><kbd>&gt;</kbd>命令</button>
           <small role="status"></small>
         </div>
+        <div id="quickFolder" hidden><bdi></bdi><bdi dir="ltr"></bdi></div>
+        <div id="quickFileNote" role="status" hidden></div>
         <div id="quickResults" role="listbox" aria-label="搜索结果"></div>
         <div id="quickEmpty" hidden data-icon="search">
           <b>没有匹配项</b>
@@ -1027,7 +1030,7 @@
         <footer>
           <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
           <span><kbd>Enter</kbd><span id="quickVerb"></span></span>
-          <button id="quickWrite"><kbd>Shift Enter</kbd>开启输入</button>
+          <button id="quickWrite"><kbd>Shift Enter</kbd><span>开启输入</span></button>
         </footer>
       </dialog>
       <dialog id="checkDialog" aria-labelledby="checkHeading">
@@ -1161,6 +1164,7 @@
     <script src="/task-panes.js"></script>
     <script src="/tasks.js"></script>
     <script src="/task-form.js"></script>
+    <script src="/file-finder.js"></script>
     <script src="/commands.js"></script>
     <script src="/terminal-tools.js"></script>
   </body>

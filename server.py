@@ -990,6 +990,7 @@ async def assets(request):
         "arrange.js",
         "i18n.js",
         "sessions.js",
+        "file-finder.js",
         "commands.js",
         "terminal-tools.js",
         "paths.js",

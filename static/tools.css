@@ -160,6 +160,41 @@ kbd {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+#quickFolder,
+#quickFileNote {
+  flex: none;
+  padding: 7px 18px;
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+#quickFolder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+}
+#quickFolder bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#quickFolder bdi:first-child {
+  flex: none;
+  max-width: 34%;
+  color: var(--text);
+  font-weight: 550;
+}
+#quickFolder bdi:last-child {
+  font: 12px "JetBrains Mono", monospace;
+}
+#quickFolder:not([hidden]) ~ #quickResults [role="option"] {
+  padding-block: 7px;
+  border-radius: 7px;
+}
+#quickFolder:not([hidden]) ~ #quickResults :is(small, b) {
+  unicode-bidi: isolate;
+}
 #quickResults {
   min-height: 0;
   max-height: min(390px, 51dvh);

@@ -29,7 +29,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `static/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
 | `workspaces.py`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |
 | `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
-| `static/commands.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, remote paths, terminal details, attention triage and activity |
+| `static/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
 | `static/terminal.js`, `links.js`, `history.js` | Native draft and input, terminal path links, search, scrollback and touch navigation |
 | `static/files.js`, `changes.js`, `transfers.js`, `editor.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
 | `tests/test_*.py`, `tests/web_client.py` | Python unit tests and an authenticated HTTP client fixture |

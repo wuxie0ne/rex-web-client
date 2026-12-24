@@ -55,6 +55,7 @@
         ["选择结果", "↑", "↓"],
         ["查看会话或执行命令", "Enter"],
         ["打开会话并开启输入", "Shift+Enter"],
+        ["查找仓库文件", keyHint, "#"],
       ],
     ],
     [
@@ -402,6 +403,9 @@
     for (const h of activeHosts())
       add("新建会话", "plus", () => createSession(h.id), h.label);
     add("项目文件", "folder", () => $("#filesButton").click());
+    if (fileFinder.available())
+      add("按名称查找文件", "search", () => showQuick("#"), routeName(target),
+        keyHint + " #", "quick open 快速打开文件");
     if (inside && !small.matches && target && !pane.missing && machine(target.host)?.files)
       add("查看当前窗格的 Git 变更", "branch", () => {
         if (active === pane && pane.target === target) window.inspectPaneChanges(target);
@@ -439,6 +443,7 @@
     return items;
   }
   function mode() {
+    if (input.value.startsWith("#") && (fileFinder.active || fileFinder.available())) return "#";
     return /^[>@!]/.test(input.value) ? input.value[0] : "";
   }
   function focusQuery() {
@@ -459,7 +464,7 @@
       return;
     }
     selection = (index + rows.length) % rows.length;
-    write.hidden = !isTerminal(rows[selection].target);
+    write.hidden = !rows[selection].path && !isTerminal(rows[selection].target);
     const option = results.children[selection];
     option.setAttribute("aria-selected", "true");
     input.setAttribute("aria-activedescendant", option.id);
@@ -476,24 +481,25 @@
     const actions = prefix === ">";
     const apps = prefix === "@";
     const attention = prefix === "!";
+    const files = prefix === "#";
+    if (!files) fileFinder.close();
+    modes.querySelector('[data-mode="#"]').hidden = !files && !fileFinder.available();
     const selected = retain && rows[selection];
-    const terms = searchable(input.value.slice(prefix.length))
-      .trim()
-      .split(/\s+/);
-    input.placeholder = tr(
-      actions
-        ? "搜索命令…"
-        : apps
-          ? "搜索前台程序或应用…"
-          : attention
-            ? "筛选待处理或错误会话…"
-            : "搜索会话、机器、标题或路径…",
-    );
+    const query = input.value.slice(prefix.length);
+    input.placeholder = tr({
+      "#": "输入文件名或路径，可加 :行号",
+      ">": "搜索命令…",
+      "@": "搜索前台程序或应用…",
+      "!": "筛选待处理或错误会话…",
+      "": "搜索会话、机器、标题或路径…",
+    }[prefix]);
     $("#quickPrompt").textContent =
       prefix && input.value === prefix ? input.placeholder : "";
     for (const el of modes.querySelectorAll("button"))
       el.setAttribute("aria-pressed", String(el.dataset.mode === prefix));
-    rows = (actions ? commands() : sessions()).filter((row) => {
+    const matches = files ? fileFinder.search(query) : null;
+    const terms = !files && searchable(query).trim().split(/\s+/);
+    rows = matches?.rows ?? (actions ? commands() : sessions()).filter((row) => {
       if (apps && !row.programs.length) return false;
       if (attention && !["blocked", "error"].includes(row.state)) return false;
       const value = searchable((apps ? row.programs : row.text).join(" "));
@@ -532,30 +538,33 @@
         accept(e.shiftKey);
       };
     });
-    results.replaceChildren(fragment);
-    $("#quickEmpty").hidden = !!rows.length;
-    modes.querySelector("small").textContent = countLabel(
-      rows.length,
-      " 条结果",
-    );
-    $("#quickVerb").textContent = tr(actions ? "执行" : "查看");
+    $("#quickEmpty").hidden = !!rows.length || !!matches?.waiting;
+    modes.querySelector("small").textContent = matches?.count > rows.length
+      ? rows.length + " / " + matches.count : countLabel(rows.length, " 条结果");
+    $("#quickVerb").textContent = tr(files ? "预览" : actions ? "执行" : "查看");
+    setMessage(write.querySelector("span"), files ? "在窗格中打开" : "开启输入");
     const index = selected
       ? rows.findIndex(
           (r) =>
+            (files && r.path === selected.path) ||
             samePane(r.target, selected.target) ||
             (actions &&
               r.title === selected.title &&
               r.detail === selected.detail),
         )
       : -1;
+    // Reset the old list before inserting new options. Scrolling the first
+    // option into view used to force layout of every result on each input.
     if (index < 0) results.scrollTop = 0;
-    select(Math.max(0, index), !retain || index < 0);
+    results.replaceChildren(fragment);
+    select(Math.max(0, index), false);
   }
   window.updateQuick = () => {
     if (dialog.open) render(true);
   };
   window.showQuick = (prefix = "") => {
     if (!form.hidden || $("main").hidden) return;
+    fileFinder.close();
     input.value = prefix;
     if (!dialog.open) dialog.showModal();
     focusQuery();
@@ -591,6 +600,7 @@
   };
   dialog.onclose = () => {
     if (dialog.open) return;
+    fileFinder.close();
     rows = [];
     results.replaceChildren();
     input.value = "";

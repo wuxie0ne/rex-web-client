@@ -44,6 +44,7 @@ STANDALONE = {
     "parallel-input": "parallel_input_e2e",
     "details-target": "details_target_e2e",
     "inspector": "inspector_e2e",
+    "file-finder": "file_finder_e2e",
     "inline-comments": "inline_comments_e2e",
     "pane-identity": "pane_identity_e2e",
     "pane-return": "pane_return_e2e",

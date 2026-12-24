@@ -9,7 +9,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
 | Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
-| Split views, keyboard focus and references | `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `inline-comments`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
+| Split views, keyboard focus and references | `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `file-finder`, `inline-comments`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
 | ACP, collaboration and recovery | `agents`, `prompt-receipt`, `permission-peek`, `reports`, `parallel-reports`, `fixed-review`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | All three groups above | `independent` |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
@@ -53,7 +53,7 @@ Use `mise run check terminal-journey` for a desktop paste across frames, tab mov
 
 Use `mise run check pane-return` to check where the first keystroke goes after closing a file tree or a Git view. The fixture also moves the read-only opener and removes a background split.
 
-Use `mise run check inline-comments` to review the same file from two terminal splits, switch inspectors with a selection and a comment in progress, change HEAD without touching the file and recover the text after the patch disappears.
+Use `mise run check file-finder` to search a five-level path from two full-screen PTYs, check the host, line and next key, drop a late result and keep a file in a new pane. Use `mise run check inline-comments` to review the same file from two terminal splits, switch inspectors with a selection and a comment in progress, change HEAD without touching the file and recover the text after the patch disappears.
 
 Use `mise run check tree-preview` to browse ten files in a full four-pane tab, interrupt a read and check that neither draft, the TUI grid nor shared layout changes. A second case switches tabs in the same frame as a scroll and checks fresh content at the saved position.
 

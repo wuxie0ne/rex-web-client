@@ -147,6 +147,7 @@ Click the shortcut at the right end of the session search field. To open the com
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Shift+K | Find a session by name, workspace, tab name, host, conversation title, folder or program |
+| Ctrl+Shift+K then # | [Find a file](#find-a-file-by-name) in the active pane's Git repository |
 | Alt+N / Alt+Shift+N | Jump to the next or previous waiting pane |
 | Alt+Shift+Arrows / Alt+1–4 | Move focus between split panes in the current tab |
 | Alt+Z | Maximize or restore the focused pane |
@@ -157,7 +158,7 @@ Click the shortcut at the right end of the session search field. To open the com
 | Alt+Backquote | Return to the previous pane, including an open resource view |
 | Ctrl+Shift+Period | Insert paths into a writable terminal |
 
-Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. A newly opened result starts read-only. Shift+Enter enables input. Focusing a pane already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
+Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. A newly opened terminal starts read-only. Shift+Enter enables terminal input. Focusing a terminal already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
 
 ![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
 
@@ -367,6 +368,17 @@ Native transfers support regular files up to 64 MiB each. Wildcards and director
 Transfers use a temporary `rex-web-transfer-*` session with a Rex FS block and `rex.data.bytes.v1`. They send no terminal input. If a control connection fails, check for a leftover session before removing it. Progress separates browser and Rex stages. The download estimate uses archive bytes and verification finishes before browser delivery.
 
 Rex Web serializes the preflight check and upload for the same HTTPS origin and literal path within one server process. Existing filenames fail the check. Other paths to the same file (including home-directory aliases), other server instances and external writers are outside this lock. Another process can create a file after that check and Rex may overwrite it. Canceling cannot guarantee rollback of bytes already delivered. Remote Rex determines path resolution, permissions and symlink behavior.
+
+## Find a file by name
+
+On desktop, focus the terminal, conversation or working file pane and press **Ctrl+Shift+K** (**Command+Shift+K** on macOS). Choose **Files** or type `#`. Check the host and repository above the results. The search uses the active pane's working directory even if the inspector was last browsing a different machine.
+
+Type `#auth/token:42` to find a path such as `src/auth/handlers/token.py` and jump to line 42. Spaces can also separate fragments. A literal filename ending in `:42` takes precedence. Use ↑ and ↓ to choose a result.
+
+- **Enter** opens the file in the inspector, reusing any unsaved copy there. Press **Esc** to leave a floating inspector.
+- **Shift+Enter** opens a read-only file pane. An existing pane for this path and host is reused. You can also keep a clean file from the inspector with **Open in pane**. This carries the visible source line across. Markdown line jumps use the source view.
+
+Search covers tracked paths and new files Git does not ignore. The switcher displays up to 50 matches. Narrow your query for more. When the list is incomplete or a host lacks search support, use **Files** to browse. A listed file may have moved or been deleted. Search is available on independent hosts and local Rex. For a fixed commit comparison use its file list to stay on the recorded revision.
 
 ## Browse and edit files
 

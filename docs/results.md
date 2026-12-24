@@ -18,6 +18,12 @@ The [missing-terminal scenario](../tests/terminal_missing_e2e.py) shut down one 
 
 With two nested splits at 70∶30, maximizing the smaller child previously used 602 × 445 of the available 1004 × 742 CSS pixels at 1280 × 800. Filling each level during zoom raised the usable terminal grid from 64 × 21 to 108 × 38. At 1440 × 900 the same grid went from 73 × 25 to 124 × 44. The [desktop journey](../tests/terminal_journey_e2e.py) checks the pane bounds, Ghostty and the PTY after zoom, then restores the original three grids and input focus.
 
+### Finding a working file
+
+The [file finder scenario](../tests/file_finder_e2e.py) ran two live Ghostty TUIs at 1280 × 800 on separate disposable hosts sharing a filesystem. Rewriting the same absolute file between searches distinguished the two hosts' tabs. A search for `#auth/token:42` made one Git listing request. The file was read only on selection. Opening the floating inspector and returning left both grids intact. Each next key reached its original PTY. Changing pane before a delayed response arrived left no selectable file. Only keeping a file in its own pane changed the layout.
+
+A local Chromium run used the same two TUIs and a Git index with 20,000 generated mixed Chinese and ASCII paths. Five openings each ran the same twelve input events, one per animation frame. The events extended `p` into `plugin_099`, replaced it with two fragment searches and ended at `plugin_09911.py:42`. Reusing matches when the query grew and avoiding a forced scroll on replacement reduced median synchronous input time from 9.1 to 4.5 ms. The 95th percentile fell from 16.4 to 10.4 ms. The longest event took 20.4 ms before and 25.2 ms afterwards. Neither pass recorded a browser task of at least 50 ms. JS heap use after the five searches was about 14 MiB in both runs, without forcing collection. Opening the list took 252–365 ms including test driver overhead. These figures exclude a real remote network and do not measure time to paint.
+
 ### Passive terminal snapshots
 
 After read-only reconnection at 124 × 43, a full-screen PTY enabled alternate screen and SGR mouse reporting. Copying history with hc 0.1.23 produced 13 wheel reports totaling 156 bytes at the PTY. The browser terminal emitted no input. With the host requesting a screen sample, the same capture returned the expected text and the PTY received zero bytes. The [host regression](../tests/test_ade_host.py) also checks a legacy gateway and retrieves the first result of a 300-line log after exit.

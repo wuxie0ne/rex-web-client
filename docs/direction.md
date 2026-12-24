@@ -47,11 +47,11 @@ Keep each increment usable on a machine without Rex, a model account or a second
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
 | Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. A floating inspector leaves two running TUIs at their original size. | Check multiline selection and copy after reattaching to a live shell. The current core can lose soft wrap information during repaint. |
-| Pane navigation | Local back and forward history, tab previews, Quick Look, tree previews and Git reading positions | Find a deeply nested file by partial path and line number. Compare a quick inspection with keeping it open beside a TUI. |
+| Pane navigation | Local back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Preserve a passage when moving between a search result, a working diff and a review. |
 | Attention and review | A waiting target counts once. Inspect a check or answer a permission request without leaving a patch. | Check how several decisions arriving during one review affect focus, unfinished comments and the next key. |
 | Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and a return path from cited lines to the author's draft | Follow a finding through a correction and a second review. Keep the two revisions, their decisions and their test results distinct. |
 | Recovery | Read-only return after a restart or beside another writer. Host receipts let a user check an uncertain action. Historical comparisons survive losing agent processes. | Exercise an interruption between a decision and its acknowledgement while the user works in a different pane. |
-| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review and revalidation of quoted excerpts | Distinguish identical paths on two hosts and handle the original host going offline during a lookup. |
+| Multiple machines | Private HTTPS pairing, host-specific file lookup, model-free ARM64 review and revalidation of quoted excerpts | Verify a second review through a remote host and interrupt the original host mid-lookup. |
 | Rex interoperability | Explicitly allowed named actions on a verified official Rex block | Evaluate additional capabilities against a specific plugin and a repeatable workflow. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
