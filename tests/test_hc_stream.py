@@ -146,7 +146,9 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         await self.leave(ws, hub)
         self.assertIsNone(hub.owner)
         again = await self.open(client, size=(92, 31))
-        self.assertIs(hub._writer, writer)
+        self.assertIs(
+            hub._writer, None if "size_control" in self.hc.features else writer
+        )
         self.assertIsNone(hub._expiry)
         await self.leave(again, hub)
 
@@ -177,7 +179,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
                 else:
                     ws = await self.fitted(hub, client)
                     await self.leave(ws, hub)
-                    if mode == "transport":
+                    if mode == "transport" and "size_control" not in self.hc.features:
                         hub._hc._writer.transport.abort()
                     elif mode == "shutdown":
                         await hub.shutdown()
@@ -204,13 +206,16 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         ):
             async with asyncio.timeout(4):
                 try:
-                    await self.leave(ws, hub)
+                    # Immediate detach may wait for aclose before completing
+                    # the WebSocket close handshake.
+                    leaving = asyncio.create_task(ws.close())
                     await closing.wait()
                     incoming = asyncio.create_task(self.open(client))
                     while hub.empty:
                         await asyncio.sleep(0.01)
                 finally:
                     resume.set()
+                await leaving
                 replacement = await incoming
         self.assertFalse(removed.is_set())
         await self.leave(replacement, hub)

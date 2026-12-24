@@ -46,7 +46,7 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. A floating inspector leaves two running TUIs at their original size. | Check multiline selection and copy after reattaching to a live shell. The current core can lose soft wrap information during repaint. |
+| Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. Newer cores can [preserve wraps on reconnect](results.md#copy-after-reconnect). | Verify a released build on both CPU architectures before upgrading the pinned core. Its current repaint still loses soft wraps. |
 | Pane navigation | Local back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Preserve a passage when moving between a search result, a working diff and a review. |
 | Attention and review | A waiting target counts once. Inspect a check or answer permission requests without leaving a patch or losing the comment selection. | Inspect pending work across tabs while keeping multiple relevant panes visible. |
 | Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and [follow-up reviews](agents.md#review-a-correction) with a fresh or returning reviewer | Verify that a review can finish cleanly when collaborators work at different speeds or one stops early. |

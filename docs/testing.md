@@ -8,7 +8,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
-| Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
+| Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `reflow`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
 | Split views, keyboard focus and references | `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `file-finder`, `inline-comments`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
 | ACP, collaboration and recovery | `agents`, `prompt-receipt`, `permission-peek`, `reports`, `parallel-reports`, `fixed-review`, `review-updates`, `report-locations`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | All three groups above | `independent` |
@@ -50,6 +50,8 @@ mise run check independent
 The tests start private cores, hosts and a Web gateway in temporary directories. They use a disposable Git repository and [Echo](agents.md#try-without-a-model) over stdio. The HTTPS test uses a local test CA. The `host` scenario also checks Vim when available. For a compatible development build set `HC_TEST_BIN` to its absolute path. The full runner skips the independent browser group and the mixed check if no compatible executable can be found. Explicitly requesting the group fails in that case.
 
 Use `mise run check terminal-journey` for a desktop paste across frames, tab moves and a read-only reconnect with real PTY size and input assertions. On a core upgrade, try this scenario with immediate writer detach before keeping the [disconnect workaround](architecture.md#independent-host).
+
+Run `mise run check reflow` with the pinned executable and again with `HC_TEST_BIN` pointing at a candidate. It copies full-width rows, an intentional line break and a space followed by wide characters. A negotiated observer must preserve all three after a read-only reload. The legacy run reports the soft-wrap limitation separately. Clipboard writes are intercepted inside Chromium.
 
 Use `mise run check pane-return` to check where the first keystroke goes after closing a file tree or a Git view. The fixture also moves the read-only opener and removes a background split.
 

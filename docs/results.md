@@ -30,7 +30,20 @@ After read-only reconnection at 124 × 43, a full-screen PTY enabled alternate s
 
 The [desktop copy scenario](../tests/details_target_e2e.py) reads the loaded Ghostty buffer. In one 1440 × 900 Chromium window the terminal had 124 columns and 43 rows. Each of six copies included 2,000 history rows and the active screen, totaling 157,238 UTF-16 code units of mixed Chinese and English text. A synchronous pass over the same rows took 98–167 ms with one main-thread task of at least 94 ms each time. Yielding at roughly 5 ms intervals took 107–165 ms overall. Across 126 measured slices the median was 5 ms, p95 was 5.9 ms and the longest was 11.5 ms. The browser recorded no long tasks of at least 50 ms in those six runs. Clipboard writes stayed inside the fixture.
 
-In a 124-column pane, two strings filled column 124 exactly before the same suffix. Only the second included a real newline. A live selection copied the first as a single line and the second as two. After reloading into the same grid, hc 0.1.23 sent CRLF in both initial paints, with or without scrollback. Guessing from column width would merge intentional lines. Repeat this comparison when testing [upstream support for preserving soft wraps](https://github.com/herdrdev/herdr-core/commit/469c7c30663f08b63f82c1929af21112eeddea74).
+In a 124-column pane, two strings filled column 124 exactly before the same suffix. Only the second included a real newline. A live selection copied the first as a single line and the second as two. After reloading into the same grid, the released hc 0.1.23 sent CRLF in both initial paints, with or without scrollback. Guessing from column width would merge intentional lines.
+
+### Copy after reconnect
+
+With the [candidate core](https://github.com/herdrdev/herdr-core/tree/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e) and `size_control` negotiated, [selection and copy](../tests/terminal_reflow_e2e.py) retained both breaks and a space before Chinese text. An additional Chromium run covered a fresh browser, socket loss, a parked tab, eviction and reload. Swapping the two line breaks in the background produced identical visible rows but reversed the number of copied line breaks from 0 and 1 to 1 and 0. No copy sent bytes to the PTY. In a two-browser test of mode 2048, one resize from 120 × 39 to 97 × 33 sent one geometry reply. The released core sent two. Reloading the observer generated no further replies on either build. The [desktop journey](../tests/terminal_journey_e2e.py) also passed with immediate writer detach on the candidate.
+
+The following comparison alternated the two observer protocols on the **same x86-64 development build**. Each trial loaded 560 lines of 145 ASCII characters plus a numbered prefix and Chinese text. An observer requested 1,000 history rows, then a writer alternated between 100 and 120 columns at 40 rows and typed one character. A raw PTY emitted a six-byte echo. Each protocol had six trials of 20 measured resizes after two warmups. Latency stops when the Python observer has received the size and the echo. Data bytes exclude control frames.
+
+| Observer | Median first paint | Median data per resize | Resize and echo p50 / p95 | Median Python CPU per resize |
+| --- | --- | --- | --- | --- |
+| Legacy repaint | 4.66 ms | 3,437 bytes | 2.06 / 4.97 ms | 0.30 ms |
+| Ordered size | 3.39 ms | 6 bytes | 1.25 / 3.47 ms | 0.27 ms |
+
+These are local protocol measurements. They exclude WebSocket latency and browser painting. The pinned package remains unchanged. Very long lines crossing the scrollback boundary can exceed the candidate's [backtracking limit](https://github.com/herdrdev/herdr-core/blob/b7a5ad18f4c96ed49d1242d7aa43dc07abfde70e/crates/ghostty-vt/src/lib.rs#L773-L822).
 
 ### Returning to a desktop tab
 

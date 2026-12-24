@@ -192,6 +192,61 @@ class HcWire(unittest.IsolatedAsyncioTestCase):
                 [("data", b"paint"), ("close", {"exit_code": 0})],
             )
 
+    async def test_observer_negotiates_grid_per_attach_and_preserves_byte_order(self):
+        for advertised, accepted, ordered in [
+            (False, True, False),  # A reply alone cannot enable a new frame.
+            (True, False, False),  # A relay can still require legacy RESIZE.
+            (True, True, True),
+        ]:
+            with self.subTest(advertised=advertised, accepted=accepted):
+                self.hc.features = {"resize_notifications"}
+                if advertised:
+                    self.hc.features.add("size_control")
+                call = asyncio.create_task(
+                    self.hc.attach("t1", 80, 24, observe=True, reflow=True)
+                )
+                _, _, body = await self.receive()
+                msg = json.loads(body)
+                self.assertTrue(msg["params"]["resize_notifications"])
+                self.assertEqual("size_control" in msg["params"], advertised)
+                old = frame(8, 3, struct.pack("<HH", 72, 18))
+                new = frame(8, 7, struct.pack("<HHB", 101, 36, 1))
+                self.writer.write(
+                    reply(msg["id"], channel=8, size_control=accepted)
+                    + (new if ordered else new + old)
+                    + frame(8, 0, b"paint")
+                    + (frame(8, 7, struct.pack("<HHB", 92, 26, 0)) if ordered else old)
+                    + frame(8, 0, b"output")
+                    + frame(8, 2, b'{"reason":"size_control_lost"}')
+                )
+                async with asyncio.timeout(3):
+                    stream = await call
+                    self.assertIs(stream.size_control, ordered)
+                    with self.assertRaises(PermissionError):
+                        await stream.write(b"read only")
+                    self.assertEqual(
+                        [event async for event in stream],
+                        [
+                            ("resize", (101, 36) if ordered else (72, 18)),
+                            ("data", b"paint"),
+                            ("resize", (92, 26) if ordered else (72, 18)),
+                            ("data", b"output"),
+                            ("close", {"reason": "size_control_lost"}),
+                        ],
+                    )
+
+    async def test_malformed_size_control_before_paint(self):
+        self.hc.features = {"size_control"}
+        call = asyncio.create_task(
+            self.hc.attach("t1", 80, 24, observe=True, reflow=True)
+        )
+        number = await self.request("terminal.attach")
+        self.writer.write(
+            reply(number, channel=7, size_control=True) + frame(7, 7, b"1234")
+        )
+        with self.assertRaisesRegex(ConnectionError, "size notice"):
+            await anext(await call)
+
     async def test_split_utf8_subscription_and_no_retry_on_break(self):
         call = asyncio.create_task(self.hc.subscribe())
         number = await self.request("events.subscribe")

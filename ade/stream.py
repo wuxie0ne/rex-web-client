@@ -12,8 +12,8 @@ from ade.hc import PAINT_END, HcClient, HcError
 
 # hc 0.1.23 resets the PTY to its headless grid (normally 200x120) when
 # the last writer leaves. Cover a browser reconnect without issuing a resize
-# from a read-only viewer. Remove this grace period once the pinned runtime
-# passes terminal-journey with immediate detach and no extra SIGWINCH.
+# from a read-only viewer. A negotiated size_control stream retains the grid
+# on detach. Remove the timer once legacy cores no longer need support.
 RECONNECT_GRACE = 6
 
 
@@ -78,11 +78,11 @@ class Hub:
             if self._hc is None:
                 self._hc = await self._stack.enter_async_context(HcClient(self.socket))
             stream = await self._hc.attach(
-                self.address, 80, 24, observe=True, history=1000
+                self.address, 80, 24, observe=True, history=1000, reflow=True
             )
             try:
                 self._verify(stream.info["terminal"])
-                if not stream.info.get("resize_notifications"):
+                if not (stream.size_control or stream.info.get("resize_notifications")):
                     raise HcError("incompatible")
                 return stream
             except BaseException:
@@ -245,7 +245,12 @@ class Hub:
             async with self._lock:
                 del self._viewers[viewer]
                 if self.empty:
-                    if not self._stopping and self._drain and not self._drain.done():
+                    if (
+                        not self._stopping
+                        and not (stream and stream.size_control)
+                        and self._drain
+                        and not self._drain.done()
+                    ):
                         self._expiry = asyncio.create_task(self._expire(self._drain))
                     else:
                         await self._disconnect()

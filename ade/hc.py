@@ -1,6 +1,7 @@
 """herdr-core generation 1 client, bound to one explicit Unix socket.
 
-The wire contract is in herdrdev/herdr-core, schema/README.md (v0.1.23).
+The wire contract is in herdrdev/herdr-core, schema/README.md. The pinned
+core is v0.1.23. Newer cores may offer ordered size control and reflowable paints.
 Use a fresh client after transport failure. A dropped reply does not tell us
 whether the core executed a request, so the adapter never replays a write.
 """
@@ -12,8 +13,9 @@ import struct
 
 _FRAME = struct.Struct("<IBI")
 _SIZE = struct.Struct("<HH")
+_SIZE_NOTICE = struct.Struct("<HHB")
 _MAX_PAYLOAD = 16 << 20
-_DATA, _CREDIT, _CLOSE, _RESIZE, _FOCUS, _FACTS, _AUTOMATIC = range(7)
+_DATA, _CREDIT, _CLOSE, _RESIZE, _FOCUS, _FACTS, _AUTOMATIC, _SIZE_CONTROL = range(8)
 # Each generation 1 paint ends its screen state with the win32 input mode.
 # This marker can straddle two DATA frames.
 PAINT_END = re.compile(rb"\x1b\[\?9001[hl]")
@@ -132,9 +134,9 @@ class HcClient:
                     queue = self._channels.pop(channel, None)
                     if queue is not None:
                         queue.put_nowait((kind, data))
-                elif kind in (_DATA, _RESIZE):
+                elif kind in (_DATA, _RESIZE, _SIZE_CONTROL):
                     # A subscription may start before its RPC completes.
-                    # Each queue is bounded by hc's 256 KiB credit window.
+                    # The 256 KiB credit window applies only to DATA.
                     self._queue(channel).put_nowait((kind, data))
         except (OSError, asyncio.IncompleteReadError):
             pass
@@ -173,8 +175,19 @@ class HcClient:
         return result
 
     async def attach(
-        self, terminal, cols, rows, *, observe=False, history=0, resumed=False
+        self,
+        terminal,
+        cols,
+        rows,
+        *,
+        observe=False,
+        history=0,
+        resumed=False,
+        reflow=False,
     ):
+        # Offer both observer protocols. A relay can downgrade the connection
+        # to legacy RESIZE. Keep the separate input channel's semantics intact.
+        ordered = reflow and observe and "size_control" in self.features
         info, queue = await self._rpc(
             "terminal.attach",
             terminal=terminal,
@@ -184,8 +197,9 @@ class HcClient:
             resize_notifications=observe and "resize_notifications" in self.features,
             history=history,
             resumed=resumed,
+            **({"size_control": True} if ordered else {}),
         )
-        return HcStream(self, info, queue, observe)
+        return HcStream(self, info, queue, observe, ordered)
 
     async def subscribe(self, **params):
         info, queue = await self._rpc("events.subscribe", **params)
@@ -193,7 +207,7 @@ class HcClient:
 
 
 class HcStream:
-    def __init__(self, client, info, queue, observe):
+    def __init__(self, client, info, queue, observe, ordered=False):
         if queue is None:
             raise ConnectionError("missing hc channel")
         self._client = client
@@ -201,6 +215,7 @@ class HcStream:
         self._id = info["channel"]
         self._queue = queue
         self._observe = observe
+        self.size_control = ordered and info.get("size_control") is True
         self.automatic_input = (
             "automatic_input" in client.features and info.get("automatic_input") is True
         )
@@ -230,7 +245,14 @@ class HcStream:
             if kind == _CLOSE:
                 self._closed = True
                 return "close", _message(data) if data else {}
-            if kind == _RESIZE:
+            if kind == _SIZE_CONTROL and self.size_control:
+                if len(data) != _SIZE_NOTICE.size:
+                    raise ConnectionError("invalid hc size notice")
+                # The final byte identifies the core's grid leader. It can
+                # never grant input access to a Web observer.
+                cols, rows, _ = _SIZE_NOTICE.unpack(data)
+                return "resize", (cols, rows)
+            if kind == _RESIZE and not self.size_control:
                 if len(data) != _SIZE.size:
                     raise ConnectionError("invalid hc resize")
                 return "resize", _SIZE.unpack(data)
