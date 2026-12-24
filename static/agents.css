@@ -353,10 +353,128 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
 .agentDialog.agentFixedReview {
   width: min(660px, 94vw);
 }
+.agentDialog.agentUpdatesDialog {
+  width: min(860px, 92vw);
+  padding: 18px;
+}
+.agentUpdatesDialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agentUpdatesDialog header button + button {
+  margin-left: 0;
+}
+.agentUpdatesDialog .agentSummaryTarget {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.updatesRanges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.updatesRanges button {
+  flex: auto;
+  gap: 12px;
+  font-size: 13px;
+  border: 1px solid var(--rule);
+}
+.updatesRanges button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.updatesRanges .fixedRange {
+  font-size: 12px;
+  color: inherit;
+}
+.agentUpdatesDialog .resourceBody {
+  flex: 0 1 min(58dvh, 640px);
+  margin: 0;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  overflow: hidden;
+  user-select: text;
+}
+.updatesNote {
+  font-size: 13px;
+  color: var(--sub);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.updatesOriginal {
+  flex: none;
+  font-size: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.updatesOriginal summary {
+  color: var(--sub);
+}
+.updatesOriginal summary:hover {
+  color: var(--text);
+}
+.updatesOriginal summary .fixedRange {
+  margin-left: 10px;
+}
+.updatesOriginal > div {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  user-select: text;
+  margin-top: 7px;
+  padding: 9px 12px;
+  max-height: min(170px, 21dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border-radius: 8px;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.agentScope .previousReport {
+  display: inline-flex;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--accent);
+  margin-left: 6px;
+}
+.fixedQuestionBox {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  font-size: 13px;
+  gap: 4px;
+}
+.fixedQuestionBox .updatesOriginal {
+  grid-column: 1 / -1;
+  margin-bottom: 5px;
+}
+.fixedQuestionBox .updatesOriginal > div {
+  max-height: min(140px, 15dvh);
+}
+.fixedQuestionBox button {
+  font-size: 12px;
+  color: var(--accent);
+  grid-area: 2 / 2;
+  padding: 3px 7px;
+}
+.fixedQuestion {
+  grid-column: 1 / -1;
+  resize: vertical;
+  font-size: 14px;
+  max-height: 25dvh;
+}
 .agentFixedReview > * {
   flex: none;
 }
 .agentFixedReview .agentReportChoices {
+  flex-shrink: 1;
+  min-height: min(78px, 14dvh);
   max-height: 30dvh;
 }
 .fixedPrompt {

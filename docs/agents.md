@@ -102,6 +102,18 @@ To reply, choose **Add location to draft** in the preview. It appends the file, 
 
 Requests have separate outcomes. If one reply is lost, a host with receipt support can confirm acceptance without repeating the request. If delivery remains uncertain, check the named conversation before sending again. A partial result keeps the draft and offers no batch retry. A report records the requested range. Inspect the change and run checks before relying on the review.
 
+### Review a correction
+
+On a committed report, choose **Compare updates…**. The host checks the current commit in the author's original worktree. You can still compare after summarizing the report or removing a reviewer. The author conversation must still be available.
+
+- **Since review** compares the reviewed commit with the author's current commit. **Full change** starts at the original base, even after another round. Use ← and → to switch when the range buttons have focus.
+- Expand **Previous report** alongside the patch. Its line numbers still refer to the old comparison. **Open in pane** keeps the chosen range and reading position. **Back to report** returns to the finding.
+- Uncommitted edits stay out of both comparisons. Clean up the author worktree before requesting a review. After a rebase, verify the commits before using the full comparison. A range is unavailable if the host cannot establish its history.
+
+Choose **Request another review…** to write a separate question or **Reuse question** to edit the earlier question. Paste any findings that the reviewers need. The host sends only the previewed request. An existing conversation may retain earlier context. Your other draft stays in place. Closing the picker keeps the question for this report and pair of commits on this page.
+
+Select the idle reviewers you need and confirm the exact prompt as above. Each selected reviewer needs a separate, clean worktree at the new commit. The app leaves existing checkouts in place. If the author commits again before confirmation, reopen the comparison and verify the new range. A new report links to its predecessor while both remain in the conversation.
+
 ### Verify a reviewed commit
 
 When the reviewers disagree, you can check the code they read, even if the author has moved on. This needs the task linked to the author, a current independent host and Git 2.41 or later.

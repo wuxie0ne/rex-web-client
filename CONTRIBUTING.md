@@ -14,7 +14,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `ade/disk.py`, `proxy.py`, `worktrees.py` | Remote file operations, authenticated streaming and Git worktree creation |
 | `ade/agents.py`, `acp.py`, `acp_history.py`, `acp_recovery.py`, `acp_delegate.py` | Agent lifecycle, ACP stdio, permissions and delegated work |
 | `static/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, plan progress and conversation |
-| `static/agent-reports.js`, `agent-fixed-review.js`, `agent-handoff.js` | Parallel reviews, commit comparisons, selected summaries and quoted drafts |
+| `static/agent-reports.js`, `agent-fixed-review.js`, `agent-review-updates.js`, `agent-handoff.js` | Parallel reviews, follow-up comparisons, selected summaries and quoted drafts |
 | `static/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
 | `pane_control.py`, `activity.py` | Per-connection input grants and size ownership, shared host events |
 | `terminal_tools.py` | Terminal directory reads, output capture and port metadata |

@@ -121,6 +121,16 @@ const agentReports = (() => {
       ? "验证与汇总…" : "选择报告汇总…";
   }
 
+  function question(report) {
+    // Keep the complete prompt in details. Elide the generated preamble
+    // only when it agrees with the host's structured review range.
+    const text = report.detail || "";
+    const end = text.indexOf("\n\n");
+    const { base, head } = report.review;
+    const commits = `\nBase: ${base}\nHead: ${head}\n`;
+    return end > 0 && text.slice(0, end).includes(commits) ? text.slice(end + 2) : text;
+  }
+
   function preview(label, host, lead, report, reviewer) {
     const body = node(label, "div", "agentReportPreview");
     const heading = node(body, "div", "agentReportHeading");
@@ -128,21 +138,14 @@ const agentReports = (() => {
     const r = report.review;
     const fixed = r?.base && r.head && r.source === lead.cwd && r.worker === report.cwd &&
       r.source !== r.worker && validResource("changes", r.source, r.base, r.head);
-    let question = report.detail;
     if (fixed) {
       const range = node(heading, "bdi", "fixedRange", resourceRevision(r.base, r.head));
       range.title = r.base + " → " + r.head;
-      // Keep the complete prompt in details. Elide its preamble here only
-      // when it agrees with the structured review range.
-      const end = question.indexOf("\n\n");
-      const commits = `\nBase: ${r.base}\nHead: ${r.head}\n`;
-      if (end > 0 && question.slice(0, end).includes(commits))
-        question = question.slice(end + 2);
     }
     node(body, "small", "", displayHost(host.id) + " · " + report.cwd);
     const excerpt = node(body, "div", "agentReportExcerpt");
     node(excerpt, "small", "", tr(fixed ? "评审问题" : "原始任务"));
-    node(excerpt, "div", "agentReportQuestion", question);
+    node(excerpt, "div", "agentReportQuestion", fixed ? question(report) : report.detail);
     node(excerpt, "small", "", tr("协作回报"));
     node(excerpt, "div", "agentReportReply", report.text);
   }
@@ -220,5 +223,5 @@ const agentReports = (() => {
     return { update, close: () => dialog.close(), dialog };
   }
 
-  return { limit, remaining, issue, describe, activity, eligible, choose, needsPicker, chooserLabel };
+  return { limit, remaining, issue, describe, activity, eligible, choose, needsPicker, chooserLabel, question };
 })();

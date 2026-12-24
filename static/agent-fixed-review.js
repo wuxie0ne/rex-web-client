@@ -59,8 +59,10 @@ const agentFixedReview = (() => {
   const problem = (code) => Object.hasOwn(errors, code) ? tr(errors[code]) : failure(code);
   const idle = (a) => a?.state === "idle" && !a.from && !a.delegated_to && !a.grant_to;
   const { remaining } = agentReports;
+  const sameOrigin = (a, b) => a?.report === b?.report && a?.start === b?.start &&
+    a?.previous === b?.previous;
   const sameRange = (a, b) => a && b && a.base === b.base && a.head === b.head &&
-    a.source === b.source && a.worker === b.worker;
+    a.source === b.source && a.worker === b.worker && sameOrigin(a.followup, b.followup);
   const rangeLabel = (r) => resourceRevision(r.base, r.head);
 
   function report(row, buttons, m, host, panel) {
@@ -75,9 +77,14 @@ const agentFixedReview = (() => {
     const source = node(row, "bdi", "agentScope fixedSource",
       [tr("作者工作树"), displayHost(host.id), r.source].join(" · "));
     row.insertBefore(source, buttons);
-    const where = node(row, "bdi", "agentScope fixedRange",
-      tr("评审范围") + " · " + rangeLabel(r));
+    const scope = r.followup ? r.base === r.followup.previous ? "自上次评审" : "全部提交" : "评审范围";
+    const where = node(row, "bdi", "agentScope fixedRange", tr(scope) + " · " + rangeLabel(r));
     where.title = r.base + " → " + r.head;
+    if (m.kind === "report" && r.followup?.report)
+      action(where, "previousReport", "上次报告", "previous", () => {
+        if (row.isConnected && active === panel && panel.target === author)
+          window.agents.showReport(author, r.followup.report);
+      });
     row.insertBefore(where, buttons);
     if (machine(host.id)?.files) {
       const b = action(buttons, "agentCommittedChanges", "查看送审变更", "branch", () => {
@@ -89,9 +96,9 @@ const agentFixedReview = (() => {
     return r;
   }
 
-  function open(host, target, lead, base, text, current, send) {
+  function open(host, target, lead, base, text, current, send, followup) {
     const dialog = node($("main"), "dialog", "agentDialog agentSummaryDialog agentFixedReview");
-    const caption = tr("评审已提交变更");
+    const caption = tr(followup ? "再次评审" : "评审已提交变更");
     dialog.setAttribute("aria-label", caption);
     const header = node(dialog, "header");
     node(header, "h2", "", caption);
@@ -99,6 +106,10 @@ const agentFixedReview = (() => {
     node(dialog, "bdi", "agentSummaryTarget",
       [displayHost(host.id), displayName(host, lead.id), lead.cwd].join(" · "));
     const range = node(dialog, "small", "fixedRange");
+    const question = followup && agentReviewUpdates.question(dialog, host, followup, update);
+    const origin = followup && {
+      report: followup.report.id, start: followup.start, previous: followup.previous,
+    };
     const help = node(dialog, "small", "fixedHelp");
     const list = node(dialog, "div", "agentReportChoices");
     const rows = [...host.rows.values()].filter((a) => a.id !== lead.id && idle(a))
@@ -116,6 +127,7 @@ const agentFixedReview = (() => {
         const display = displayName(host, peer.id);
         node(name, "bdi", "", peer.name === peer.profile ? display : display + " · " + peer.profile);
         node(name, "small", "", peer.cwd);
+        if (followup?.report.peer === peer.id) node(name, "small", "", tr("上次评审者"));
         if (lead.cwd === peer.cwd) node(name, "small", "agentShared", tr("与作者共用工作树"));
         return { peer, row, box };
       });
@@ -161,7 +173,8 @@ const agentFixedReview = (() => {
       }
       if (staleView || duplicates)
         status.textContent = tr(staleView ? stale : "同一工作树只能选一位评审者。");
-      const scope = ready?.[0].review;
+      const scope = ready?.[0].review || followup;
+      question?.update(!!ready, !!checking);
       range.textContent = scope
         ? tr("评审范围") + " · " + rangeLabel(scope)
         : tr("起始提交") + " · " + base.slice(0, 10);
@@ -169,9 +182,11 @@ const agentFixedReview = (() => {
       help.textContent = tr(ready
         ? "每位评审者都会收到下列原文并启动一轮，可能产生费用。请求要求仅评审，程序权限不变。"
         : "选择此主机上空闲的 Agent，每位评审者需要独立、干净的工作树，且与作者位于同一提交。");
-      create.hidden = preview.hidden = !!ready;
+      preview.hidden = !!ready;
+      create.hidden = !!ready || !taskStore.find(target);
       back.hidden = prompt.hidden = confirm.hidden = !ready;
-      preview.disabled = !peers.length || !!checking || staleView || duplicates;
+      preview.disabled = !peers.length || !!checking || staleView || duplicates ||
+        !!(question && !question.input.value.trim());
       create.disabled = !!checking || !current();
       confirm.disabled = !ready || staleView;
       confirm.textContent = tr("发送评审请求") + " · " + peers.length;
@@ -188,6 +203,11 @@ const agentFixedReview = (() => {
       if (preview.disabled || checking || ready || finished) return;
       const peers = selected();
       if (!valid(peers)) return update();
+      if (question) text = question.input.value;
+      if (new TextEncoder().encode(text).length > 32768) {
+        status.textContent = problem("review_too_large");
+        return;
+      }
       const controller = checking = new AbortController();
       status.textContent = tr("核对工作树和提交中…");
       update();
@@ -196,12 +216,14 @@ const agentFixedReview = (() => {
         for (const peer of peers) {
           if (!valid(peers)) throw Error("stale");
           const first = prepared[0];
-          const args = { id: lead.id, turn: lead.turn, target: peer.id,
-            target_turn: peer.turn, text, base, ...(first && { head: first.review.head }) };
+          const args = { id: lead.id, turn: lead.turn, target: peer.id, target_turn: peer.turn,
+            text, base, ...(followup ? { followup: origin.report, head: followup.head }
+              : first && { head: first.review.head }) };
           const { review, prompt, preview } = await agentStore.post(host,
             { action: "preview_review", ...args }, controller.signal);
           if (!review?.head || !validResource("changes", peer.cwd, base, review.head) ||
               review.base !== base || review.source !== lead.cwd || review.worker !== peer.cwd ||
+              !sameOrigin(review.followup, origin) || (followup && review.head !== followup.head) ||
               !prompt || typeof prompt !== "string" || !/^[0-9a-f]{64}$/.test(preview) ||
               (first && (first.review.head !== review.head || first.prompt !== prompt)))
             throw Error("review_unavailable");
@@ -212,7 +234,8 @@ const agentFixedReview = (() => {
         prompt.textContent = ready[0].prompt;
         status.textContent = "";
       } catch (err) {
-        if (!controller.signal.aborted) status.textContent = problem(err.message);
+        if (!controller.signal.aborted) status.textContent = followup && err.message === "review_range"
+          ? tr("提交已变化。请重新查看后续变更，并核对评审者的提交。") : problem(err.message);
       } finally {
         checking = null;
         update();
@@ -226,6 +249,7 @@ const agentFixedReview = (() => {
       confirm.disabled = back.disabled = true;
       status.textContent = tr("发送评审请求中…");
       const result = await send(ready);
+      if (result.complete) question?.clear();
       if (!dialog.open) return;
       if (result.complete) return dialog.close();
       sending = false;
@@ -245,7 +269,7 @@ const agentFixedReview = (() => {
     };
     dialog.showModal();
     update();
-    (rows.find((r) => !r.box.disabled)?.box || create).focus();
+    (question?.input || rows.find((r) => !r.box.disabled)?.box || create).focus();
     return { dialog, update, close: () => dialog.close() };
   }
 
@@ -274,5 +298,5 @@ const agentFixedReview = (() => {
     };
   }
 
-  return { open, dispatch, report };
+  return { open, dispatch, report, problem };
 })();

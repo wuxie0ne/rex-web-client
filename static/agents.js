@@ -255,8 +255,11 @@ window.agents = (() => {
       const scope = validResource("changes", m.cwd) && node(row, "bdi", "agentScope");
       const buttons = node(row, "div", "agentReportActions");
       const review = agentFixedReview.report(row, buttons, m, host, panel);
-      if (body && review && m.id && machine(host.id)?.files)
+      if (body && review && m.id && machine(host.id)?.files) {
         row.message.dispose = reportLocations.bind(body, review, host, panel, m, draft);
+        if (host.capabilities.review_followup)
+          action(buttons, "agentUpdates", "查看后续变更…", "", () => send("review_changes"));
+      }
       if (scope) scope.textContent = [review && tr("评审工作树"), displayHost(host.id), m.cwd]
         .filter(Boolean).join(" · ");
       if (scope && machine(host.id)?.files) {
@@ -313,7 +316,7 @@ window.agents = (() => {
         const old = row?.message;
         const stamp = JSON.stringify([
           language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason, m.review,
-          m.peer && displayName(host, m.peer), m.child?.title,
+          m.peer && displayName(host, m.peer), m.child?.title, m.review && !!host.capabilities.review_followup,
         ]);
         if (old?.stamp === stamp && old.detail === m.detail) {
           if (old.text === m.text) continue;
@@ -373,7 +376,7 @@ window.agents = (() => {
         feed.lastChild.message.dispose?.();
         feed.lastChild.remove();
       }
-      for (const button of feed.querySelectorAll(".agentReview, .agentQuote, .agentAcknowledge"))
+      for (const button of feed.querySelectorAll(".agentReview, .agentQuote, .agentAcknowledge, .agentUpdates"))
         button.disabled = !canReview;
       const eligible = messages.filter(agentReports.eligible);
       const label = tr(agentReports.chooserLabel(host, eligible));
@@ -652,15 +655,30 @@ window.agents = (() => {
           return submit(action, { report, turn });
         return;
       }
+      const generation = panel.generation;
+      const here = () => valid() && page === "panes" && active === panel &&
+        form.hidden && panel.target === target && panel.generation === generation && host.online &&
+        host.rows.get(id)?.turn === turn && !draft.pending;
+      if (action === "review_changes") {
+        // A summarized report still identifies its original commits.
+        const source = () => view.detail?.messages.find((m) =>
+          m.kind === "report" && m.id === report && m.review?.source === lead.cwd);
+        const selected = source();
+        const current = () => here() && host.capabilities.review_followup && !!source();
+        if (!selected || !current()) return;
+        picker = agentReviewUpdates.open(host, panel, lead, selected, current, (scope) => {
+          if (!current()) return;
+          if (agentDelivery.blocked(draft))
+            return undoNotice(tr("请先核对上一次发送"), null, 3500);
+          picker = agentFixedReview.open(host, target, lead, scope.base, "", current,
+            (requests) => dispatchReview(requests), scope);
+        });
+        return;
+      }
       const reports = view.detail?.messages.filter(agentReports.eligible) || [];
       const selected = reports.find((m) => m.id === report);
       if (!selected) return;
       if (action === "review_report") return submit(action, { report, turn });
-
-      const generation = panel.generation;
-      const here = () => valid() && page === "panes" && active === panel &&
-        panel.target === target && panel.generation === generation && host.online &&
-        host.rows.get(id)?.turn === turn && !draft.pending;
       if (action === "quote") {
         picker = agentHandoff.open(target, selected, drafts, body, () =>
           here() && view.detail?.messages.some((m) =>
@@ -874,23 +892,26 @@ window.agents = (() => {
         page === "panes" && form.hidden && host.online && !draft.pending &&
         draft.text === text && draft.mode === "fixed_review" &&
         taskStore.checkout(target, lead.cwd)?.base === base;
-      picker = agentFixedReview.open(host, target, lead, base, text, current, async (requests) => {
-        draft.pending = true;
-        draft.error = "";
-        render();
-        try {
-          const result = await agentFixedReview.dispatch(host, requests);
-          if (!result.complete) draft.error = result.message;
-          else if (draft.text === text && draft.mode === "fixed_review")
-            agentDelivery.clearDraft(draft);
-          return result;
-        } finally {
-          draft.pending = false;
-          if (!host.lifetime.signal.aborted)
-            for (const pane of host.views)
-              if (pane.id === id) pane.render();
-        }
-      });
+      picker = agentFixedReview.open(host, target, lead, base, text, current,
+        (requests) => dispatchReview(requests, text));
+    }
+
+    async function dispatchReview(requests, composerText) {
+      draft.pending = true;
+      draft.error = "";
+      render();
+      try {
+        const result = await agentFixedReview.dispatch(host, requests);
+        if (!result.complete) draft.error = result.message;
+        else if (composerText !== undefined && draft.text === composerText && draft.mode === "fixed_review")
+          agentDelivery.clearDraft(draft);
+        return result;
+      } finally {
+        draft.pending = false;
+        if (!host.lifetime.signal.aborted)
+          for (const pane of host.views)
+            if (pane.id === id) pane.render();
+      }
     }
 
     async function stopTurn() {

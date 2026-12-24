@@ -121,7 +121,7 @@ const agentStore = (() => {
     if (deniedHosts.has(host.id)) throw Error("unavailable");
     const closed = host.lifetime.signal;
     const discovery = action.action === "discover";
-    const preview = action.action === "preview_review";
+    const preview = action.action === "preview_review" || action.action === "review_changes";
     // A manual lookup can only read the receipt of the original submission.
     const key = action.action.startsWith("lookup_") ? action.key : crypto.randomUUID();
     if (!key) throw Error("unconfirmed");
