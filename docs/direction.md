@@ -46,12 +46,12 @@ Keep each increment usable on a machine without Rex, a model account or a second
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
-| Terminal continuity | Ghostty prompt jumps, input and draft focus across pane moves, read-only return after a restart or beside another writer | Count grid changes and check the recipient of the next key when looking up a file beside two running TUIs. |
-| Pane navigation | Tab previews, previous pane, distinct titles, Quick Look, tree previews and fixed Git comparisons | Compare a short inspection with keeping a reference beside the terminal. Both should preserve local reading positions. |
-| Attention and review | One count per waiting target, check previews, child program status and references with change detection | Handle a pending decision during a file review and return without losing the active selection. |
-| Collaboration | ACP plans, parallel reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit) and selective summaries | Reduce the steps between reading a report, inspecting its files and returning an edited reply. |
-| Recovery | Host receipts for messages, permission decisions, starts, reviews, checks and summaries. Reopen historical diffs after agents disappear. | Recover a draft or an unresolved decision without confusing it with a newer turn. |
-| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review and revalidation of quoted excerpts | Verify the user can distinguish identical paths on two hosts through inspection and task switches. |
+| Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. A floating inspector leaves two running TUIs at their original size. | Check multiline selection and copy after reattaching to a live shell. The current core can lose soft wrap information during repaint. |
+| Pane navigation | Local back and forward history, tab previews, Quick Look, tree previews and Git reading positions | Find a deeply nested file by partial path and line number. Compare a quick inspection with keeping it open beside a TUI. |
+| Attention and review | A waiting target counts once. Inspect a check or answer a permission request without leaving a patch. | Check how several decisions arriving during one review affect focus, unfinished comments and the next key. |
+| Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and a return path from cited lines to the author's draft | Follow a finding through a correction and a second review. Keep the two revisions, their decisions and their test results distinct. |
+| Recovery | Read-only return after a restart or beside another writer. Host receipts let a user check an uncertain action. Historical comparisons survive losing agent processes. | Exercise an interruption between a decision and its acknowledgement while the user works in a different pane. |
+| Multiple machines | Private HTTPS pairing, remote checks, model-free ARM64 review and revalidation of quoted excerpts | Distinguish identical paths on two hosts and handle the original host going offline during a lookup. |
 | Rex interoperability | Explicitly allowed named actions on a verified official Rex block | Evaluate additional capabilities against a specific plugin and a repeatable workflow. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
