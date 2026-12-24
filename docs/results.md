@@ -6,6 +6,10 @@ These spot checks cover several builds on Linux with Chromium unless stated othe
 
 ## Desktop continuity and review · 2026-12-24
 
+In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.
+
+The [working diff check](../tests/review_passage_e2e.py) used two full-screen programs and a file with eight inserted lines. Previously clicking a deletion opened an unrelated line in the working file. Now the deletion stays in the review and the unchanged old line 117 opens at new line 125. Neither PTY received input or a resize during the check.
+
 A packaged ADE host ran on a disposable Linux ARM64 machine with Python 3.14.10 and herdr-core 0.1.23. A 1480 × 880 Chromium desktop used a temporary gateway and SSH Unix socket forwarding. After a roughly 2.2-second interruption, the original PTY came back read-only and its delayed marker appeared once on screen and on disk. Restarting only the host, with the private core still running, again restored the same PTY read-only. The test removed the terminal and verified an empty list before cleanup. HTTPS pairing was a separate experiment below.
 
 With the model-free [history fixture](../tests/fake_acp_history.py), the browser paged through saved conversations and loaded one session. The adapter recorded one load and zero prompts. No old permission reappeared. A manual message started one turn. Asking a worker for a report, reading the remote Git diff and marking the report reviewed kept the lead at one turn. Choosing **Summarize in new turn** advanced the lead to two and preserved the draft. This exercises delivery and routing. Provider retention and actual model output depend on the configured adapter.

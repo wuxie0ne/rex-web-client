@@ -47,7 +47,7 @@ Keep each increment usable on a machine without Rex, a model account or a second
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
 | Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. Newer cores can [preserve wraps on reconnect](results.md#copy-after-reconnect). | Verify a released build on both CPU architectures before upgrading the pinned core. Its current repaint still loses soft wraps. |
-| Pane navigation | Local back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Preserve a passage when moving between a search result, a working diff and a review. |
+| Pane navigation | Terminal-first launch, same-directory splits, back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Preserve a passage when moving between a search result, a working diff and a review. |
 | Attention and review | A waiting target counts once. Inspect a check or answer permission requests without leaving a patch or losing the comment selection. | Inspect pending work across tabs while keeping multiple relevant panes visible. |
 | Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and [follow-up reviews](agents.md#review-a-correction) with a fresh or returning reviewer | Verify that a review can finish cleanly when collaborators work at different speeds or one stops early. |
 | Recovery | Read-only return after a restart or beside another writer. Unconfirmed deliveries stay in the local inbox. Historical comparisons survive losing agent processes. | Check recovery of pending decisions when the original conversation disappears. |
@@ -57,6 +57,12 @@ Keep each increment usable on a machine without Rex, a model account or a second
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
 
 Record a change in priorities here when there is a product decision. Keep implementation constraints in [architecture](architecture.md), reproducible checks in [testing](testing.md), and measurements in [results](results.md). The signed commit history identifies completed increments.
+
+## Next desktop workflow
+
+Start with two terminals and a change several screens into a file. Use the file finder to jump to a line, select three lines and locate that selection in the working diff. Today the user has to find the file and lines again. The inspector and Git panes now share [line coordinates](../static/patch-lines.js) and the [passage check](../tests/review_passage_e2e.py) covers navigation from a diff back to the working file.
+
+The next step is the reverse direction. Check that the host, repository, saved text and new-side rows still match. Keep the selection in Files if they do not. A matching passage should be ready for a range comment or an explicit draft quotation. Returning should preserve the selection, comment and both terminal grids. Switching hosts during the lookup must cancel the jump.
 
 ## What remains open
 
