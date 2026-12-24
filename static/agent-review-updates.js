@@ -34,6 +34,12 @@ const agentReviewUpdates = (() => {
   const stale = "对话或报告已变化，请关闭后重新选择。";
   const questions = new WeakMap();
 
+  function clear(host, { followup, base, head, text }) {
+    const notes = questions.get(host);
+    const key = [followup, base, head].join("/");
+    if (notes?.get(key) === text) notes.delete(key);
+  }
+
   function earlier(parent, host, report) {
     const details = node(parent, "details", "updatesOriginal");
     const summary = node(details, "summary");
@@ -81,7 +87,7 @@ const agentReviewUpdates = (() => {
         reuse.disabled = checking || !!input.value;
       },
       clear() {
-        if (notes.get(key) === input.value) notes.delete(key);
+        clear(host, { followup: report.id, base, head, text: input.value });
       },
     };
   }
@@ -235,5 +241,5 @@ const agentReviewUpdates = (() => {
     return { dialog, update, close: () => dialog.close() };
   }
 
-  return { open, question };
+  return { open, question, clear };
 })();

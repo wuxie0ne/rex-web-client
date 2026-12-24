@@ -158,7 +158,7 @@ const agentStore = (() => {
       if (!kind) throw err;
       // Only the exact same payload and key can identify this recipient.
       // Missing receipts never authorize a second turn.
-      if (kind !== "lookup_review") err.receipt = { ...action, action: kind, key };
+      err.receipt = { ...action, action: kind, key };
       if (closed.aborted) throw err;
       try {
         return await request(kind);

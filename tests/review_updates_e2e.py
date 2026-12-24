@@ -217,9 +217,21 @@ async def review(pg, root):
     peers = (await host.request("agents"))["agents"]
     assert len(peers) == 4 and next(a for a in peers if a["id"] == key)["turn"] == 0
     assert await reports(host, author) == after
+    calls = await lose_acknowledgement(pg, key, lose_lookup=True)
     await confirm.click()
+    await expect(dialog.locator(".fixedStatus")).to_contain_text("unconfirmed")
+    await pg.keyboard.press("Escape")
+    await pane.get_by_role("button", name="Check delivery").press("Enter")
+    await expect(pane.locator(".deliveryNotice")).to_have_count(0)
+    assert len(calls) == 3 and calls[1] == calls[2]
     await expect(rows).to_have_count(4)
     assert (await reports(host, author))[-1]["peer"] == key
+    await expect(field).to_have_value(draft)
+    await rows.nth(before.index(previous)).locator(".agentUpdates").click()
+    await full.click()
+    await request.click()
+    await expect(question).to_have_value("")
+    await pg.keyboard.press("Escape")
     await expect(field).to_have_value(draft)
 
 

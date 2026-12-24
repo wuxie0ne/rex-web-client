@@ -509,7 +509,7 @@ window.agents = (() => {
 
     async function submit(action, extra, decision) {
       if (!valid() || draft.pending || !host.online) return;
-      const attempt = agentDelivery.record(host, id, draft, action, extra, decision);
+      const attempt = agentDelivery.record(host, id, action, extra, decision);
       if (attempt && agentDelivery.blocked(draft, extra.permission)) return;
       const mode = draft.mode, recipient = draft.peer;
       const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
@@ -901,8 +901,8 @@ window.agents = (() => {
       draft.error = "";
       render();
       try {
-        const result = await agentFixedReview.dispatch(host, requests);
-        if (!result.complete) draft.error = result.message;
+        const result = await agentFixedReview.dispatch(host, requests, draft);
+        if (!result.complete) draft.error = result.notice;
         else if (composerText !== undefined && draft.text === composerText && draft.mode === "fixed_review")
           agentDelivery.clearDraft(draft);
         return result;

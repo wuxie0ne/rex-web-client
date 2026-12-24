@@ -19,8 +19,8 @@ const agentDelivery = (() => {
   const blocked = (draft, permission) =>
     draft.deliveries?.some((item) => item.permission === permission);
 
-  function record(host, id, draft, kind, extra, decision) {
-    if (!["prompt", "delegate", "request_report", "reply"].includes(kind)) return;
+  function record(host, id, kind, extra, decision) {
+    if (!["prompt", "delegate", "request_report", "request_review", "reply"].includes(kind)) return;
     const scope = (key, turn) => {
       const row = host.rows.get(key);
       return [displayName(host, key), "#" + key.slice(0, 8), row?.cwd,
@@ -30,6 +30,7 @@ const agentDelivery = (() => {
       prompt: extra.target ? "允许委派一次" : "发消息",
       delegate: "委派",
       request_report: "仅收报告",
+      request_review: "评审已提交变更",
       reply: decision?.label,
     }[kind];
     return {
@@ -44,7 +45,7 @@ const agentDelivery = (() => {
     item.receipt = receipt;
     (draft.deliveries ??= []).push(item);
     // Even after clearing the notice a new grant needs an explicit peer.
-    if (!item.permission) draft.peer = null;
+    if (!item.permission && !item.review) draft.peer = null;
   }
 
   function edit(draft) {
@@ -83,7 +84,8 @@ const agentDelivery = (() => {
         if (!draft.deliveries.includes(item)) return;
         const focus = card.contains(document.activeElement);
         draft.deliveries = draft.deliveries.filter((d) => d !== item);
-        if (confirmed && !item.permission && !item.edited && draft.text === item.text)
+        if (item.review) agentFixedReview.settle(host, draft, item, confirmed);
+        else if (confirmed && !item.permission && !item.edited && draft.text === item.text)
           clearDraft(draft);
         refresh();
         finished(confirmed, focus);
@@ -93,10 +95,12 @@ const agentDelivery = (() => {
         item.checking = true;
         refresh();
         try {
-          await agentStore.post(host, item.receipt);
+          const result = await agentStore.post(host, item.receipt);
+          if (item.review && !agentFixedReview.sameRange(item.review, result.review))
+            throw Error("unconfirmed");
           remove(true);
         } catch (error) {
-          item.problem = error.message === "unknown_action"
+          item.problem = ["unknown_action", "unknown_review"].includes(error.message)
             ? "未找到回执，请核对原对话。" : "无法查回执，请核对原对话。";
         } finally {
           item.checking = false;
@@ -104,7 +108,7 @@ const agentDelivery = (() => {
         }
       }
       function render() {
-        heading.textContent = tr("发送结果未确认") + " · " + tr(item.mode);
+        heading.textContent = [tr("发送结果未确认"), tr(item.mode), item.reviewer].filter(Boolean).join(" · ");
         check.hidden = !item.receipt || item.signal !== host.lifetime.signal;
         check.disabled = item.checking || !host.online;
         check.textContent = tr(item.checking ? "查找中…" : "核对发送结果");

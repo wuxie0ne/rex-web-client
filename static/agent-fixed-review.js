@@ -306,28 +306,47 @@ const agentFixedReview = (() => {
 
   // Once confirmed, each recipient has a separate receipt. A partial or
   // unknown outcome never retries the entire batch or clears the draft.
-  async function dispatch(host, prepared) {
-    const results = await Promise.all(prepared.map(async ({ peer, review, args }) => {
+  async function dispatch(host, prepared, draft) {
+    const results = await Promise.all(prepared.map(async ({ peer, review, args, prompt }) => {
       const name = displayName(host, peer.id, peer.name);
-      let error;
+      const item = agentDelivery.record(host, args.id, "request_review", args);
+      let error, receipt;
       try {
         const ack = await agentStore.post(host, { action: "request_review", ...args });
         if (!sameRange(review, ack.review)) error = "unconfirmed";
       } catch (err) {
         error = err.message;
+        receipt = err.receipt;
       }
-      return { peer, name, error };
+      return { peer, name, error, receipt, item: { ...item, review, reviewer: name, text: prompt } };
     }));
+    const unknown = results.filter((r) => r.error === "unconfirmed");
+    const failed = results.filter((r) => r.error && r.error !== "unconfirmed");
+    const batch = { pending: unknown.length, failed: !!failed.length };
+    for (const { item, receipt } of unknown)
+      agentDelivery.hold(draft, { ...item, batch }, receipt);
+    function describe({ peer, name, error }) {
+      const shared = results.some((r) => r.peer !== peer && r.peer.name === peer.name);
+      return [name, shared && peer.cwd, error ? problem(error) : tr("已派发")]
+        .filter(Boolean).join(" · ");
+    }
+    const message = results.map(describe).join("\n");
     return {
-      complete: results.every((r) => !r.error),
-      retry: results.every((r) => r.error && r.error !== "unconfirmed"),
-      message: results.map(({ peer, name, error }) => {
-        const shared = results.some((r) => r.peer !== peer && r.peer.name === peer.name);
-        return [name, shared && peer.cwd, error ? problem(error) : tr("已派发")]
-          .filter(Boolean).join(" · ");
-      }).join("\n"),
+      complete: !unknown.length && !failed.length,
+      retry: failed.length === results.length,
+      message, notice: unknown.length ? failed.map(describe).join("\n") : message,
     };
   }
 
-  return { open, dispatch, report, problem };
+  // Each recipient has a receipt, but clearing a shared draft requires
+  // confirmation for all of them. Dismissing a notice preserves the text.
+  function settle(host, draft, item, confirmed) {
+    if (!confirmed) item.batch.failed = true;
+    if (--item.batch.pending || item.batch.failed) return;
+    if (item.review.followup) agentReviewUpdates.clear(host, item.receipt);
+    else if (!item.edited && draft.mode === "fixed_review" && draft.text === item.receipt.text)
+      agentDelivery.clearDraft(draft);
+  }
+
+  return { open, dispatch, report, problem, sameRange, settle };
 })();

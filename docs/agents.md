@@ -100,7 +100,9 @@ Use ↑ and ↓ to browse other citations in that report. Esc returns to the cit
 
 To reply, choose **Add location to draft** in the preview. It appends the file, line range and selected commit to the author’s **Message** draft and focuses the input. Code and report text stay out of the reply. Type your comment and send when ready. If another client has advanced the conversation, reopen the preview or review the existing draft before sending.
 
-Requests have separate outcomes. If one reply is lost, a host with receipt support can confirm acceptance without repeating the request. If delivery remains uncertain, check the named conversation before sending again. A partial result keeps the draft and offers no batch retry. A report records the requested range. Inspect the change and run checks before relying on the review.
+Requests have separate outcomes. After a lost response the browser looks up that reviewer’s receipt once if supported. If delivery remains uncertain, close the picker and expand **Delivery unconfirmed** in the author’s conversation to see the worktree and exact prompt. **Check delivery** queries only that request, even if other reviewers have already replied. If no receipt is available, inspect the named conversation and choose **I’ve checked**. This keeps the draft. A partial result offers no batch retry.
+
+All reviewers must have confirmed acceptance before the sent question clears. This leaves any separate message draft in place. A report records the requested range. Inspect the change and run checks before relying on the review.
 
 ### Review a correction
 

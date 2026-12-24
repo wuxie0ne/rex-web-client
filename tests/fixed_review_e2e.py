@@ -54,19 +54,22 @@ async def turns(host):
     return {a["name"]: a["turn"] for a in (await host.request("agents"))["agents"]}
 
 
-async def lose_acknowledgement(pg, worker, *, lose_lookup=False):
+async def lose_acknowledgement(pg, worker, *others, lose_lookup=False):
     requests = []
+    workers = {worker, *others}
+    drop = workers.copy() if lose_lookup else set()
 
     async def interrupt(route):
         if route.request.method == "POST":
             data = route.request.post_data_json
             if data["action"] in ("request_review", "lookup_review"):
                 requests.append(data)
-                if data["target"] == worker:
+                if data["target"] in workers:
                     if data["action"] == "request_review":
                         assert (await route.fetch()).ok
                         return await route.abort()
-                    if lose_lookup:
+                    if data["target"] in drop:
+                        drop.remove(data["target"])
                         return await route.abort()
         await route.continue_()
 
@@ -244,11 +247,50 @@ async def uncertain(pg, root):
     await expect(dialog.locator(".fixedPreview")).to_be_hidden()
     await pg.keyboard.press("Escape")
     await expect(pane.locator("textarea")).to_have_value(question)
-    await expect(pane.locator(".agentError")).to_contain_text("unconfirmed")
+    notice = pane.locator(".deliveryNotice")
+    await expect(notice).to_have_count(1)
+    await expect(notice.locator("summary")).to_contain_text("Logic")
+    await notice.locator("summary").click()
+    await expect(notice).to_contain_text(reviewers[0]["cwd"])
+    await expect(notice.locator("pre")).to_contain_text(question)
+    await pane.locator("textarea").press("Enter")
+    await expect(pane.locator(".agentSend")).to_be_disabled()
+    await expect(dialog).to_be_hidden()
     await expect(pane.locator("[data-kind=report]")).to_have_count(2)
     check_receipts(calls, reviewers)
+    await pg.locator(".agentRow").filter(has_text="Regression").click()
+    await expect(notice).to_have_count(0)
+    await pg.locator(".agentRow").filter(has_text="Author").click()
+    await notice.get_by_role("button", name="Check delivery").press("Enter")
+    await expect(notice).to_have_count(0)
+    await expect(pane.locator("textarea")).to_have_value("")
+    await expect(pane.locator(".agentMode")).to_have_value("prompt")
+    assert len(calls) == 4 and calls[-1] in calls[:-1]
     host = Endpoint.from_config({"socket": str(root / "host.sock")})
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
+
+    # Resolve two uncertain recipients independently. A manual dismissal does
+    # not prove delivery, even if the other receipt eventually arrives.
+    await pane.locator(".agentMode").select_option("fixed_review")
+    await send(pg, question)
+    workers = [r["target"]["block_id"] for r in reviewers]
+    for worker in workers:
+        await dialog.locator(f'.fixedPeer input[value="{worker}"]').check()
+    calls = await lose_acknowledgement(pg, *workers, lose_lookup=True)
+    await dialog.locator(".fixedPreview").click()
+    await dialog.locator(".fixedConfirm").click()
+    await expect(dialog.locator(".fixedStatus")).to_contain_text("unconfirmed")
+    await pg.keyboard.press("Escape")
+    await expect(notice).to_have_count(2)
+    await notice.filter(has_text="Logic").get_by_text("I’ve checked").click()
+    await expect(notice).to_have_count(1)
+    await expect(pane.locator(".agentSend")).to_be_disabled()
+    await notice.get_by_role("button", name="Check delivery").click()
+    await expect(notice).to_have_count(0)
+    await expect(pane.locator("textarea")).to_have_value(question)
+    assert len(calls) == 5 and calls[-1]["target"] == workers[1]
+    assert calls[-1] in calls[:-1]
+    assert await turns(host) == {"Author": 0, "Logic": 2, "Regression": 2}
 
 
 async def namesakes(pg, root):
