@@ -117,6 +117,9 @@ async def revisions(browser):
         await expect(rows).to_have_count(1)
         await rows.press("Enter")
         await expect(patch).to_contain_text("+value = 2")
+        assert await rows.evaluate(
+            "row => row.parentElement.clientHeight < 2 * row.clientHeight"
+        )
         original = await pg.evaluate("active.target")
         assert await pg.evaluate("resources.reference(active)") == {
             "kind": "diff",

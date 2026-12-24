@@ -238,7 +238,8 @@ article.resourcePane > :not(nav, .resourceBody) {
   flex: 1;
 }
 .resourceList:has(+ .resourceDetail:not([hidden])) {
-  flex: 0 1 35%;
+  flex: 0 1 auto;
+  max-height: 35%;
   min-height: var(--resource-size);
 }
 .resourceList .resourceEntry small {

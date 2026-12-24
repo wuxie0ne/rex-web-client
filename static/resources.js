@@ -577,9 +577,11 @@ window.resources = (() => {
           return;
         }
         const next = first ? list.querySelector("[tabindex='0']")
+          : event.key === "Home" ? list.querySelector(".resourceEntry")
+          : event.key === "End" ? list.querySelector(".resourceEntry:last-of-type")
           : event.key === "ArrowUp" ? current.previousElementSibling
           : event.key === "ArrowDown" ? current.nextElementSibling : null;
-        if (next) {
+        if (next?.classList.contains("resourceEntry")) {
           event.preventDefault();
           next.focus();
         }
