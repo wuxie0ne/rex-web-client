@@ -10,11 +10,18 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
-from tests.ade_targets_e2e import delayed
 from tests.git_fixture import git, repository
 from tests.resources_e2e import focused
 from tests.task_focus_e2e import TUI
-from tests.ui import browser_env, palette, pane_action, ready, select_session, sign_in
+from tests.ui import (
+    browser_env,
+    delayed,
+    palette,
+    pane_action,
+    ready,
+    select_session,
+    sign_in,
+)
 
 ADD = "Add reference to task…"
 

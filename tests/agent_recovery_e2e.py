@@ -7,9 +7,8 @@ from pathlib import Path
 from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import web_ade
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import AGENTS, chat, send
-from tests.ui import browser_env, sign_in
+from tests.ui import browser_env, delayed, sign_in
 
 
 def profiles():

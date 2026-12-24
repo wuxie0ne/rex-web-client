@@ -8,11 +8,10 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, retire, setup, turns
 from tests.quote_return_e2e import advance
-from tests.ui import browser_env, tab_buttons
+from tests.ui import browser_env, delayed, tab_buttons
 
 
 async def review(pg, root):

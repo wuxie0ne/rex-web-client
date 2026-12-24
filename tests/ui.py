@@ -18,6 +18,25 @@ def browser_env():
     return env
 
 
+@asynccontextmanager
+async def delayed(pg, pattern):
+    """Hold one real response until the user has switched panes."""
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def delay(route):
+        response = await route.fetch()
+        held.set()
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await pg.route(pattern, delay)
+    try:
+        yield held
+    finally:
+        release.set()
+        await pg.unroute_all(behavior="wait")
+
+
 def part(pg, name):
     return pg.locator(f'article.focused [data-part="{name}"]')
 

@@ -1,7 +1,6 @@
 """Keep inspector actions, drafts and late directory replies on the right host."""
 
 import asyncio
-from contextlib import asynccontextmanager
 
 from playwright.async_api import async_playwright, expect
 
@@ -9,26 +8,7 @@ from tests.ade_fixture import paired_ade
 from tests.agents_e2e import chat
 from tests.git_fixture import repository
 from tests.resources_e2e import focused
-from tests.ui import browser_env, pane_action, sign_in
-
-
-@asynccontextmanager
-async def delayed(pg, pattern):
-    """Hold one real response until the user has switched panes."""
-    held, release = asyncio.Event(), asyncio.Event()
-
-    async def delay(route):
-        response = await route.fetch()
-        held.set()
-        await release.wait()
-        await route.fulfill(response=response)
-
-    await pg.route(pattern, delay)
-    try:
-        yield held
-    finally:
-        release.set()
-        await pg.unroute_all(behavior="wait")
+from tests.ui import browser_env, delayed, pane_action, sign_in
 
 
 def conversation(pg, root):

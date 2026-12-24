@@ -6,12 +6,12 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat, start
 from tests.resources_e2e import environment, open_pane, samples
 from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
     browser_env,
+    delayed,
     draft,
     part,
     ready,

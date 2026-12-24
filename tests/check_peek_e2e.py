@@ -7,10 +7,11 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
-from tests.ade_targets_e2e import delayed, reviewer
+from tests.ade_targets_e2e import reviewer
 from tests.agents_e2e import chat
 from tests.ui import (
     browser_env,
+    delayed,
     draft,
     pane_action,
     part,

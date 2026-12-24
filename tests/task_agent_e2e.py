@@ -8,10 +8,9 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, paired_ade, web_ade
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat, send
 from tests.git_fixture import git, repository
-from tests.ui import browser_env, ready, sign_in, until
+from tests.ui import browser_env, delayed, ready, sign_in, until
 
 
 async def new_task(pg, goal):

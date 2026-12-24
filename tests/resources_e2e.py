@@ -12,6 +12,7 @@ from tests.git_fixture import repository
 from tests.ui import (
     browser_env,
     create_workspace,
+    delayed,
     pane_action,
     phone_back,
     sign_in,
@@ -219,16 +220,7 @@ async def file_lines(browser):
         await expect(pane.locator(".resourceArea")).to_be_focused()
 
         # Escape while a second file is loading, then move to the other pane.
-        held, release = asyncio.Event(), asyncio.Event()
-
-        async def delay(route):
-            reply = await route.fetch()
-            held.set()
-            await release.wait()
-            await route.fulfill(response=reply)
-
-        await pg.route("**/api/studio/files/preview?*app.py", delay)
-        try:
+        async with delayed(pg, "**/api/studio/files/preview?*app.py") as held:
             await pg.evaluate(
                 "p => { window.reading = openFileAt('studio', p, 1); }",
                 str(root / "app.py"),
@@ -238,9 +230,6 @@ async def file_lines(browser):
             await pg.keyboard.press("Alt+1")
             tree = pg.get_by_role("tree")
             await expect(tree).to_be_focused()
-        finally:
-            release.set()
-            await pg.unroute_all(behavior="wait")
         await pg.evaluate("window.reading")
         await expect(tree).to_be_focused()
         await expect(pg.locator("#filesDialog")).to_be_hidden()
@@ -284,24 +273,11 @@ async def review(browser):
         await expect(items.nth(1)).to_be_focused()
         # Hold an old response across a change of selection. The new diff
         # must win even if the first response has already reached the client.
-        held, release = asyncio.Event(), asyncio.Event()
-
-        async def delay(route):
-            reply = await route.fetch()
-            held.set()
-            await release.wait()
-            await route.fulfill(response=reply)
-
-        route = "**/api/studio/files/git-diff?*file=app.py"
-        await pg.route(route, delay)
-        try:
+        async with delayed(pg, "**/api/studio/files/git-diff?*file=app.py") as held:
             await app.click()
             await asyncio.wait_for(held.wait(), timeout=5)
             await items.filter(has_text="docs/guide.md").click()
             await expect(diff).to_contain_text("+# Review")
-        finally:
-            release.set()
-            await pg.unroute_all(behavior="wait")
         await expect(diff).not_to_contain_text("value = 3")
         await focused(pg).get_by_role("button", name="Preview in pane").click()
         await expect(focused(pg).get_by_role("heading", name="Review")).to_be_visible()
@@ -439,24 +415,12 @@ async def quick_look(browser):
         preview = pg.locator(".quickLook")
         body = preview.locator(".referenceBody")
         layout = await pg.evaluate("JSON.stringify(terminalTabs)")
-        wait, release = asyncio.Event(), asyncio.Event()
-
-        async def hold(route):
-            response = await route.fetch()
-            wait.set()
-            await release.wait()
-            await route.fulfill(response=response)
-
-        await pg.route("**/files/preview?*guide.md", hold)
-        try:
+        async with delayed(pg, "**/files/preview?*guide.md") as wait:
             await guide.press("Space")
             await asyncio.wait_for(wait.wait(), 5)
             await expect(preview.locator(".quickOpen")).to_be_disabled()
             await pg.keyboard.press("ArrowDown")
             await expect(body).to_contain_text("print('sample')")
-        finally:
-            release.set()
-            await pg.unroute_all(behavior="wait")
         await expect(body).not_to_contain_text("Review")
         await pg.keyboard.press("Space")
         await expect(preview).to_have_count(0)

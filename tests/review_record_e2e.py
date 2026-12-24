@@ -9,14 +9,13 @@ from pathlib import Path
 from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import ade_registry, echo_profiles, host_at
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat
 from tests.fixed_review_e2e import ROLES, setup
 from tests.git_fixture import git, repository
 from tests.hc_fixture import isolated_hc
 from tests.isolated import workspace
 from tests.review_checks_e2e import reports
-from tests.ui import browser_env, pane_action
+from tests.ui import browser_env, delayed, pane_action
 
 NOTE = "The original check printed 3"
 

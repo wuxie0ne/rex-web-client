@@ -7,11 +7,19 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
-from tests.ade_targets_e2e import delayed
 from tests.git_fixture import git, repository
 from tests.inspector_e2e import activity
 from tests.terminal_journey_e2e import launch, received, split_grid
-from tests.ui import browser_env, palette, part, ready, select_session, sign_in, until
+from tests.ui import (
+    browser_env,
+    delayed,
+    palette,
+    part,
+    ready,
+    select_session,
+    sign_in,
+    until,
+)
 
 
 def populate(repo):

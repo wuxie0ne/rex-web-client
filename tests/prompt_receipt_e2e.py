@@ -6,11 +6,10 @@ from playwright.async_api import async_playwright, expect
 
 from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
-from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import AGENTS, chat, send, start
 from tests.fixed_review_e2e import turns
 from tests.task_agent_e2e import new_task, unsent
-from tests.ui import browser_env, sign_in
+from tests.ui import browser_env, delayed, sign_in
 
 
 async def launch(pg, root, name, goal):
