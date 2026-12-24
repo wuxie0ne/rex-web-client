@@ -20,6 +20,7 @@ async def forward(request, endpoint, action):
         "save",
         "rename",
         "delete",
+        "git-files",
         "git-status",
         "git-diff",
         "task-repo",

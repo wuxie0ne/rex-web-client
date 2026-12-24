@@ -1,4 +1,4 @@
-"""Read working changes or compare two exact Git commits on the selected host."""
+"""List worktree paths and review changes on the selected Git host."""
 
 import asyncio
 import os
@@ -16,6 +16,8 @@ COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 DIFF_LIMIT = 256 * 1024
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
 MAX_FILES = 500
+PATH_LIMIT = 2 << 20
+MAX_PATHS = 20_000
 # Only the host serving this request selects a Git binary. Neither terminal
 # children nor a different host in the same process inherit a changed PATH.
 GIT_BINARY = ContextVar("git_binary", default="git")
@@ -173,6 +175,50 @@ def entries(root, tracked, others):
             }
         )
     return result, False
+
+
+def collect_paths(root, names, raw, budget):
+    # run_git can stop anywhere, even in a UTF-8 sequence. Only consume
+    # complete NUL-delimited names. Opening a result via the file worker
+    # checks the current inode and rejects links without statting this list.
+    start = 0
+    while start < len(raw):
+        end = raw.find(b"\0", start, budget)
+        if end == -1:
+            return True
+        name = raw[start:end]
+        start = end + 1
+        try:
+            rel = name.decode()
+            validate_relative(rel)
+            file_worker.validate(os.path.join(root, rel))
+        except ValueError:
+            continue
+        if rel not in names and len(names) == MAX_PATHS:
+            return True
+        names[rel] = None
+    return False
+
+
+async def working_files(root):
+    # A combined ls-files prints untracked paths first. Give tracked files
+    # priority and bound the slower directory walk independently.
+    git = ("-C", root, "ls-files", "-z")
+    code, raw = await run_git(*git, "--cached", limit=PATH_LIMIT)
+    if code != 0:
+        raise web.HTTPServiceUnavailable()
+    names = {}
+    truncated = await asyncio.to_thread(collect_paths, root, names, raw, PATH_LIMIT)
+    left = PATH_LIMIT - len(raw)
+    if truncated or left <= 0 or len(names) == MAX_PATHS:
+        return {"items": list(names), "truncated": True}
+    code, raw = await run_git(
+        *git, "--others", "--exclude-standard", timeout=2, limit=left
+    )
+    truncated = code != 0 or await asyncio.to_thread(
+        collect_paths, root, names, raw, left
+    )
+    return {"items": list(names), "truncated": truncated}
 
 
 async def status(root, base):
@@ -357,7 +403,15 @@ async def compare(root, base, head, rel):
 async def git_request(request):
     action = request.match_info["action"]
     fixed = "head" in request.query or "comparison" in request.match_info
-    if fixed:
+    if action == "git-files":
+        path = request.query.get("path", "")
+        if len(request.query) != 1 or not path.startswith("/"):
+            raise web.HTTPBadRequest()
+        try:
+            file_worker.validate(path)
+        except ValueError:
+            raise web.HTTPBadRequest()
+    elif fixed:
         validate_comparison(request, action)
     if endpoint := files.remote(request):
         from ade.proxy import forward
@@ -379,12 +433,19 @@ async def git_request(request):
             path = request.query.get("path", "")
             cwd = directory(path)
             code, top = await run_git("-C", cwd, "rev-parse", "--show-toplevel")
+            if action == "git-files" and code is None:
+                raise web.HTTPServiceUnavailable()
             if code != 0 or not top:
                 if fixed:
                     raise web.HTTPNotFound()
                 return web.json_response({"repo": False, "items": []})
             root = os.path.realpath(top.decode().removesuffix("\n"))
-            if fixed:
+            if action == "git-files":
+                file_worker.validate(root)
+                if os.path.commonpath((root, cwd)) != root:
+                    raise web.HTTPForbidden()
+                result = await working_files(root)
+            elif fixed:
                 if root != path:
                     raise web.HTTPNotFound()
                 head = request.query["head"]
@@ -401,6 +462,8 @@ async def git_request(request):
 
 def register(app):
     app.router.add_get(
-        "/api/{host}/files/{action:git-status|git-diff}", git_request, allow_head=False
+        "/api/{host}/files/{action:git-files|git-status|git-diff}",
+        git_request,
+        allow_head=False,
     )
     app.router.add_post("/api/{host}/files/{action:git-diff}", git_request)

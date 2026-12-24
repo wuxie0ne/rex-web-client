@@ -27,7 +27,7 @@ def install(app):
     app.router.add_post("/v1/files/{action:save|rename|delete}", files.file_request)
     app.router.add_get("/v1/files/write", write, allow_head=False)
     app.router.add_get(
-        "/v1/files/{action:git-status|git-diff}",
+        "/v1/files/{action:git-files|git-status|git-diff}",
         git_review.git_request,
         allow_head=False,
     )

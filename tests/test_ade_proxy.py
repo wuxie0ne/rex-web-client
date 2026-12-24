@@ -89,6 +89,18 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             async with self.client.get(path) as res:
                 self.assertEqual(res.status, 502)
 
+    async def test_missing_git_files_on_old_host_never_falls_back(self):
+        calls = []
+
+        async def reply(request):
+            calls.append((request.path, request.query["path"]))
+            raise web.HTTPNotFound()
+
+        self.reply = reply
+        async with self.client.get("/git-files", params={"path": "/repo + 子"}) as res:
+            self.assertEqual(res.status, 404)
+        self.assertEqual(calls, [("/v1/files/git-files", "/repo + 子")])
+
     async def test_commit_pairs_never_reach_a_legacy_working_tree_handler(self):
         requests = []
 

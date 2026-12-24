@@ -46,6 +46,98 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
             return await response.json()
 
+    async def listing(self, params, *, host="local", status=200):
+        async with self.client.get(
+            f"/api/{host}/files/git-files", params=params, headers=self.headers
+        ) as response:
+            self.assertEqual(response.status, status, await response.text())
+            if status == 200:
+                return await response.json()
+
+    async def test_working_files_are_literal_tracked_first_and_repository_wide(self):
+        root = self.repo.parent
+        self.assertEqual(
+            await self.listing({"path": str(root)}), {"repo": False, "items": []}
+        )
+        repository(self.repo)
+        (self.repo / ".git/info/exclude").write_text("*.log\n")
+        (self.repo / "ignored.log").touch()
+        (self.repo / "zz").touch()
+        git(self.repo, "add", "zz")
+        nested = self.repo / "sub"
+        nested.mkdir()
+        alias = root / "alias"
+        alias.symlink_to(nested)
+        special = "路径 [v1]\t\nname:12"
+        (nested / special).touch()
+        (nested / os.fsdecode(b"bad-\xff")).touch()
+        (nested / "a\\b").touch()
+        (self.repo / "a.txt").touch()
+        expected = {
+            "repo": True,
+            "root": str(self.repo),
+            "items": ["app.py", "zz", "a.txt", "sub/" + special],
+            "truncated": False,
+        }
+        params = {"path": str(alias)}
+        self.assertEqual(await self.listing(params), expected)
+        async with host_at(root, root / "unused.sock", {}):
+            self.assertEqual(await self.listing(params, host="studio"), expected)
+            (nested / special).unlink()
+            current = await self.listing(params, host="studio")
+            self.assertEqual(current["items"], expected["items"][:-1])
+
+    async def test_working_files_require_one_absolute_path_before_forwarding(self):
+        path = str(self.repo)
+        for invalid in (
+            {},
+            {"path": "."},
+            {"path": path + "/../repo"},
+            {"path": path + "/x\\y"},
+            {"path": path, "head": "a" * 40},
+            {"path": path, "base": "b" * 40},
+            [("path", path), ("path", path)],
+        ):
+            with self.subTest(invalid=invalid):
+                await self.listing(invalid, host="studio", status=400)
+        await self.listing({"path": str(self.repo.parent / "missing")}, status=404)
+
+    async def test_working_files_share_limits_and_keep_index_on_walk_timeout(self):
+        repository(self.repo)
+        params = {"path": str(self.repo)}
+        (self.repo / "abc").touch()
+        (self.repo / "xyz").touch()
+        with patch.object(git_review, "PATH_LIMIT", len(b"app.py\0abc\0xy")):
+            result = await self.listing(params)
+            self.assertEqual(result["items"], ["app.py", "abc"])
+            self.assertTrue(result["truncated"])
+        with patch.object(git_review, "MAX_PATHS", 2):
+            self.assertEqual(await self.listing(params), result)
+        run = git_review.run_git
+
+        async def timeout(*args, **kwargs):
+            if "--others" in args:
+                self.assertLessEqual(kwargs["timeout"], 2)
+                return None, b""
+            return await run(*args, **kwargs)
+
+        with patch.object(git_review, "run_git", timeout):
+            result = await self.listing(params)
+            self.assertEqual(result["items"], ["app.py"])
+            self.assertTrue(result["truncated"])
+        with patch.object(git_review, "run_git", return_value=(None, b"")):
+            await self.listing(params, status=503)
+
+    def test_working_files_filter_invalid_paths_and_duplicate_index_entries(self):
+        names = {}
+        raw = (
+            b"file\0file\0.git/config\0/sub\0../x\0dir/./x\0dir//x\0"
+            + b"a/" * 2045
+            + b"last\0end\0incomplete"
+        )
+        self.assertTrue(git_review.collect_paths("/repo", names, raw, len(raw)))
+        self.assertEqual(list(names), ["file", "end"])
+
     async def test_head_moves_between_lookup_and_patch(self):
         repository(self.repo)
         base = git(self.repo, "rev-parse", "HEAD")
