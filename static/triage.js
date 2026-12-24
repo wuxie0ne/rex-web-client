@@ -147,9 +147,7 @@
       if (multiple || (!alert && !item)) return window.ade.open("inbox", group.id);
       if (alert)
         return window.checkPeek.show(task, alert, page === "panes" ? active : null, row);
-      if (item.state === "review" && isAgent(item))
-        return window.agents.showReport(targetOf(item));
-      visitPane(targetOf(item), event.shiftKey);
+      window.openActivity(item, event.shiftKey);
     };
     const peek = wrap.querySelector(".attentionPeek");
     if (peek) {

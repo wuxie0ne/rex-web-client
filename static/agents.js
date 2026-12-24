@@ -1030,7 +1030,8 @@ window.agents = (() => {
       const row = host?.rows.get(target.block_id);
       if (!row) return null;
       const name = displayName(host, row.id);
-      return name === row.name ? row : { ...row, name };
+      const unconfirmed = drafts.get(paneKey(target))?.deliveries?.length || 0;
+      return name === row.name && !unconfirmed ? row : { ...row, name, unconfirmed };
     },
     targets() {
       return [...hosts.values()].flatMap((host) =>
@@ -1052,6 +1053,11 @@ window.agents = (() => {
       if (samePane(active?.target, target)) return true;
       if (fresh) drafts.delete(key);
       return false;
+    },
+    showDelivery(target) {
+      visitPane(target);
+      if (page === "panes" && samePane(active?.target, target))
+        active.root.querySelector(".deliveryNotice summary")?.focus();
     },
     showReport(target, report) {
       if (report && !hosts.get(target.host)?.rows.has(target.block_id))

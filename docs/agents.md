@@ -37,7 +37,7 @@ On desktop, the lock beside a single permission request in **Needs attention** o
 
 If an acknowledgement is lost, the browser can check the original request once for a message, a one-time delegation grant, a delegation, a report request or a permission decision. The host keeps receipts for the latest 2,048 successful operations in memory. A receipt confirms that the host accepted the request. Check the transcript and tool results separately.
 
-If delivery remains uncertain, expand **Delivery unconfirmed** to read the original text and target. **Check delivery** only looks up that request. You can keep editing while checking, handle other permissions or switch to another pane. A confirmed message clears its original draft only if you haven’t edited it. The notice and edits stay on this page until you resolve them, reload or sign out.
+If delivery remains uncertain, expand **Delivery unconfirmed** to read the original text and target. Closing a permission dialog leaves the notice in **Needs attention** on this page. In the inbox choose **View unconfirmed delivery** to focus the notice in the original conversation. **Check delivery** only looks up that request. You can keep editing, handle other permissions or switch to another pane. A confirmed message clears its original draft only if you haven’t edited it. The notice and edits stay on this page until you resolve them, reload or sign out.
 
 After a host restart, cache eviction or when using an older host, you may have to check the conversation yourself. **I’ve checked** dismisses the notice and keeps your draft. It sends nothing. A new delegation needs an explicit recipient. Review the original turn before sending anything again.
 

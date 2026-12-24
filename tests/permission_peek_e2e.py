@@ -108,7 +108,29 @@ async def exercise(pg, peer, root):
     await pg.keyboard.press("Escape")
     await expect(pg.locator("#taskBoard")).to_be_visible()
     assert len(requests) == 4 and requests[-1]["option"] == "no"
-    await pg.locator(".agentRow").filter(has_text="Planner").click()
+    # Another uncertain reply must survive closing the dialog, even when
+    # the host has already marked the permission resolved. Only this browser
+    # lost the receipt, so the second client has nothing to investigate.
+    await send(peer, "permission")
+    await pg.locator(".taskPending .permissionPeek").press("Enter")
+    await pg.route(AGENTS, lose_ack)
+    await dialog.get_by_role("button", name="Deny").press("Enter")
+    await expect(dialog).to_contain_text("Delivery unconfirmed")
+    await pg.keyboard.press("Escape")
+    await pg.unroute(AGENTS, lose_ack)
+    task = pg.locator(".taskPending").filter(has_text="Planner")
+    await expect(task).to_contain_text("Delivery unconfirmed")
+    await expect(peek).to_have_count(0)
+    await expect(peer.locator(".attentionRow")).to_have_count(0)
+    await task.get_by_role("button", name="View unconfirmed delivery").click()
+    await expect(chat(pg).locator(".deliveryNotice summary")).to_be_focused()
+    await chat(pg).get_by_role("button", name="Check delivery").press("Enter")
+    await expect(pg.locator(".attentionRow")).to_have_count(0)
+    replies = [r for r in requests[4:] if r["action"] != "layout"]
+    reply, check, manual = replies
+    assert reply["option"] == "no" and manual == check == dict(
+        reply, action="lookup_reply"
+    )
     await expect(chat(pg).locator("textarea")).to_have_value("Keep my draft")
 
 

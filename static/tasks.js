@@ -400,6 +400,10 @@ window.ade = (() => {
       if (info.state !== "review")
         action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
       if (info.state === "blocked") window.agents.permissionButton(buttons, live);
+      const deliveryFirst = info.records[0]?.kind === "delivery";
+      if (info.records.some((record) => record.kind === "delivery"))
+        action(buttons, "查看待核对的发送", "eye", () => window.agents.showDelivery(live),
+          deliveryFirst ? "primary taskDelivery" : "taskDelivery");
       const incomplete = info.records.some((record) => record.kind === "report_issue");
       if (incomplete || info.records.some((record) => record.kind === "report"))
         action(
@@ -407,7 +411,7 @@ window.ade = (() => {
           incomplete ? "查看未完成的评审" : "查看协作报告",
           "document",
           () => window.agents.showReport(live),
-          info.state === "review" ? "primary taskReport" : "taskReport",
+          info.state === "review" && !deliveryFirst ? "primary taskReport" : "taskReport",
         );
       if (info.records.some((record) => record.state === "error")) {
         if (info.state === "error" && info.waitSince)

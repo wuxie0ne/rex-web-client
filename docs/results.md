@@ -78,6 +78,8 @@ In a disposable ACP run, a lost response to a message with a one-time delegation
 
 ### Keyboard focus during review
 
+With two live terminal programs, two agent permission requests and a failed check, the [check preview](../tests/check_peek_e2e.py) originally returned focus to the right PTY after Escape or acknowledgement. Three characters meant for a Git comment reached that program. Repeating the exercise after restoring the original input and selection delivered zero bytes to either PTY. In the [permission scenario](../tests/permission_peek_e2e.py), a lost acknowledgement and first receipt lookup left an attention entry only on the affected page. Opening it focused the notice. The manual lookup left the draft intact.
+
 In a 1440 × 900 Chromium split with a real PTY, switching between a task terminal and a Git pane originally changed the grid from 68 × 44 to 68 × 42 and back. A stable task strip kept it at 68 × 42 with no extra resize signals in the [focus scenario](../tests/task_focus_e2e.py). The arrow key pressed after opening the inspector stopped reaching the program. Closing the inspector returned the next typed character to the intended terminal. Switching to Git during a simulated pending image read left the original terminal connection intact.
 
 On returning to a terminal with an open draft, Enter once reached the PTY while the text selection was still visible in the draft. In the [desktop journey](../tests/terminal_journey_e2e.py), returning with Alt+Backquote now preserved the selection, Enter replaced it with a newline and the next character after dragging the title went to the draft. Clicking the canvas or its margin put focus back in the TUI. The two PTYs received only the intended bytes. The draft survived a read-only reconnect.

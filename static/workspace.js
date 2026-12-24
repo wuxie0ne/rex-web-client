@@ -281,7 +281,7 @@ function canAutoFocusTerminal() {
   return (
     !small.matches &&
     page === "panes" &&
-    !document.activeElement?.closest("article.focused .agentScroll") &&
+    !document.activeElement?.closest("article.focused :is(.agentScroll, .agentDelivery)") &&
     !document.activeElement?.closest(
       "#terminalTabs, #tabPreview, #contextActions, #filesDialog, dialog, :popover-open, input, [contenteditable=true]:not(.terminalSurface), textarea:not(.terminalInput)",
     )

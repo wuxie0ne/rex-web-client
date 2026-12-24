@@ -260,9 +260,15 @@ async def uncertain(pg, root):
     check_receipts(calls, reviewers)
     await pg.locator(".agentRow").filter(has_text="Regression").click()
     await expect(notice).to_have_count(0)
-    await pg.locator(".agentRow").filter(has_text="Author").click()
+    # Incoming reports and an unknown delivery share one attention entry.
+    alert = pg.locator(".attentionRow")
+    await expect(alert).to_have_count(1)
+    await expect(alert).to_contain_text("Delivery unconfirmed")
+    await alert.click()
+    await expect(notice.locator("summary")).to_be_focused()
     await notice.get_by_role("button", name="Check delivery").press("Enter")
     await expect(notice).to_have_count(0)
+    await expect(alert).to_contain_text("Report ready")
     await expect(pane.locator("textarea")).to_have_value("")
     await expect(pane.locator(".agentMode")).to_have_value("prompt")
     assert len(calls) == 4 and calls[-1] in calls[:-1]

@@ -94,6 +94,8 @@
     // lifecycle details visible while permissions and failures take priority.
     const records = [record];
     const reviews = [];
+    if (a.unconfirmed)
+      reviews.push({ state: "review", kind: "delivery", count: a.unconfirmed });
     if (a.review_issues > 0)
       reviews.push({ state: "review", kind: "report_issue", count: a.review_issues });
     if (a.reports > 0)
@@ -103,7 +105,7 @@
     const first = records[0];
     if (urgent || reviews.length) {
       const incident = [urgent && state, urgent && a.turn, a.permissions, a.reports,
-        a.review_issues].join("/");
+        a.review_issues, a.unconfirmed].join("/");
       if (agentWait.get(key)?.incident !== incident)
         agentWait.set(key, { incident, since: Date.now() });
     } else agentWait.delete(key);
@@ -209,6 +211,8 @@
   };
   function recordLabel(record) {
     const kind = record?.kind;
+    if (record?.state === "review" && kind === "delivery")
+      return tr("发送结果未确认") + (record.count > 1 ? " · " + record.count : "");
     if (record?.state === "review" && kind === "report_issue")
       return tr("评审未完成") + (record.count > 1 ? " · " + record.count : "");
     if (record?.state === "review" && kind === "report")
@@ -505,8 +509,7 @@
       .join(" · ");
     for (const record of item.records.length ? item.records : [{}])
       renderRecord(record, button);
-    button.onclick = () => item.state === "review" && isAgent(item)
-      ? window.agents.showReport(targetOf(item)) : visitPane(targetOf(item));
+    button.onclick = () => openActivity(item);
     if (!small.matches && !isAgent(item)) {
       const side = element("div", "", wrap);
       side.className = "overviewActions";
@@ -600,6 +603,16 @@
     grid.hidden = empty;
     $("#activityEmpty").hidden = !empty;
   }
+  function openActivity(item, writable = false) {
+    const target = targetOf(item);
+    if (item.state === "review" && isAgent(item)) {
+      if (item.records[0]?.kind === "delivery") return window.agents.showDelivery(target);
+      return window.agents.showReport(target);
+    }
+    visitPane(target, writable);
+  }
+  window.openActivity = openActivity;
+
   function renderView(changed) {
     const items = allActivity();
     const totals = { all: items.length };

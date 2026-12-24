@@ -4,6 +4,7 @@ const agentDelivery = (() => {
   const { node, action, displayName } = agentUI;
   Object.assign(messages, {
     "发送结果未确认": "Delivery unconfirmed",
+    "查看待核对的发送": "View unconfirmed delivery",
     "核对发送结果": "Check delivery",
     "查找中…": "Checking…",
     "只查找原请求，不会重发。": "Looks up the original request without resending it.",
@@ -46,6 +47,9 @@ const agentDelivery = (() => {
     (draft.deliveries ??= []).push(item);
     // Even after clearing the notice a new grant needs an explicit peer.
     if (!item.permission && !item.review) draft.peer = null;
+    // The host may have completed this action without another status change.
+    // Only this page knows that its acknowledgement didn't arrive.
+    if (!item.signal.aborted) window.dispatchEvent(new Event("ade-agents-changed"));
   }
 
   function edit(draft) {
@@ -88,6 +92,7 @@ const agentDelivery = (() => {
         else if (confirmed && !item.permission && !item.edited && draft.text === item.text)
           clearDraft(draft);
         refresh();
+        window.dispatchEvent(new Event("ade-agents-changed"));
         finished(confirmed, focus);
       }
       async function lookup() {
