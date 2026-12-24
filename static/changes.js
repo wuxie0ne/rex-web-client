@@ -471,7 +471,8 @@
           inHunk = true;
           const hunkStart = newLine;
           const count = Number(m[3] ?? 1);
-          const endLine = count > 0 ? hunkStart + count - 1 : hunkStart;
+          if (!count) return;
+          const endLine = hunkStart + count - 1;
           const btn = element("button", tr("引用到草稿"), head);
           btn.type = "button";
           btn.onclick = () =>
@@ -516,20 +517,18 @@
       oldCell.className = "diffNum";
       const newCell = element("span", newNum, row);
       newCell.className = "diffNum";
-      const jumpLine = commentLine;
-      if (jumpLine) {
-        const hint = tr("跳转到编辑器对应行");
-        if (newNum) {
-          newCell.title = hint;
-          newCell.onclick = () =>
-            window.openFileAt?.(hostId, rootDir + "/" + relPath, Number(newNum));
-        }
+      // Both gutters on a context line open the working file. A deletion
+      // has an old coordinate only, even when the same number still exists.
+      if (newNum) {
+        row.dataset.after = newNum;
+        newCell.title = tr("跳转到编辑器对应行");
+        newCell.onclick = () =>
+          window.openFileAt?.(hostId, rootDir + "/" + relPath, Number(newNum));
         if (oldNum) {
-          oldCell.title = hint;
-          oldCell.onclick = () =>
-            window.openFileAt?.(hostId, rootDir + "/" + relPath, Number(oldNum));
+          oldCell.title = newCell.title;
+          oldCell.onclick = newCell.onclick;
         }
-      }
+      } else if (oldNum) oldCell.title = tr("旧版行号");
       const code = document.createElement("code");
       const other = pairMap.get(idx);
       if (other && (raw.startsWith("+") || raw.startsWith("-"))) {
@@ -570,7 +569,9 @@
     renderReviewBar();
   }
 
-  function syncViewedButton() {
+  function syncDiffActions() {
+    $("#diffOpenFile").disabled = $("#diffQuoteFile").disabled =
+      !opened || opened.stamp === "missing";
     const key = viewedKey(selectedRoot, selectedFile);
     const checked = viewed(key, opened?.stamp);
     diffViewed.disabled = !opened?.stamp || opened.truncated;
@@ -618,7 +619,7 @@
     diffFile.textContent = item.path;
     diffFile.title = rootDir + "/" + item.path;
     if (!previous) diffLines.textContent = tr("加载中…");
-    syncViewedButton();
+    syncDiffActions();
     renderReviewBar();
     $("#diffOpenFile").onclick = () =>
       window.openFileAt?.(hostId, rootDir + "/" + item.path);
@@ -641,7 +642,7 @@
       if (signal.aborted || key !== viewedKey(selectedRoot, selectedFile)) return;
       if (!data.repo || data.root !== rootDir || data.file !== item.path) throw Error();
       opened = { ...data, comparing, hostId, item };
-      syncViewedButton();
+      syncDiffActions();
       // A file stamp alone does not tell us whether HEAD moved. Keep the
       // exact DOM (including the caret and scroll) only for the same patch.
       if (previous && previous.stamp === data.stamp && previous.base === data.base &&
@@ -659,7 +660,7 @@
   function showDiffFailure(message) {
     opened = activeForm = null;
     diffLines.textContent = message;
-    syncViewedButton();
+    syncDiffActions();
     renderReviewBar();
   }
 
@@ -1074,7 +1075,7 @@
       while (viewedFiles.size > 1000) viewedFiles.delete(viewedFiles.keys().next().value);
     }
     saveViewed();
-    syncViewedButton();
+    syncDiffActions();
     if (opened.comparing) openDiff(opened.item, opened.hostId, selectedRoot);
   };
   sinceViewed.onclick = () => {

@@ -2253,9 +2253,11 @@ mark.diffWord {
   color: var(--sub);
   user-select: none;
   font-size: 11px;
+}
+.diffLine[data-after] .diffNum:not(:empty) {
   cursor: pointer;
 }
-.diffNum:hover {
+.diffLine[data-after] .diffNum:not(:empty):hover {
   color: var(--accent);
   text-decoration: underline;
 }

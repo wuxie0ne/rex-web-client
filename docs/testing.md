@@ -9,7 +9,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Change | Choose the relevant names after `mise run check` |
 | --- | --- |
 | Independent hosts and terminal continuity | `host`, `stall`, `terminal-journey`, `reflow`, `terminal-missing`, `host-return`, `parallel-input`, `details-target`, `prompts`, `program-records`, `pairing` |
-| Split views, keyboard focus and references | `pane-start`, `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `file-finder`, `inline-comments`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
+| Split views, keyboard focus and references | `pane-start`, `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `file-finder`, `inline-comments`, `review-passage`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
 | ACP, collaboration and recovery | `agents`, `prompt-receipt`, `permission-peek`, `reports`, `parallel-reports`, `fixed-review`, `review-updates`, `report-locations`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | All three groups above | `independent` |
 | Independent host and official Rex in the same browser split | `mixed` (requires both runtimes) |
