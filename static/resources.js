@@ -116,8 +116,10 @@ window.resources = (() => {
         if (!signal.aborted && element.isConnected) element.scrollTo(left, top);
       };
     };
-    readers.add(flush);
-    signal.addEventListener("abort", () => readers.delete(flush), { once: true });
+    if (!state.embedded) {
+      readers.add(flush);
+      signal.addEventListener("abort", () => readers.delete(flush), { once: true });
+    }
     element.addEventListener("scroll", () => {
       if (element.clientHeight) remember();
     }, { signal });
@@ -409,12 +411,34 @@ window.resources = (() => {
   // Persist the reference alongside the local reading position. A remount
   // verifies both commits again before marking a line in the new response.
   const locationReaders = new WeakMap();
-  function openLocation(panel, source, report) {
-    const { host, path, base, head } = source;
+  function openComparison(panel, { host, path, base, head }, reading) {
     openResource(panel, "changes", path, host, base, head);
     if (current?.host === host && current.view?.kind === "changes" &&
         current.view.path === path && current.view.base === base && current.view.head === head)
-      locationReaders.get(active)?.({ ...source, report });
+      locationReaders.get(active)?.(reading);
+  }
+
+  function openLocation(panel, source, report) {
+    openComparison(panel, source, { selected: source.file, finding: { ...source }, report });
+  }
+
+  // The dialog has no pane or task reference. Only an explicit open carries
+  // the location over, and the destination verifies the comparison afresh.
+  function compare(area, host, { source: path, base, head }, signal) {
+    if (signal.aborted) return { open() {} };
+    if (!head || !validResource("changes", path, base, head)) {
+      setMessage(node(area, "div", "resourceNote resourceError"), comparisonErrors[400]);
+      return { open() {} };
+    }
+    const scope = { host, path, base, head }, state = { embedded: true };
+    changes({ ...scope, area, signal, state });
+    return {
+      open(panel, report) {
+        if (signal.aborted || active !== panel) return;
+        const { selected, diffScroll } = state;
+        openComparison(panel, scope, { selected, diffScroll, report });
+      },
+    };
   }
 
   function changes({ host, path, area, signal, panel, state, base, head }) {
@@ -422,16 +446,9 @@ window.resources = (() => {
     const errors = head ? comparisonErrors : undefined;
     const summary = node(area, "div", "resourceRepo");
     icon(summary, "branch");
-    summary.hidden = !head;
+    summary.hidden = !head || !panel;
     let jump;
-    if (head) {
-      locationReaders.set(panel, (location) => {
-        state.selected = location.file;
-        state.finding = location;
-        delete state.diffScroll;
-        jump?.();
-      });
-      signal.addEventListener("abort", () => locationReaders.delete(panel), { once: true });
+    if (head && panel) {
       const range = node(summary, "button", "resourceRange", resourceRevision(base, head));
       range.type = "button";
       range.ariaExpanded = "false";
@@ -440,6 +457,24 @@ window.resources = (() => {
         range.ariaExpanded = String(range.ariaExpanded !== "true");
         range.textContent = range.ariaExpanded === "true" ? range.title : resourceRevision(base, head);
       };
+      let back;
+      function origin() {
+        back?.remove();
+        const report = state.report;
+        if (!report) return;
+        back = action(summary, "resourceReport", "返回报告", "previous",
+          () => window.agents.showReport(report.target, report.id));
+        node(back, "span", "", tr("返回报告"));
+        back.setAttribute("aria-label", tr("返回报告"));
+        if (report.label) back.title += " · " + report.label;
+      }
+      origin();
+      locationReaders.set(panel, ({ selected, finding, report, diffScroll }) => {
+        Object.assign(state, { selected, finding, report, diffScroll });
+        origin();
+        jump?.();
+      });
+      signal.addEventListener("abort", () => locationReaders.delete(panel), { once: true });
     }
 
     function verify(data, file) {
@@ -477,9 +512,19 @@ window.resources = (() => {
         list.querySelector("[tabindex='0']").tabIndex = -1;
         row.tabIndex = 0;
       }
+      function close(row) {
+        pending?.abort();
+        if (panel) selections.delete(panel);
+        detail.replaceChildren();
+        detail.hidden = true;
+        state.selected = null;
+        delete state.finding;
+        list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+        row?.focus();
+      }
       function select(row, item) {
         pending?.abort();
-        selections.delete(panel);
+        if (panel) selections.delete(panel);
         pending = new AbortController();
         const current = AbortSignal.any([signal, pending.signal]);
         if (state.selected !== item.path) {
@@ -492,7 +537,7 @@ window.resources = (() => {
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
         row.ariaCurrent = "true";
         detail.hidden = false;
-        row.scrollIntoView({ block: "nearest" });
+        if (panel) row.scrollIntoView({ block: "nearest" });
         detail.replaceChildren();
         const bar = node(detail, "div", "resourceBar");
         const file = join(root, item.path);
@@ -500,10 +545,6 @@ window.resources = (() => {
         if (location) {
           const side = location.side === "before" ? "基准版本" : "评审版本";
           node(bar, "small", "resourceSide", tr(side) + " · L" + location.start);
-          const back = action(bar, "resourceReport", "返回报告", "previous",
-            () => window.agents.showReport(location.report.target, location.report.id));
-          node(back, "span", "", tr("返回报告"));
-          back.title += " · " + location.report.label;
         }
         if (row.dataset.path) {
           action(bar, "resourceQuick", "快速预览（空格）", "eye",
@@ -513,16 +554,7 @@ window.resources = (() => {
           action(bar, "resourceEdit", "在编辑器中打开", "pencil",
             () => openFileAt(host, file));
         }
-        action(bar, "resourceClose", "关闭差异", "x", () => {
-          pending.abort();
-          selections.delete(panel);
-          detail.replaceChildren();
-          detail.hidden = true;
-          state.selected = null;
-          delete state.finding;
-          row.removeAttribute("aria-current");
-          row.focus();
-        });
+        action(bar, "resourceClose", "关闭差异", "x", () => close(row));
         loading(detail, current, async () => {
           const diff = await read(host, "git-diff", root, current, { file: item.path, base, head });
           if (head) verify(diff, item.path);
@@ -534,7 +566,7 @@ window.resources = (() => {
           const pre = patch(detail, diff, state, current);
           if (location && (diff.truncated || !reportLocations.mark(pre, location, location.side, !state.diffScroll)))
             note(detail, diff.truncated ? "差异显示不完整，无法定位引用行" : "此差异未显示引用的行");
-          if (diff.base) selections.set(panel, {
+          if (panel && diff.base) selections.set(panel, {
             kind: "diff", host, path: root, file: item.path, base: diff.base,
             ...(head ? { head } : {}),
           });
@@ -562,12 +594,14 @@ window.resources = (() => {
         byName.set(item.path, { row, item });
       }
       jump = () => {
+        if (!panel || (state.report && state.selected === undefined)) state.selected = items[0].path;
         const entry = byName.get(state.selected);
         if (entry) select(entry.row, entry.item);
         else if (state.finding) note(detail.hidden ? area : detail, "送审变更中没有此文件");
+        else if (!detail.hidden) close();
       };
       jump();
-      area.onkeydown = (event) => {
+      area.addEventListener("keydown", (event) => {
         if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
         const current = event.target;
         const first = current === area && event.key === "ArrowDown";
@@ -586,7 +620,7 @@ window.resources = (() => {
           event.preventDefault();
           next.focus();
         }
-      };
+      }, { signal });
       if (data.truncated) note(list, incomplete);
     }, errors);
   }
@@ -794,5 +828,5 @@ window.resources = (() => {
     const kept = Array.from(readers, (flush) => flush()).filter(Boolean);
     return () => kept.forEach((restore) => restore());
   }
-  return { mount, reference, imageBlob, patch, matchesComparison, openLocation, openFile, savePositions, clear: () => dormant.clear() };
+  return { mount, reference, imageBlob, patch, matchesComparison, compare, openLocation, openFile, savePositions, clear: () => dormant.clear() };
 })();

@@ -223,6 +223,17 @@ article.resourcePane > :not(nav, .resourceBody) {
   font-variant-numeric: tabular-nums;
   color: var(--sub);
 }
+.resourceReport {
+  order: 1;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+@container (max-width: 390px) {
+  .resourceReport span {
+    display: none;
+  }
+}
 .resourceRange {
   flex: 1;
   min-width: 0;

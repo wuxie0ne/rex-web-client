@@ -8,7 +8,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import web_ade
 from tests.arrange_e2e import drag
-from tests.git_fixture import repository
+from tests.git_fixture import git, repository
 from tests.ui import (
     browser_env,
     create_workspace,
@@ -284,6 +284,74 @@ async def review(browser):
         await expect(pg.locator(".resourcePatch")).to_contain_text("+# Review")
 
 
+async def compare_dialog(browser):
+    async with environment(browser) as (pg, root):
+        base = git(root, "rev-parse", "HEAD")
+        (root / "tests.py").write_text("".join(f"check({i})\n" for i in range(190)))
+        git(root, "add", "app.py", "tests.py")
+        git(root, "commit", "-qm", "Fix and test")
+        head = git(root, "rev-parse", "HEAD")
+        (root / "app.py").write_text("value = 9\n")
+        await open_pane(pg, "changes", root)
+        pane = focused(pg)
+        await pane.locator(".resourceEntry").filter(has_text="app.py").click()
+        await expect(pane.locator(".resourcePatch")).to_contain_text("+value = 9")
+        snapshot = "() => [JSON.stringify(terminalTabs), resources.reference(active)]"
+        before = await pg.evaluate(snapshot)
+
+        # A dialog owns its read, even with a different selection in the pane.
+        async with delayed(pg, "**/files/git-diff?*file=app.py*") as held:
+            await pg.evaluate(
+                """range => {
+                  const dialog = document.createElement("dialog");
+                  dialog.innerHTML = '<div class="resourceBody" style="height:300px;width:490px">' +
+                    '<div class="resourceArea"></div></div><button>Pin</button>';
+                  document.body.append(dialog);
+                  dialog.showModal();
+                  const life = new AbortController();
+                  const view = resources.compare(dialog.querySelector(".resourceArea"),
+                    "studio", range, life.signal);
+                  dialog.onclose = () => {
+                    life.abort();
+                    dialog.remove();
+                  };
+                  dialog.querySelector("button").onclick = () => {
+                    dialog.close();
+                    view.open(active, {target: {host: "studio", block_id: "author"}, id: "report"});
+                  };
+                }""",
+                {"source": str(root), "base": base, "head": head},
+            )
+            await asyncio.wait_for(held.wait(), timeout=5)
+            dialog = pg.locator("dialog:modal")
+            await expect(dialog.locator(".resourceRepo")).to_be_hidden()
+            entries = dialog.locator(".resourceEntry")
+            await expect(entries.first).to_have_attribute("aria-current", "true")
+            await entries.first.press("ArrowDown")
+            await expect(entries.last).to_be_focused()
+            await pg.keyboard.press("Enter")
+            patch = dialog.locator(".resourcePatch")
+            await expect(patch).to_contain_text("+check(189)")
+        await expect(patch).not_to_contain_text("value =")
+        assert await pg.evaluate(snapshot) == before
+        await patch.evaluate("el => el.scrollTop = 320")
+        await dialog.get_by_role("button", name="Pin").click()
+        await expect(pane.locator(".resourceRange")).to_have_attribute(
+            "title", f"{base} → {head}"
+        )
+        await expect(pane.locator(".resourceName")).to_have_text("tests.py")
+        await expect(pane.locator(".resourcePatch")).to_have_js_property(
+            "scrollTop", 320
+        )
+        await expect(pane.locator(".resourceReport")).to_be_visible()
+        await pane.locator(".resourceEntry").first.click()
+        await expect(pane.locator(".resourcePatch")).to_contain_text("+value = 2")
+        await expect(pane.locator(".resourceReport")).to_have_count(1)
+        await expect(
+            pg.locator("article:not(.focused) .resourcePatch")
+        ).to_contain_text("+value = 9")
+
+
 async def resume_reading(browser):
     async with environment(browser) as (pg, root):
         await open_pane(pg, "files", root)
@@ -458,6 +526,7 @@ async def main():
         await file_lines(browser)
         await quick_look(browser)
         await review(browser)
+        await compare_dialog(browser)
         await resume_reading(browser)
         await presets(browser)
         await phone(browser)
