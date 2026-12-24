@@ -134,10 +134,10 @@ async def _commits(source, base, head):
     await _review_git(source, "merge-base", "--is-ancestor", base, head)
 
 
-async def _clean(cwd, head):
+async def _dirty(cwd, head):
     # Ignored build products can remain. This observes Git status without
     # locking the checkout against writers.
-    if await _review_git(
+    changes = await _review_git(
         cwd,
         f"--attr-source={head}",
         "status",
@@ -147,7 +147,12 @@ async def _clean(cwd, head):
         "--ignore-submodules=none",
         error="review_unavailable",
         limit=0,
-    ):
+    )
+    return bool(changes)
+
+
+async def _clean(cwd, head):
+    if await _dirty(cwd, head):
         raise ReviewError("review_dirty")
 
 
@@ -185,6 +190,46 @@ def _root_identity(path):
     except FileNotFoundError:
         raise ReviewError("review_missing") from None
     return info.st_dev, info.st_ino
+
+
+async def review_changes(source, start, previous):
+    """Inspect the author's current commit without touching a reviewer checkout."""
+
+    async def comparable(base, head):
+        if head == previous:
+            return False
+        try:
+            await _commits(source, base, head)
+        except ReviewError as exc:
+            # A rewrite or a pruned commit can invalidate just one range.
+            if str(exc) != "review_range":
+                raise
+            return False
+        return True
+
+    try:
+        async with asyncio.timeout(12):
+            identity = _root_identity(source)
+            author = await _checkout(source)
+            await _registered(source)
+            head = author.head
+            incremental = await comparable(previous, head)
+            full = await comparable(start, head)
+            dirty = await _dirty(source, head)
+            await _registered(source)
+            if await _checkout(source) != author or _root_identity(source) != identity:
+                raise ReviewError("review_range")
+    except OSError:
+        raise ReviewError("review_unavailable") from None
+    return {
+        "source": source,
+        "start": start,
+        "previous": previous,
+        "head": head,
+        "incremental": incremental,
+        "full": full,
+        "dirty": dirty,
+    }
 
 
 async def inspect_record(source, base, head, cwd):

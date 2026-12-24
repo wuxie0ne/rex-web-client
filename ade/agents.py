@@ -347,6 +347,30 @@ class Agent:
             for key in ("source", "base", "head")
         )
 
+    def review_origin(self, report):
+        # Summarizing consumes the report for another summary, but the
+        # author may still inspect or re-review its committed changes.
+        if not isinstance(report, str) or not re.fullmatch("[0-9a-f]{32}", report):
+            raise Rejected("bad_request", 400)
+        if self.state in ("ended", "failed"):
+            raise Rejected("stale")
+        for item in self.history.messages:
+            if item["kind"] != "report" or item.get("id") != report:
+                continue
+            review = item.get("review")
+            if (
+                not review
+                or review["source"] != self.cwd
+                or review["worker"] != item["cwd"]
+            ):
+                break
+            return {
+                "report": report,
+                "start": review.get("followup", {}).get("start", review["base"]),
+                "previous": review["head"],
+            }
+        raise Rejected("stale")
+
     def review(self, ids, *, summarize, check=None, note=""):
         reports = self.selected_reports(ids)
         if summarize:
@@ -575,6 +599,7 @@ class Agents:
                     "review_issues": True,
                     "parallel_reports": True,
                     "fixed_review": True,
+                    "review_followup": True,
                     "review_checks": True,
                     "review_receipts": True,
                     "action_receipts": True,
@@ -713,6 +738,35 @@ class Agents:
             raise Rejected("unknown_start")
         return receipt[1]
 
+    async def review_changes(self, data):
+        if (
+            data.keys() != {"key", "action", "id", "turn", "report"}
+            or not isinstance(data["id"], str)
+            or type(data["turn"]) is not int
+            or data["turn"] < 0
+        ):
+            raise Rejected("bad_request", 400)
+        actor = self.lookup(data["id"])
+
+        def origin():
+            if self.closed or self.agents.get(actor.id) is not actor:
+                raise Rejected("stale")
+            actor.require_turn(data["turn"])
+            prior = actor.review_origin(data["report"])
+            actor.require_directory()
+            return prior
+
+        prior = origin()
+        try:
+            followup = await worktrees.review_changes(
+                actor.cwd, prior["start"], prior["previous"]
+            )
+        except worktrees.ReviewError as exc:
+            raise Rejected(str(exc)) from None
+        if origin() != prior:
+            raise Rejected("stale")
+        return {"id": actor.id, "report": data["report"], "followup": followup}
+
     def review_pair(self, data):
         actor = self.lookup(data["id"])
         target = self.lookup(data["target"])
@@ -720,7 +774,15 @@ class Agents:
         actor.check_target(target, data["target_turn"], manual=True)
         if any(work.worker.cwd == target.cwd for work in actor.outgoing.values()):
             raise Rejected("busy")
-        return actor, target
+        prior = None
+        if "followup" in data:
+            prior = actor.review_origin(data["followup"])
+            if (
+                data["base"] not in (prior["start"], prior["previous"])
+                or data["head"] == prior["previous"]
+            ):
+                raise Rejected("review_range")
+        return actor, target, prior
 
     async def prepare_review(self, data):
         fields = {
@@ -738,11 +800,13 @@ class Agents:
             fields.update(("head", "preview"))
         elif "head" in data:
             fields.add("head")
+        if "followup" in data:
+            fields.update(("followup", "head"))
         if data.keys() != fields or (
             "head" in data and not isinstance(data["head"], str)
         ):
             raise Rejected("bad_request", 400)
-        actor, target = self.review_pair(data)
+        actor, target, prior = self.review_pair(data)
         question = text(data["text"])
         try:
             review = await worktrees.review_range(
@@ -750,6 +814,8 @@ class Agents:
             )
         except worktrees.ReviewError as exc:
             raise Rejected(str(exc)) from None
+        if prior:
+            review["followup"] = prior
         prompt = (
             "Review only the committed changes between these Git commits in your checkout.\n"
             f"Base: {review['base']}\nHead: {review['head']}\n"
@@ -779,6 +845,10 @@ class Agents:
             checked = data["action"] in ("summarize_checked", "lookup_summary")
             if checked != (request.path == "/v1/review-summary"):
                 raise Rejected("bad_request", 400)
+            if data["action"] == "review_changes":
+                result = await self.review_changes(data)
+                files.require_authorized(request)
+                return web.json_response(result, headers={"Cache-Control": "no-store"})
             if data["action"] in RECEIPT_ACTIONS:
                 return web.json_response(
                     self.lookup_receipt(data), headers={"Cache-Control": "no-store"}
@@ -804,7 +874,9 @@ class Agents:
                 if fixed:
                     if self.closed:
                         raise Rejected("unavailable")
-                    actor, target = self.review_pair(data)
+                    actor, target, prior = self.review_pair(data)
+                    if prior != review.get("followup"):
+                        raise Rejected("stale")
                     result = {"id": actor.id, "name": actor.name, "review": review}
                     if data["action"] == "preview_review":
                         # Previews are repeatable reads. Keep their prompts
