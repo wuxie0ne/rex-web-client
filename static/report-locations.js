@@ -99,13 +99,13 @@ const reportLocations = (() => {
     return found.length === source.end - source.start + 1 ? found : [];
   }
 
-  function mark(pre, source, side) {
+  function mark(pre, source, side, center = true) {
     if (!pre) return false;
     pre.dataset.side = side;
     const found = rows(pre, source, side);
     for (const el of pre.querySelectorAll(".reportLine")) el.classList.remove("reportLine");
     for (const el of found) el.classList.add("reportLine");
-    found[0]?.scrollIntoView({ block: "center" });
+    if (center) found[0]?.scrollIntoView({ block: "center" });
     return !!found.length;
   }
 

@@ -12,7 +12,7 @@ from tests.ade_targets_e2e import delayed
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, retire, setup, turns
 from tests.quote_return_e2e import advance
-from tests.ui import browser_env
+from tests.ui import browser_env, tab_buttons
 
 
 async def review(pg, root):
@@ -105,6 +105,9 @@ async def review(pg, root):
     await expect(patch.locator(".reportLine")).to_have_text("value = 1")
     await expect(patch).not_to_contain_text("value = 4")
     await expect(patch).not_to_contain_text("value = 5")
+    await tab_buttons(pg).nth(1).click()
+    await pg.click("#paneBack")
+    await expect(patch.locator(".reportLine")).to_have_text("value = 1")
     await pg.locator(".resourceReport").click()
     await expect(reports.last).to_be_focused()
 

@@ -405,8 +405,8 @@ window.resources = (() => {
         : Array.isArray(data.items) && data.items.every(comparisonItem));
   }
 
-  // A report jump is local to the mounted comparison. No filename, line,
-  // report or scroll position travels with the shared layout.
+  // Persist the reference alongside the local reading position. A remount
+  // verifies both commits again before marking a line in the new response.
   const locationReaders = new WeakMap();
   function openLocation(panel, source, report) {
     const { host, path, base, head } = source;
@@ -422,11 +422,13 @@ window.resources = (() => {
     const summary = node(area, "div", "resourceRepo");
     icon(summary, "branch");
     summary.hidden = !head;
-    let requested, jump;
+    let jump;
     if (head) {
       locationReaders.set(panel, (location) => {
-        if (jump) jump(location);
-        else requested = location;
+        state.selected = location.file;
+        state.finding = location;
+        delete state.diffScroll;
+        jump?.();
       });
       signal.addEventListener("abort", () => locationReaders.delete(panel), { once: true });
       const range = node(summary, "button", "resourceRange", resourceRevision(base, head));
@@ -474,12 +476,16 @@ window.resources = (() => {
         list.querySelector("[tabindex='0']").tabIndex = -1;
         row.tabIndex = 0;
       }
-      function select(row, item, location) {
+      function select(row, item) {
         pending?.abort();
         selections.delete(panel);
         pending = new AbortController();
         const current = AbortSignal.any([signal, pending.signal]);
-        if (location || state.selected !== item.path) delete state.diffScroll;
+        if (state.selected !== item.path) {
+          delete state.diffScroll;
+          delete state.finding;
+        }
+        const location = state.finding;
         state.selected = item.path;
         setTabStop(row);
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
@@ -512,6 +518,7 @@ window.resources = (() => {
           detail.replaceChildren();
           detail.hidden = true;
           state.selected = null;
+          delete state.finding;
           row.removeAttribute("aria-current");
           row.focus();
         });
@@ -524,7 +531,7 @@ window.resources = (() => {
                 (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
             throw Error();
           const pre = patch(detail, diff, state, current);
-          if (location && (diff.truncated || !reportLocations.mark(pre, location, location.side)))
+          if (location && (diff.truncated || !reportLocations.mark(pre, location, location.side, !state.diffScroll)))
             note(detail, diff.truncated ? "差异显示不完整，无法定位引用行" : "此差异未显示引用的行");
           if (diff.base) selections.set(panel, {
             kind: "diff", host, path: root, file: item.path, base: diff.base,
@@ -552,14 +559,13 @@ window.resources = (() => {
         if (!head && item.staged) setMessage(node(row, "small", ""), "已暂存");
         row.onclick = () => select(row, item);
         byName.set(item.path, { row, item });
-        if (!requested && item.path === state.selected) select(row, item);
       }
-      jump = (location) => {
-        const entry = byName.get(location.file);
-        if (entry) select(entry.row, entry.item, location);
-        else note(detail.hidden ? area : detail, "送审变更中没有此文件");
+      jump = () => {
+        const entry = byName.get(state.selected);
+        if (entry) select(entry.row, entry.item);
+        else if (state.finding) note(detail.hidden ? area : detail, "送审变更中没有此文件");
       };
-      if (requested) jump(requested);
+      jump();
       area.onkeydown = (event) => {
         if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
         const current = event.target;
