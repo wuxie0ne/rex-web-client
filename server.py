@@ -982,6 +982,7 @@ async def assets(request):
         "workspace.js",
         "tabs.js",
         "tab-preview.js",
+        "pane-history.js",
         "tab-preview.css",
         "workspaces.js",
         "layout-sync.js",

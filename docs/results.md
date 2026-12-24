@@ -28,6 +28,8 @@ In a 124-column pane, two strings filled column 124 exactly before the same suff
 
 ### Returning to a desktop tab
 
+In the [two-browser navigation check](../tests/pane_history_e2e.py), one user read a fixed comparison, selected draft text in another workspace, then visited a read-only terminal on a second host. The peer reordered the tabs. Two steps back restored the comparison at the same 1,240 px scroll position. Forward restored the draft's backward selection at offsets 2–7. Previously it collapsed to offset 13. Editing replaced only the selection. The navigation made no shared layout writes and the locked terminal received no input. Hiding the terminal on the peer removed it from forward history without stopping it.
+
 The [tab preview](../tests/tab_preview_e2e.py) used four disposable PTYs. Hover and keyboard preview preserved the foreground program and the layout. After editing a draft and switching away, the first character typed on return previously reached the raw PTY. With editor focus restored it reached the draft and the PTY received zero bytes. A click in the terminal still returned input to the program.
 
 In [two browsers](../tests/parallel_input_e2e.py), B could type after relinquishing size control. A returning tab in the first browser previously joined that input silently. With the host checking other writers, it stayed read-only after both a warm return and cache eviction. The grid was unchanged and only B's input arrived until A explicitly enabled input.

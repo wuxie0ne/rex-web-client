@@ -113,7 +113,7 @@ function updateBackgroundTabs(matches, label) {
   }
   saveLayout();
 }
-function saveLayout() {
+function saveLayout({ fromPeer = false } = {}) {
   if (!layoutReady || !active || document.readyState === "loading") return;
   window.fitFiles?.();
   function read(el) {
@@ -163,6 +163,7 @@ function saveLayout() {
     current: workspaces.indexOf(currentWorkspace),
   };
   renderTabs();
+  paneHistory.sync(fromPeer);
   layoutSync.save(snapshot);
 }
 function validLayout(layout) {

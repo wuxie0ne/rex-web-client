@@ -54,6 +54,7 @@ const agentDelivery = (() => {
   function clearDraft(draft) {
     draft.text = "";
     delete draft.quote;
+    delete draft.caret;
     draft.mode = "prompt";
     draft.peer = null;
   }

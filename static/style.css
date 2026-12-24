@@ -3716,6 +3716,24 @@ nav [data-part="historyBottom"] {
   color: var(--sub);
   flex: none;
 }
+#paneHistory {
+  display: flex;
+  flex: none;
+  margin-right: 3px;
+}
+#paneHistory button {
+  padding-inline: 5px;
+  min-width: 26px;
+  color: var(--sub);
+}
+#paneHistory button:enabled:hover {
+  color: var(--fg);
+}
+@container tab-bar (width < 650px) {
+  #paneHistory {
+    display: none;
+  }
+}
 #tabBar > button:hover,
 .layoutActions button:enabled:hover {
   color: var(--fg);

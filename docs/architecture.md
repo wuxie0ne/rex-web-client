@@ -167,6 +167,8 @@ A [tab preview](../static/tab-preview.js) uses the existing split tree and last 
 
 Parking a writer also remembers whether the user was editing a draft. Otherwise a return can route the next edit into the program. This preference has the same lifetime as input intent. It survives deliberate cache eviction but expires on a lock or a lost connection. A background grant defers the editor until its pane gets focus. A direct click on the program always wins.
 
+[Pane history](../static/pane-history.js) keeps up to 32 local visits in each direction. The last focused leaf is recorded after a layout change settles. An incoming shared layout can remove targets without recording a visit. A jump resolves the exact host, session, block and resource revision again, then selects an existing leaf. The session launcher could reopen a hidden process, fill a blank split or apply an explicit input setting. History leaves those decisions to the user. A conversation retains the selection in its local draft until that text changes.
+
 An evicted tab has no stream to signal loss. The browser clears pending input for a host when both the activity feed and the fallback fail. A sleeping page can miss the entire outage, so ADE `ready` also carries a public `host_instance` that changes with the host process and survives stream replacement. The browser compares it before requesting automatic access. The host checks the supplied `resume` instance and its current Web writers in the same event-loop turn as the grant. Size ownership alone misses viewers who released the grid but can still type. These checks apply to returning tabs. Explicit access still allows shared typing. The instance grants no authority.
 
 ## ADE tasks

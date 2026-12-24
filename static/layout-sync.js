@@ -195,7 +195,7 @@ const layoutSync = (() => {
     } finally {
       layoutReady = true;
     }
-    saveLayout();
+    saveLayout({ fromPeer: true });
     revealTab();
     if (focusedTab)
       terminalTabs.find((tab) => tab.id === focusedTab)?.button.focus();

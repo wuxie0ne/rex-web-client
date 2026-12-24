@@ -604,6 +604,13 @@ window.agents = (() => {
     input.spellcheck = false;
     input.autocomplete = "off";
     input.value = draft.text;
+    // A conversation can be unmounted while handling another pane. A
+    // quotation added in the meantime should leave the caret at the end.
+    if (draft.caret && draft.caret.text === draft.text) {
+      const { start, end, direction } = draft.caret;
+      input.setSelectionRange(start, end, direction);
+    }
+    delete draft.caret;
     const controls = node(composer, "div", "agentControls");
     const mode = node(controls, "select", "agentMode");
     const choose = node(controls, "select", "agentChoose");
@@ -972,6 +979,12 @@ window.agents = (() => {
     render();
     return () => {
       window.removeEventListener("ade-tasks-changed", taskChanged);
+      if (input.value && input.value === draft.text) {
+        draft.caret = {
+          text: draft.text, start: input.selectionStart, end: input.selectionEnd,
+          direction: input.selectionDirection,
+        };
+      }
       picker?.close();
       unsubscribe();
       conversation.dispose();

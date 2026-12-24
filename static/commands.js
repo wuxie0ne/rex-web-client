@@ -246,6 +246,9 @@
       previousHint,
       "上一个会话 Previous session",
     );
+    if (!small.matches)
+      for (const { label, glyph, run, detail } of paneHistory.actions())
+        add(label, glyph, run, detail);
     add("任务", "tasks", () => window.ade.open());
     add("任务收件箱", "inbox", () => window.ade.open("inbox"), "", altKey + "I");
     add("新建任务", "plus", () => window.taskForm.open());

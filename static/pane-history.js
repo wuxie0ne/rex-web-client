@@ -1,0 +1,97 @@
+// Desktop navigation stays in this page. A history entry identifies an
+// existing pane, never an instruction to reopen one or resume its input.
+const paneHistory = (() => {
+  Object.assign(messages, {
+    "后退到窗格": "Go back to pane",
+    "前进到窗格": "Go forward to pane",
+  });
+  const back = { button: $("#paneBack"), label: "后退到窗格", glyph: "back", list: [] };
+  const forward = { button: $("#paneForward"), label: "前进到窗格", glyph: "right", list: [] };
+  let here;
+
+  function push(stack, target) {
+    if (!target || samePane(stack.list.at(-1), target)) return;
+    stack.list.push(target);
+    if (stack.list.length > 32) stack.list.shift();
+  }
+
+  // Resolve again after moves or a layout update from another browser.
+  // In particular, two revisions of the same path are different views.
+  function locate(target) {
+    if (!target || !machine(target.host)?.available) return;
+    const group = workspaceOf(target);
+    const tab = tabForTarget(target, group);
+    if (!tab) return;
+    const leaf = tabLeaves(tab.layout).find((item) => samePane(item.target, target));
+    return { group, tab, leaf };
+  }
+
+  function go(stack, expected) {
+    if (!layoutReady || !form.hidden || !samePane(expected, stack.list.at(-1))) return;
+    const found = locate(expected);
+    if (!found || samePane(current, expected)) return sync();
+    const { tab, group, leaf } = found;
+    const pane = tab === selectedTab &&
+      [...panels].find((p) => samePane(p.target, leaf.target));
+    if (!pane && tab === selectedTab) return;
+    push(stack === back ? forward : back, current);
+    here = stack.list.pop();
+    // Visiting via the session launcher could fill a blank split or apply
+    // an explicit access override. Use the same path as selecting a tab.
+    if (pane) {
+      navigate("panes");
+      focusPane(pane);
+      pane.focus();
+    } else {
+      useWorkspace(group);
+      selectTab(tab, { focus: leaf });
+    }
+  }
+
+  function item(stack) {
+    const target = stack.list.at(-1);
+    const found = locate(target);
+    if (!found) return;
+    const live = found.leaf.target;
+    const detail = [routeName(live), found.group.name, live.view?.path].filter(Boolean).join(" · ");
+    return { label: stack.label, glyph: stack.glyph, detail, run: () => go(stack, target) };
+  }
+
+  function paint() {
+    for (const stack of [back, forward]) {
+      const action = item(stack);
+      const button = stack.button;
+      button.disabled = !action;
+      button.setAttribute("aria-label", tr(stack.label));
+      button.title = [tr(stack.label), action?.detail].filter(Boolean).join(" · ");
+      button.onclick = action?.run || null;
+    }
+  }
+
+  function sync(fromPeer = false) {
+    // Called after the final layout is assembled. Hover previews, cached
+    // connections and background events are not new user visits.
+    if (!samePane(current, here)) {
+      if (!fromPeer && locate(here)) {
+        push(back, here);
+        forward.list.length = 0;
+      }
+      here = current;
+    }
+    for (const stack of [back, forward]) {
+      stack.list = stack.list.filter(locate);
+      while (samePane(stack.list.at(-1), current)) stack.list.pop();
+    }
+    paint();
+  }
+
+  function clear() {
+    back.list.length = forward.list.length = 0;
+    here = null;
+    paint();
+  }
+
+  window.addEventListener("rex-language", paint);
+  paint();
+  return { sync, clear, actions: () => [item(back), item(forward)].filter(Boolean) };
+})();

@@ -95,6 +95,10 @@
         <div id="panes" class="page">
           <div id="tabBar" class="desktop">
             <button id="sidebar" data-icon="sidebar" aria-controls="sessionSidebar" title="切换侧栏"></button>
+            <div id="paneHistory">
+              <button id="paneBack" data-icon="back" disabled></button>
+              <button id="paneForward" data-icon="right" disabled></button>
+            </div>
             <select id="workspacePicker" aria-label="切换工作区" hidden></select>
             <div id="terminalTabs" role="tablist" aria-label="终端标签页"></div>
             <button id="addTab" data-icon="plus" title="新建终端"></button>
@@ -1117,6 +1121,7 @@
     <script src="/terminal.js"></script>
     <script src="/paths.js"></script>
     <script src="/tabs.js"></script>
+    <script src="/pane-history.js"></script>
     <script src="/tab-preview.js"></script>
     <script src="/layout-sync.js"></script>
     <script src="/idle.js"></script>
