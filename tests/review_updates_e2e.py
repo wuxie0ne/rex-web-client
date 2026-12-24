@@ -174,6 +174,54 @@ async def review(pg, root):
     await rows.last.locator(".previousReport").press("Enter")
     await expect(rows.nth(before.index(previous))).to_be_focused()
 
+    # Create a reviewer for the full change in place. A moved source must
+    # fail before creating a checkout or starting another program.
+    await rows.nth(before.index(previous)).locator(".agentUpdates").click()
+    await full.click()
+    await request.click()
+    prompt = "Check the full migration."
+    await question.fill(prompt)
+    old = dialog.locator(f'.fixedPeer input[value="{worker}"]')
+    await old.check()
+    await dialog.locator(".fixedCreate").click()
+    await expect(pg.locator("#taskHost")).to_be_disabled()
+    await expect(pg.locator("#taskIsolate")).to_be_disabled()
+    await expect(pg.locator("#taskCwd")).not_to_be_editable()
+    await pg.select_option("#taskProgram", "acp:Logic")
+    git(work, "commit", "--allow-empty", "-qm", "Move before checkout")
+    await pg.click("#taskInspect")
+    await expect(pg.locator("#taskError")).to_contain_text("Commit mismatch")
+    await expect(pg.locator("#taskSave")).to_be_disabled()
+    git(work, "switch", "--detach", "-q", new)
+    await pg.click("#taskInspect")
+    await expect(pg.locator("#taskEffect")).to_have_attribute(
+        "title", f"{base} → {new}"
+    )
+    await pg.click("#taskSave")
+    await expect(dialog.locator(".fixedNew")).to_contain_text(new[:10])
+    launch = await pg.evaluate("taskStore.all()[0].launches.at(-1)")
+    assert launch["source"] == str(work) and launch["base"] == new
+    assert git(launch["cwd"], "rev-parse", "HEAD") == new
+    key = launch["target"]["block_id"]
+    fresh = dialog.locator(f'.fixedPeer input[value="{key}"]')
+    await expect(fresh).to_be_focused()
+    await expect(fresh).not_to_be_checked()
+    await expect(old).to_be_checked()
+    await expect(question).to_have_value(prompt)
+    await expect(field).to_have_value(draft)
+    await pg.keyboard.press("Space")
+    await old.uncheck()
+    await preview.click()
+    await expect(message).to_contain_text(f"Base: {base}\nHead: {new}")
+    await expect(message).to_contain_text(prompt)
+    peers = (await host.request("agents"))["agents"]
+    assert len(peers) == 4 and next(a for a in peers if a["id"] == key)["turn"] == 0
+    assert await reports(host, author) == after
+    await confirm.click()
+    await expect(rows).to_have_count(4)
+    assert (await reports(host, author))[-1]["peer"] == key
+    await expect(field).to_have_value(draft)
+
 
 async def main():
     errors = []

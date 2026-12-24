@@ -489,7 +489,7 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
   unicode-bidi: plaintext;
   user-select: text;
 }
-.fixedRange {
+.fixedRange, .fixedNew {
   font-family: "JetBrains Mono", monospace;
   color: var(--accent);
 }

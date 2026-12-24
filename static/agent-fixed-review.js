@@ -14,6 +14,7 @@ const agentFixedReview = (() => {
     "作者工作树": "Author worktree",
     "评审工作树": "Reviewer worktree",
     "新建评审工作树…": "New reviewer worktree…",
+    "新评审者": "New reviewer",
     "选择此主机上空闲的 Agent，每位评审者需要独立、干净的工作树，且与作者位于同一提交。":
       "Choose idle agents on this host. Each reviewer needs a separate, clean worktree at the author’s commit.",
     "与作者共用工作树": "Shares the author’s worktree",
@@ -112,26 +113,26 @@ const agentFixedReview = (() => {
     };
     const help = node(dialog, "small", "fixedHelp");
     const list = node(dialog, "div", "agentReportChoices");
-    const rows = [...host.rows.values()].filter((a) => a.id !== lead.id && idle(a))
-      .map((peer) => {
-        const row = node(list, "section");
-        const label = node(row, "label", "fixedPeer");
-        const box = node(label, "input");
-        box.type = "checkbox";
-        box.value = peer.id;
-        box.onchange = () => {
-          status.textContent = "";
-          update();
-        };
-        const name = node(label, "div");
-        const display = displayName(host, peer.id);
-        node(name, "bdi", "", peer.name === peer.profile ? display : display + " · " + peer.profile);
-        node(name, "small", "", peer.cwd);
-        if (followup?.report.peer === peer.id) node(name, "small", "", tr("上次评审者"));
-        if (lead.cwd === peer.cwd) node(name, "small", "agentShared", tr("与作者共用工作树"));
-        return { peer, row, box };
-      });
-    if (!rows.length) node(list, "section", "", tr("没有空闲的评审者。"));
+    function choice(peer) {
+      const row = node(list, "section");
+      const label = node(row, "label", "fixedPeer");
+      const box = node(label, "input");
+      box.type = "checkbox";
+      box.value = peer.id;
+      box.onchange = () => {
+        status.textContent = "";
+        update();
+      };
+      const name = node(label, "div");
+      const caption = node(name, "bdi");
+      node(name, "small", "", peer.cwd);
+      if (followup?.report.peer === peer.id) node(name, "small", "", tr("上次评审者"));
+      if (lead.cwd === peer.cwd) node(name, "small", "agentShared", tr("与作者共用工作树"));
+      const fresh = peer.launchHead && node(name, "small", "fixedNew");
+      return { peer, row, box, caption, fresh };
+    }
+    const rows = [...host.rows.values()].filter((a) => a.id !== lead.id && idle(a)).map(choice);
+    const empty = rows.length ? null : node(list, "section", "", tr("没有空闲的评审者。"));
     const prompt = node(dialog, "pre", "fixedPrompt");
     prompt.tabIndex = 0;
     const status = node(dialog, "output", "fixedStatus");
@@ -139,9 +140,27 @@ const agentFixedReview = (() => {
     const footer = node(dialog, "footer");
     const create = action(footer, "fixedCreate", "新建评审工作树…", "plus", () => {
       const task = taskStore.find(target);
-      if (!task || !current()) return;
-      dialog.close();
-      window.taskForm.open(task, target, true, lead);
+      const live = () => !checking && !ready && !sending && !finished && valid([]) &&
+        taskStore.find(target)?.id === task?.id;
+      if (!task || !live()) return;
+      window.taskForm.open(task, target, true, {
+        cwd: lead.cwd, base, head: followup?.head, current: live,
+        created(launch) {
+          if (!live()) return;
+          // Include only this launch. Other conversations may have started
+          // on this host while the nested dialog was open.
+          const { block_id: id, label: name } = launch.target;
+          const item = choice({ id, name, cwd: launch.cwd, profile: launch.profile,
+            turn: 0, launchHead: launch.base });
+          empty?.remove();
+          list.prepend(item.row);
+          rows.unshift(item);
+          item.row.tabIndex = -1;
+          status.textContent = "";
+          update();
+          (item.box.disabled ? item.row : item.box).focus();
+        },
+      });
     });
     const back = action(footer, "fixedBack", "返回选择", "left", reset);
     const preview = action(footer, "fixedPreview primary", "预览请求", "", prepare);
@@ -166,10 +185,20 @@ const agentFixedReview = (() => {
       const peers = selected();
       const staleView = !valid(peers);
       const duplicates = new Set(peers.map((a) => a.cwd)).size < peers.length;
-      for (const { box, row, peer } of rows) {
+      for (const { box, row, peer, caption, fresh } of rows) {
+        const live = host.rows.get(peer.id);
+        const display = displayName(host, peer.id, peer.name);
+        caption.textContent = peer.name === peer.profile ? display : display + " · " + peer.profile;
+        const available = match(peer, live) && idle(live);
         box.disabled = !!ready || !!checking || peer.cwd === lead.cwd ||
-          (!box.checked && (peers.length >= remaining(lead) || !idle(host.rows.get(peer.id))));
+          (!box.checked && (peers.length >= remaining(host.rows.get(lead.id)) || !available));
         row.hidden = !!ready && !box.checked;
+        if (fresh) {
+          const state = !live || live.state === "starting" ? tr("启动中")
+            : live.error ? failure(live.error) : available ? "" : tr("协作对象已变化，请重新选择");
+          fresh.textContent = [tr("新评审者"), peer.launchHead.slice(0, 10), state].filter(Boolean).join(" · ");
+          if (document.activeElement === row && !box.disabled) box.focus({ preventScroll: true });
+        }
       }
       if (staleView || duplicates)
         status.textContent = tr(staleView ? stale : "同一工作树只能选一位评审者。");
@@ -187,7 +216,7 @@ const agentFixedReview = (() => {
       back.hidden = prompt.hidden = confirm.hidden = !ready;
       preview.disabled = !peers.length || !!checking || staleView || duplicates ||
         !!(question && !question.input.value.trim());
-      create.disabled = !!checking || !current();
+      create.disabled = !!checking || !valid([]);
       confirm.disabled = !ready || staleView;
       confirm.textContent = tr("发送评审请求") + " · " + peers.length;
     }
@@ -212,18 +241,20 @@ const agentFixedReview = (() => {
       status.textContent = tr("核对工作树和提交中…");
       update();
       const prepared = [];
+      const pinned = followup?.head || peers.find((a) => a.launchHead)?.launchHead;
       try {
         for (const peer of peers) {
           if (!valid(peers)) throw Error("stale");
           const first = prepared[0];
+          const head = pinned || first?.review.head;
+          if (peer.launchHead && peer.launchHead !== head) throw Error("review_range");
           const args = { id: lead.id, turn: lead.turn, target: peer.id, target_turn: peer.turn,
-            text, base, ...(followup ? { followup: origin.report, head: followup.head }
-              : first && { head: first.review.head }) };
+            text, base, ...(followup && { followup: origin.report }), ...(head && { head }) };
           const { review, prompt, preview } = await agentStore.post(host,
             { action: "preview_review", ...args }, controller.signal);
           if (!review?.head || !validResource("changes", peer.cwd, base, review.head) ||
               review.base !== base || review.source !== lead.cwd || review.worker !== peer.cwd ||
-              !sameOrigin(review.followup, origin) || (followup && review.head !== followup.head) ||
+              !sameOrigin(review.followup, origin) || (head && review.head !== head) ||
               !prompt || typeof prompt !== "string" || !/^[0-9a-f]{64}$/.test(preview) ||
               (first && (first.review.head !== review.head || first.prompt !== prompt)))
             throw Error("review_unavailable");

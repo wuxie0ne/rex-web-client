@@ -5,6 +5,14 @@ window.taskForm = (() => {
     "终端程序": "Terminal programs",
     "ACP 对话": "ACP conversations",
     "请选择启动程序": "Choose a program",
+    "选择 ACP 配置": "Choose an ACP profile",
+    "新建评审工作树": "New reviewer worktree",
+    "启动 Agent 后返回评审者选择。不会发送评审问题，也不会向新对话填入任务草稿。":
+      "Starting the agent returns you to reviewer selection. No question is sent and the new draft stays empty.",
+    "请先在作者工作树提交要评审的变更。":
+      "Commit the changes to review in the author’s worktree first.",
+    "评审者已关联，请在任务中查看。": "Reviewer linked. Check the task for details.",
+    "此任务已关联 32 个窗格。": "This task already has 32 linked panes.",
     "请输入绝对路径": "Enter an absolute path",
     "任务目标会填入草稿，不会自动发送。": "The task goal opens as an unsent draft.",
     "任务目标在设备间同步，草稿只保留在当前页面。":
@@ -20,6 +28,7 @@ window.taskForm = (() => {
     others = $("#taskOthers"),
     host = $("#taskHost"),
     program = $("#taskProgram"),
+    terminals = $("#taskTerminalPrograms"),
     agents = $("#taskAgentPrograms"),
     command = $("#taskCommand"),
     cwd = $("#taskCwd"),
@@ -31,6 +40,7 @@ window.taskForm = (() => {
     submit = $("#taskSave");
   let entry,
     source,
+    reviewer,
     programKey,
     choices,
     repo,
@@ -46,17 +56,19 @@ window.taskForm = (() => {
   }
 
   function loadPrograms() {
+    if (reviewer?.outcome) return;
     const available = profiles();
     const key = JSON.stringify([
       host.value,
+      !!reviewer,
       available,
       document.documentElement.lang,
     ]);
     if (key === programKey) return;
     programKey = key;
     const chosen = program.value;
-    program.options[0].text = tr("请选择启动程序");
-    $("#taskTerminalPrograms").label = tr("终端程序");
+    program.options[0].text = tr(reviewer ? "选择 ACP 配置" : "请选择启动程序");
+    terminals.label = tr("终端程序");
     agents.label = tr("ACP 对话");
     agents.hidden = !available.length;
     agents.replaceChildren(
@@ -75,6 +87,57 @@ window.taskForm = (() => {
     loadPrograms();
     update();
   });
+  window.addEventListener("ade-tasks-changed", () => {
+    if (dialog.open && reviewer && !saving) update();
+  });
+
+  function sameView(view) {
+    return form.hidden && layoutReady && view.pane === active &&
+      view.generation === active?.generation && view.workspace === currentWorkspace &&
+      view.page === page;
+  }
+
+  function sameAuthor() {
+    const { target, connection } = reviewer;
+    const live = agentStore.hosts.get(target.host);
+    return sameView(source) && samePane(target, active?.target) &&
+      live?.online && live.connection === connection &&
+      live.rows.get(target.block_id)?.cwd === reviewer.cwd &&
+      taskStore.find(target)?.id === entry.id && reviewer.current();
+  }
+
+  function blocked() {
+    if (reviewer.outcome) return reviewer.outcome;
+    if (taskStore.get(entry.id)?.version !== entry.version)
+      return tr("任务已更新，请核对最新内容");
+    if (entry.targets.length >= 32) return tr("此任务已关联 32 个窗格。");
+    if (entry.launches?.at(-1)?.state === "starting")
+      return tr("正在启动，关闭窗口后可在任务列表查看进度");
+    if (!sameAuthor() || host.value !== reviewer.target.host ||
+        !machine(host.value)?.files || cwd.value !== reviewer.cwd ||
+        !isolate.checked || mode.value !== "launch")
+      return tr("工作树或会话已变化，请关闭后重新选择。");
+    if (!profiles().length) return tr("尚未配置 ACP 程序");
+  }
+
+  function checkoutProblem(data) {
+    if (data.root !== reviewer.cwd || !data.base || !reviewer.base ||
+        !validResource("changes", data.root, reviewer.base, data.base))
+      return "作者工作树已变化或不可用，请核对目录。";
+    if (reviewer.head !== undefined && data.base !== reviewer.head)
+      return "提交已变化。请重新查看后续变更，并核对评审者的提交。";
+    if (data.base === reviewer.base) return "请先在作者工作树提交要评审的变更。";
+  }
+
+  function reviewFailure(result) {
+    if (result?.state === "worktree")
+      return tr("工作树创建未确认，请检查分支和目录。未启动 Agent。");
+    if (result?.state === "conflict")
+      return tr("已启动，但此窗格已关联其他任务。请先核对任务和会话列表。");
+    if (result?.state === "stopped")
+      return result.error ? agentUI.failure(result.error) : tr("启动已中止，请核对工作目录");
+    return tr("启动结果未确认，请检查会话列表与目录，避免重复启动。");
+  }
 
   function update() {
     const launching = mode.value === "launch";
@@ -102,8 +165,16 @@ window.taskForm = (() => {
       launching && cwd.value && !cwd.value.startsWith("/") ? tr("请输入绝对路径") : "",
     );
     branch.required = checkout;
+    const problem = reviewer && !saving && blocked();
+    program.disabled = branch.disabled = !!reviewer?.outcome;
+    if (reviewer && !saving) {
+      inspect.disabled = !!inspection || !!problem;
+      if (problem) error.textContent = problem;
+    }
     submit.disabled =
       saving ||
+      !!problem ||
+      (reviewer && !agent) ||
       (checkout && !repo) ||
       (launching && (!program.value || !machine(host.value)?.available));
     setMessage(
@@ -124,16 +195,25 @@ window.taskForm = (() => {
     const lines = [
       displayHost(host.value) + " · " + program.selectedOptions[0].text,
     ];
+    if (reviewer) {
+      const head = repo?.base || reviewer.head;
+      lines.push(tr(head ? "评审范围" : "起始提交") + " · " + resourceRevision(reviewer.base, head));
+      effect.title = [reviewer.base, head].filter(Boolean).join(" → ");
+    }
     if (checkout) {
       if (repo) {
-        lines.push("HEAD " + repo.base.slice(0, 10) + " → " + branch.value);
+        lines.push(reviewer
+          ? tr("新分支") + " · " + branch.value
+          : "HEAD " + repo.base.slice(0, 10) + " → " + branch.value);
         lines.push(repo.root + "-" + launchLabel());
       }
       lines.push(tr("从当前提交创建工作树，不复制未提交的修改。"));
     } else if (cwd.value) lines.push(cwd.value);
-    if (agent) {
+    if (agent || reviewer) {
       lines.push(tr("程序可使用主机账户的权限修改文件，也可能调用付费服务。"));
-      lines.push(tr("任务目标会填入草稿，不会自动发送。"));
+      lines.push(tr(reviewer
+        ? "启动 Agent 后返回评审者选择。不会发送评审问题，也不会向新对话填入任务草稿。"
+        : "任务目标会填入草稿，不会自动发送。"));
     } else if (program.value) lines.push(tr("程序使用目标主机上的默认权限和配置。"));
     effect.textContent = lines.join("\n");
   }
@@ -155,6 +235,7 @@ window.taskForm = (() => {
   inspect.onclick = async () => {
     if (!cwd.reportValidity()) return;
     resetRepo();
+    if (inspect.disabled) return;
     inspection = new AbortController();
     const { signal } = inspection;
     inspect.disabled = true;
@@ -166,21 +247,33 @@ window.taskForm = (() => {
           new URLSearchParams({ path: cwd.value }),
         { signal },
       );
+      if (signal.aborted || !dialog.open) return;
       if (res.status === 401) return login();
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (signal.aborted) return;
+      if (signal.aborted || !dialog.open) return;
+      if (reviewer) {
+        if (blocked()) return;
+        const issue = checkoutProblem(data);
+        if (issue) {
+          error.textContent = tr(issue);
+          return;
+        }
+      }
       repo = data;
       cwd.value = repo.root;
-      update();
     } catch {
-      if (!signal.aborted)
-        error.textContent = tr("请选择有提交记录的 Git 仓库");
+      if (!signal.aborted && dialog.open)
+        error.textContent = tr(reviewer
+          ? "作者工作树已变化或不可用，请核对目录。"
+          : "请选择有提交记录的 Git 仓库");
     } finally {
-      if (!signal.aborted) {
+      if (!signal.aborted && dialog.open) {
+        inspection = null;
         inspect.disabled = false;
+        update();
         if (
-          dialog.open &&
+          !inspect.disabled &&
           (!dialog.contains(document.activeElement) || document.activeElement === inspect)
         ) {
           inspect.focus({ preventScroll: true });
@@ -248,6 +341,16 @@ window.taskForm = (() => {
         null,
         4000,
       );
+    if (reviewerSource && (!task || !adding || !isAgent(target) || !reviewerSource.current()))
+      return;
+    directory?.abort();
+    reviewer = reviewerSource && {
+      ...reviewerSource, target,
+      connection: agentStore.hosts.get(target.host)?.connection,
+    };
+    host.disabled = isolate.disabled = cwd.readOnly =
+      terminals.hidden = terminals.disabled = !!reviewer;
+    effect.removeAttribute("title");
     editor.reset();
     error.textContent = "";
     source = {
@@ -265,7 +368,7 @@ window.taskForm = (() => {
     };
     setMessage(
       heading,
-      adding ? "启动新终端或 Agent" : task ? "编辑任务" : "新建任务",
+      reviewer ? "新建评审工作树" : adding ? "启动新终端或 Agent" : task ? "编辑任务" : "新建任务",
     );
     $("#taskStarting").hidden = !adding;
     $("#taskStarting").textContent = adding ? task.title : "";
@@ -278,21 +381,21 @@ window.taskForm = (() => {
     $("#taskModeLabel").hidden = !!task;
     loadChoices(task ? task.targets[0] : target);
     mode.value = !adding && (task || choices.size) ? "link" : "launch";
-    host.replaceChildren(
-      ...activeHosts().map((h) => new Option(displayHost(h.id), h.id)),
-    );
+    const hosts = reviewer ? [target.host] : activeHosts().map((h) => h.id);
+    host.replaceChildren(...hosts.map((id) => new Option(displayHost(id), id)));
     if (machine(target?.host)?.available) host.value = target.host;
     loadPrograms();
     branch.value = launchLabel().replace("ade-", "ade/");
-    cwd.value = reviewerSource?.cwd || "";
-    if (reviewerSource) {
+    cwd.value = reviewer?.cwd || "";
+    cwd.title = cwd.value;
+    if (reviewer) {
       isolate.checked = true;
       program.value = "";
     }
     resetRepo();
     dialog.showModal();
-    if (!small.matches) (reviewerSource ? program : adding ? host : title).focus();
-    if (target && !reviewerSource && (adding || !task) && target.host === host.value) {
+    if (!small.matches) (reviewer ? program : adding ? host : title).focus();
+    if (target && !reviewer && (adding || !task) && target.host === host.value) {
       directory = new AbortController();
       const { signal } = directory;
       terminalDirectory(target, signal)
@@ -309,7 +412,7 @@ window.taskForm = (() => {
   primary.onchange = updateLinks;
   mode.onchange = branch.oninput = update;
   program.onchange = () => {
-    error.textContent = "";
+    if (!reviewer || repo) error.textContent = "";
     update();
   };
   host.onchange = () => {
@@ -332,15 +435,17 @@ window.taskForm = (() => {
     if (dialog.open) return;
     directory?.abort();
     inspection?.abort();
-    entry = source = null;
+    entry = source = reviewer = null;
     $("#taskStarting").textContent = "";
     editor.reset();
   };
 
   editor.onsubmit = async (event) => {
     event.preventDefault();
-    if (saving || submit.disabled || !entry) return;
-    const item = {
+    if (saving || !dialog.open || !entry) return;
+    if (reviewer) update();
+    if (submit.disabled) return;
+    const item = reviewer ? { ...entry } : {
       ...entry,
       title: title.value.trim(),
       goal: goal.value.trim(),
@@ -369,6 +474,7 @@ window.taskForm = (() => {
         item.targets.push(choices.get(box.value));
     }
     const original = entry,
+      request = reviewer,
       group =
         launch && entry.targets.length
           ? workspaceOf(entry.targets[0])
@@ -385,6 +491,25 @@ window.taskForm = (() => {
         saved.launches?.find((l) => l.label === launchLabel(original));
       const started = result?.state === "ready" ? result.target : null;
       const linked = started && taskStore.find(started)?.id === saved.id;
+      // A reviewer is created for this picker, without visiting its pane.
+      // The task version advances during a launch, so recheck the actual
+      // link, checkout and author before returning the new conversation.
+      if (request) {
+        if (!dialog.open || request !== reviewer) return;
+        if (!linked || saved.id !== original.id || !isAgent(started) ||
+            result.host !== launch.host || started.host !== launch.host ||
+            samePane(started, request.target) ||
+            result.program !== "acp" || result.profile !== launch.profile ||
+            result.source !== request.cwd || result.base !== launch.base ||
+            result.branch !== launch.branch || result.cwd !== request.cwd + "-" + result.label) {
+          request.outcome = reviewFailure(result);
+          return;
+        }
+        if (document.hidden || !sameAuthor()) {
+          request.outcome = tr("评审者已关联，请在任务中查看。");
+          return;
+        }
+      }
       if (
         linked &&
         workspaces.includes(group) &&
@@ -397,18 +522,11 @@ window.taskForm = (() => {
       if (!dialog.open || original !== entry) return;
       const view = source;
       dialog.close();
+      if (request) return request.created(result);
       if (launch?.program === "acp") {
         // A long checkout may finish while the user is working in another
         // pane. Never redirect them or put a goal in a different draft.
-        if (
-          !form.hidden ||
-          document.hidden ||
-          !layoutReady ||
-          view.pane !== active ||
-          view.generation !== active?.generation ||
-          view.workspace !== currentWorkspace ||
-          view.page !== page
-        ) return;
+        if (document.hidden || !sameView(view)) return;
         if (
           linked &&
           isAgent(started) &&
@@ -421,6 +539,11 @@ window.taskForm = (() => {
       }
       window.ade.show(saved);
     } catch (e) {
+      if (request) {
+        if (!dialog.open || request !== reviewer) return;
+        if (!(e instanceof RangeError)) request.outcome = e.message;
+        else if (e.message === tr("仓库已变化，请重新检查")) resetRepo();
+      }
       if (original === entry) error.textContent = e.message;
       else if (form.hidden) undoNotice(e.message, null, 6000);
     } finally {

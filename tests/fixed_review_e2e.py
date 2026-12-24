@@ -230,7 +230,7 @@ async def uncertain(pg, root):
     await expect(pg.locator("#taskProgram")).to_have_value("")
     await pg.keyboard.press("Escape")
     await expect(pane.locator("textarea")).to_have_value(question)
-    await pane.locator(".agentSend").click()
+    await expect(dialog.locator(".fixedCreate")).to_be_focused()
     for reviewer in reviewers:
         key = reviewer["target"]["block_id"]
         await dialog.locator(f'.fixedPeer input[value="{key}"]').check()
