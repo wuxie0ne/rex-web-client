@@ -163,6 +163,89 @@ async def files_and_reload(browser):
             await members(pg, remaining)
 
 
+async def file_lines(browser):
+    async with environment(browser) as (pg, root):
+        path = root / "guide.md"
+        path.write_text("\n".join(f"Section {i}" for i in range(1, 201)))
+        await open_pane(pg, "files", root)
+
+        async def jump(line):
+            await pg.evaluate(
+                "([path, line]) => resources.openFile(active, 'studio', path, line)",
+                [str(path), line],
+            )
+
+        async def at(parent, line):
+            current = parent.locator(".cm-activeLine")
+            await expect(current).to_have_text(f"Section {line}")
+            await expect(current).to_be_in_viewport()
+
+        await jump(120)
+        pane = focused(pg)
+        await at(pane, 120)
+        await expect(pane.locator(".resourceSourceToggle")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        layout = await pg.evaluate("JSON.stringify(terminalTabs)")
+        await jump(999)
+        await expect(pane.locator(".resourceError")).to_contain_text("outside preview")
+        await at(pane, 120)
+        await jump(50)
+        await expect(pane.locator(".resourceError")).to_have_count(0)
+        await at(pane, 50)
+        await jump(None)
+        await at(pane, 50)
+        assert await pg.evaluate("JSON.stringify(terminalTabs)") == layout
+
+        # Pinning the inspector reuses the existing pane at the new location.
+        await pg.evaluate("p => openFileAt('studio', p, 160)", str(path))
+        editor = pg.locator("#editor")
+        await at(editor, 160)
+        await pg.click("#inspectorPane")
+        await at(pane, 160)
+        await expect(pg.locator("article")).to_have_count(2)
+        await pg.evaluate("p => openFileAt('studio', p, 0)", str(path))
+        await expect(pg.locator("#fileInfo")).to_contain_text("outside preview")
+        await at(editor, 160)
+        await pg.click("#edit")
+        await pg.keyboard.insert_text("draft ")
+        await pg.evaluate("p => openFileAt('studio', p, 60)", str(path))
+        await at(editor, 60)
+        await expect(pg.locator("#inspectorPane")).to_be_hidden()
+        await pg.evaluate("p => openFileAt('studio', p, 160)", str(path))
+        await expect(editor.locator(".cm-activeLine")).to_have_text("draft Section 160")
+        await pg.keyboard.press("Escape")
+        await expect(pg.locator("#filesDialog")).to_be_hidden()
+        await expect(pane.locator(".resourceArea")).to_be_focused()
+
+        # Escape while a second file is loading, then move to the other pane.
+        held, release = asyncio.Event(), asyncio.Event()
+
+        async def delay(route):
+            reply = await route.fetch()
+            held.set()
+            await release.wait()
+            await route.fulfill(response=reply)
+
+        await pg.route("**/api/studio/files/preview?*app.py", delay)
+        try:
+            await pg.evaluate(
+                "p => { window.reading = openFileAt('studio', p, 1); }",
+                str(root / "app.py"),
+            )
+            await asyncio.wait_for(held.wait(), timeout=5)
+            await pg.keyboard.press("Escape")
+            await pg.keyboard.press("Alt+1")
+            tree = pg.get_by_role("tree")
+            await expect(tree).to_be_focused()
+        finally:
+            release.set()
+            await pg.unroute_all(behavior="wait")
+        await pg.evaluate("window.reading")
+        await expect(tree).to_be_focused()
+        await expect(pg.locator("#filesDialog")).to_be_hidden()
+
+
 async def review(browser):
     async with environment(browser) as (pg, root):
         await open_pane(pg, "changes", root)
@@ -408,6 +491,7 @@ async def main():
         await p.chromium.launch(env=browser_env()) as browser,
     ):
         await files_and_reload(browser)
+        await file_lines(browser)
         await quick_look(browser)
         await review(browser)
         await resume_reading(browser)

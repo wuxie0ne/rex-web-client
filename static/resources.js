@@ -11,6 +11,7 @@ window.resources = (() => {
     关闭差异: "Close diff",
     文件差异: "File diff",
     文件内容: "File contents",
+    "行号不在预览范围内": "Line outside preview",
     切换图片原始尺寸: "Toggle actual size",
     "自此提交以来": "Since",
     "与起始提交相比没有变更": "No changes since the starting commit",
@@ -657,11 +658,45 @@ window.resources = (() => {
     position(zoom, state, "imageScroll", signal);
   }
 
+  const fileReaders = new WeakMap();
+  function openFile(panel, host, path, lineNumber) {
+    openResource(panel, "preview", path, host);
+    if (current?.host === host && current.view?.kind === "preview" && current.view.path === path)
+      fileReaders.get(active)?.(lineNumber);
+  }
+
   function preview({ host, path, area, panel, controls, signal, state, inline }) {
-    if (!inline) action(controls, "resourceEdit", "在编辑器中打开", "pencil",
-      () => openFileAt(host, path));
+    // Keep only the latest explicit jump during a read. A normal revisit
+    // restores the scroll position without replaying a line request.
+    let pending, jump, warning;
+    if (!inline) {
+      action(controls, "resourceEdit", "在编辑器中打开", "pencil",
+        () => openFileAt(host, path));
+      fileReaders.set(panel, (line) => {
+        if (jump) jump(line);
+        else pending = line;
+      });
+      signal.addEventListener("abort", () => fileReaders.delete(panel), { once: true });
+    }
+    function ready(cm, toggle, truncated) {
+      jump = (line) => {
+        warning?.remove();
+        if (line == null) return;
+        if (toggle?.ariaPressed === "false") toggle.click();
+        if (!cm?.revealLine(line, truncated)) {
+          warning = node(area, "div", "resourceNote resourceError");
+          warning.role = "status";
+          setMessage(warning, "行号不在预览范围内");
+          return;
+        }
+        delete state.sourceScroll;
+        if (active === panel && document.activeElement === area) cm.view.focus();
+      };
+      if (pending != null) jump(pending);
+    }
     loading(area, signal, async () => {
       const data = await read(host, "preview", path, signal);
+      if (data.image || data.text == null) ready();
       if (data.image) return image(area, host, path, data, signal, state);
       if (data.text == null) return note(area, "二进制或非 UTF-8 文件，无法预览");
       const lib = await import("/editor.bundle.js");
@@ -687,13 +722,14 @@ window.resources = (() => {
       if (state.wrap) cm.wrap(true);
       position(cm.view.scrollDOM, state, "sourceScroll", signal);
 
+      let toggle;
       if (cm.language === "Markdown") {
         const rendered = node(area, "div", "resourceMarkdown markdown");
         position(rendered, state, "markdownScroll", signal);
         rendered.tabIndex = 0;
         lib.render(node(rendered, "div", ""), data.text, path,
           (next) => openResource(panel, "preview", next, host));
-        const toggle = action(controls, "resourceSourceToggle", "源码", "code", () => {
+        toggle = action(controls, "resourceSourceToggle", "源码", "code", () => {
           rendered.hidden = state.source = !rendered.hidden;
           source.hidden = wrap.hidden = !rendered.hidden;
           toggle.ariaPressed = String(rendered.hidden);
@@ -704,6 +740,7 @@ window.resources = (() => {
         if (state.source) toggle.click();
       }
       if (data.truncated) note(area, "仅前 128 KiB");
+      if (!inline) ready(cm, toggle, data.truncated);
     });
   }
 
@@ -757,5 +794,5 @@ window.resources = (() => {
     const kept = Array.from(readers, (flush) => flush()).filter(Boolean);
     return () => kept.forEach((restore) => restore());
   }
-  return { mount, reference, imageBlob, patch, matchesComparison, openLocation, savePositions, clear: () => dormant.clear() };
+  return { mount, reference, imageBlob, patch, matchesComparison, openLocation, openFile, savePositions, clear: () => dormant.clear() };
 })();

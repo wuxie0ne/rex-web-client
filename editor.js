@@ -177,6 +177,29 @@ export function create(parent, path, text, changed, save) {
       if (searching) openSearchPanel(view);
     },
     view,
+    revealLine(number, truncated) {
+      const { doc } = view.state;
+      if (!Number.isSafeInteger(number) || number < 1 || number > doc.lines)
+        return false;
+      const anchor = doc.line(number).from;
+      // A sample ending in a newline has no bytes from the following line.
+      if (truncated && anchor === doc.length) return false;
+      view.dispatch({
+        selection: { anchor },
+        effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+      });
+      return true;
+    },
+    readingLine() {
+      const { doc, selection } = view.state;
+      const cursor = view.lineBlockAt(selection.main.head);
+      const top = view.scrollDOM.scrollTop - view.documentPadding.top;
+      const height = view.scrollDOM.clientHeight;
+      // After scrolling away from the cursor, keep the passage in view.
+      const block = cursor.bottom > top && cursor.top < top + height
+        ? cursor : view.lineBlockAtHeight(top + height / 2);
+      return doc.lineAt(block.from).number;
+    },
     search: () => openSearchPanel(view),
     access: (locked) => apply(access, lock(locked)),
     dark: (dark) => apply(theme, dark ? oneDark : []),

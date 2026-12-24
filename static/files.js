@@ -311,6 +311,7 @@
                 ? tr("可编辑")
                 : tr("只读"));
     }
+    if (t.lineError) info.textContent = tr("行号不在预览范围内") + " · " + info.textContent;
   }
   function show(t) {
     if (t !== tab || !t) return;
@@ -432,6 +433,7 @@
           t.path,
           data.text,
           (change) => {
+            t.lineError = false;
             if (change && !t.conflict) t.note = "";
             status(t);
           },
@@ -455,24 +457,11 @@
     }
     show(t);
   }
-  function jumpToLine(t, lineNumber) {
-    if (!t?.cm || !Number.isInteger(lineNumber) || lineNumber < 1) return;
-    const doc = t.cm.view.state.doc;
-    const clamped = Math.min(doc.lines, Math.max(1, lineNumber));
-    const line = doc.line(clamped);
-    t.rendered = false;
-    show(t);
-    t.cm.view.dispatch({
-      selection: { anchor: line.from },
-      scrollIntoView: true,
-    });
-    t.cm.view.focus();
-  }
-  async function select(path, hostId = host, source = treeSource, lineNumber) {
+  async function select(path, hostId = host, source = treeSource) {
     const existing = tabs.find((t) => t.host === hostId && t.path === path);
     if (existing) {
+      existing.lineError = false;
       activate(existing);
-      if (lineNumber && existing.cm) jumpToLine(existing, lineNumber);
       // A new session may offer a different read path. Never discard edits
       // when switching between local and native Rex previews.
       if (
@@ -481,8 +470,8 @@
         (!!existing.source !== !!source ||
           (source && !samePane(source, existing.source)))
       )
-        reloadFile();
-      return;
+        return reloadFile();
+      return existing.loading;
     }
     if (tabs.length >= 10) {
       const spare = tabs.find((t) => t !== tab && !t.editing && !t.saving);
@@ -501,9 +490,10 @@
     };
     tabs.push(t);
     activate(t);
-    await load(t);
-    if (lineNumber && tab === t && t.cm) jumpToLine(t, lineNumber);
+    t.loading = load(t);
+    return t.loading;
   }
+  let fileRequest = 0;
   window.openFileAt = async (hostId, filePath, lineNumber) => {
     if (!machine(hostId)?.available) return;
     if (active && host !== hostId) {
@@ -529,11 +519,24 @@
     }
     // Switching via an editor link must also cancel the previous machine's
     // directory read and invalidate its tree, selection and write destination.
-    lastPane = window.current;
+    const request = ++fileRequest, target = window.current;
+    lastPane = target;
     if (host !== hostId || !folder) openPath(parent(filePath), hostId);
     syncFiles();
     if (!small.matches) focusInspectorTab();
-    await select(filePath, hostId, source, lineNumber);
+    await select(filePath, hostId, source);
+    if (lineNumber == null || request !== fileRequest || window.current !== target ||
+        panel.hidden || activeInspector !== "files" || !reading || !tab?.loaded ||
+        tab.path !== filePath || tab.host !== hostId) return;
+    if (tab.rendered) {
+      tab.rendered = false;
+      show(tab);
+    }
+    tab.lineError = !tab.cm?.revealLine(lineNumber, tab.truncated);
+    status(tab);
+    // Keep a later keyboard destination, including another tool in the inspector.
+    if (!tab.lineError && document.activeElement === $('#inspectorTabs [data-tab="files"]'))
+      tab.cm.view.focus();
   };
   async function reloadFile() {
     if (!(await canDrop(tab))) return;
@@ -554,7 +557,8 @@
     };
     tabs[tabs.indexOf(tab)] = t;
     activate(t);
-    load(t);
+    t.loading = load(t);
+    return t.loading;
   }
   window.revalidateDrafts = async () => {
     for (const t of tabs.filter(dirty)) {
@@ -801,7 +805,7 @@
             };
             tabs[tabs.indexOf(t)] = replacement;
             if (tab === t) activate(replacement);
-            load(replacement);
+            replacement.loading = load(replacement);
           }
         }
         drawTabs();
@@ -1494,11 +1498,12 @@
       inspectorTabs[next].click();
     };
   }
-  function openInPane(kind, path, id, base) {
+  function openInPane(kind, path, id, base, line) {
     const pane = window.activePane();
     if (!pane || !layoutReady || !form.hidden || !machine(id)?.files) return;
     closeFiles();
-    openResource(pane, kind, path, id, base);
+    if (kind === "preview") window.resources.openFile(pane, id, path, line);
+    else openResource(pane, kind, path, id, base);
   }
   function inspectorLocation() {
     if (activeInspector === "changes") return window.reviewLocation?.();
@@ -1516,8 +1521,11 @@
   window.syncInspectorPane = syncInspectorPane;
   $("#inspectorPane").onclick = () => {
     const location = inspectorLocation();
-    if (location?.path?.startsWith("/"))
-      openInPane(location.kind, location.path, location.host, location.base);
+    if (location?.path?.startsWith("/")) {
+      const line = location.kind === "preview" && !tab.rendered && !tab.lineError
+        ? tab.cm?.readingLine() : undefined;
+      openInPane(location.kind, location.path, location.host, location.base, line);
+    }
   };
   function returnToPane() {
     closeFiles();
@@ -1597,6 +1605,7 @@
     if (!small.matches && shown && (inspector.floating || !$("#panes").offsetWidth)) closeFiles();
   };
   function closeFiles() {
+    fileRequest++;
     shown = false;
     full = false;
     if (small.matches) {
