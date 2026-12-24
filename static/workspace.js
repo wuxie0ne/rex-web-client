@@ -409,10 +409,11 @@ function splitGroup(direction, first, second, ratio = 1) {
   group.append(second);
   return group;
 }
-function splitPane(p, direction, showSessions = true, before = false, ratio = 1) {
+function splitPane(p, direction, showChoices = true, before = false, ratio = 1) {
   if (!layoutReady || small.matches || panels.size >= 4 || !panels.has(p))
     return;
   const blank = {};
+  if (showChoices) paneStart.remember(blank, p.target);
   selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
     item !== p.leaf
       ? item
@@ -423,7 +424,6 @@ function splitPane(p, direction, showSessions = true, before = false, ratio = 1)
         },
   );
   selectTab(selectedTab, { rebuild: true, focus: blank });
-  if (showSessions) toggleSidebar(true);
   return active;
 }
 function clonePane() {

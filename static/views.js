@@ -104,7 +104,8 @@ function resourceRows(grouped) {
 // Keep a useful terminal width. Stack views in a tall side pane and open a
 // tab when another split would leave neither view enough room to work.
 function placeResource(panel, kind) {
-  const empty = [...panels].find((p) => !p.target);
+  const empty = !active?.target && panels.has(active)
+    ? active : [...panels].find((p) => !p.target);
   if (empty || small.matches || panels.size >= 4) return empty;
   const { width, height } = panel.root.getBoundingClientRect();
   const files = kind === "files";

@@ -4,7 +4,11 @@
 
 ## Work in one tab
 
-Start with **+** beside a host. On an independent host or the local Rex host, enter a repository and use the pane's **…** menu to add a companion view.
+In an empty workspace, choose **New terminal** or press **Enter**. Use **+** beside a host to pick another machine. A task or repository is optional.
+
+On desktop, split a running terminal to see its host and directory in the new pane. Press **Enter** to start a second terminal there, or choose the host's default directory. If the directory has changed, check the new path and choose again. You can also open a file tree, Git changes or a configured agent on that host. **Agent** lets you review the profile and directory before starting. An empty split starts nothing on its own.
+
+On an independent host or the local Rex host, you can also enter a repository and use the pane's **…** menu to add a companion view.
 
 - Choose **Open file tree in pane**. Use the arrow keys to browse and Enter to expand a folder or open a preview. Markdown, text and images stay read-only. **Open in editor** takes you to Files for editing. You can also open a clean file from the inspector in its own pane.
 - To read several files next to a running terminal, turn on **Preview** in that tree or press **Alt+P** while it has focus. Click a file or move with the arrow keys to reuse the preview. Double-click, press **Enter** or choose **Open in pane** to keep one separately. **Esc** in the tree closes its preview. With Preview off, clicking a file opens its own pane as usual.

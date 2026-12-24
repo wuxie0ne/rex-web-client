@@ -47,16 +47,11 @@ function updateNewSession() {
   if (!machine(lastHost)?.available) lastHost = activeHosts()[0]?.id;
   const h = machine(lastHost);
   const plus = $("#newSession");
-  plus.title = tr("新建终端 · ") + (h?.label || lastHost);
+  plus.title = h ? tr("新建终端 · ") + (h.label || lastHost) : tr("添加机器");
   $("#addTab").title = plus.title;
   $("#addTab").setAttribute("aria-label", plus.title);
   plus.setAttribute("aria-label", plus.title);
-  for (const btn of document.querySelectorAll('[data-part="start"]')) {
-    const text = tr("新建终端 · ") + displayHost(lastHost);
-    if (btn.lastChild?.nodeType === Node.TEXT_NODE)
-      btn.lastChild.textContent = text;
-    btn.title = plus.title;
-  }
+  paneStart.refresh();
 }
 $("#newSession").onclick = () => createSession();
 function terminalURL(target, action, args = {}) {
@@ -129,6 +124,7 @@ async function createSession(
     label = nextTerminalLabel(),
   } = {},
 ) {
+  if (!host) return openMachines();
   if (creating || !machine(host)?.available) return;
   if (deniedHosts.has(host)) return openMachines(host);
   creating = true;
@@ -149,7 +145,7 @@ async function createSession(
     !document.querySelector("dialog[open]") &&
     (!split || (!small.matches && panels.size < 4));
   const controls = document.querySelectorAll(
-    '#newSession,#addTab,#hosts h3 button,[data-part="start"]',
+    '#newSession,#addTab,#hosts h3 button,[data-part="start"],.startHere',
   );
   for (const b of controls) b.disabled = true;
 

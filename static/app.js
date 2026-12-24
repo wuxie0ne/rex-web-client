@@ -344,6 +344,7 @@ async function list(host, rows) {
     window.syncFileSource?.(host);
   } catch {
     if (h.isConnected) box.replaceChildren(h);
+    window.updateNewSession?.();
     delete tag.dataset.msgTitle;
     tag.removeAttribute("title");
     setMessage(tag, "● 离线");
@@ -593,6 +594,8 @@ function makePane(root) {
           root.querySelector(selector)?.focus({ preventScroll: true });
         } else if (term && !term.options.disableStdin) {
           if (terminal || !draft.restoreFocus()) term.focus();
+        } else if (!current) {
+          paneStart.focus(panel);
         }
         // A loading view or read-only pane may have no working input. Do
         // not leave keystrokes addressed to a previously focused split.
@@ -836,9 +839,7 @@ function makePane(root) {
       route.click();
     }
   };
-  root.querySelector(".welcomeTask").onclick = () => window.taskForm.open();
-  $("#start").onclick = () => createSession();
-  $("#choose").onclick = () => showQuick();
+  paneStart.bind(panel);
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
   $("#hidePane").onclick = () => closePane(panel);
   $("#closePane").onclick = () =>
@@ -852,7 +853,7 @@ function makePane(root) {
       if (!current && !terminal)
         return [
           [tr("新建会话"), "plus", $("#start").onclick],
-          [tr("查找会话"), "search", $("#choose").onclick],
+          !$("#choose").hidden && [tr("查找会话"), "search", $("#choose").onclick],
           [tr("关闭视图"), "x", $("#closePane").onclick],
         ];
       const tracking = terminal?.modes.mouseTrackingMode;

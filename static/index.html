@@ -252,15 +252,32 @@
               <div id="viewport">
                 <div id="welcome">
                   <div class="emblem"><span data-icon="terminal"></span></div>
-                  <h1>开发工作台</h1>
-                  <strong class="emptySplit" data-icon="split">拖入会话或标签页</strong>
-                  <p>创建任务，或从现有终端继续工作</p>
-                  <div>
-                    <button class="primary welcomeTask" data-icon="tasks">新建任务</button>
-                    <button id="start" data-icon="plus">
-                      新建会话</button
-                    ><button id="choose" data-icon="search">查找会话</button>
+                  <div class="paneLaunch">
+                    <div class="launchContext" hidden>
+                      <div class="launchPath">
+                        <strong></strong>
+                        <span><bdi dir="ltr"></bdi></span>
+                      </div>
+                      <button class="primary startHere" data-icon="folderTerm">在当前目录新建终端</button>
+                      <div class="launchViews">
+                        <button class="startFiles" data-icon="folder">文件树</button>
+                        <button class="startChanges" data-icon="branch">Git 变更</button>
+                        <button class="startAgent" data-icon="chip" title="在当前目录新建 Agent" hidden>Agent</button>
+                      </div>
+                      <output class="launchNote" role="status"></output>
+                    </div>
+                    <button class="primary" id="start" data-icon="terminal">
+                      <span>新建终端</span><bdi></bdi>
+                    </button>
+                    <button id="choose" data-icon="search" hidden>
+                      <span>查找会话</span><kbd aria-hidden="true"></kbd>
+                    </button>
+                    <div class="launchExtras">
+                      <button class="welcomeAgent" data-icon="chip" hidden>新建 Agent</button>
+                      <button class="welcomeTask" data-icon="tasks">新建任务</button>
+                    </div>
                   </div>
+                  <small class="emptySplit" data-icon="split">拖入会话或标签页</small>
                 </div>
                 <div id="screen"></div>
                 <div id="hint" role="status" hidden></div>
@@ -1130,6 +1147,7 @@
     <script src="/idle.js"></script>
     <script src="/links.js"></script>
     <script src="/rex-actions.js"></script>
+    <script src="/pane-start.js"></script>
     <script src="/app.js"></script>
     <script src="/sessions.js"></script>
     <script src="/workspaces.js"></script>

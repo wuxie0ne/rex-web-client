@@ -3,7 +3,6 @@
 const agentUI = (() => {
   const { hosts } = agentStore;
   Object.assign(messages, {
-    "新建 Agent": "New agent",
     "启动 Agent": "Start agent",
     "名称（可选）": "Name (optional)",
     "留空使用主目录": "Leave blank for home",

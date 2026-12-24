@@ -781,48 +781,136 @@ article.inputLocked nav [data-part="access"] {
   color: var(--sub);
   gap: 10px;
 }
-[data-part="welcome"] h1 {
-  color: var(--fg);
-  font-size: 24px;
+[data-part="welcome"] {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  overflow-y: auto;
+  container-type: inline-size;
 }
-[data-part="welcome"] > div:last-child {
+.paneLaunch,
+.launchContext {
+  width: min(100%, 332px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.paneLaunch button {
+  padding: 8px 12px;
+  min-height: 38px;
+  gap: 8px;
+  border: 1px solid var(--rule);
+  white-space: normal;
+}
+.paneLaunch button.primary {
+  border-color: transparent;
+  font-weight: 550;
+  min-height: 42px;
+}
+.paneLaunch .primary:focus-visible {
+  outline-color: #fffc;
+  outline-offset: -4px;
+}
+.paneLaunch > button {
+  justify-content: start;
+  text-align: start;
+}
+.paneLaunch :is(kbd, bdi) {
+  margin-inline-start: auto;
+  font: inherit;
+  font-size: 12px;
+  opacity: 0.86;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paneLaunch > button bdi {
+  max-width: 42%;
+}
+@container (max-width: 220px) {
+  .paneLaunch kbd {
+    display: none;
+  }
+}
+.launchViews,
+.launchExtras {
   display: flex;
+  gap: 7px;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 13px;
 }
-[data-part="welcome"] button {
-  min-height: 36px;
-  padding: 7px 13px;
-  box-shadow: var(--shade);
+.launchViews button,
+.launchExtras button {
+  flex: 1 1 auto;
+  padding-inline: 7px;
+  gap: 6px;
+}
+.launchExtras button {
+  border-color: transparent;
+  color: var(--sub);
+}
+.launchPath {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+  min-width: 0;
+}
+.launchPath strong {
+  flex-shrink: 0;
+  color: var(--text);
+  overflow: hidden;
+  max-width: 42%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launchPath span {
+  direction: rtl;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+.launchPath bdi {
+  opacity: 1;
+}
+@container (max-width: 240px) {
+  .launchPath {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .launchPath :is(strong, span) {
+    max-width: 100%;
+  }
+}
+.launchNote {
+  font-size: 12px;
+  color: var(--amber);
+}
+.launchNote:empty,
+.launchContext:not([hidden]) ~ .launchExtras {
+  display: none;
+}
+.launchContext[aria-busy] button {
+  cursor: progress;
+  opacity: 0.68;
 }
 .emptySplit,
-.split [data-part="welcome"] :is(.emblem, h1, p) {
+.split [data-part="welcome"] .emblem {
   display: none;
 }
 .split [data-part="welcome"] {
   inset: 10px;
   border: 1px dashed color-mix(in srgb, var(--sub) 40%, transparent);
   border-radius: var(--radius);
-  gap: 4px;
-  padding: 6px;
-  overflow: auto;
+  gap: 14px;
+  padding: 12px;
 }
 .split .emptySplit {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-}
-.emptySplit svg {
-  color: var(--accent);
-}
-.split [data-part="welcome"] > div:last-child {
-  margin-top: 9px;
+  gap: 6px;
+  font-size: 12px;
 }
 .emblem {
   position: relative;

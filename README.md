@@ -22,7 +22,7 @@ mise run ade-host
 
 Keep the host running. In a second terminal, start `mise run ade-web`. In a third, get a one-use code with `mise run ade-web-login`. Sign in at [http://127.0.0.1:17835](http://127.0.0.1:17835) within five minutes. For access from a phone or another computer, [configure a private HTTPS address](docs/setup.md#private-https-for-ade-web).
 
-1. Choose **+** next to **Studio**. Run a shell command, then enter a repository.
+1. In an empty workspace, press **Enter** on **New terminal** or use **+** next to **Studio**. Change into a repository. Split the pane and press **Enter** to open another shell in the same directory.
 2. From the pane menu, choose **Open Git changes in pane** or **Open file tree in pane**. Select a file for a separate preview. [Arrange panes](docs/guide.md#arrange-tabs-and-panes) by dragging their title bars. **Ctrl+Shift+K** switches views and **Ctrl+Shift+P** opens commands. On macOS use Command in place of Ctrl.
 3. Use **−** to hide a running terminal. **×** asks before ending that terminal. Closing a browser tab leaves the host running.
 4. [Configure an ACP program](docs/agents.md) on the host to start conversations, approve tool requests and delegate a review. Profiles start empty. Interactive CLIs also work directly in Ghostty.

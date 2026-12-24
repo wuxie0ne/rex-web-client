@@ -949,6 +949,7 @@ async def assets(request):
     if name in (
         "index.html",
         "app.js",
+        "pane-start.js",
         "agent-dialog.js",
         "agent-delivery.js",
         "agent-permission.js",

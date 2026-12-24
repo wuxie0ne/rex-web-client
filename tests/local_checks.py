@@ -37,6 +37,7 @@ PAIR = (*DESKTOP, *MOBILE, *CROSS_HOST)
 CASES = {"ade_e2e": ADE, "tools_e2e": TOOLS, "arrange_e2e": ARRANGE, "isolated": PAIR}
 STANDALONE = {
     "host": "ade_host_e2e",
+    "pane-start": "pane_start_e2e",
     "stall": "terminal_recovery_e2e",
     "terminal-journey": "terminal_journey_e2e",
     "reflow": "terminal_reflow_e2e",
@@ -102,6 +103,7 @@ INTEGRATION = {
 GROUPS = {
     "independent": (
         "host",
+        "pane-start",
         "stall",
         "terminal-journey",
         "reflow",
