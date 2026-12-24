@@ -19,6 +19,7 @@ def setup(repo):
     path = repo / "src/catalog.py"
     path.parent.mkdir()
     lines = [f"value_{n} = {n}\n" for n in range(1, 151)]
+    lines[-1] = "-- old header"
     path.write_text("".join(lines))
     git(repo, "add", "src", "removed.py")
     git(repo, "commit", "-qm", "Catalog")
@@ -26,6 +27,7 @@ def setup(repo):
     lines[2:2] = [f"extra_{n} = 1\n" for n in range(8)]
     lines[50:80] = [f"discount_{n} = 2\n" for n in range(30)]
     lines[121:124] = ["tax = 3\n", "fee = 4\n", "total = tax + fee\n"]
+    lines[-1] = "++ new header"
     path.write_text("".join(lines))
     return path
 
@@ -39,6 +41,9 @@ async def line_links(pg):
     await expect(pg.locator("#diffOpenFile")).to_be_disabled()
     await expect(pg.locator("#diffQuoteFile")).to_be_disabled()
     await pg.click('#changesList [data-file="src/catalog.py"]')
+    # This addition starts with "+++ " and follows a no-newline marker.
+    last = lines.locator(".add").filter(has_text="new header")
+    await expect(last.locator(".diffNum")).to_have_text(["", "158"])
     # Old 114 is deleted. Old 117 survives at new 125 after an insertion.
     old = lines.locator(".del").filter(has_text="value_114 =").locator(".diffNum").first
     await old.click()

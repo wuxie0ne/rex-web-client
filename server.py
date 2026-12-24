@@ -1003,6 +1003,7 @@ async def assets(request):
         "inspector.css",
         "inline-comments.js",
         "changes.js",
+        "patch-lines.js",
         "transfers.js",
         "editor.bundle.js",
         "task-store.js",

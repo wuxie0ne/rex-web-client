@@ -362,23 +362,11 @@ window.resources = (() => {
       pre.textContent = data.diff;
       return pre;
     }
-    let before = 0, after = 0;
-    for (const line of lines.slice(start, start + 4000)) {
-      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
-      if (hunk) {
-        before = Number(hunk[1]);
-        after = Number(hunk[2]);
-        node(pre, "span", "hunk", line + "\n");
-        continue;
-      }
-      const change = line[0];
-      const kind = !before && !after ? "" : change === "+" ? "add" : change === "-" ? "del" : "";
-      const row = node(pre, "span", kind, line + "\n");
-      if ((before || after) && change !== "\\") {
-        row.dataset.line = change === "-" ? before : after;
-        if (change !== "+") row.dataset.before = before++;
-        if (change !== "-") row.dataset.after = after++;
-      }
+    for (const { raw, kind, before, after } of patchLines(lines.slice(start, start + 4000))) {
+      const row = node(pre, "span", kind, raw + "\n");
+      if (before || after) row.dataset.line = after || before;
+      if (before) row.dataset.before = before;
+      if (after) row.dataset.after = after;
     }
     if (data.truncated || lines.length - start > 4000)
       note(parent, "差异过长，已截断显示");

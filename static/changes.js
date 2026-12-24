@@ -423,99 +423,54 @@
     diffLines.replaceChildren();
     activeForm = null;
     const drafts = notes.anchors(reviewKey, hostId, rootDir, relPath, patchVersion());
-    const rawLines = text.split("\n");
-    // Pair adjacent single/matching delete+add blocks for inline word highlighting.
-    const pairMap = new Map();
-    for (let i = 0; i < rawLines.length; ) {
-      if (rawLines[i].startsWith("-") && !rawLines[i].startsWith("--- ")) {
-        let d = i;
-        while (
-          d < rawLines.length &&
-          rawLines[d].startsWith("-") &&
-          !rawLines[d].startsWith("--- ")
-        )
-          d++;
-        let a = d;
-        while (
-          a < rawLines.length &&
-          rawLines[a].startsWith("+") &&
-          !rawLines[a].startsWith("+++ ")
-        )
-          a++;
-        if (d - i === a - d && d - i > 0) {
-          for (let k = 0; k < d - i; k++) {
-            pairMap.set(i + k, rawLines[d + k]);
-            pairMap.set(d + k, rawLines[i + k]);
-          }
-        }
-        i = a;
-      } else {
+    const lines = text.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    const rows = patchLines(lines);
+    // Pair equal-sized adjacent blocks for word highlights.
+    for (let i = 0; i < rows.length; ) {
+      if (rows[i].kind !== "del") {
         i++;
+        continue;
       }
+      let d = i;
+      while (rows[d]?.kind === "del") d++;
+      let a = d;
+      while (rows[a]?.kind === "add") a++;
+      if (d - i === a - d)
+        for (let k = 0; k < d - i; k++) {
+          rows[i + k].other = rows[d + k].raw;
+          rows[d + k].other = rows[i + k].raw;
+        }
+      i = a;
     }
-    let oldLine = 0,
-      newLine = 0,
-      inHunk = false,
-      firstAction = true;
+    let maxLine = 0, firstAction = true, inHunk = false;
     const canComment = owner && current?.host === hostId && !isResource(current);
     diffLines.classList.toggle("canComment", !!canComment);
-    rawLines.forEach((raw, idx) => {
-      if (raw.startsWith("@@")) {
-        const m = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    rows.forEach(({ raw, kind, start, count, before: oldNum, after: newNum, other }) => {
+      if (kind === "hunk") {
+        inHunk = true;
         const head = element("div", "", diffLines);
         head.className = "diffHunk";
         element("span", raw, head);
-        if (m) {
-          oldLine = Number(m[1]);
-          newLine = Number(m[2]);
-          inHunk = true;
-          const hunkStart = newLine;
-          const count = Number(m[3] ?? 1);
-          if (!count) return;
-          const endLine = hunkStart + count - 1;
+        if (count) {
           const btn = element("button", tr("引用到草稿"), head);
           btn.type = "button";
-          btn.onclick = () =>
-            window.quoteFileToDraft?.(
-              hostId,
-              rootDir + "/" + relPath,
-              hunkStart,
-              endLine,
-            );
+          btn.onclick = () => window.quoteFileToDraft?.(
+            hostId, rootDir + "/" + relPath, start, start + count - 1,
+          );
         }
         return;
       }
-      if (
-        !inHunk && (raw.startsWith("diff --git ") ||
-        raw.startsWith("index ") ||
-        raw.startsWith("--- ") ||
-        raw.startsWith("+++ ") ||
-        raw.startsWith("new file ") ||
-        raw.startsWith("deleted file "))
-      )
+      if (!inHunk && /^(?:diff --git |index |--- |\+\+\+ |new file |deleted file )/.test(raw))
         return;
-      if (raw === "" && !oldLine && !newLine) return;
       const row = element("div", "", diffLines);
       row.className = "diffLine";
-      let oldNum = "",
-        newNum = "",
-        commentLine = null;
-      if (raw.startsWith("+")) {
-        row.classList.add("add");
-        commentLine = newLine;
-        newNum = String(newLine++);
-      } else if (raw.startsWith("-")) {
-        row.classList.add("del");
-        commentLine = oldLine;
-        oldNum = String(oldLine++);
-      } else if (raw.startsWith(" ")) {
-        commentLine = newLine;
-        oldNum = String(oldLine++);
-        newNum = String(newLine++);
-      }
-      const oldCell = element("span", oldNum, row);
+      if (kind) row.classList.add(kind);
+      const commentLine = newNum || oldNum;
+      maxLine = Math.max(maxLine, oldNum || 0, newNum || 0);
+      const oldCell = element("span", oldNum || "", row);
       oldCell.className = "diffNum";
-      const newCell = element("span", newNum, row);
+      const newCell = element("span", newNum || "", row);
       newCell.className = "diffNum";
       // Both gutters on a context line open the working file. A deletion
       // has an old coordinate only, even when the same number still exists.
@@ -523,15 +478,14 @@
         row.dataset.after = newNum;
         newCell.title = tr("跳转到编辑器对应行");
         newCell.onclick = () =>
-          window.openFileAt?.(hostId, rootDir + "/" + relPath, Number(newNum));
+          window.openFileAt?.(hostId, rootDir + "/" + relPath, newNum);
         if (oldNum) {
           oldCell.title = newCell.title;
           oldCell.onclick = newCell.onclick;
         }
       } else if (oldNum) oldCell.title = tr("旧版行号");
       const code = document.createElement("code");
-      const other = pairMap.get(idx);
-      if (other && (raw.startsWith("+") || raw.startsWith("-"))) {
+      if (other) {
         appendWordDiff(code, raw[0], raw, other);
       } else {
         code.textContent = raw;
@@ -565,7 +519,7 @@
     });
     if (!diffLines.childElementCount)
       element("p", tr("无文本差异"), diffLines).className = "diffEmpty";
-    diffLines.style.setProperty("--line-number", Math.max(3, String(Math.max(oldLine, newLine)).length) + "ch");
+    diffLines.style.setProperty("--line-number", Math.max(3, String(maxLine).length) + "ch");
     renderReviewBar();
   }
 
