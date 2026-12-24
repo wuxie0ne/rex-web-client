@@ -142,6 +142,7 @@
       ...group.runs.alerts.map((r) => [taskChecks.status(r), r.name, displayHost(r.source.host), r.cwd].join(" · ")),
       !item && !alert && label,
     ].filter(Boolean).join("\n");
+    row.onmousedown = !multiple && alert ? window.checkPeek.keepFocus : null;
     row.onclick = (event) => {
       if (multiple || (!alert && !item)) return window.ade.open("inbox", group.id);
       if (alert)

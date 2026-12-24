@@ -21,7 +21,13 @@ window.checkPeek = (() => {
     return el;
   }
 
-  function show(task, run, panel, opener) {
+  // A pointer click borrows focus from the actual editor or terminal.
+  // Keyboard activation leaves the trigger itself as the return address.
+  function keepFocus(event) {
+    if (page === "panes") event.preventDefault();
+  }
+
+  function show(task, run, panel, opener, previous = document.activeElement) {
     if (!form.hidden || !task || !run || task.id !== run.task_id) return;
     const target = panel?.target, generation = panel?.generation, origin = page;
     const destination = target && taskStore.find(target)?.id === task.id;
@@ -41,10 +47,24 @@ window.checkPeek = (() => {
       (Number.isInteger(run.exit_code) ? " · " + run.exit_code : "");
     element("strong", state, header);
     element("bdi", run.name, header);
+    function restoreFocus() {
+      const live = same();
+      if (live && previous.isConnected && previous !== document.body) {
+        previous.focus({ preventScroll: true });
+        if (document.activeElement === previous) return;
+      }
+      // Acknowledgement can remove the alert. Never substitute a pane's
+      // default input when the user was editing a now-absent comment.
+      const trigger = opener?.offsetWidth && (!target || live) ? opener : $("#inboxOpen");
+      (trigger.offsetWidth ? trigger : $("#sidebar")).focus({ preventScroll: true });
+    }
     function close() {
+      // hidePopover() can focus the previous PTY and reactivate its pane.
+      // Restore first, unless focus moved while acknowledgement was pending.
+      if (form.hidden && origin === page &&
+          (card.contains(document.activeElement) || document.activeElement === document.body))
+        restoreFocus();
       card.hidePopover();
-      if (same()) panel.focus();
-      else if (opener?.isConnected) opener.focus({ preventScroll: true });
     }
     button(header, "关闭", "x", close, true);
     const time = new Date(run.started).toLocaleString(document.documentElement.lang,
@@ -54,7 +74,7 @@ window.checkPeek = (() => {
     taskChecks.reviewInfo(card, task, run, (record) => {
       if (!card.matches(":popover-open") || origin !== page || (target && !same())) return;
       card.hidePopover();
-      show(task, record, target ? panel : null, opener);
+      show(task, record, target ? panel : null, opener, previous);
     });
     if (run.state === "unknown")
       element("small", tr("请先核对会话列表，避免重复运行") + " · " + run.label, card);
@@ -158,5 +178,5 @@ window.checkPeek = (() => {
       refresh.hidden = true;
     }
   }
-  return { show };
+  return { show, keepFocus };
 })();

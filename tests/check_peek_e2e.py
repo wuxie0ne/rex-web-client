@@ -9,6 +9,7 @@ from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.ade_targets_e2e import reviewer
 from tests.agents_e2e import chat
+from tests.git_fixture import repository
 from tests.ui import (
     browser_env,
     delayed,
@@ -23,8 +24,10 @@ from tests.ui import (
 
 async def exercise(pg, root):
     host = Endpoint.from_config({"socket": str(root / "left" / "host.sock")})
+    repo = root / "project"
+    await asyncio.to_thread(repository, repo)
     result = await host.request(
-        "terminals", {"action": "create", "key": str(uuid.uuid4()), "cwd": str(root)}
+        "terminals", {"action": "create", "key": str(uuid.uuid4()), "cwd": str(repo)}
     )
     sid = "term:" + result["id"]
     await sign_in(pg, "en")
@@ -76,6 +79,12 @@ async def exercise(pg, root):
     await expect(peek.locator("footer")).to_contain_text("Studio")
     await pg.keyboard.press("Escape")
     await expect(peek).to_have_count(0)
+    await expect(button).to_be_focused()
+    await part(pg, "viewport").click(position={"x": 1, "y": 1})
+    assert await pg.evaluate("document.activeElement === active.term.textarea")
+    await button.click()
+    await expect(peek.locator("pre")).to_be_focused()
+    await pg.keyboard.press("Escape")
     assert await pg.evaluate("document.activeElement === active.term.textarea")
     await button.click()
     await peek.locator(".primary").click()
@@ -84,6 +93,39 @@ async def exercise(pg, root):
     assert f"Smoke · Build · {build} · Check failed (17)" in text
     assert "LOG_ONLY" not in text and "calls" not in text
     await pg.keyboard.press("Escape")
+
+    # The same live terminal can own an inspector. Return to that exact
+    # comment and selection after each interruption, never to the PTY.
+    await pg.click("#paneChanges")
+    await pg.click("#changesList [data-file='app.py']")
+    line = pg.locator("#diffLines .diffLine.add").first
+    await line.hover()
+    await line.locator(".diffCommentBtn").click()
+    comment = pg.locator(".diffCommentForm input[type=text]")
+    await comment.fill("Review this line")
+    await comment.evaluate("el => el.setSelectionRange(7, 11)")
+    alert = pg.locator(".attentionRow").filter(has_text="Smoke")
+    await alert.click()
+    await expect(peek.locator("pre")).to_be_focused()
+    await pg.keyboard.press("Escape")
+    await expect(comment).to_be_focused()
+    await button.click()
+    await peek.locator("header button").click()
+    await expect(comment).to_be_focused()
+    await pg.keyboard.press("x")
+    await expect(comment).to_have_value("Review x line")
+    await pg.click("#inspectorClose")
+    # An external layout change can select a different pane while the
+    # popover still holds focus. Browser focus restoration must not undo it.
+    assert await pg.evaluate("document.activeElement === active.term.textarea")
+    await alert.click()
+    await expect(peek.locator("pre")).to_be_focused()
+    await pg.evaluate("focusPane([...panels].find(p => p !== active))")
+    await pg.keyboard.press("Escape")
+    await expect(pg.locator("#inboxOpen")).to_be_focused()
+    await expect(chat(pg).locator(".agentInput")).to_have_value("build draft ")
+    await pg.keyboard.press("Alt+1")
+    await ready(pg, sid, False)
     assert await pg.evaluate("""() => stream === active.socket && active === sourcePane &&
         !sent.some(type => ["access","input","resize","paste"].includes(type))""")
     # No automatic takeover, even when a ready result is visible beside a locked terminal.
@@ -114,9 +156,14 @@ async def exercise(pg, root):
     await pg.get_by_role("menuitem", name="Run check").click()
     await expect(pg.locator("#checkDialog")).to_be_visible()
     await pg.keyboard.press("Escape")
-    await button.click()
+    field = agent.locator(".agentInput")
+    await field.focus()
+    await field.evaluate("el => el.setSelectionRange(0, 5)")
+    await alert.click()
     await peek.get_by_role("button", name="Mark as read").click()
     await expect(peek).to_have_count(0)
+    await expect(field).to_be_focused()
+    assert await field.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 5]
     await expect(button).to_have_attribute("aria-label", "Run check")
     assert (build / "calls").read_text() == "once\n"
 

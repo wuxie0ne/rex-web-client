@@ -135,6 +135,7 @@ window.ade = (() => {
     check.title = checks.alert && !small.matches
       ? tr("查看验证结果") + " · " + checks.alert.name
       : tr("运行验证");
+    check.onmousedown = checks.alert && !small.matches ? window.checkPeek.keepFocus : null;
     check.setAttribute("aria-label", check.title);
     $("#contextReview").hidden = !machine(current.host)?.files;
   }
