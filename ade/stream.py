@@ -219,7 +219,7 @@ class Hub:
             await self._disconnect()
 
     async def serve(self, request):
-        viewer = Viewer(self)
+        viewer = Viewer(self, request.query.get("write") == self.terminal_id)
         self._viewers[viewer] = None
         self._cancel_expiry()
         ws = viewer.ws
@@ -260,8 +260,9 @@ class Hub:
 
 
 class Viewer:
-    def __init__(self, hub):
+    def __init__(self, hub, initial_write):
         self.hub = hub
+        self.initial_write = initial_write
         self.ws = web.WebSocketResponse(
             heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=True
         )
@@ -311,11 +312,14 @@ class Viewer:
                     continue
                 stream.batch_data = True
                 self.ready = True
+                # Explicit first opens can grant input with the completed
+                # paint. No writer attachment or grid change until input/fit.
+                self.writable = self.initial_write
                 await self.ws.send_json(
                     {
                         "type": "ready",
                         "host_instance": self.hub.host_instance,
-                        "writable": False,
+                        "writable": self.writable,
                         "resizable": False,
                         "owner": self.owner,
                     }

@@ -73,7 +73,12 @@ async def exercise(pg, root):
     await sign_in(pg, "en")
     await pg.click("#newSession")
     await until(pg, "active.socket?.readyState === 1 && !active.term")
-    await pg.evaluate("releaseFonts()")
+    # An idle lock while the first paint is pending must override even an
+    # access grant that travelled with ready. Do not fit or send any input.
+    await pg.evaluate("active.lockInput(); releaseFonts()")
+    await ready(pg, first, True)
+    assert (1, "fit") not in messages and (1, "input") not in messages
+    await part(pg, "unlock").click()
     await until(
         pg, 'active?.term && !term.options.disableStdin && active.owner==="self"'
     )

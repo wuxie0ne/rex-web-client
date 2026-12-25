@@ -22,6 +22,8 @@ In the [fixed comparison test](../tests/commit_pane_e2e.py) with Git 2.52, each 
 
 Fingerprinting the Ghostty modules, WASM and terminal fonts eliminated seven conditional requests on reload. Static transfer accounting dropped from 2,400 to 300 bytes and measured Python CPU from 36–38 to 26–27 ms. Readiness stayed near 0.65 s. Cold readiness was 3.76 s in both runs.
 
+With the [limited link](../tests/ade_weak_link.py), an explicit writable open took 371–373 ms from dial through grid ownership using separate access, versus 249–250 ms with the grant in the initial ready message. Two ABBA sequences used a small existing terminal, compressed WebSockets and the same fit size. Downstream traffic was 568 and 552 bytes respectively. The probe excludes browser rendering, shell creation and restored read-only tabs.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

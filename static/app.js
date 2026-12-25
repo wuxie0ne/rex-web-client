@@ -1212,6 +1212,10 @@ function makePane(root) {
     const url = new URL("/api/" + host + "/terminal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ session_id, block_id, connection });
+    // Only explicit ADE opens may combine access with ready. Returning tabs
+    // still compare host identity before requesting a checked resume.
+    const initialWrite = isHostTerminal(target) && enableInput && !resume && !attempt;
+    if (initialWrite) url.searchParams.set("write", block_id);
     const ws = (socket = new WebSocket(url));
     ws.binaryType = "arraybuffer";
     // Overlap the shared download with the handshake and remote attach.
@@ -1533,6 +1537,48 @@ function makePane(root) {
       }
       if (id === generation && snapshot) graphics.restoreImages(snapshot);
     }
+    function applyAccess(m) {
+      epoch++;
+      ready = m.writable;
+      // An input request can have been in flight at the idle deadline.
+      if (ready && idleExpired) {
+        $("#access").disabled = false;
+        panel.lockInput();
+        return;
+      }
+      if (!ready && !parked.has(panel)) resumeInput.delete(target);
+      if (!ready) sentInput = false;
+      inputGuard(!ready);
+      if (m.reason === "other_writer")
+        note(tr("另一个浏览器已开启输入，手动开启可共同输入"), "lock", 6000);
+      else if (m.reason === "host_changed")
+        note(tr("无法确认原主机连接，请手动开启输入"), "lock", 6000);
+      $("#keys").hidden = !ready;
+      draft.enable(ready);
+      if (ready) setupInput();
+      else {
+        showKeys(false);
+        $("#ime").value = "";
+      }
+      term.options.disableStdin = !ready;
+      if (active === panel) window.updateReviewPermission?.();
+      if (ready) syncTheme();
+      window.refreshTerminalSize?.(panel);
+      $("#access").disabled = false;
+      showAccess(ready);
+      lastFit = "";
+      if (ready) queueFit();
+      status(ready ? "可输入" : "只读");
+      renderQuickChips();
+      if (ready && openDraftOnUnlock && active === panel && page === "panes") {
+        openDraftOnUnlock = false;
+        draft.show();
+      } else {
+        openDraftOnUnlock = false;
+        if (active === panel && canAutoFocusTerminal() && !draft.restoreFocus())
+          term.focus();
+      }
+    }
     async function handle(data) {
       if (id !== generation || failed || ended) return;
       if (typeof data !== "string") {
@@ -1627,52 +1673,18 @@ function makePane(root) {
         if (sentInput && !enableInput) recovered();
         else if (engine !== term.engine)
           note(tr("Ghostty 初始化失败，已改用 xterm.js"), "error", 6000);
+        if (initialWrite && m.writable === true) {
+          enableInput = false;
+          return applyAccess(m);
+        }
         if (enableInput) {
+          // Older hosts and gateways ignore the optional write request.
           enableInput = false;
           requestAccess(resume);
         }
         status("只读 · ", statusLine.dataset.ms + " ms");
       } else if (m.type === "access") {
-        epoch++;
-        ready = m.writable;
-        // An input request can have been in flight at the idle deadline.
-        if (ready && idleExpired) {
-          $("#access").disabled = false;
-          panel.lockInput();
-          return;
-        }
-        if (!ready && !parked.has(panel)) resumeInput.delete(target);
-        if (!ready) sentInput = false;
-        inputGuard(!ready);
-        if (m.reason === "other_writer")
-          note(tr("另一个浏览器已开启输入，手动开启可共同输入"), "lock", 6000);
-        else if (m.reason === "host_changed")
-          note(tr("无法确认原主机连接，请手动开启输入"), "lock", 6000);
-        $("#keys").hidden = !ready;
-        draft.enable(ready);
-        if (ready) setupInput();
-        else {
-          showKeys(false);
-          $("#ime").value = "";
-        }
-        term.options.disableStdin = !ready;
-        if (active === panel) window.updateReviewPermission?.();
-        if (ready) syncTheme();
-        window.refreshTerminalSize?.(panel);
-        $("#access").disabled = false;
-        showAccess(ready);
-        lastFit = "";
-        if (ready) queueFit();
-        status(ready ? "可输入" : "只读");
-        renderQuickChips();
-        if (ready && openDraftOnUnlock && active === panel && page === "panes") {
-          openDraftOnUnlock = false;
-          draft.show();
-        } else {
-          openDraftOnUnlock = false;
-          if (active === panel && canAutoFocusTerminal() && !draft.restoreFocus())
-            term.focus();
-        }
+        applyAccess(m);
       } else if (m.type === "ports") {
         panel.showPorts(m.count);
       } else if (m.type === "themeUnavailable") {

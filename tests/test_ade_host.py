@@ -537,6 +537,30 @@ os.write(1, f"input bytes {size}".encode())
             ):
                 self.assertEqual((await ws.receive()).type, WSMsgType.CLOSE)
 
+    async def test_initial_write_requires_exact_target_and_complete_paint(self):
+        item = await self.request("studio/sessions", {"action": "create", "key": key()})
+        ref = {k: item[k] for k in ("session_id", "block_id")}
+        for write in (key(), ref["block_id"]):
+            async with (
+                asyncio.timeout(5),
+                self.client.ws_connect(
+                    "/api/studio/terminal",
+                    headers=self.headers,
+                    params=ref | {"write": write},
+                ) as ws,
+            ):
+                self.assertEqual((await ws.receive_json())["type"], "resize")
+                self.assertTrue((await ws.receive_bytes()).startswith(b"V"))
+                async for frame in ws:
+                    if frame.type == WSMsgType.TEXT:
+                        ready = frame.json()
+                        self.assertEqual(ready["type"], "ready")
+                        self.assertIs(ready["writable"], write == ref["block_id"])
+                        self.assertEqual(ready["owner"], "free")
+                        break
+                else:
+                    self.fail("No ready message")
+
     async def test_access_bound_to_original_target_and_logout(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
         ref = {k: item[k] for k in ("session_id", "block_id")}

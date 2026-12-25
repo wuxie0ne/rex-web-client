@@ -101,6 +101,17 @@ async def compare(root, path, endpoint, url):
                 tid = terminal["id"]
                 async with HcClient(path) as hc:
                     await wait_ready(hc, tid)
+                if compress:
+                    for write in (False, True, True, False):
+                        start = time.perf_counter()
+                        before = link.received
+                        async with relayed(
+                            origin, tid, compress=compress, initial_write=write
+                        ):
+                            ms = (time.perf_counter() - start) * 1000
+                            print(
+                                f"initial_write={write} through fit={ms:.1f} ms bytes={link.received - before}"
+                            )
                 await measure(link, origin, tid, compress)
                 label = terminal["label"]
                 await endpoint.request(

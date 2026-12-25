@@ -55,13 +55,16 @@ async def direct(hc, address):
 
 
 @asynccontextmanager
-async def relayed(url, tid, *, compress=0):
+async def relayed(url, tid, *, compress=0, initial_write=False):
     target = {"host": "studio", "session_id": "term:" + tid, "block_id": tid}
+    params = {"session_id": target["session_id"], "block_id": tid}
+    if initial_write:
+        params["write"] = tid
     async with (
         ClientSession() as client,
         client.ws_connect(
             url + "/api/studio/terminal",
-            params={"session_id": target["session_id"], "block_id": tid},
+            params=params,
             headers={"Origin": url, "Cookie": "rwp=probe"},
             compress=compress,
         ) as ws,
@@ -83,11 +86,12 @@ async def relayed(url, tid, *, compress=0):
                     return frame.data[1:]
             raise ConnectionError("closed before echo")
 
-        await wait("ready")
-        await ws.send_json(
-            {"type": "access", "enabled": True, "epoch": 0, "target": target}
-        )
-        assert (await wait("access"))["writable"]
+        assert (await wait("ready"))["writable"] is initial_write
+        if not initial_write:
+            await ws.send_json(
+                {"type": "access", "enabled": True, "epoch": 0, "target": target}
+            )
+            assert (await wait("access"))["writable"]
         await ws.send_json({"type": "fit", "cols": 100, "rows": 30})
         assert (await wait("owner"))["value"] == "self"
         yield send, read

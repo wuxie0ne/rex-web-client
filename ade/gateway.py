@@ -144,7 +144,7 @@ async def change(endpoint, data, *, argv=None):
     return {"session_id": sid}
 
 
-async def bridge(ws, endpoint, h, sid, bid):
+async def bridge(ws, endpoint, h, sid, bid, *, write=False):
     tid = terminal_id(sid, bid)
 
     async def browser_to_host(upstream):
@@ -178,9 +178,10 @@ async def bridge(ws, endpoint, h, sid, bid):
             await ws.close(code=1008)
 
     try:
-        async with endpoint.stream(
-            f"terminals/{tid}/stream", compress=True
-        ) as upstream:
+        path = f"terminals/{tid}/stream"
+        if write:
+            path += f"?write={tid}"
+        async with endpoint.stream(path, compress=True) as upstream:
             jobs = [
                 asyncio.create_task(fn(upstream))
                 for fn in (browser_to_host, host_to_browser)

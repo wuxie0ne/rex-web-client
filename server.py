@@ -901,7 +901,9 @@ async def terminal(request):
     clients.add(ws)
     try:
         if ade_endpoint:
-            await gateway.bridge(ws, ade_endpoint, h, sid, bid)
+            await gateway.bridge(
+                ws, ade_endpoint, h, sid, bid, write=request.query.get("write") == bid
+            )
             return ws
         endpoint = await registry.path(h)
         connection = request.query.get("connection", "")
