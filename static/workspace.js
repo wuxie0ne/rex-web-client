@@ -516,10 +516,14 @@ function park(p) {
       surface: p.draft.surface(),
       instance: p.hostInstance,
     });
+  // An attach restores only the last 1,000 rows. Keep the usual time and
+  // count limits when the user left a selection, search or scrolled view.
+  const limitOutput = isHostTerminal(p.target) && !p.term.hasSelection() &&
+    !p.root.querySelector('[data-part="historyBottom"]:not([hidden]), .terminalFind:not([hidden])');
+  p.parkedBytes = limitOutput ? { normal: 0, alternate: 0 } : null;
   p.term.blur();
   p.root.remove();
   p.root.classList.remove("focused");
-  p.parkedBytes = 0;
   parked.set(
     p,
     setTimeout(() => dropParked(p), 90000),

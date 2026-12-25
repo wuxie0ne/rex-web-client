@@ -1,5 +1,6 @@
-"""Measure a hidden full-screen program while typing in another ADE tab."""
+"""Measure a hidden terminal while typing in another ADE tab."""
 
+import argparse
 import asyncio
 import statistics
 import sys
@@ -15,16 +16,23 @@ from tests.terminal_journey_e2e import launch, received
 from tests.ui import browser_env, ready, select_session, sign_in, tab_buttons, until
 
 PROGRAM = r"""
-import os, random, time, tty
+import os, random, sys, time, tty
 tty.setraw(0)
 rng = random.Random(0)
-os.write(1, b'\x1b[?1049h\x1b[?1hWaiting')
+logs = sys.argv[1] != "tui"
+if sys.argv[1] == "history":
+    os.write(1, b"earlier line\r\n" * 120)
+os.write(1, (b"" if logs else b"\x1b[?1049h") + b"\x1b[?1hWaiting")
 while not os.path.exists("go"):
     time.sleep(0.005)
 for i in range(240):
-    os.write(1, b'\x1b[?2026h\x1b[H' + rng.randbytes(2048).hex().encode() + b'\x1b[?2026l')
+    data = rng.randbytes(2048).hex().encode()
+    if logs:
+        os.write(1, b"".join(data[n:n+64] + b"\r\n" for n in range(0, len(data), 64)))
+    else:
+        os.write(1, b'\x1b[?2026h\x1b[H' + data + b'\x1b[?2026l')
     time.sleep(1 / 60)
-os.write(1, b'\x1b[2J\x1b[HFinished')
+os.write(1, b"Finished" if logs else b"\x1b[2J\x1b[HFinished")
 open("done", "w").close()
 while key := os.read(0, 128):
     with open("keys", "ab") as keys:
@@ -32,7 +40,8 @@ while key := os.read(0, 128):
 """
 
 
-async def exercise(pg, root):
+async def exercise(pg, root, mode):
+    logs = mode != "tui"
     host = Endpoint.from_config({"socket": str(root / "host.sock")})
     work = root / "busy"
     work.mkdir()
@@ -42,7 +51,7 @@ async def exercise(pg, root):
             "action": "create",
             "key": str(uuid.uuid4()),
             "cwd": str(work),
-            "argv": [sys.executable, "-I", "-c", PROGRAM],
+            "argv": [sys.executable, "-I", "-c", PROGRAM, mode],
         },
     )
     sid = "term:" + row["id"]
@@ -64,8 +73,15 @@ async def exercise(pg, root):
     await sign_in(pg, "en")
     await select_session(pg, sid, host="studio")
     await until(
-        pg, "term.buffer.active.type === 'alternate' && active.owner === 'self'"
+        pg,
+        "type => term.buffer.active.type === type && active.owner === 'self'",
+        arg="normal" if logs else "alternate",
     )
+    if mode == "history":
+        await until(pg, "term.buffer.active.baseY > 0")
+        await pg.mouse.move(720, 320)
+        await pg.mouse.wheel(0, -540)
+        await until(pg, "term.buffer.active.viewportY < term.buffer.active.baseY")
     await select_session(pg, quiet, host="studio")
     await until(pg, "parked.size === 1 && active.owner === 'self'")
     cdp = await pg.context.new_cdp_session(pg)
@@ -92,14 +108,23 @@ async def exercise(pg, root):
         f"key-to-file p50={statistics.median(samples):.1f} ms "
         f"p95={statistics.quantiles(samples, n=20)[18]:.1f} ms"
     )
-    assert await pg.evaluate("parked.size === 0")
-    assert 0 < sum(lengths) < 256 * 1024
+    if mode == "history":
+        assert await pg.evaluate("parked.size === 1")
+        assert sum(lengths) > 900 * 1024
+    else:
+        assert await pg.evaluate("parked.size === 0")
+        limit = (512 if logs else 128) * 1024
+        assert limit <= sum(lengths) < limit + 128 * 1024
     start = time.perf_counter()
     await tab_buttons(pg).first.click()
     await ready(pg, sid, False)
     await until(
         pg,
-        """term.buffer.active.getLine(0).translateToString().startsWith("Finished")""",
+        """() => {
+            const b = term.buffer.active;
+            return Array.from({length: term.rows}, (_, i) => b.getLine(b.baseY + i)
+              ?.translateToString()).some(line => line?.startsWith("Finished"));
+        }""",
     )
     print(f"return={(time.perf_counter() - start) * 1000:.0f} ms")
     await pg.keyboard.press("ArrowUp")
@@ -107,15 +132,19 @@ async def exercise(pg, root):
     await received(other, b"z" * len(samples))
 
 
-async def main():
+async def main(mode):
     async with (
         web_ade({}) as (root, _),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,
     ):
-        await exercise(pg, root)
+        await exercise(pg, root, mode)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--logs", dest="mode", action="store_const", const="logs")
+    choice.add_argument("--history", dest="mode", action="store_const", const="history")
+    asyncio.run(main(parser.parse_args().mode or "tui"))

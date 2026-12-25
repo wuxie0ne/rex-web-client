@@ -1787,16 +1787,15 @@ function makePane(root) {
       let job;
       if (typeof data !== "string" && new Uint8Array(data)[0] === 68) {
         const view = new Uint8Array(data, 1);
-        // A noisy hidden full-screen app can cost more than reattaching.
-        // Evict the whole viewer, never skip bytes in a live VT parser.
-        if (
-          parked.has(panel) &&
-          isHostTerminal(target) &&
-          term?.buffer.active.type === "alternate" &&
-          (panel.parkedBytes += view.length) >= 128 * 1024 &&
-          panel.reusable()
-        )
-          return dropParked(panel);
+        // Retire the entire hidden viewer instead of skipping bytes in
+        // a live VT parser. Give logs more room than full-screen redraws.
+        if (parked.has(panel) && panel.parkedBytes) {
+          const screen = term.buffer.active.type;
+          const limit = screen === "alternate" ? 128 * 1024 : 512 * 1024;
+          panel.parkedBytes[screen] += view.length;
+          if (panel.parkedBytes[screen] >= limit && panel.reusable())
+            return dropParked(panel);
+        }
         pendingBytes += view.length;
         if (pendingBytes > 16 * 1024 * 1024) {
           overloaded = true;
