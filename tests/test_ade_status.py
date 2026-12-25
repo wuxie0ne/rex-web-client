@@ -77,6 +77,7 @@ class LiveStatus(unittest.IsolatedAsyncioTestCase):
                     "label": "Build",
                     "argv": [sys.executable, "-I", "-c", PROGRAM, *reports],
                 },
+                request={},
             )
             tid = created["id"]
             try:
@@ -92,6 +93,7 @@ class LiveStatus(unittest.IsolatedAsyncioTestCase):
                         "expected": "Build",
                         "confirm": "Build",
                     },
+                    request={},
                 )
             self.assertFalse(await host.rows(hc))
 
