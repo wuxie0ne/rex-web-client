@@ -20,9 +20,9 @@ def _process(pid):
 
 
 def _application(pid, name):
-    # Node 24 can report "MainThread" for an npm executable. Verify the
+    # Node can label npm processes "MainThread" or "node-MainThread". Verify the
     # runtime and only consider its entry point, never arbitrary arguments.
-    if name in ("node", "nodejs", "MainThread"):
+    if name in ("node", "nodejs", "MainThread", "node-MainThread"):
         proc = Path(f"/proc/{pid}")
         if (proc / "exe").readlink().name not in ("node", "nodejs"):
             return None
