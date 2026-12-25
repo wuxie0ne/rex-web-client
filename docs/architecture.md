@@ -112,7 +112,7 @@ Loading opens a new ADE conversation with no surviving grants. The host reserves
 
 ### Public asset transfers
 
-The gateway revalidates allowlisted browser assets on each visit. Stable URLs let a source checkout serve edits without a separate version manifest, so the browser must check before reusing cached content. Cold requests can use gzip for HTML, JS, CSS and WASM. Keep fonts, ranges and conditional requests out of the compressor. The [asset checks](../tests/test_assets.py) exercise aiohttp's 304 framing and API isolation. A user file from an authenticated route must never inherit the asset policy, even if it has a script or stylesheet extension.
+The gateway revalidates the entry document. [Browser assets](../browser_assets.py) adds content hashes to its classic scripts and styles so unchanged files survive reload without individual round trips. This keeps the existing script order and live source editing without a separate build step. Only an exact match between the requested version and served bytes earns immutable caching. A mismatched URL during deployment falls back to revalidation, as do stable URLs for lazy modules, WASM and fonts. Cold requests can use gzip for HTML, JS, CSS and WASM. Keep fonts, ranges and conditional FileResponse transfers out of the compressor. The [asset checks](../tests/test_assets.py) exercise aiohttp's 304 framing and API isolation. A user file from an authenticated route must never inherit the asset policy, even if it has a script or stylesheet extension.
 
 ### Private response transfers
 

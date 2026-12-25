@@ -26,7 +26,8 @@ import terminal_tools
 import workspaces
 from ade import gateway
 from ade.endpoint import CredentialsRejected
-from ade.responses import accepts_gzip, compress_json
+from ade.responses import compress_json
+from browser_assets import initial_asset, prepare_asset
 from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
@@ -953,23 +954,6 @@ async def terminal(request):
     return ws
 
 
-def prepare_asset(request, response):
-    response.headers["Cache-Control"] = "no-cache"
-    if request.path != "/" and not request.path.endswith(
-        (".html", ".js", ".mjs", ".css", ".wasm")
-    ):
-        return
-    response.headers["Vary"] = "Accept-Encoding"
-    if request.method != "GET" or "Range" in request.headers:
-        return
-    # aiohttp 3.14 emits a gzip body after a 304. Keep conditional
-    # transfers plain until test_assets passes without this guard.
-    if any(h.lower().startswith("if-") for h in request.headers):
-        return
-    if accepts_gzip(request):
-        response.enable_compression(force=web.ContentCoding.gzip)
-
-
 async def assets(request):
     name = request.match_info.get("name", "index.html")
     if name in (
@@ -1057,7 +1041,7 @@ async def assets(request):
         "nerd.woff2",
         "nerd.LICENSE",
     ):
-        return web.FileResponse(Path("static") / name)
+        return await initial_asset(request, name)
     if name in (
         "xterm.mjs",
         "addon-webgl.mjs",

@@ -44,8 +44,13 @@ async def exercise(browser, state):
             await request.fulfill(status=204)
         else:
             name = path.lstrip("/") or "index.html"
-            response = await assets(SimpleNamespace(match_info={"name": name}))
-            await request.fulfill(path=response._path)
+            response = await assets(
+                SimpleNamespace(match_info={"name": name}, query={}, if_none_match=None)
+            )
+            if name == "index.html":
+                await request.fulfill(body=response.body, content_type="text/html")
+            else:
+                await request.fulfill(path=response._path)
 
     async def socket(ws):
         if ws.url.endswith("/sync/workspaces/events"):
