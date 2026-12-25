@@ -105,12 +105,14 @@ async def measure(send, read):
     cpu = time.process_time()
     await send(b"~")
     data = bytearray()
+    frames = 0
     while len(data) < len(BURST):
+        frames += 1
         data.extend(await read())
     elapsed = time.perf_counter() - start
     cpu = time.process_time() - cpu
     assert data == BURST
-    return samples, len(data) / 2**20 / elapsed, cpu * 1000
+    return samples, len(data) / 2**20 / elapsed, cpu * 1000, frames
 
 
 async def compare(root, path, registry, url):
@@ -147,14 +149,15 @@ async def compare(root, path, registry, url):
             )
 
     for kind, runs in results.items():
-        samples = [sample for series, _, _ in runs for sample in series]
+        samples = [sample for series, *_ in runs for sample in series]
         p50 = statistics.median(samples)
         p95 = statistics.quantiles(samples, n=100)[94]
-        rate = statistics.median(rate for _, rate, _ in runs)
-        cpu = statistics.median(cpu for _, _, cpu in runs)
+        rate = statistics.median(rate for _, rate, _, _ in runs)
+        cpu = statistics.median(cpu for _, _, cpu, _ in runs)
+        frames = statistics.median(n for _, _, _, n in runs)
         print(
             f"{kind} n={len(samples)} p50={p50:.3f} ms p95={p95:.3f} ms "
-            f"burst={rate:.2f} MiB/s Python CPU={cpu:.2f} ms"
+            f"burst={rate:.2f} MiB/s frames={frames} Python CPU={cpu:.2f} ms"
         )
 
 

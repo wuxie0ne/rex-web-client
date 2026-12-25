@@ -4,6 +4,10 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
 
+## Terminal delivery · 2026-12-25
+
+For the [1 MiB relay burst](../tests/ade_latency.py), merging adjacent data already queued after the initial paint reduced median WebSocket binary messages from 171 to 116 across nine trials per variant. Local key echo p95 was 0.58 and 0.57 ms respectively. Throughput was 36.9 and 37.5 MiB/s and Python CPU time was 22.1 and 22.4 ms. On the [120 ms RTT, 2 Mbit/s link](../tests/ade_weak_link.py), the four compressed log bursts per variant took 241–242 ms before and 239–240 ms after, including the following key echo. Idle echo stayed near 123 ms. The useful difference here is fewer browser deliveries. Neither test measures browser paint.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

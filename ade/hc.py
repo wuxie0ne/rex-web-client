@@ -221,6 +221,8 @@ class HcStream:
         )
         self._closed = False
         self._credit = 0
+        self.batch_data = False
+        self._lookahead = []
 
     def __aiter__(self):
         return self
@@ -234,12 +236,14 @@ class HcStream:
             n, self._credit = self._credit, 0
             await self._client._send(self._id, _CREDIT, struct.pack("<I", n))
         while True:
-            item = await self._queue.get()
+            item = self._lookahead.pop() if self._lookahead else await self._queue.get()
             if item is None:
                 self._closed = True
                 raise ConnectionError("hc connection lost")
             kind, data = item
             if kind == _DATA:
+                if self.batch_data and not self._queue.empty():
+                    data = self._batch(data)
                 self._credit = len(data)
                 return "data", data
             if kind == _CLOSE:
@@ -256,6 +260,20 @@ class HcStream:
                 if len(data) != _SIZE.size:
                     raise ConnectionError("invalid hc resize")
                 return "resize", _SIZE.unpack(data)
+
+    def _batch(self, first):
+        # Drain only what arrived together. Never put an interactive echo on
+        # a timer, or move a resize, close or transport failure ahead of DATA.
+        parts = [first]
+        size = len(first)
+        while size < 65536 and not self._queue.empty():
+            item = self._queue.get_nowait()
+            if item is None or item[0] != _DATA or size + len(item[1]) > 65536:
+                self._lookahead.append(item)
+                break
+            parts.append(item[1])
+            size += len(item[1])
+        return b"".join(parts)
 
     async def _write(self, kind, data):
         if self._observe:

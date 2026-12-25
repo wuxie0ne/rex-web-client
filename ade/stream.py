@@ -309,6 +309,7 @@ class Viewer:
                 if not PAINT_END.search(chunk):
                     tail = chunk[-7:]
                     continue
+                stream.batch_data = True
                 self.ready = True
                 await self.ws.send_json(
                     {

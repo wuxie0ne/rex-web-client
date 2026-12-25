@@ -235,6 +235,28 @@ class HcWire(unittest.IsolatedAsyncioTestCase):
                         ],
                     )
 
+    async def test_live_batch_preserves_grid_order_and_returns_exact_credit(self):
+        call = asyncio.create_task(self.hc.attach("t1", 80, 24, observe=True))
+        number = await self.request("terminal.attach")
+        self.writer.write(
+            reply(number, channel=7)
+            + frame(7, 0, b"paint")
+            + frame(7, 0, b"one")
+            + frame(7, 0, b"two")
+            + frame(7, 3, struct.pack("<HH", 81, 25))
+            + frame(7, 0, b"three")
+        )
+        stream = await call
+        self.assertEqual(await anext(stream), ("data", b"paint"))
+        stream.batch_data = True
+        self.assertEqual(await anext(stream), ("data", b"onetwo"))
+        self.assertEqual(await self.receive(), (7, 1, struct.pack("<I", 5)))
+        self.assertEqual(await anext(stream), ("resize", (81, 25)))
+        self.assertEqual(await self.receive(), (7, 1, struct.pack("<I", 6)))
+        self.writer.write(frame(7, 2))
+        self.assertEqual(await anext(stream), ("data", b"three"))
+        self.assertEqual(await anext(stream), ("close", {}))
+
     async def test_malformed_size_control_before_paint(self):
         self.hc.features = {"size_control"}
         call = asyncio.create_task(
