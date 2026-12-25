@@ -775,6 +775,8 @@ const messages = {
   已复制: "Copied",
   浏览器不允许写剪贴板: "Clipboard access denied",
   开启输入: "Enable input",
+  "正在开启输入…": "Enabling input…",
+  "正在关闭输入…": "Disabling input…",
   "输入文字试试 · 这里只回显，不执行命令":
     "Type to test echo. No commands will run.",
   "已连接，等待终端输出": "Connected. Waiting for output…",

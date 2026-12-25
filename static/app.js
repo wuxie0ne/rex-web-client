@@ -469,13 +469,19 @@ function makePane(root) {
     statusLine.dataset.suffix = suffix;
     statusLine.textContent = tr(key) + suffix;
   }
-  function showAccess(writable) {
-    const access = $("#access");
-    const action = writable ? "关闭输入" : "开启输入";
+  function showAccess(writable, pending = false) {
+    const access = $("#access"), unlock = $("#unlock");
+    const action = pending
+      ? writable ? "正在关闭输入…" : "正在开启输入…"
+      : writable ? "关闭输入" : "开启输入";
+    access.dataset.writable = String(writable);
+    access.setAttribute("aria-busy", String(pending));
+    unlock.disabled = pending;
+    setMessage(unlock, pending ? action : "开启输入");
     setMessage(access, action);
     access.title = tr(writable ? "可输入" : "只读") + " · " + tr(action);
     if (!writable) {
-      access.title += " · " + unlockShortcut;
+      if (!pending) access.title += " · " + unlockShortcut;
       $("#unlock").title = access.title;
     }
     icon(access, writable ? "unlock" : "lock");
@@ -618,8 +624,9 @@ function makePane(root) {
       feedback?.configure();
       if (statusLine.dataset.key)
         status(statusLine.dataset.key, statusLine.dataset.suffix);
-      if (!$("#access").hidden)
-        showAccess($("#access").dataset.msg === "关闭输入");
+      const access = $("#access");
+      if (!access.hidden)
+        showAccess(access.dataset.writable === "true", access.getAttribute("aria-busy") === "true");
       panel.title();
     },
     title() {
@@ -1578,6 +1585,7 @@ function makePane(root) {
           }
           if (!ready) idleExpired = false;
           access.disabled = true;
+          showAccess(ready, true);
           ws.send(
             JSON.stringify({
               type: "access",

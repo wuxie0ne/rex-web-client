@@ -17,6 +17,7 @@ async def exercise(pg, root):
     dials = 0
     silent = None
     messages = []
+    grant = asyncio.Event()
 
     def intercept(ws):
         nonlocal first, dials
@@ -40,7 +41,13 @@ async def exercise(pg, root):
             elif dial != silent:
                 peer.send(data)
 
-        def downstream(data):
+        async def downstream(data):
+            if (
+                dial == 2
+                and isinstance(data, str)
+                and json.loads(data)["type"] == "access"
+            ):
+                await grant.wait()
             # Also stall one new stream before its first paint.
             if dial != silent and dial != 3:
                 ws.send(data)
@@ -90,7 +97,13 @@ async def exercise(pg, root):
     await ready(pg, first, True)
     assert "Check your last input" not in await part(pg, "pasteStatus").inner_text()
     await part(pg, "unlock").click()
+    await expect(part(pg, "unlock")).to_have_text("Enabling input…")
+    await expect(part(pg, "unlock")).to_be_disabled()
+    await expect(part(pg, "access")).to_have_attribute("aria-busy", "true")
+    assert await pg.evaluate("term.options.disableStdin")
+    grant.set()
     await ready(pg, first, False)
+    await expect(part(pg, "access")).to_have_attribute("aria-busy", "false")
 
     count = root / "count"
     await command(pg, f"printf x >>{count}")
