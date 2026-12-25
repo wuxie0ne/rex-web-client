@@ -4,7 +4,10 @@ const agentStore = (() => {
   const hosts = new Map();
   const endpoint = (host) => "/api/ade/" + encodeURIComponent(host.id) + "/agents";
 
-  async function read(host, id, signal, since, detailSince, previous) {
+  async function read(host, view, signal, since) {
+    const id = view?.id;
+    const previous = view?.detail;
+    const detailSince = previous?.revision;
     const query = new URLSearchParams();
     if (id) query.set("id", id);
     if (since != null) query.set("since", since);
@@ -25,6 +28,12 @@ const agentStore = (() => {
       detail.messages = previous.messages.slice();
       detail.messages[detail.messages.length - 1] = { ...last, text: last.text + append };
       snapshot.detail = detail;
+    }
+    if (snapshot.detail) {
+      // A second pane's GET can already include tokens newer than the list
+      // poll. Pair the text with its own response's offset key, or the next
+      // append could repeat those tokens.
+      snapshot.detail.revision = snapshot.agents.find((a) => a.id === id)?.revision;
     }
     return snapshot;
   }
@@ -66,11 +75,9 @@ const agentStore = (() => {
           : null);
       const snapshot = await read(
         host,
-        primary?.id,
+        primary,
         signal,
         wait && host.online ? host.revision : null,
-        primary?.detail ? host.rows.get(primary.id)?.revision : null,
-        primary?.detail,
       );
       const rows = new Map(snapshot.agents.map((a) => [a.id, a]));
       // An open conversation and its permission dialog can observe the
@@ -84,9 +91,9 @@ const agentStore = (() => {
         views.map(async (view) => {
           const row = rows.get(view.id);
           if (!row) return null;
-          if (view.detail && host.rows.get(view.id)?.revision === row.revision)
+          if (view.detail && view.detail.revision === row.revision)
             return view.detail;
-          if (!reads.has(view.id)) reads.set(view.id, read(host, view.id, signal));
+          if (!reads.has(view.id)) reads.set(view.id, read(host, view, signal));
           const { detail } = await reads.get(view.id);
           if (detail && detail.id !== view.id) throw Error();
           return detail;

@@ -1,5 +1,6 @@
 """Count visible updates and GET bytes for a long, offline ACP response."""
 
+import argparse
 import asyncio
 import itertools
 import statistics
@@ -12,7 +13,7 @@ from tests.agents_e2e import chat, send, start
 from tests.ui import browser_env, sign_in
 
 
-async def main():
+async def main(split):
     async with (
         web_ade() as (root, _),
         async_playwright() as p,
@@ -21,6 +22,9 @@ async def main():
     ):
         await sign_in(pg, "en")
         await start(pg, "Probe", root)
+        if split:
+            await pg.click("#splitX")
+            await start(pg, "Reviewer", root)
         cdp = await pg.context.new_cdp_session(pg)
         await cdp.send("Network.enable")
         await cdp.send(
@@ -46,23 +50,35 @@ async def main():
         }""")
         before = time.process_time()
         await send(pg, "stream probe")
-        reply = chat(pg).locator("[data-kind=agent]")
-        await expect(reply).to_contain_text("中文🧭" * 24, timeout=10000)
-        await expect(chat(pg).locator(".agentMeta strong")).to_have_text("Idle")
+        if split:
+            await pg.keyboard.press("Alt+Backquote")
+            await send(pg, "stream probe")
+        count = 2 if split else 1
+        replies = pg.locator(".agentChat [data-kind=agent]")
+        suffix = "中文🧭" * 24
+        await expect(replies).to_contain_text([suffix] * count, timeout=10000)
+        await expect(pg.locator(".agentChat .agentMeta strong")).to_have_text(
+            ["Idle"] * count
+        )
         cpu = time.process_time() - before
-        text = await reply.text_content()
-        assert text[24000:] == "中文🧭" * 24
-        (
-            ticks,
-            size,
-        ) = await pg.evaluate("""[ticks, performance.getEntriesByType('resource')
-          .filter(e => e.name.includes('/agents?'))
-          .reduce((sum, e) => sum + e.transferSize, 0)]""")
+        assert [text[24000:] for text in await replies.all_text_contents()] == [
+            suffix
+        ] * count
+        ticks, size, tails = await pg.evaluate("""() => {
+            const reads = performance.getEntriesByType('resource')
+              .filter(e => e.name.includes('/agents?'));
+            const ids = reads.map(e => new URL(e.name).searchParams)
+              .filter(q => q.has('tail')).map(q => q.get('id'));
+            return [ticks, reads.reduce((sum, e) => sum + e.transferSize, 0), new Set(ids).size];
+        }""")
+        assert tails == count, (tails, count)
         intervals = [b - a for a, b in itertools.pairwise(ticks)]
         print(
-            f"updates={len(ticks)} median gap={statistics.median(intervals):.0f} ms GET={size} bytes CPU={cpu:.3f}s"
+            f"tail readers={tails} updates={len(ticks)} median gap={statistics.median(intervals):.0f} ms GET={size} bytes CPU={cpu:.3f}s"
         )
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--split", action="store_true")
+    asyncio.run(main(parser.parse_args().split))
