@@ -222,7 +222,7 @@ Each terminal pane has its own input lock and **…** menu for terminal details,
 - **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
 - **Close a tab** with **×** or Delete in the tab bar. A single independent terminal asks before ending the process. Closing a split tab releases its views and keeps the programs running. Ending an agent is a separate action.
 
-Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand and can keep up to three hidden panes on desktop or one on narrow screens streaming read-only for up to 90 seconds. This uses background bandwidth. Visible splits retain their input settings.
+Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. A busy full-screen ADE program may disconnect from the hidden view sooner to conserve bandwidth. It keeps running on the host. Visible splits retain their input settings.
 
 ## Check progress and reply on a phone
 

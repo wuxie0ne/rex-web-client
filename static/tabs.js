@@ -113,7 +113,7 @@ function updateBackgroundTabs(matches, label) {
   }
   saveLayout();
 }
-function saveLayout({ fromPeer = false } = {}) {
+function saveLayout({ fromPeer = false, focusOnly = false } = {}) {
   if (!layoutReady || !active || document.readyState === "loading") return;
   window.fitFiles?.();
   function read(el) {
@@ -162,9 +162,15 @@ function saveLayout({ fromPeer = false } = {}) {
     })),
     current: workspaces.indexOf(currentWorkspace),
   };
-  renderTabs();
+  // Focus is device-local. Preserve the selection immediately without
+  // rebuilding every tab, workspace row and shared layout on each Alt+N.
+  if (focusOnly) {
+    for (const { row, target } of groupedRows.values())
+      row.classList.toggle("active", samePane(target, current));
+  } else renderTabs();
   paneHistory.sync(fromPeer);
-  layoutSync.save(snapshot);
+  if (focusOnly) layoutSync.remember(snapshot);
+  else layoutSync.save(snapshot);
 }
 function validLayout(layout) {
   let leaves = 0;
@@ -344,7 +350,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
   restorePositions?.();
   for (const p of panels) if (p.term) p.term.refresh?.(0, p.term.rows - 1);
   focusPane(next);
-  trimParked();
+  trimParked(previous.length);
 }
 function openNewTab(target, writable) {
   const added = { layout: { target, active: true } };

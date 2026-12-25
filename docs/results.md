@@ -24,6 +24,8 @@ Fingerprinting the Ghostty modules, WASM and terminal fonts eliminated seven con
 
 With the [limited link](../tests/ade_weak_link.py), an explicit writable open took 371–373 ms from dial through grid ownership using separate access, versus 249–250 ms with the grant in the initial ready message. Two ABBA sequences used a small existing terminal, compressed WebSockets and the same fit size. Downstream traffic was 568 and 552 bytes respectively. The probe excludes browser rendering, shell creation and restored read-only tabs.
 
+In two [four-pane Chromium comparisons](../tests/ade_panes.py) against `dfc1bae`, the median delay from a writable ready frame to sending the first fit fell from 144–148 ms to 45–46 ms. These times include mounting and exclude the fit round trip. With 32 additional empty tabs, 48 synchronous keyboard focus switches took 3.0–3.2 ms median before and 2.3–2.5 ms after, excluding paint. With only one tab the median was about 2.5 ms in both cases. A visit to another terminal and back reopened one of the four sockets before and zero after. The last focused PTY received both test keys.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

@@ -375,7 +375,7 @@ function focusPane(p) {
     rememberPane(p.target);
   updateLayoutControls();
   highlight();
-  saveLayout();
+  saveLayout({ focusOnly: true });
 }
 function splitGroup(direction, first, second, ratio = 1) {
   const group = document.createElement("div");
@@ -526,8 +526,11 @@ function park(p) {
   );
   p.permission(false);
 }
-function trimParked() {
-  while (parked.size > (small.matches ? 1 : 3))
+function trimParked(previousCount) {
+  // The maximum split is four panes. Do not evict one of them just
+  // because the user briefly visited another tab.
+  const limit = small.matches ? 1 : Math.max(3, previousCount);
+  while (parked.size > limit)
     dropParked(parked.keys().next().value);
 }
 function samePane(a, b) {

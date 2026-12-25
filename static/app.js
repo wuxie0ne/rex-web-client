@@ -1567,7 +1567,13 @@ function makePane(root) {
       $("#access").disabled = false;
       showAccess(ready);
       lastFit = "";
-      if (ready) queueFit();
+      // On grant the mounted layout settles by the next frame. Keep the
+      // longer debounce for drag resizing and subsequent geometry changes.
+      if (ready && isHostTerminal(target) && !small.matches) {
+        requestAnimationFrame(() => {
+          if (id === generation && ready && !parked.has(panel)) resize();
+        });
+      } else if (ready) queueFit();
       status(ready ? "可输入" : "只读");
       renderQuickChips();
       if (ready && openDraftOnUnlock && active === panel && page === "panes") {

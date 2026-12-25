@@ -320,5 +320,5 @@ const layoutSync = (() => {
     clearTimeout(pending);
     pending = null;
   }
-  return { load, save, watch, stop };
+  return { load, save, remember, watch, stop };
 })();
