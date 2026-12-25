@@ -12,6 +12,8 @@ In [two Chromium tabs within the ADE workspace](../tests/ade_parked.py), a hidde
 
 In the [offline ACP streaming probe](../tests/ade_agent_stream.py), Chromium received a 24,000-character reply followed by 24 short Chinese and emoji chunks at 100 ms intervals. With CDP set to 120 ms latency and 250,000 bytes/s each way, applying tail updates and counting request time toward the poll interval increased visible text updates from 8 to 15. Median time between DOM changes fell from 342 to 161 ms, completed agent GET transfers from 118,507 to 43,953 bytes. Python CPU time was 60 and 63 ms. This single comparison includes the final full refresh and excludes model latency and paint.
 
+In two [startup runs](../tests/ade_startup.py) at the same CDP settings, dialing before font completion and importing the Ghostty adapter during the handshake reduced cold terminal readiness from 4.67–4.77 s to 4.57–4.58 s. Reload fell from 1.06–1.10 s to 0.82–0.83 s. Total static bytes stayed near 1.77 MB cold and 2,400 bytes on reload. These times end after the restored read-only terminal becomes usable.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

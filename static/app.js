@@ -1210,6 +1210,8 @@ function makePane(root) {
     // Overlap the shared download with the handshake and remote attach.
     // Mount owns error handling and can retry a failed speculative fetch.
     prepareTerminalWasm().catch(() => {});
+    if (isHostTerminal(target) || prefs.engine === "ghostty")
+      loadTerminalEngine("ghostty").catch(() => {});
     let resizable = false,
       pasting = false,
       grantEpoch = 0;
@@ -1861,13 +1863,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.idleLock?.start(auth);
   if (!form.hidden) return;
   $("main").hidden = false;
-  const [layout] = await Promise.all([
-    layoutSync.load(),
-    refresh(false),
-    document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
-    document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
-    document.fonts.load('15px "Rex Symbols"', "⌘").catch(() => {}),
-  ]);
+  prepareTerminalFonts();
+  const [layout] = await Promise.all([layoutSync.load(), refresh(false)]);
+
   const saved = storedJSON(sessionStorage.pane);
   if (!form.hidden) return;
   const restored = restoreLayout(layout);

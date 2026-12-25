@@ -21,6 +21,17 @@ async function loadTerminalEngine(name) {
   return engine;
 }
 
+// Dial without waiting for fonts. Measure the grid only once the text
+// faces settle, so a fallback font cannot resize a shared PTY at startup.
+let terminalFonts;
+function prepareTerminalFonts() {
+  return (terminalFonts ??= Promise.all([
+    document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
+    document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
+    document.fonts.load('15px "Rex Symbols"', "⌘").catch(() => {}),
+  ]));
+}
+
 // Compile in parallel with loading the adapter. Each pane gets independent
 // mutable VT state, including when several panes open at once.
 let terminalModule;
@@ -38,6 +49,7 @@ async function mountTerminal(engine, screen, options, current) {
     const [module, { createTerminal }] = await Promise.all([
       wasm,
       loadTerminalEngine(name),
+      prepareTerminalFonts(),
     ]);
     if (!current()) return;
     const term = createTerminal(module, options);

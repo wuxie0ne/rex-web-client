@@ -56,9 +56,21 @@ async def exercise(pg, root):
         peer.on_message(downstream)
 
     await pg.route_web_socket(re.compile(r"/api/studio/terminal\?"), intercept)
+    # Slow fonts must not hold up the socket. Keep the actual grid unmounted
+    # until the metrics are stable so we never fit using a fallback font.
+    await pg.add_init_script("""{
+        const load = document.fonts.load.bind(document.fonts);
+        const gate = new Promise(resolve => window.releaseFonts = resolve);
+        document.fonts.load = async (...args) => {
+            if (args[0].includes("JetBrains Mono")) await gate;
+            return load(...args);
+        };
+    }""")
     await pg.clock.install()
     await sign_in(pg, "en")
     await pg.click("#newSession")
+    await until(pg, "active.socket?.readyState === 1 && !active.term")
+    await pg.evaluate("releaseFonts()")
     await until(
         pg, 'active?.term && !term.options.disableStdin && active.owner==="self"'
     )
