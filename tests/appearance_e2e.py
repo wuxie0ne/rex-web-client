@@ -6,8 +6,9 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
+from aiohttp import web
 from playwright.async_api import async_playwright, expect
 
 from machines import COLORS, ICONS, Machines
@@ -23,7 +24,8 @@ async def exercise(browser, state):
     lists = []
 
     async def route(request):
-        path = urlsplit(request.request.url).path
+        url = urlsplit(request.request.url)
+        path = url.path
         if path == "/api/machines":
             if request.request.method == "POST":
                 data = await registry.update(request.request.post_data_json)
@@ -45,10 +47,17 @@ async def exercise(browser, state):
         else:
             name = path.lstrip("/") or "index.html"
             response = await assets(
-                SimpleNamespace(match_info={"name": name}, query={}, if_none_match=None)
+                SimpleNamespace(
+                    match_info={"name": name},
+                    query=dict(parse_qsl(url.query)),
+                    headers=request.request.headers,
+                    if_none_match=None,
+                )
             )
-            if name == "index.html":
-                await request.fulfill(body=response.body, content_type="text/html")
+            if isinstance(response, web.Response):
+                await request.fulfill(
+                    body=response.body, content_type=response.content_type
+                )
             else:
                 await request.fulfill(path=response._path)
 

@@ -63,8 +63,9 @@ class Assets(unittest.IsolatedAsyncioTestCase):
             data = gzip.decompress(await asset.read())
             names = re.findall(rb"^/\* ([a-z0-9.-]+\.(?:js|css)) \*/$", data, re.M)
             sources.extend(names)
+            plain = re.sub(rb"\?v=[0-9a-f]{24}", b"", data)
             for name in names:
-                self.assertIn((Path("static") / name.decode()).read_bytes(), data)
+                self.assertIn((Path("static") / name.decode()).read_bytes(), plain)
             stale = await self.get(url + "0")
             self.assertEqual(stale.headers["Cache-Control"], "no-cache")
             self.assertEqual(gzip.decompress(await stale.read()), data)
@@ -74,6 +75,57 @@ class Assets(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((await self.get("/app.js?bundle=any")).status, 404)
         self.assertEqual((await self.get("/config.json?v=any")).status, 404)
+
+    async def test_runtime_fingerprint_propagates_through_dynamic_imports(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("browser_assets.STATIC", root))
+        (root / "index.html").write_text('<script src="/engines.js"></script>')
+        (root / "engines.js").write_text('import("./ghostty-engine.js")')
+        (root / "ghostty-engine.js").write_text('import "./ghostty-web.js"')
+        runtime = root / "ghostty-web.js"
+        runtime.write_text("first")
+
+        async def chain():
+            paths = []
+            path = "/"
+            for _ in range(3):
+                body = await (await self.get(path, "identity")).text()
+                path = re.search(r"/[a-z.-]+\.js\?v=[0-9a-f]{24}", body)[0]
+                paths.append(path)
+            return paths
+
+        before = await chain()
+        runtime.write_text("second")
+        after = await chain()
+        for old, new in zip(before, after, strict=True):
+            self.assertNotEqual(old, new)
+            self.assertEqual((await self.get(old)).headers["Cache-Control"], "no-cache")
+            self.assertIn("immutable", (await self.get(new)).headers["Cache-Control"])
+
+    async def test_binary_fingerprints_keep_preload_range_and_mime(self):
+        page = await (await self.get("/", "identity")).text()
+        mono = re.search(r'"/(mono.woff2\?v=[0-9a-f]+)"', page)[1]
+        assets = {}
+        for group in re.findall(r'"/([a-z0-9.-]+\?bundle=[0-9a-f]+)"', page):
+            body = await (await self.get("/" + group, "identity")).text()
+            for name, version in re.findall(
+                r"/([a-z.-]+\.(?:wasm|woff2))\?v=([0-9a-f]+)", body
+            ):
+                assets[name] = name + "?v=" + version
+        self.assertEqual(mono, assets["mono.woff2"])
+        self.assertEqual(len(assets), 5)
+        for name, path in assets.items():
+            response = await self.get("/" + path, "identity")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            self.assertEqual(
+                response.content_type,
+                "font/woff2" if name.endswith(".woff2") else "application/wasm",
+            )
+            plain = await self.get("/" + name, "identity")
+            self.assertEqual(await response.read(), await plain.read())
+        partial = await self.get("/" + assets["ghostty.wasm"], Range="bytes=0-3")
+        self.assertEqual(partial.status, 206)
+        self.assertEqual(await partial.read(), b"\x00asm")
 
     async def test_edit_inside_group_invalidates_its_entry_only(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

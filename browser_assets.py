@@ -11,8 +11,21 @@ from aiohttp import web
 from ade.responses import accepts_gzip
 
 STATIC = Path("static")
-CONTENT_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
-REFERENCE = re.compile(rb'(?:src|href)="/([a-z0-9.-]+\.(?:js|css))"')
+CONTENT_TYPES = {
+    ".html": "text/html",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".wasm": "application/wasm",
+    ".woff2": "font/woff2",
+}
+# Only rewrite these literal URLs in our own source files. The adapter
+# imports the runtime, so a runtime edit must invalidate both parent hashes.
+DEPENDENCIES = {
+    "engines.js": ("ghostty-engine.js", "ghostty.wasm"),
+    "ghostty-engine.js": ("ghostty-web.js",),
+    "style.css": ("mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"),
+}
+REFERENCE = re.compile(rb'(?:src|href)="/([a-z0-9.-]+\.(?:js|css|woff2))"')
 
 
 @lru_cache(maxsize=128)
@@ -21,9 +34,30 @@ def read(path, mtime_ns, ctime_ns, size):
     return data, hashlib.sha256(data).hexdigest()[:24]
 
 
-def revision(path):
+def asset_path(name):
+    if name in ("mono.woff2", "bold.woff2"):
+        weight = "400" if name == "mono.woff2" else "700"
+        root = Path("node_modules/@fontsource/jetbrains-mono/files")
+        return root / f"jetbrains-mono-latin-{weight}-normal.woff2"
+    return STATIC / name
+
+
+def revision(name):
+    path = asset_path(name)
     info = path.stat()
-    return read(path, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+    data, version = read(path, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+    if name in DEPENDENCIES:
+        for child in DEPENDENCIES[name]:
+            ref = b"/" + child.encode()
+            if ref in data:
+                try:
+                    _, digest = revision(child)
+                except FileNotFoundError:
+                    # Lazy engine failures must not take down sign-in or files.
+                    continue
+                data = data.replace(ref, ref + b"?v=" + digest.encode())
+        version = hashlib.sha256(data).hexdigest()[:24]
+    return data, version
 
 
 # Mark only contiguous, plain classic scripts or styles in the entry document.
@@ -58,7 +92,7 @@ def combine(files):
 
 
 def bundle(names):
-    return combine(tuple((name, revision(STATIC / name)[0]) for name in names))
+    return combine(tuple((name, revision(name)[0]) for name in names))
 
 
 def lookup_bundle(name):
@@ -81,7 +115,10 @@ def index():
         )
 
     def tag(match):
-        _, version = revision(STATIC / match[1].decode())
+        try:
+            _, version = revision(match[1].decode())
+        except FileNotFoundError:
+            return match[0]
         return match[0][:-1] + b"?v=" + version.encode() + b'"'
 
     page = GROUP.sub(collect, (STATIC / "index.html").read_bytes())
@@ -96,14 +133,18 @@ async def initial_asset(request, name):
     elif "bundle" in request.query:
         expected = request.query["bundle"]
         data, version = await asyncio.to_thread(lookup_bundle, name)
-    elif name.endswith((".js", ".css")) and "v" in request.query:
+    elif (
+        "v" in request.query
+        and Path(name).suffix in CONTENT_TYPES
+        and "Range" not in request.headers
+    ):
         expected = request.query["v"]
         try:
-            data, version = await asyncio.to_thread(revision, STATIC / name)
+            data, version = await asyncio.to_thread(revision, name)
         except FileNotFoundError:
             raise web.HTTPNotFound() from None
     else:
-        return web.FileResponse(STATIC / name)
+        return web.FileResponse(asset_path(name))
 
     if any(t.value in ("*", version) for t in request.if_none_match or ()):
         response = web.Response(status=304)

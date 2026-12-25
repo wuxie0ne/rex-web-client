@@ -1,6 +1,7 @@
 """Default engine contract on a real Rex snapshot and a raw, disposable PTY."""
 
 import asyncio
+import re
 
 from playwright.async_api import expect
 
@@ -32,7 +33,7 @@ async def exercise(pg, first, second, base):
         await resume.wait()
         await route.continue_()
 
-    await pg.route("**/ghostty-engine.js", pause)
+    await pg.route(re.compile(r"/ghostty-engine\.js(?:\?|$)"), pause)
     await session_button(pg, second).click()
     try:
         await asyncio.wait_for(pending.wait(), 5)
@@ -43,8 +44,8 @@ async def exercise(pg, first, second, base):
         resume.set()
     await ready(pg, first, False)
     await until(pg, "iconsReady")
-    assert await pg.evaluate("""performance.getEntriesByName(
-        location.origin + '/ghostty.wasm').length === 1""")
+    assert await pg.evaluate("""performance.getEntriesByType("resource")
+        .filter(r => new URL(r.name).pathname === "/ghostty.wasm").length === 1""")
     await expect(pg.locator(".terminalGrid")).to_have_count(1)
     await expect(part(pg, "programTitle")).to_have_text("Ghostty probe")
     assert await pg.evaluate(r"""() => {

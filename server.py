@@ -1037,6 +1037,8 @@ async def assets(request):
         "ghostty-web.LICENSE",
         "ghostty.wasm",
         "ghostty.LICENSE",
+        "mono.woff2",
+        "bold.woff2",
         "symbols.woff2",
         "nerd.woff2",
         "nerd.LICENSE",
@@ -1051,14 +1053,8 @@ async def assets(request):
         return web.FileResponse(
             Path("node_modules/@xterm") / Path(name).stem / "lib" / name
         )
-    if name in ("mono.woff2", "bold.woff2", "font-license.txt"):
-        root = Path("node_modules/@fontsource/jetbrains-mono")
-        weight = "400" if name == "mono.woff2" else "700"
-        return web.FileResponse(
-            root / "LICENSE"
-            if name.endswith(".txt")
-            else root / "files" / f"jetbrains-mono-latin-{weight}-normal.woff2"
-        )
+    if name == "font-license.txt":
+        return web.FileResponse(Path("node_modules/@fontsource/jetbrains-mono/LICENSE"))
     if name == "xterm.css":
         return web.FileResponse(Path("node_modules/@xterm/xterm/css/xterm.css"))
     raise web.HTTPNotFound()
