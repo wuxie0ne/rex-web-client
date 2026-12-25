@@ -18,6 +18,8 @@ Grouping the 70 initial style and script requests into six on the same setup red
 
 Reading the authenticated layout and machine list together reduced reload readiness to 0.64–0.68 s in two further runs. Cold readiness stayed at 3.75 s. Python CPU time through font completion was 215–218 ms cold and 36–37 ms on reload. This path includes no remote health probes.
 
+In the [fixed comparison test](../tests/commit_pane_e2e.py) with Git 2.52, each patch read incurred 120 ms of injected delay. Selecting file A, then B, then A again went from three reads to two. The final keyboard selection through Playwright's content assertion took 219 ms before and 12 ms after in one run. The assertion itself polls the DOM. The deterministic result is the saved request. Explicit refresh issued a new read.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

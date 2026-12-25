@@ -1,6 +1,7 @@
 """Two exact revisions in a disposable host's read-only Git pane."""
 
 import asyncio
+import time
 
 from playwright.async_api import async_playwright, expect
 
@@ -215,6 +216,41 @@ async def working_alongside_review(browser):
         assert await pg.evaluate("panels.size === 2")
 
 
+async def revisit(browser):
+    async with environment(browser) as (pg, root):
+        (root / "other.py").write_text("extra = 42\n")
+        git(root, "add", "other.py")
+        base, head = await asyncio.to_thread(commits, root)
+        reads = 0
+
+        async def delayed(route):
+            nonlocal reads
+            reads += 1
+            await asyncio.sleep(0.12)
+            await route.continue_()
+
+        await pg.route("**/files/git-diff?*", delayed)
+        await compare(pg, root, base, head)
+        pane = focused(pg)
+        patch = pane.locator(".resourcePatch")
+        app = pane.locator(".resourceEntry").filter(has_text="app.py")
+        other = pane.locator(".resourceEntry").filter(has_text="other.py")
+        await app.click()
+        await expect(patch).to_contain_text("+value = 2")
+        await other.click()
+        await expect(patch).to_contain_text("+extra = 42")
+        assert reads == 2
+        start = time.perf_counter()
+        await app.press("Enter")
+        await expect(patch).to_contain_text("+value = 2")
+        elapsed = (time.perf_counter() - start) * 1000
+        print(f"Fixed range revisit {elapsed:.0f} ms, {reads} reads", flush=True)
+        assert reads == 2
+        await pane.locator(".resourceRefresh").click()
+        await expect(patch).to_contain_text("+value = 2")
+        assert reads == 3
+
+
 async def unverified(browser):
     async with environment(browser) as (pg, root):
         base, head = await asyncio.to_thread(commits, root)
@@ -281,6 +317,7 @@ async def main():
         await revisions(browser)
         await shared_layout(browser)
         await working_alongside_review(browser)
+        await revisit(browser)
         await unverified(browser)
 
 

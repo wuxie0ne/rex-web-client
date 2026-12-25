@@ -510,6 +510,14 @@ window.resources = (() => {
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
         row?.focus();
       }
+      // Only this mounted, verified commit pair can reuse complete patches.
+      // Refresh, explicit re-read, report jumps and remounts go to the host.
+      const patches = new Map();
+      const address = machine(host)?.address;
+      if (head) window.addEventListener("ade-host-access", (event) => {
+        if (event.detail === host) patches.clear();
+      }, { signal });
+
       function select(row, item) {
         pending?.abort();
         if (panel) selections.delete(panel);
@@ -520,6 +528,7 @@ window.resources = (() => {
           delete state.finding;
         }
         const location = state.finding;
+        const revisit = state.selected !== item.path && !location;
         state.selected = item.path;
         setTabStop(row);
         list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
@@ -544,9 +553,18 @@ window.resources = (() => {
         }
         action(bar, "resourceClose", "关闭差异", "x", () => close(row));
         loading(detail, current, async () => {
-          const diff = await read(host, "git-diff", root, current, { file: item.path, base, head });
-          if (head) verify(diff, item.path);
-          else if (!diff.repo || diff.root !== root || diff.file !== item.path ||
+          const reusable = () => head && !deniedHosts.has(host) &&
+            machine(host)?.available && machine(host).address === address;
+          const cached = revisit && reusable() && patches.get(item.path);
+          patches.delete(item.path);
+          const diff = cached || await read(host, "git-diff", root, current, { file: item.path, base, head });
+          if (head) {
+            verify(diff, item.path);
+            if (reusable() && !diff.truncated && diff.diff.length <= 65536) {
+              patches.set(item.path, diff);
+              if (patches.size > 8) patches.delete(patches.keys().next().value);
+            }
+          } else if (!diff.repo || diff.root !== root || diff.file !== item.path ||
               diff.head !== undefined ||
               (diff.base !== undefined &&
                 (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
