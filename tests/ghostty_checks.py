@@ -65,6 +65,15 @@ async def exercise(pg, first, second, base):
     }""")
     await pg.keyboard.press("Control+v")
     await pg.keyboard.press("ArrowUp")
+    if pg.context.browser.browser_type.name == "chromium":
+        # The raw PTY must receive only the committed characters, once.
+        cdp = await pg.context.new_cdp_session(pg)
+        await cdp.send(
+            "Input.imeSetComposition",
+            {"text": "nihao", "selectionStart": 5, "selectionEnd": 5},
+        )
+        await expect(pg.locator(".ime-preedit")).to_have_text("nihao")
+        await cdp.detach()
     await pg.keyboard.insert_text("你好")
     expected = "\x1b[1;1R\x1b[200~一\r二\x1b[201~\x16\x1bOA你好".encode()
     # Place a surrogate pair across the first 8192-unit input chunk and

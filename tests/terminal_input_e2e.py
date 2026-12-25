@@ -138,16 +138,42 @@ async def run():
                 sequence,
             )
 
+        async def preedit(text):
+            await page.evaluate("""text => {
+              const preview = term.grid.querySelector(".ime-preedit");
+              if (!text) {
+                if (preview?.textContent) throw Error("Stale IME preview");
+                return;
+              }
+              if (preview?.textContent !== text || !preview.checkVisibility({opacityProperty:true}))
+                throw Error("Missing visible IME preview");
+              const box = preview.getBoundingClientRect();
+              const area = term.textarea.getBoundingClientRect();
+              const canvas = term.grid.querySelector("canvas").getBoundingClientRect();
+              if (box.width < area.width || Math.abs(box.top - area.top) > 1 ||
+                  Math.abs(box.left - Math.min(area.left, canvas.right - box.width)) > 1)
+                throw Error("IME preview is misplaced");
+            }""", text)
+
         # Full-screen TUIs can hide the hardware cursor while still positioning
         # it for IMEs. The browser needs the anchor before composition starts.
         await cursor("\x1b[?1049h\x1b[?25l\x1b[22;3H> 中文")
         await cursor("\x1b[22;31H")
+        await compose("zh")
+        await preedit("zh")
         await compose("zhong")
+        await preedit("zhong")
         await cursor()
         await check()
         await insert("中")
+        await preedit("")
         await check("中")
         await cursor("\x1b[?25h\x1b[24;80H")
+        await compose("pinyin")
+        await preedit("pinyin")
+        await compose("")
+        await preedit("")
+        await check()
         await cursor("\x1b[?1049l")
         await compose("我去")
         await compose("我去公式")

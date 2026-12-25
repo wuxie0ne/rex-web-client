@@ -763,6 +763,18 @@ article.inputLocked nav [data-part="access"] {
   outline: none;
   user-select: none;
 }
+.ghostty .ime-preedit {
+  position: absolute;
+  pointer-events: none;
+  white-space: pre;
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  transform: translateX(min(0px, var(--remaining) - 100%));
+  color: var(--fg);
+  background: var(--card);
+  text-decoration: underline;
+}
 [data-part="screen"] .xterm {
   min-width: max-content;
 }

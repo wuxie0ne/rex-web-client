@@ -43,15 +43,38 @@ function anchorInput(term) {
   const area = term.textarea;
   const style = area.style;
   style.clipPath = "none";
+  // The transparent textarea can retain earlier commits for IME corrections.
+  // Only paint the current composition, without changing the input stream.
+  const preview = document.createElement("span");
+  preview.className = "ime-preedit";
+  preview.setAttribute("aria-hidden", "true");
+  term.grid.append(preview);
+  function clearPreview() {
+    preview.textContent = "";
+  }
   function place() {
     const { x, y } = term.wasmTerm.getRenderView().getCursor();
     const { width, height } = term.renderer.getMetrics();
     style.position = "absolute";
     style.pointerEvents = "none";
-    style.left = Math.min(x, term.cols - 1) * width + "px";
+    const column = Math.min(x, term.cols - 1);
+    style.left = column * width + "px";
     style.top = Math.min(y, term.rows - 1) * height + "px";
     style.width = width + "px";
     style.height = style.lineHeight = height + "px";
+    if (!preview.textContent) return;
+    if (term.options.disableStdin) return clearPreview();
+    const { fontSize, fontFamily, theme } = term.options;
+    Object.assign(preview.style, {
+      left: style.left,
+      top: style.top,
+      lineHeight: style.lineHeight,
+      fontSize: fontSize + "px",
+      fontFamily,
+      backgroundColor: theme?.background,
+      color: theme?.foreground,
+    });
+    preview.style.setProperty("--remaining", (term.cols - column) * width + "px");
   }
   function follow() {
     // The native context menu temporarily borrows the textarea at the pointer.
@@ -62,6 +85,13 @@ function anchorInput(term) {
   term.onRender(follow);
   area.addEventListener("focus", follow);
   area.addEventListener("compositionstart", place);
+  area.addEventListener("compositionupdate", (event) => {
+    if (area !== document.activeElement || term.options.disableStdin) return;
+    preview.textContent = event.data;
+    place();
+  });
+  area.addEventListener("compositionend", clearPreview);
+  area.addEventListener("blur", clearPreview);
   place();
 }
 
