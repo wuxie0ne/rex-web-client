@@ -55,7 +55,7 @@ async def direct(hc, address):
 
 
 @asynccontextmanager
-async def relayed(url, tid):
+async def relayed(url, tid, *, compress=0):
     target = {"host": "studio", "session_id": "term:" + tid, "block_id": tid}
     async with (
         ClientSession() as client,
@@ -63,7 +63,7 @@ async def relayed(url, tid):
             url + "/api/studio/terminal",
             params={"session_id": target["session_id"], "block_id": tid},
             headers={"Origin": url, "Cookie": "rwp=probe"},
-            compress=0,
+            compress=compress,
         ) as ws,
     ):
 

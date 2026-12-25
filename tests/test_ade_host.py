@@ -229,6 +229,11 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                 )
                 changed = await asyncio.wait_for(events.receive_json(), timeout=5)
                 self.assertEqual(changed["terminals"][0]["id"], shell["id"])
+            async with endpoint.stream(
+                f"terminals/{shell['id']}/stream", compress=True
+            ) as terminal:
+                self.assertEqual(terminal.compress, 15)
+                self.assertEqual((await terminal.receive_json())["type"], "resize")
             credentials.write_text("y" * 32)
             with self.assertRaises(ClientError):
                 await endpoint.request("agents")

@@ -155,6 +155,17 @@ Run `mise exec -- python -m tests.ade_latency` after installing the pinned core 
 
 A second run gave 0.189 / 0.248 ms direct and 0.438 / 0.671 ms through the gateway, with 24.57 and 20.43 MiB/s respectively. The Python process includes the measurement client and, on the relayed path, the Web gateway and host. CPU excludes the core and child process. The test excludes browser paint, WAN latency and SSH. Use it to track relay changes under the same workload. The Rex rendering results below use a different measurement.
 
+### Limited link echo
+
+Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind the ADE gateway and a loopback TCP proxy. The proxy schedules 60 ms each way and limits downstream traffic to 2 Mbit/s. Two connections per setting in ABBA order each skip one warm-up, measure nine idle echoes and twice send a key immediately after triggering 4,096 colored log lines (273,581 bytes). The table gives medians of connection medians for idle and of four samples for the busy case.
+
+| Browser leg | Idle echo | Echo behind logs | Downstream bytes per burst | Python CPU per burst |
+| --- | ---: | ---: | ---: | ---: |
+| Plain | 122.0 ms | 1,218 ms | 273,892 | 23.4 ms |
+| permessage-deflate | 122.5 ms | 241 ms | 29,680 | 16.6 ms |
+
+CPU covers the Python client, proxy, gateway and host together. The proxy handles fewer chunks with compression, so these numbers cannot isolate server CPU. This run used the local Unix host link and an aiohttp client. It excludes browser paint, packet loss, TLS and jitter. Repeated log text compresses well. Expect smaller gains for images and little change for an idle terminal.
+
 ## Ghostty default · 2026-12-23
 
 The [Ghostty adapter](architecture.md#control-and-rendering) restored a live Rex snapshot with the title, application cursor keys and bracketed paste intact. Writing `✅C` and overwriting column three produced `✅X` after reconnect. Chromium, WebKit and Firefox on Linux passed the same checks for a delayed engine import, isolated PTY input, read-only recovery, split panes and wrapped file links. The default connection fetched no legacy engine assets.

@@ -178,7 +178,9 @@ async def bridge(ws, endpoint, h, sid, bid):
             await ws.close(code=1008)
 
     try:
-        async with endpoint.stream(f"terminals/{tid}/stream") as upstream:
+        async with endpoint.stream(
+            f"terminals/{tid}/stream", compress=True
+        ) as upstream:
             jobs = [
                 asyncio.create_task(fn(upstream))
                 for fn in (browser_to_host, host_to_browser)

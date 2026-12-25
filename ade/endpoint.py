@@ -83,12 +83,15 @@ class Endpoint:
             return data
 
     @asynccontextmanager
-    async def stream(self, path):
+    async def stream(self, path, *, compress=False):
         try:
             async with (
                 self.connection() as client,
                 client.ws_connect(
-                    "/v1/" + path, heartbeat=20, max_msg_size=17 << 20, compress=0
+                    "/v1/" + path,
+                    heartbeat=20,
+                    max_msg_size=17 << 20,
+                    compress=15 if compress and not self.socket else 0,
                 ) as ws,
             ):
                 yield ws

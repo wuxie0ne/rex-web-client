@@ -106,6 +106,10 @@ Loading opens a new ADE conversation with no surviving grants. The host reserves
 
 ## Control and rendering
 
+### ADE terminal transport
+
+A key echo shares the ordered output stream with logs and full-screen redraws. ADE negotiates WebSocket permessage-deflate independently on the browser and remote HTTPS host connections to reduce time queued behind bulky output. Local Unix sockets skip compression. Older peers can decline it without changing the terminal protocol. Keep the Rex data connection and file transfers separate. Compression costs memory per connection and CPU for incompressible data. Revisit it with the [limited link probe](results.md#limited-link-echo) if these costs dominate. The client still waits for PTY output because a program can transform or suppress input, including passwords.
+
 ### Browser connection recovery
 
 A broken network path can leave the browser's WebSocket open. Each visible pane checks for inbound traffic every 12 seconds, even with the latency badge hidden. It waits for the initial screen before sending pings. Any frame counts as activity on arrival, so a busy renderer or a delayed pong cannot interrupt flowing output. Hiding a pane or suspending the browser's timers resets the count.

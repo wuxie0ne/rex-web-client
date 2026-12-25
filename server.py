@@ -879,7 +879,9 @@ async def terminal(request):
     elif not sid.startswith("session:") or not bid.startswith("block:"):
         raise web.HTTPBadRequest()
     ws = web.WebSocketResponse(
-        heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=False
+        heartbeat=20,
+        max_msg_size=attachments.LIMIT + 1,
+        compress=ade_endpoint is not None,
     )
     request[files.STREAM] = ws
     await ws.prepare(request)

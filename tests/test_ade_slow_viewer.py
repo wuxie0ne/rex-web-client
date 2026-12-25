@@ -49,10 +49,14 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
                 return frame.json()
         self.fail(f"Closed before {name}")
 
-    async def open(self, owner):
+    async def open(self, owner, *, compress=0):
         ws = await self.client.ws_connect(
-            "/api/studio/terminal", headers=self.headers, params=self.ref
+            "/api/studio/terminal",
+            headers=self.headers,
+            params=self.ref,
+            compress=compress,
         )
+        self.assertEqual(ws.compress, compress)
         ready = await self.event(ws, "ready")
         self.assertFalse(ready["writable"])
         self.assertEqual(ready["owner"], owner)
@@ -90,7 +94,7 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
             await slow.send_json({"type": "fit", "cols": 100, "rows": 30})
             self.assertEqual((await self.event(slow, "owner"))["value"], "self")
 
-            active = await self.open("other")
+            active = await self.open("other", compress=15)
             await self.grant(active)
             for _ in range(8):
                 await self.echo(active, "~", BURST)

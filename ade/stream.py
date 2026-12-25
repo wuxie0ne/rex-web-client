@@ -263,7 +263,7 @@ class Viewer:
     def __init__(self, hub):
         self.hub = hub
         self.ws = web.WebSocketResponse(
-            heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=False
+            heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=True
         )
         self.writable = self.ready = False
         self.changed = asyncio.Event()
