@@ -470,7 +470,7 @@ function terminalDraft(pane, writableTerminal) {
         ? "继续编辑草稿"
         : button === mobile
           ? "写消息"
-          : "打开输入框";
+          : root.classList.contains("slowLink") ? "本地编辑" : "打开输入框";
       if (button.dataset.msgTitle === hint) continue;
       button.classList.toggle("hasDraft", hasDraft);
       if (button === mobile) setMessage(button.querySelector("span"), hint);
@@ -696,6 +696,7 @@ function terminalDraft(pane, writableTerminal) {
   return {
     enable,
     show,
+    update,
     surface() {
       return !small.matches && !sending && (returning || (editing && dialog.open))
         ? "draft" : "terminal";

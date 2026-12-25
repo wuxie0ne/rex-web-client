@@ -189,8 +189,21 @@ async def reply(pg, sid, reported):
     await pg.locator("article.focused .lockedReply").tap()
     await ready(pg, reported, False)
     await expect(draft(pg)).to_be_visible()
-    await expect(pg.locator("article.focused .quickChips")).to_be_visible()
+    chips = pg.locator("article.focused .quickChips")
+    await expect(chips).to_be_visible()
     await draft(pg).locator("header button").tap()
+    assert await chips.evaluate(r"""el => {
+        const ws = active.socket, send = ws.send, keys = [];
+        ws.send = data => keys.push(JSON.parse(data).data);
+        const [enter, yes] = el.querySelectorAll("button");
+        try {
+            yes.click();
+            yes.click();
+            enter.click();
+            return yes.disabled && enter.disabled && keys.join("") === "y\r";
+        } finally { ws.send = send; }
+    }""")
+    await expect(chips.get_by_text("y", exact=True)).to_be_enabled()
     await pg.tap(".phoneOverview")
     await pg.locator(f'#overviewC button[data-session="{sid}"]').tap()
     await ready(pg, sid, True)

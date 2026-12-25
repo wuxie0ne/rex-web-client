@@ -592,6 +592,7 @@ const messages = {
   终端按键: "Terminal keys",
   输入中文或粘贴文字: "Type or paste text",
   打开输入框: "Open text input",
+  本地编辑: "Edit locally",
   继续编辑草稿: "Continue editing draft",
   关闭并保留草稿: "Close and keep draft",
   仅插入: "Insert only",

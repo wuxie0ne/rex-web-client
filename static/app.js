@@ -1051,8 +1051,15 @@ function makePane(root) {
       btn.type = "button";
       btn.onpointerdown = (e) => e.preventDefault();
       btn.onclick = () => {
-        if (socket?.readyState === 1 && term && !term.options.disableStdin)
-          term.input(seq);
+        if (active !== panel || quickChips.hidden || socket?.readyState !== 1 ||
+            !term || term.options.disableStdin) return;
+        term.input(seq);
+        // Guard double taps on the same choice. Keep Return after a letter,
+        // repeated interrupts and physical keyboard input independent.
+        if (seq !== "\x03" && seq !== "\x1b") {
+          btn.disabled = true;
+          setTimeout(() => (btn.disabled = false), 320);
+        }
       };
     }
   }
@@ -1219,7 +1226,7 @@ function makePane(root) {
       failed = false,
       ended = false,
       chain = Promise.resolve();
-    feedback = paneFeedback(ws, $("#latency"), () => {
+    feedback = paneFeedback(ws, $("#latency"), draft, () => {
       if (id !== generation || ended || failed) return;
       resumeInput.delete(target);
       if (parked.has(panel)) return dropParked(panel);

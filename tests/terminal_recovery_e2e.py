@@ -17,6 +17,7 @@ async def exercise(pg, root):
     dials = 0
     silent = None
     messages = []
+    probes = []
     grant = asyncio.Event()
 
     def intercept(ws):
@@ -38,6 +39,8 @@ async def exercise(pg, root):
                 # Keep output flowing in place of pongs. A device status
                 # query should generate one automatic reply, never a key.
                 ws.send(b"D" + b"still live\r\n" * 1024 + b"\x1b[6n")
+            elif dial == 2 and silent == 1 and kind == "ping":
+                probes.append((ws, json.loads(data)["seq"]))
             elif dial != silent:
                 peer.send(data)
 
@@ -117,6 +120,35 @@ async def exercise(pg, root):
     await ready(pg, first, False)
     await expect(part(pg, "access")).to_have_attribute("aria-busy", "false")
 
+    await pg.evaluate("prefs.latencyMode = 'show'; left.style()")
+    hint = part(pg, "draftOpen").locator(".localEdit")
+    for delay in (1100, 12000):
+        await expect(hint).to_be_hidden()
+        await pg.clock.run_for(delay)
+        async with asyncio.timeout(3):
+            while not probes:
+                await asyncio.sleep(0.01)
+        ws, seq = probes.pop()
+        ws.send(json.dumps({"type": "pong", "seq": seq}))
+        await until(
+            pg,
+            "active.root.querySelector('[data-part=latency]').textContent.endsWith('ms')",
+        )
+    await expect(hint).to_be_visible()
+    await expect(hint).to_have_text("Edit locally")
+    await expect(part(pg, "draftOpen")).to_have_accessible_name("Edit locally")
+    await expect(pg.locator(".terminalInput")).to_be_focused()
+    # Check local send feedback without introducing a real shell command.
+    assert await pg.evaluate("""() => {
+        const ws = active.socket, send = ws.send, inputs = [];
+        ws.send = data => inputs.push(JSON.parse(data).data);
+        try { term.input("k"); } finally { ws.send = send; }
+        return inputs.join("") === "k" && active.root.classList.contains("inputSent");
+    }""")
+    await pg.clock.run_for(300)
+    assert not await pg.evaluate("active.root.classList.contains('inputSent')")
+    await pg.evaluate("prefs.latencyMode = 'hide'; left.style()")
+    await expect(hint).to_be_hidden()
     count = root / "count"
     await command(pg, f"printf x >>{count}")
     await part(pg, "draftOpen").click()
