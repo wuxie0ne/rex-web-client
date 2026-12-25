@@ -1200,6 +1200,9 @@ function makePane(root) {
     url.search = new URLSearchParams({ session_id, block_id, connection });
     const ws = (socket = new WebSocket(url));
     ws.binaryType = "arraybuffer";
+    // Overlap the shared download with the handshake and remote attach.
+    // Mount owns error handling and can retry a failed speculative fetch.
+    prepareTerminalWasm().catch(() => {});
     let resizable = false,
       pasting = false,
       grantEpoch = 0;
@@ -1467,7 +1470,6 @@ function makePane(root) {
     let size;
     async function openSnapshot(snapshot) {
       if (retained) clearScreen();
-      loadTerminalIcons();
       const mounted = await mountTerminal(
         engine,
         $("#screen"),
@@ -1487,6 +1489,9 @@ function makePane(root) {
         return;
       }
       term = mounted;
+      // The optional icon font is larger than the compressed engine.
+      // Start it only once a current pane has mounted successfully.
+      loadTerminalIcons();
       root.dataset.engine = term.engine;
       for (const el of [term.element, term.textarea]) {
         if (!el.hasAttribute("aria-label")) continue;

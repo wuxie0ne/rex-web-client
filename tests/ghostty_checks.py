@@ -36,11 +36,15 @@ async def exercise(pg, first, second, base):
     await session_button(pg, second).click()
     try:
         await asyncio.wait_for(pending.wait(), 5)
+        assert await pg.evaluate("!iconsLoading"), "Icon font competes with engine startup"
         await pg.evaluate("active.reset()")
         await session_button(pg, first).click()
     finally:
         resume.set()
     await ready(pg, first, False)
+    await until(pg, "iconsReady")
+    assert await pg.evaluate("""performance.getEntriesByName(
+        location.origin + '/ghostty.wasm').length === 1""")
     await expect(pg.locator(".terminalGrid")).to_have_count(1)
     await expect(part(pg, "programTitle")).to_have_text("Ghostty probe")
     assert await pg.evaluate(r"""() => {

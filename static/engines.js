@@ -24,13 +24,16 @@ async function loadTerminalEngine(name) {
 // Compile in parallel with loading the adapter. Each pane gets independent
 // mutable VT state, including when several panes open at once.
 let terminalModule;
-async function mountTerminal(engine, screen, options, current) {
-  const wasm = (terminalModule ??= WebAssembly.compileStreaming(
+function prepareTerminalWasm() {
+  return (terminalModule ??= WebAssembly.compileStreaming(
     fetch("/ghostty.wasm"),
   ).catch((error) => {
     terminalModule = null;
     throw error;
   }));
+}
+async function mountTerminal(engine, screen, options, current) {
+  const wasm = prepareTerminalWasm();
   async function mount(name) {
     const [module, { createTerminal }] = await Promise.all([
       wasm,

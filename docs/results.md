@@ -163,8 +163,9 @@ Run `mise exec -- python -m tests.ade_startup` for a signed-in Chromium client t
 | --- | ---: | ---: | ---: | ---: |
 | Uncompressed, no storage (`dd7a0a4`) | 14.20 s | 14.24 s | 3,337,130 / 3,337,130 | 364 / 355 ms |
 | Gzip and revalidation | 6.09 s | 2.56 s | 1,769,169 / 23,400 | 376 / 126 ms |
+| Start WASM at dial, load icons after mount | 4.75 s | 2.54 s | 1,769,338 / 23,400 | 360 / 126 ms |
 
-Ready includes the next animation frame after Ghostty is attached. Resource Timing transfer sizes include the page, scripts, styles, WASM and fonts through font completion, with estimated headers. They exclude API and terminal data. Python CPU covers the test client, gateway and host through font completion and excludes Chromium and the terminal core.
+The icon font finished at 8.70 s on a cold page after deferral, compared with 8.59 s when it competed with the engine download. Ready includes the next animation frame after Ghostty is attached. Resource Timing transfer sizes include the page, scripts, styles, WASM and fonts through font completion, with estimated headers. They exclude API and terminal data. Python CPU covers the test client, gateway and host through font completion and excludes Chromium and the terminal core.
 
 ### Limited link echo
 
