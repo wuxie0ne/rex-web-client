@@ -516,7 +516,7 @@ window.agents = (() => {
       if (attempt && agentDelivery.blocked(draft, extra.permission)) return;
       const mode = draft.mode, recipient = draft.peer;
       const delivery = action === "summarize_checked" ? reviewNotes.sending(target, extra) : null;
-      draft.pending = true;
+      draft.pending = action;
       draft.error = "";
       refresh();
       try {
@@ -539,7 +539,7 @@ window.agents = (() => {
             ? tr("原始任务与报告合计不能超过 64 KiB，请减少选择。")
             : failure(reason.message);
       } finally {
-        draft.pending = false;
+        draft.pending = null;
         refresh();
       }
     }
@@ -635,6 +635,7 @@ window.agents = (() => {
     const stop = action(controls, "agentStop", "", "", stopTurn);
     const send = node(controls, "button", "agentSend primary");
     icon(send, "up");
+    const sending = node(send, "span");
     let revealReport = false, picker;
     function taskChanged() {
       if (!draft.quote) return;
@@ -879,7 +880,13 @@ window.agents = (() => {
       stop.disabled = !live || !!draft.pending;
       stop.textContent = tr("停止本轮");
       const blocked = agentDelivery.blocked(draft);
-      title(send, blocked ? "请先核对上一次发送" :
+      // A transcript update can beat the receipt or come from another
+      // browser. Keep this local progress indication with the locked draft.
+      const posting = ["prompt", "delegate", "request_report", "request_review"].includes(draft.pending);
+      send.setAttribute("aria-busy", String(posting));
+      sending.hidden = !posting;
+      if (posting) sending.textContent = tr("发送中");
+      title(send, posting ? "发送中" : blocked ? "请先核对上一次发送" :
         fixed ? "选择评审者" : manual ? "仅收报告" : direct ? "委派" : "发送消息");
       send.disabled = !live || !!draft.pending || !!blocked || !draft.text.trim()
         || (sharing && (!(manual ? canRequest : modeFree) ||
@@ -900,7 +907,7 @@ window.agents = (() => {
     }
 
     async function dispatchReview(requests, composerText) {
-      draft.pending = true;
+      draft.pending = "request_review";
       draft.error = "";
       render();
       try {
@@ -910,7 +917,7 @@ window.agents = (() => {
           agentDelivery.clearDraft(draft);
         return result;
       } finally {
-        draft.pending = false;
+        draft.pending = null;
         if (!host.lifetime.signal.aborted)
           for (const pane of host.views)
             if (pane.id === id) pane.render();

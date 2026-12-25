@@ -256,11 +256,13 @@ async def split_and_reload(pg, root):
 
 async def lost_acknowledgement(pg, action="prompt", *, lose_lookup=False):
     calls = []
+    release = asyncio.Event()
 
     async def lose_reply(route):
         if route.request.method != "POST":
             return await route.continue_()
         calls.append(route.request.post_data_json)
+        await release.wait()
         response = await route.fetch()
         assert response.ok
         if len(calls) == 2 and not lose_lookup:
@@ -269,8 +271,21 @@ async def lost_acknowledgement(pg, action="prompt", *, lose_lookup=False):
 
     await pg.route(AGENTS, lose_reply)
     try:
-        await send(pg, "sent once")
         pane = chat(pg)
+        try:
+            await send(pg, "sent once")
+            button = pane.locator(".agentSend")
+            await expect(button).to_have_text("Sending")
+            await expect(button).to_have_attribute("aria-busy", "true")
+            await expect(button).to_be_disabled()
+            await expect(pane.locator("textarea")).to_have_value("sent once")
+            await expect(pane.locator("textarea")).not_to_be_editable()
+            await expect(
+                pane.locator("[data-kind=user]").filter(has_text="sent once")
+            ).to_have_count(0)
+        finally:
+            release.set()
+        await expect(button).to_have_attribute("aria-busy", "false")
         notice = pane.locator(".agentDelivery")
         if lose_lookup:
             await expect(notice).to_contain_text("Delivery unconfirmed")

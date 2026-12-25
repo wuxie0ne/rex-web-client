@@ -800,6 +800,9 @@ article.agentPane > :not(nav, .agentChat, [data-part="pasteStatus"]) {
 .agentStop:not([hidden]) + .agentSend {
   margin-left: 0;
 }
+.agentSend[aria-busy="true"] svg {
+  display: none;
+}
 .agentSend svg {
   stroke-width: 2.3;
 }
