@@ -1858,13 +1858,28 @@ function makePane(root) {
 }
 focusPane(makePane(template));
 window.addEventListener("DOMContentLoaded", async () => {
-  const auth = await fetch("/api/auth");
-  if (!auth.ok) return login();
+  let auth, initial;
+  try {
+    auth = await fetch("/api/bootstrap", {
+      headers: { "X-ADE-Layout": "commit-ranges" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (auth.status === 401) return login();
+    if (auth.ok) initial = await auth.json();
+  } catch {
+    // Retry only the independent reads, also used with an older gateway.
+  }
+  if (!initial) auth = await fetch("/api/auth");
+  if (!auth.ok || !form.hidden) return login();
   window.idleLock?.start(auth);
   if (!form.hidden) return;
   $("main").hidden = false;
   prepareTerminalFonts();
-  const [layout] = await Promise.all([layoutSync.load(), refresh(false)]);
+  if (initial) setFleet(initial.fleet);
+  const [layout] = await Promise.all([
+    layoutSync.load(initial?.layout),
+    initial ? undefined : refresh(false),
+  ]);
 
   const saved = storedJSON(sessionStorage.pane);
   if (!form.hidden) return;

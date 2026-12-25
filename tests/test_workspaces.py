@@ -27,6 +27,18 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             json={"revision": revision, "workspaces": groups},
         )
 
+    async def test_bootstrap_requires_login_and_matches_independent_reads(self):
+        path = "/api/bootstrap"
+        denied = await self.client.get(path, headers={"Host": self.headers["Host"]})
+        self.assertEqual(denied.status, 401)
+        self.assertEqual((await self.save(0, self.groups)).status, 200)
+        response = await self.client.get(path, headers=self.headers)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        data = await response.json()
+        for key, route in (("layout", "workspaces"), ("fleet", "machines")):
+            separate = await self.client.get("/api/" + route, headers=self.headers)
+            self.assertEqual(data[key], await separate.json())
+
     async def test_concurrent_import_and_restart(self):
         ws = await self.client.ws_connect(
             "/api/sync/workspaces/events", headers=self.headers
@@ -78,6 +90,10 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         conflict = await self.save(0, self.groups, ranges=True)
         self.assertEqual(conflict.status, 409)
         snapshot = {"revision": 1, "workspaces": pinned}
+        legacy = await self.client.get("/api/bootstrap", headers=self.headers)
+        self.assertEqual(legacy.status, 412)
+        current = await self.client.get("/api/bootstrap", headers=updated)
+        self.assertEqual((await current.json())["layout"], snapshot)
         self.assertEqual(await conflict.json(), snapshot)
         self.assertEqual(
             await (await self.client.get(path, headers=updated)).json(), snapshot

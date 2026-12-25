@@ -110,7 +110,7 @@ const layoutSync = (() => {
     );
   }
 
-  async function load() {
+  async function load(initial) {
     const saved = local();
     if (
       saved &&
@@ -119,7 +119,7 @@ const layoutSync = (() => {
     )
       localStorage.rexLayoutBeforeSync = JSON.stringify(saved);
     try {
-      const snapshot = await request();
+      const snapshot = initial ?? await request();
       revision = snapshot.revision;
       if (snapshot.workspaces) {
         base = JSON.stringify(snapshot.workspaces);

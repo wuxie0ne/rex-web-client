@@ -16,6 +16,8 @@ In two [startup runs](../tests/ade_startup.py) at the same CDP settings, dialing
 
 Grouping the 70 initial style and script requests into six on the same setup reduced cold DOM readiness from 2.40–2.41 s to 1.58 s. Terminal readiness was 3.75 s cold and 0.78–0.79 s on reload in two runs. Cold static transfers fell to 1.71 MB, including fonts. Gateway and test harness CPU time through font completion went from 308–321 ms to 219–220 ms.
 
+Reading the authenticated layout and machine list together reduced reload readiness to 0.64–0.68 s in two further runs. Cold readiness stayed at 3.75 s. Python CPU time through font completion was 215–218 ms cold and 36–37 ms on reload. This path includes no remote health probes.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

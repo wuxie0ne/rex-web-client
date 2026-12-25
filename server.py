@@ -1117,6 +1117,18 @@ def make_app(hosts, service=False, registry=None):
     machines = registry or Machines(config)
     app[REGISTRY] = machines
     layouts = workspaces.Workspaces(machines.state.with_name("workspaces.json"))
+
+    async def bootstrap(request):
+        # Both snapshots are local. Never wait for remote probes or start a
+        # session while answering the first authenticated browser request.
+        workspaces.require_layout_support(request, layouts.snapshot["workspaces"])
+        idle = idle_locks.get(request[LOGIN_KEY])
+        return web.json_response(
+            {"layout": layouts.snapshot, "fleet": machines.view()},
+            headers=idle.headers() if idle else None,
+        )
+
+    app.router.add_get("/api/bootstrap", bootstrap, allow_head=False)
     app.router.add_get("/api/workspaces", layouts.api, allow_head=False)
     app.router.add_post("/api/workspaces", layouts.api)
     app.router.add_get("/api/sync/workspaces/events", layouts.events)
