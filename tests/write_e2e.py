@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import json
 import secrets
 import tempfile
 from pathlib import Path
@@ -45,11 +46,32 @@ async def run(pg, root):
             {"name": name, "mimeType": "application/octet-stream", "buffer": data},
         )
 
-    data = secrets.token_bytes(825354)
+    # Hold the first four chunk replies. A stop-and-wait sender would stall.
+    held = []
+
+    def delay_acks(ws):
+        peer = ws.connect_to_server()
+        if held:
+            return
+
+        def downstream(message):
+            if len(held) < 4 and json.loads(message).get("received"):
+                held.append(message)
+                if len(held) == 4:
+                    for reply in held:
+                        ws.send(reply)
+            else:
+                ws.send(message)
+
+        peer.on_message(downstream)
+
+    await pg.route_web_socket("**/files/write", delay_acks)
+    data = secrets.token_bytes(5 * 262144 + 13)
     await upload("check.bin", data)
     await expect(pg.locator(".transferItem").first).to_contain_text(
         "上传完成", timeout=12000
     )
+    assert len(held) == 4
     await upload("check.bin", b"changed")
     await expect(pg.locator(".transferItem").first).to_contain_text(
         "未覆盖", timeout=12000

@@ -179,6 +179,26 @@ const transfers = (() => {
       ws.binaryType = "arraybuffer";
       j.signal.addEventListener("abort", () => ws.close(), { once: true });
       const file = j.file;
+      // Count unacknowledged bytes, including the browser's socket buffer.
+      // Only one reader advances sent, even when replies arrive mid-slice.
+      const chunkSize = 262144;
+      let sent = 0, acknowledged = null, reading = false;
+      async function fillWindow() {
+        if (reading) return;
+        reading = true;
+        try {
+          while (sent < file.size && sent - acknowledged < 4 * chunkSize) {
+            const chunk = await file.slice(sent, sent + chunkSize).arrayBuffer();
+            if (j.done || ws.readyState !== WebSocket.OPEN) return;
+            if (chunk.byteLength !== Math.min(chunkSize, file.size - sent))
+              throw Error();
+            ws.send(chunk);
+            sent += chunk.byteLength;
+          }
+        } finally {
+          reading = false;
+        }
+      }
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
@@ -200,6 +220,11 @@ const transfers = (() => {
             j.total = m.total;
             return progress(j, m.phase, m.bytes, m.total);
           }
+          const expected = acknowledged === null
+            ? 0 : Math.min(file.size, acknowledged + chunkSize);
+          if (m.received !== expected || m.received > sent || acknowledged === file.size)
+            throw Error();
+          acknowledged = m.received;
           progress(j, "upload", m.received, file.size);
           if (m.received === file.size) {
             j.cancel.disabled = !j.native;
@@ -207,10 +232,7 @@ const transfers = (() => {
             ws.send("commit");
             return;
           }
-          const chunk = await file
-            .slice(m.received, m.received + 262144)
-            .arrayBuffer();
-          if (!j.done) ws.send(chunk);
+          await fillWindow();
         } catch (err) {
           reject(err);
         }

@@ -201,6 +201,33 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ClientPayloadError):
                 await res.read()
 
+    async def test_upload_relays_a_window_before_first_chunk_ack(self):
+        chunks = [bytes([i]) * 262144 for i in range(4)]
+
+        async def delayed_acks(ws, cmd, authorized):
+            await ws.receive_json()
+            await ws.send_json({"received": 0})
+            for chunk in chunks:
+                if await ws.receive_bytes() != chunk:
+                    return
+            for i in range(1, 5):
+                await ws.send_json({"received": i * 262144})
+            if await ws.receive_str() == "commit":
+                await ws.send_json({"done": True})
+
+        with patch.object(files, "receive_upload", delayed_acks):
+            async with asyncio.timeout(4), self.client.ws_connect("/write") as ws:
+                await ws.send_json(
+                    {"action": "upload", "size": 1048576, "path": "/unused"}
+                )
+                self.assertEqual(await ws.receive_json(), {"received": 0})
+                for chunk in chunks:
+                    await ws.send_bytes(chunk)
+                for i in range(1, 5):
+                    self.assertEqual(await ws.receive_json(), {"received": i * 262144})
+                await ws.send_str("commit")
+                self.assertEqual(await ws.receive_json(), {"done": True})
+
     async def test_revocation_before_upload_commit_leaves_no_file(self):
         dest = self.root / "file"
         async with asyncio.timeout(4), self.client.ws_connect("/write") as ws:

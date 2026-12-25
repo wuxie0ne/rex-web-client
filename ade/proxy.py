@@ -132,26 +132,50 @@ async def forward(request, endpoint, action):
 
 
 async def write(ws, endpoint, authorized):
-    """Keep the existing chunk acknowledgement and explicit final commit."""
+    """Forward a bounded window of chunks, keeping commit behind all acks."""
+    pending = asyncio.Queue(maxsize=4)
+
+    async def send(upstream):
+        while authorized():
+            async with asyncio.timeout(35):
+                item = await ws.receive()
+                if item.type == web.WSMsgType.TEXT:
+                    # Includes the explicit commit. Recheck the grant after
+                    # the last acknowledgement even if the client sent early.
+                    await pending.join()
+                elif item.type != web.WSMsgType.BINARY:
+                    return
+                await pending.put(None)
+                if not authorized():
+                    return
+                if item.type == web.WSMsgType.TEXT:
+                    await upstream.send_str(item.data)
+                else:
+                    await upstream.send_bytes(item.data)
+
+    async def acknowledge(upstream):
+        while authorized():
+            async with asyncio.timeout(35):
+                reply = await upstream.receive_json()
+                if not authorized():
+                    return
+                await ws.send_json(reply)
+                if "received" not in reply:
+                    return
+                pending.get_nowait()
+                pending.task_done()
+
     try:
         async with endpoint.stream("files/write") as upstream:
-            while authorized():
-                async with asyncio.timeout(35):
-                    item = await ws.receive()
-                    if not authorized():
-                        return
-                    if item.type == web.WSMsgType.TEXT:
-                        await upstream.send_str(item.data)
-                    elif item.type == web.WSMsgType.BINARY:
-                        await upstream.send_bytes(item.data)
-                    else:
-                        return
-                    reply = await upstream.receive_json()
-                    if not authorized():
-                        return
-                    await ws.send_json(reply)
-                    if "received" not in reply:
-                        return
-    except (aiohttp.ClientError, OSError, ValueError, TypeError):
+            jobs = [asyncio.create_task(fn(upstream)) for fn in (send, acknowledge)]
+            try:
+                done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+                for job in done:
+                    job.result()
+            finally:
+                for job in jobs:
+                    job.cancel()
+                await asyncio.gather(*jobs, return_exceptions=True)
+    except (aiohttp.ClientError, OSError, ValueError, TypeError, asyncio.QueueEmpty):
         if not ws.closed and authorized():
             await ws.send_json({"error": 502})

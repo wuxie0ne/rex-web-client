@@ -183,6 +183,12 @@ A Chromium probe sent six short prompts to the disposable Echo profile in one op
 
 The deliberately repetitive Chinese history compresses especially well. The host used a Unix socket. This measures the network and UI path with an immediate fake reply. It excludes model inference.
 
+### Uploads over a delayed ADE connection
+
+Run `mise exec -- python -m tests.ade_upload_latency` with OpenSSL and Chromium. The browser uploads 10 MiB to a private host over a gateway. The gateway-to-host TLS leg adds 60 ms each way and caps downstream acknowledgements at 2 Mbit/s. The upload direction and the local browser link are unthrottled. Each of 40 chunks has a distinct byte pattern and the probe verifies the final file.
+
+Two stop-and-wait transfers took 5.77 and 5.77 s (1.73 MiB/s), using 0.31 and 0.28 s of Python CPU. A four-chunk window took 1.96 and 1.93 s (5.10 and 5.18 MiB/s), using 0.28 and 0.26 s. CPU includes the proxy, gateway and host, excluding the file worker and browser. A saturated uplink will see less improvement.
+
 ### Limited link echo
 
 Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind the ADE gateway and a loopback TCP proxy. The proxy schedules 60 ms each way and limits downstream traffic to 2 Mbit/s. Two connections per setting in ABBA order each skip one warm-up, measure nine idle echoes and twice send a key immediately after triggering 4,096 colored log lines (273,581 bytes). The table gives medians of connection medians for idle and of four samples for the busy case.
