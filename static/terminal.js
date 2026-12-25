@@ -92,12 +92,13 @@ function terminalRecovery(panel) {
       bar.dataset.state = state;
       const exited = state === "exited";
       const denied = state === "credentials";
-      setMessage(label, exited ? "进程已退出" :
+      if (denied) panel.root.querySelector(".parkedFrame")?.remove();
+      setMessage(label, state === "syncing" ? "同步中" : exited ? "进程已退出" :
         denied ? "ADE 主机拒绝了连接凭证" :
         this.missing ? "此主机找不到原终端" : "已断开 · 等待重连");
       screen.hidden = exited || !panel.root.querySelector('[data-part="screen"] canvas');
       draft.hidden = !panel.draft.hasDraft();
-      retry.hidden = exited;
+      retry.hidden = exited || state === "syncing";
       setMessage(retry, denied ? "机器管理" : "重试");
       retry.disabled = !retryNow;
       retry.onclick = () => {
@@ -110,6 +111,7 @@ function terminalRecovery(panel) {
       bar.hidden = false;
     },
     clear() {
+      panel.root.querySelector(".parkedFrame")?.remove();
       preview?.close();
       bar.hidden = true;
       delete bar.dataset.state;

@@ -224,6 +224,8 @@ Each terminal pane has its own input lock and **…** menu for terminal details,
 
 Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. Visible splits retain their input settings.
 
+If you return soon after a traffic cutoff, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
+
 ## Check progress and reply on a phone
 
 1. Tap **Overview** in the session list or the activity icon at the top of a terminal. An amber dot means a task needs attention. Tap a task to inspect its output. Opening a new view from Overview starts read-only.

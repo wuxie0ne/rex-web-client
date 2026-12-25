@@ -93,6 +93,7 @@ const small = matchMedia(
   dark = matchMedia("(prefers-color-scheme: dark)");
 const panels = new Set();
 const parked = new Map();
+const parkedFrames = new Map();
 let active,
   page = "panes";
 const defaults = {
@@ -499,6 +500,44 @@ function closePane(p) {
 const template = $("article");
 template.querySelectorAll("[id]").forEach((el) => (el.dataset.part = el.id));
 const original = template.cloneNode(true);
+// A traffic eviction can make even a quick return wait for a new paint.
+// Cache only pixels against the exact in-memory target, never VT state.
+function takeParkedFrame(target) {
+  const frame = parkedFrames.get(target);
+  if (!frame) return;
+  clearTimeout(frame.timer);
+  parkedFrames.delete(target);
+  if (Date.now() < frame.expires) return frame.canvas;
+}
+function rememberParkedFrame(p) {
+  const source = p.term.grid?.querySelector("canvas");
+  if (!source?.width || !source.height) return;
+  const canvas = document.createElement("canvas");
+  // At most four megapixels across the desktop cache, one on mobile.
+  const scale = Math.min(1, Math.sqrt(1e6 / (source.width * source.height)));
+  canvas.width = Math.floor(source.width * scale);
+  canvas.height = Math.floor(source.height * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  try {
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  } catch {
+    // A discarded canvas must not interrupt WebSocket processing.
+    return;
+  }
+  canvas.className = "parkedFrame";
+  canvas.setAttribute("aria-hidden", "true");
+  const target = p.target;
+  takeParkedFrame(target);
+  while (parkedFrames.size >= (small.matches ? 1 : 4))
+    takeParkedFrame(parkedFrames.keys().next().value);
+  parkedFrames.set(target, {
+    canvas,
+    expires: Date.now() + 90000,
+    timer: setTimeout(() => takeParkedFrame(target), 90000),
+  });
+}
+
 // Keep a bounded set of live read-only terminals outside the layout.
 // Disconnected panes are discarded, never restored from stale screen bytes.
 function dropParked(p) {
@@ -508,6 +547,7 @@ function dropParked(p) {
   p.dispose();
 }
 function clearParked() {
+  for (const target of parkedFrames.keys()) takeParkedFrame(target);
   for (const p of parked.keys()) dropParked(p);
 }
 function park(p) {

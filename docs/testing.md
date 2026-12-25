@@ -47,7 +47,7 @@ Use the private ADE runtime for these measurements. Run one at a time on an othe
 | `mise exec -- python -m tests.ade_startup` | Chromium opens a shared terminal with a cold cache and reloads the page at 2 Mbit/s. |
 | `mise exec -- python -m tests.ade_weak_link` | Compare separate and combined initial input grants, then measure key echo when idle and after a log burst, with and without compressed WebSockets. |
 | `mise exec -- python -m tests.ade_panes` | Fit a four-pane terminal tab, switch keyboard focus with a populated tab strip and return from another tab. |
-| `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. Use `--logs` for regular output or `--history` to leave a scrolled viewer attached. |
+| `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. Use `--logs` for regular output or `--history` to leave a scrolled viewer attached. Add `--hold` to the default or `--logs` run to pause reattachment and verify the inert preview. |
 | `mise exec -- python -m tests.ade_agent_stream` | A disposable ACP adapter streams a long reply over a throttled Chromium connection. Add `--split` to verify two concurrent tail readers on one host. |
 | `mise exec -- python -m tests.ade_upload_latency` | Chromium uploads two 10 MiB files over a delayed gateway-to-host TLS link. Requires OpenSSL. |
 

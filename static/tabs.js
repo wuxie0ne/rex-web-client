@@ -98,7 +98,10 @@ function tabForTarget(target, group = currentWorkspace) {
 function updateBackgroundTabs(matches, label) {
   function update(item) {
     if (!matches(item.target)) return item;
-    if (label == null) return null;
+    if (label == null) {
+      takeParkedFrame(item.target);
+      return null;
+    }
     item.target.label = label;
     return item;
   }
@@ -385,6 +388,7 @@ function closeTab(tab) {
   if (index < 0 || !layoutReady) return;
   if (tab === selectedTab && panels.size === 1 && active.target)
     rememberClosedView(active);
+  for (const leaf of tabLeaves(tab.layout)) takeParkedFrame(leaf.target);
   removeTab(tab);
   if (tab === selectedTab) {
     if (!terminalTabs.length) terminalTabs.push({ layout: {} });

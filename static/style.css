@@ -756,6 +756,18 @@ article.inputLocked nav [data-part="access"] {
 [data-part="screen"]:empty {
   display: none;
 }
+[data-part="screen"] .parkedFrame {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 4px var(--padding) var(--padding);
+  object-fit: contain;
+  object-position: top left;
+  background: var(--card);
+  pointer-events: none;
+}
 [data-part="screen"] .ghostty {
   position: relative;
   width: max-content;

@@ -1209,6 +1209,11 @@ function makePane(root) {
       return;
     }
     status("同步中");
+    const preview = takeParkedFrame(target);
+    if (preview) {
+      $("#screen").append(preview);
+      recovery.show("syncing");
+    }
     const url = new URL("/api/" + host + "/terminal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ session_id, block_id, connection });
@@ -1793,8 +1798,10 @@ function makePane(root) {
           const screen = term.buffer.active.type;
           const limit = screen === "alternate" ? 128 * 1024 : 512 * 1024;
           panel.parkedBytes[screen] += view.length;
-          if (panel.parkedBytes[screen] >= limit && panel.reusable())
+          if (panel.parkedBytes[screen] >= limit && panel.reusable()) {
+            rememberParkedFrame(panel);
             return dropParked(panel);
+          }
         }
         pendingBytes += view.length;
         if (pendingBytes > 16 * 1024 * 1024) {

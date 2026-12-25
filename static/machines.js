@@ -10,6 +10,8 @@ const activeHosts = () => fleet.hosts.filter((h) => h.available);
 // Evicted tabs still remember their input setting, but no longer have a
 // terminal socket that can observe an interruption on this host.
 function forgetHostInput(id) {
+  for (const target of parkedFrames.keys())
+    if (target.host === id) takeParkedFrame(target);
   for (const group of workspaces)
     for (const tab of group.tabs)
       for (const { target } of tabLeaves(tab.layout))
@@ -113,8 +115,10 @@ function setFleet(data) {
   updateBackgroundTabs((target) => target && !machine(target.host)?.available);
   for (const prior of priorHosts) {
     const next = machine(prior.id);
-    if (prior.runtime === "ade" && (next?.runtime !== prior.runtime || next.address !== prior.address))
+    if (prior.runtime === "ade" && (next?.runtime !== prior.runtime || next.address !== prior.address)) {
       reviewNotes.forgetHost(prior.id);
+      forgetHostInput(prior.id);
+    }
   }
   // Resetting the pane above detaches its draft. A temporary disable keeps
   // the pairing, but removal or a different address ends that association.

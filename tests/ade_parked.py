@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import re
 import statistics
 import sys
 import time
@@ -40,7 +41,7 @@ while key := os.read(0, 128):
 """
 
 
-async def exercise(pg, root, mode):
+async def exercise(pg, root, mode, hold):
     logs = mode != "tui"
     host = Endpoint.from_config({"socket": str(root / "host.sock")})
     work = root / "busy"
@@ -115,8 +116,34 @@ async def exercise(pg, root, mode):
         assert await pg.evaluate("parked.size === 0")
         limit = (512 if logs else 128) * 1024
         assert limit <= sum(lengths) < limit + 128 * 1024
+    if hold:
+        assert await pg.evaluate("""() => {
+            const target = terminalTabs[0].layout.target;
+            return parkedFrames.has(target) && !takeParkedFrame({...target});
+        }""")
+        # Hold only the returning dial. No snapshot or access grant has
+        # arrived when the first key is pressed.
+        release = asyncio.Event()
+
+        async def pause(ws):
+            await asyncio.wait_for(release.wait(), 5)
+            ws.connect_to_server()
+
+        await pg.route_web_socket(re.compile(r"/api/studio/terminal\?"), pause)
     start = time.perf_counter()
     await tab_buttons(pg).first.click()
+    if hold:
+        assert await pg.evaluate("""() => {
+            const c = active.root.querySelector('.parkedFrame');
+            const badge = active.root.querySelector('.paneRecovery');
+            if (term || !c?.clientWidth || c.width * c.height > 1e6 ||
+                badge.hidden || badge.dataset.state !== 'syncing') return false;
+            const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+            const colors = new Uint32Array(pixels.data.buffer);
+            return colors.some(color => color !== colors[0]);
+        }""")
+        await pg.keyboard.press("x")
+        release.set()
     await ready(pg, sid, False)
     await until(
         pg,
@@ -126,20 +153,24 @@ async def exercise(pg, root, mode):
               ?.translateToString()).some(line => line?.startsWith("Finished"));
         }""",
     )
-    print(f"return={(time.perf_counter() - start) * 1000:.0f} ms")
+    elapsed = (time.perf_counter() - start) * 1000
+    assert not await pg.locator(".parkedFrame").count()
+    assert await pg.evaluate("parkedFrames.size === 0")
+    if not hold:
+        print(f"return={elapsed:.0f} ms")
     await pg.keyboard.press("ArrowUp")
     await received(work, b"\x1bOA")
     await received(other, b"z" * len(samples))
 
 
-async def main(mode):
+async def main(mode, hold):
     async with (
         web_ade({}) as (root, _),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,
     ):
-        await exercise(pg, root, mode)
+        await exercise(pg, root, mode, hold)
 
 
 if __name__ == "__main__":
@@ -147,4 +178,8 @@ if __name__ == "__main__":
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--logs", dest="mode", action="store_const", const="logs")
     choice.add_argument("--history", dest="mode", action="store_const", const="history")
-    asyncio.run(main(parser.parse_args().mode or "tui"))
+    parser.add_argument("--hold", action="store_true")
+    args = parser.parse_args()
+    if args.mode == "history" and args.hold:
+        parser.error("The history viewer stays live and has no returning dial")
+    asyncio.run(main(args.mode or "tui", args.hold))
