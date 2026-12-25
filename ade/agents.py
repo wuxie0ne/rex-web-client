@@ -591,10 +591,15 @@ class Agents:
             except TimeoutError:
                 pass
         agent = self.agents.get(request.query.get("id"))
+        # The host revision can advance for a different conversation.
+        detail = None
+        if agent and request.query.get("detail_since") != str(agent.revision):
+            detail = agent.detail()
         return web.json_response(
             {
                 "revision": self.revision,
                 "capabilities": {
+                    "conditional_detail": True,
                     "report_review": True,
                     "review_issues": True,
                     "parallel_reports": True,
@@ -607,7 +612,7 @@ class Agents:
                 },
                 "profiles": list(self.profiles),
                 "agents": [a.summary() for a in self.agents.values()],
-                "detail": agent.detail() if agent else None,
+                "detail": detail,
             },
             headers={"Cache-Control": "no-store"},
         )

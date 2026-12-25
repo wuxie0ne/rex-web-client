@@ -272,7 +272,11 @@ async def agents(request):
             else:
                 result = await endpoint.request("agents", body)
         else:
-            query = {k: request.query[k] for k in ("id", "since") if k in request.query}
+            query = {
+                k: request.query[k]
+                for k in ("id", "since", "detail_since")
+                if k in request.query
+            }
             result = await endpoint.request("agents", **query)
     except CredentialsRejected:
         return web.json_response(

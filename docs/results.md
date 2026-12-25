@@ -167,6 +167,17 @@ Run `mise exec -- python -m tests.ade_startup` for a signed-in Chromium client t
 
 The icon font finished at 8.70 s on a cold page after deferral, compared with 8.59 s when it competed with the engine download. Ready includes the next animation frame after Ghostty is attached. Resource Timing transfer sizes include the page, scripts, styles, WASM and fonts through font completion, with estimated headers. They exclude API and terminal data. Python CPU covers the test client, gateway and host through font completion and excludes Chromium and the terminal core.
 
+### Agent conversation updates
+
+A Chromium probe sent six short prompts to the disposable Echo profile in one open conversation and waited for each response in the DOM. A second series started with 9,000 Chinese characters echoed by the fixture, then sent five short prompts. The client waited 280 ms between prompts with CDP set to 120 ms latency and 250,000 bytes/s both ways. Medians exclude the first turn in each series. Resource Timing counts completed agent GET transfers, including overlapping polls. Python CPU excludes the browser and the child.
+
+| Poll strategy | Short / long history echo | Short / long GET bytes | Short / long Python CPU |
+| --- | ---: | ---: | ---: |
+| List then detail | 406 / 839 ms | 3,159 / 111,628 | 12.9 / 26.0 ms |
+| Conditional detail in list | 275 / 716 ms | 2,668 / 110,121 | 8.3 / 22.9 ms |
+
+The host used a Unix socket. This measures the network and UI path with an immediate fake reply. It excludes model inference.
+
 ### Limited link echo
 
 Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind the ADE gateway and a loopback TCP proxy. The proxy schedules 60 ms each way and limits downstream traffic to 2 Mbit/s. Two connections per setting in ABBA order each skip one warm-up, measure nine idle echoes and twice send a key immediately after triggering 4,096 colored log lines (273,581 bytes). The table gives medians of connection medians for idle and of four samples for the busy case.

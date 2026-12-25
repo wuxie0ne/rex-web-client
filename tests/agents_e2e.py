@@ -336,8 +336,19 @@ async def conversations(browser):
         await part(pg, "closePane").click()
         await expect(field).to_have_value(text + "\n")
         await expect(pane.locator("[data-kind=user]")).to_have_count(0)
+        # The active conversation rides the list poll. A changed revision
+        # must not need a second, unconditional transcript request.
+        reads = []
+
+        def record(request):
+            if request.method == "GET" and "/api/ade/studio/agents?" in request.url:
+                reads.append(request.url)
+
+        pg.on("request", record)
         await send(pg, text)
         await expect(pane.locator("[data-kind=agent]")).to_have_text("Echo: " + text)
+        pg.remove_listener("request", record)
+        assert reads and all("id=" in url and "detail_since=" in url for url in reads)
         await expect(pane.locator("img")).to_have_count(0)
         await expect(field).to_have_value("")
         await expect(field).to_be_focused()

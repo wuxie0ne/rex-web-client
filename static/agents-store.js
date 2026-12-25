@@ -4,10 +4,11 @@ const agentStore = (() => {
   const hosts = new Map();
   const endpoint = (host) => "/api/ade/" + encodeURIComponent(host.id) + "/agents";
 
-  async function read(host, id, signal, since) {
+  async function read(host, id, signal, since, detailSince) {
     const query = new URLSearchParams();
     if (id) query.set("id", id);
     if (since != null) query.set("since", since);
+    if (detailSince != null) query.set("detail_since", detailSince);
     const res = await fetch(endpoint(host) + "?" + query, { signal });
     if (res.status === 401 && !signal.aborted) login();
     if (!signal.aborted && res.headers.get("X-ADE-Error") === "credentials")
@@ -44,16 +45,27 @@ const agentStore = (() => {
     let redraw;
     const dirty = [];
     try {
+      // Fold one visible conversation into the list poll. Older hosts can
+      // return it on first open but would resend it on every idle timeout.
+      const primary = views.find((view) => view.detail === undefined) ??
+        (host.capabilities.conditional_detail
+          ? views.find((view) => host.rows.get(view.id)?.state === "running") ?? views[0]
+          : null);
       const snapshot = await read(
         host,
-        null,
+        primary?.id,
         signal,
         wait && host.online ? host.revision : null,
+        primary?.detail ? host.rows.get(primary.id)?.revision : null,
       );
       const rows = new Map(snapshot.agents.map((a) => [a.id, a]));
       // An open conversation and its permission dialog can observe the
       // same agent. Use one detail read per revision in this poll.
       const reads = new Map();
+      if (snapshot.detail) {
+        if (!primary || snapshot.detail.id !== primary.id) throw Error();
+        reads.set(primary.id, snapshot);
+      }
       const details = await Promise.all(
         views.map(async (view) => {
           const row = rows.get(view.id);

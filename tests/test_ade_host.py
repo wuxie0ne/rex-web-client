@@ -180,6 +180,40 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         self.endpoint = self.registry.ade["studio"]
         self.client, self.headers = await signed_in_client(self, self.registry)
 
+    async def test_agent_poll_skips_only_the_known_transcript(self):
+        path = "ade/studio/agents"
+        create = {
+            "action": "create",
+            "key": key(),
+            "profile": "Echo",
+            "cwd": str(self.root),
+        }
+        agent = (await self.request(path, create))["id"]
+        async with asyncio.timeout(5):
+            snapshot = await self.request(path, id=agent)
+            while snapshot["agents"][0]["state"] != "idle":
+                snapshot = await self.request(
+                    path, id=agent, since=snapshot["revision"]
+                )
+        self.assertTrue(snapshot["capabilities"]["conditional_detail"])
+        revision = snapshot["agents"][0]["revision"]
+        other = (await self.request(path, create | {"key": key()}))["id"]
+        unchanged = await self.request(
+            path, id=agent, since=snapshot["revision"], detail_since=revision
+        )
+        self.assertIsNone(unchanged["detail"])
+        self.assertEqual({row["id"] for row in unchanged["agents"]}, {agent, other})
+        self.assertEqual(
+            (await self.request(path, id=other, detail_since=revision))["detail"]["id"],
+            other,
+        )
+        await self.request(
+            path,
+            {"action": "prompt", "key": key(), "id": agent, "turn": 0, "text": "hello"},
+        )
+        changed = await self.request(path, id=agent, detail_since=revision)
+        self.assertEqual(changed["detail"]["messages"][0]["text"], "hello")
+
     async def test_independent_diagnostics_use_only_private_api(self):
         with (
             patch("doctor.Rex", side_effect=AssertionError),
