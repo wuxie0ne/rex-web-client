@@ -37,7 +37,9 @@ async def exercise(pg, first, second, base):
     await session_button(pg, second).click()
     try:
         await asyncio.wait_for(pending.wait(), 5)
-        assert await pg.evaluate("!iconsLoading"), "Icon font competes with engine startup"
+        assert await pg.evaluate("!iconsLoading"), (
+            "Icon font competes with engine startup"
+        )
         await pg.evaluate("active.reset()")
         await session_button(pg, first).click()
     finally:

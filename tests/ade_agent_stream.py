@@ -1,6 +1,7 @@
 """Count visible updates and GET bytes for a long, offline ACP response."""
 
 import asyncio
+import itertools
 import statistics
 import time
 
@@ -57,7 +58,7 @@ async def main():
         ) = await pg.evaluate("""[ticks, performance.getEntriesByType('resource')
           .filter(e => e.name.includes('/agents?'))
           .reduce((sum, e) => sum + e.transferSize, 0)]""")
-        intervals = [b - a for a, b in zip(ticks, ticks[1:])]
+        intervals = [b - a for a, b in itertools.pairwise(ticks)]
         print(
             f"updates={len(ticks)} median gap={statistics.median(intervals):.0f} ms GET={size} bytes CPU={cpu:.3f}s"
         )

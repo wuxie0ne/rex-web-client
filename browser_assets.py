@@ -62,7 +62,7 @@ def revision(name):
 
 # Mark only contiguous, plain classic scripts or styles in the entry document.
 # Unmarked tags still work independently. Never accept a file list from a URL.
-GROUP = re.compile(rb"<!-- bundle -->(.*?)<!-- /bundle -->", re.S)
+GROUP = re.compile(rb"<!-- bundle -->(.*?)<!-- /bundle -->", re.DOTALL)
 SCRIPT = re.compile(rb'<script src="/([a-z0-9.-]+\.js)"></script>')
 STYLE = re.compile(rb'<link rel="stylesheet" href="/([a-z0-9.-]+\.css)" />')
 

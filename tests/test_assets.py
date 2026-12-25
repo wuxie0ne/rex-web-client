@@ -61,7 +61,9 @@ class Assets(unittest.IsolatedAsyncioTestCase):
             asset = await self.get(url)
             self.assertIn("immutable", asset.headers["Cache-Control"])
             data = gzip.decompress(await asset.read())
-            names = re.findall(rb"^/\* ([a-z0-9.-]+\.(?:js|css)) \*/$", data, re.M)
+            names = re.findall(
+                rb"^/\* ([a-z0-9.-]+\.(?:js|css)) \*/$", data, re.MULTILINE
+            )
             sources.extend(names)
             plain = re.sub(rb"\?v=[0-9a-f]{24}", b"", data)
             for name in names:
