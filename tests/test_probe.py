@@ -40,6 +40,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         script = Path(server.__file__).resolve()
         daily = {
             "origin": "https://daily.test",
+            "ade_web_port": 8084,
             "ade_web_origin": "https://studio.test:9443",
             "port": 17832,
             "local_socket": "/test.sock",
@@ -101,6 +102,44 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 server.local_login.ADDRESS, server.local_login.STANDALONE_ADDRESS
             )
+
+    def test_ade_web_port_override_and_validation(self):
+        self.assertEqual(server.ade_web_port(8084), 8084)
+        for value in (None, True, False, 0, -1, 65536, "8084", 8084.0):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                server.ade_web_port(value)
+        script = Path(server.__file__).resolve()
+        with (
+            tempfile.TemporaryDirectory() as root,
+            chdir(root),
+            patch.dict(os.environ, HOME=root),
+            patch.object(server.local_login, "ADDRESS", "\0daily"),
+            patch("sys.argv", ["server.py", "--standalone", "--service"]),
+            patch("builtins.print"),
+            patch.object(web, "run_app") as listen,
+        ):
+            settings = {
+                "origin": "https://daily.test",
+                "port": 17832,
+                "ade_web_origin": "https://cp.example.test",
+            }
+            for port, expected in (
+                (8084, "http://127.0.0.1:8084"),
+                (80, "http://127.0.0.1"),
+            ):
+                with self.subTest(port=port):
+                    settings["ade_web_port"] = port
+                    Path("config.json").write_text(json.dumps(settings))
+                    profile = runpy.run_path(str(script), run_name="__main__")
+                    app = listen.call_args.args[0]
+                    self.assertEqual(profile["origin"], expected)
+                    self.assertEqual(
+                        profile["cookie"], "rwp" if port == 80 else f"rwp-{port}"
+                    )
+                    self.assertEqual(listen.call_args.kwargs["port"], port)
+                    self.assertEqual(
+                        app[profile["ADE_WEB_ORIGIN"]], "https://cp.example.test"
+                    )
 
     def test_ade_web_origin_requires_one_https_site(self):
         self.assertEqual(

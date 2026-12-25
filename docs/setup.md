@@ -24,14 +24,16 @@ Open [http://127.0.0.1:17832](http://127.0.0.1:17832) and enter a one-time code 
 
 Choose a gateway in the `feature/ade` checkout. For independent hosts, [start the execution host](host.md#install-an-execution-host) first. Keep the gateway running and request a one-use code in another terminal in the same checkout. Sign in within five minutes. Ctrl+C stops the foreground gateway. Restarting requires a fresh code.
 
-| Gateway | Address | Login | Hosts |
+| Gateway | Default address | Login | Hosts |
 | --- | --- | --- | --- |
 | `mise run ade-web` | [127.0.0.1:17835](http://127.0.0.1:17835) | `mise run ade-web-login` | Independent hosts only. Defaults to Studio, including when the host is temporarily offline. |
 | `mise run ade` | [127.0.0.1:17834](http://127.0.0.1:17834) | `mise run ade-login` | Rex hosts and any configured independent hosts. Detects Studio at startup if its default socket exists and no independent hosts are listed. |
 
 Run `mise run ade-doctor` to check independent hosts without contacting Rex. Use `mise exec -- python doctor.py --ade` for the mixed preview. Both checks use the same configuration and host registry as their gateway and can run while it is stopped.
 
-Each preview fixes its loopback address and ignores the standard profile's `origin`, `port` and `REX_WEB_STATE_DIR`. The mixed preview stores host labels, layouts, tasks and an optional password under `~/.local/state/rex-web-ade`. The independent preview uses its own `standalone/` subdirectory. Each has a separate login socket. Profiles that point to the same host can affect the same terminals and files. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for experiments.
+To change the independent gateway's port, set `"ade_web_port": 8084` in `config.json` and restart `mise run ade-web`. Choose a port separate from your other profiles. Save any unsent drafts first. The new loopback address has separate browser storage and requires a fresh login. If you use a reverse proxy, update its upstream port too.
+
+Each preview listens on `127.0.0.1` and ignores the standard profile's `origin`, `port` and `REX_WEB_STATE_DIR`. The mixed preview stores host labels, layouts, tasks and an optional password under `~/.local/state/rex-web-ade`. The independent preview uses its own `standalone/` subdirectory. Each has a separate login socket. Profiles that point to the same host can affect the same terminals and files. Use a separate terminal or [create a worktree](guide.md#manage-development-tasks) for experiments.
 
 To open the workspace from another device, give the [Web gateway a private HTTPS address](#private-https-for-ade-web). To run terminals and agents on another machine, [connect its ADE host over HTTPS](host.md#connect-a-remote-host-over-https). These are separate addresses. Adding an execution host leaves the browser address unchanged.
 
@@ -57,6 +59,7 @@ Rex Web reads `config.json` from the working directory. If it is missing, Rex We
 | --- | --- | --- |
 | `port` | Required | Port on `127.0.0.1`, normally `17832` |
 | `origin` | Required | Standard profile's exact browser origin including scheme and any nonstandard port, without a path or trailing slash. The external port may differ from `port`. |
+| `ade_web_port` | Optional for `ade-web` | Overrides the standalone loopback port (default `17835`). Other profiles ignore it. |
 | `ade_web_origin` | Optional for `ade-web` | One extra [private HTTPS browser address](#private-https-for-ade-web). The other profiles ignore it. |
 | `https_targets` | For remote Rex servers | Allowed Rex addresses or domain patterns. Omit or use `[]` to disallow remote Rex connections. |
 | `rex_actions` | Optional on official Rex hosts | [Allow named Lua actions](#allow-rex-actions) on the local Rex socket or an exact HTTPS origin. Defaults to none. |

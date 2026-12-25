@@ -62,6 +62,12 @@ def ade_web_origin(value):
     return HttpsEndpoint(value.removesuffix("/")).origin.removesuffix(":443")
 
 
+def ade_web_port(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ValueError("expected a TCP port between 1 and 65535")
+    return value
+
+
 config = json.loads(
     Path(
         "config.json" if Path("config.json").exists() else "config.example.json"
@@ -1187,8 +1193,17 @@ if __name__ == "__main__":
     if args.ade or args.standalone:
         # Separate origins keep first-time layout imports, pending edits and
         # browser drafts from crossing between the two server-side profiles.
-        config["port"] = 17835 if args.standalone else 17834
-        origin = config["origin"] = f"http://127.0.0.1:{config['port']}"
+        if args.standalone:
+            try:
+                config["port"] = ade_web_port(config.get("ade_web_port", 17835))
+            except ValueError as exc:
+                p.error(f"ade_web_port: {exc}")
+        else:
+            config["port"] = 17834
+        # Match the browser's Host and Origin for the default HTTP port.
+        origin = config["origin"] = f"http://127.0.0.1:{config['port']}".removesuffix(
+            ":80"
+        )
         secure, cookie = login_cookie(origin)
         registry = Machines.preview(config, standalone=args.standalone)
         local_login.ADDRESS = (
