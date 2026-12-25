@@ -4,17 +4,29 @@ const agentStore = (() => {
   const hosts = new Map();
   const endpoint = (host) => "/api/ade/" + encodeURIComponent(host.id) + "/agents";
 
-  async function read(host, id, signal, since, detailSince) {
+  async function read(host, id, signal, since, detailSince, previous) {
     const query = new URLSearchParams();
     if (id) query.set("id", id);
     if (since != null) query.set("since", since);
     if (detailSince != null) query.set("detail_since", detailSince);
+    const last = previous?.messages.at(-1);
+    if (detailSince != null && last?.kind === "agent") query.set("tail", "1");
     const res = await fetch(endpoint(host) + "?" + query, { signal });
     if (res.status === 401 && !signal.aborted) login();
     if (!signal.aborted && res.headers.get("X-ADE-Error") === "credentials")
       setHostDenied(host.id, true);
     if (!res.ok) throw Error();
-    return res.json();
+    const snapshot = await res.json();
+    if (snapshot.detail?.append != null) {
+      const { base, append, ...detail } = snapshot.detail;
+      if (base !== detailSince || last?.kind !== "agent" ||
+          detail.id !== previous.id || typeof append !== "string") throw Error();
+      // Keep the exact base immutable for concurrent readers and cancelled polls.
+      detail.messages = previous.messages.slice();
+      detail.messages[detail.messages.length - 1] = { ...last, text: last.text + append };
+      snapshot.detail = detail;
+    }
+    return snapshot;
   }
 
   function refresh(host, delay = 0) {
@@ -36,6 +48,7 @@ const agentStore = (() => {
   });
 
   async function poll(host) {
+    const started = performance.now();
     const controller = (host.poll = new AbortController());
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
     const views = [...host.views];
@@ -57,6 +70,7 @@ const agentStore = (() => {
         signal,
         wait && host.online ? host.revision : null,
         primary?.detail ? host.rows.get(primary.id)?.revision : null,
+        primary?.detail,
       );
       const rows = new Map(snapshot.agents.map((a) => [a.id, a]));
       // An open conversation and its permission dialog can observe the
@@ -109,7 +123,11 @@ const agentStore = (() => {
       host.online = false;
     }
     const streaming = views.some((view) => host.rows.get(view.id)?.state === "running");
-    refresh(host, !host.online ? 3000 : wait || streaming ? 160 : views.length ? 1000 : 3500);
+    // Count network time towards the streaming interval. A slow connection
+    // already spaces requests out, and each host still has just one poll.
+    const delay = streaming ? Math.max(0, 160 - (performance.now() - started))
+      : wait ? 160 : views.length ? 1000 : 3500;
+    refresh(host, host.online ? delay : 3000);
     if (redraw) {
       host.update();
       // A host with no live agents can still offer launch profiles.

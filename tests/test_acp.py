@@ -77,6 +77,52 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class AgentTests(AgentFixture):
+    async def test_stream_delta_requires_an_intact_served_revision(self):
+        key = await self.create()
+        agent = self.store.agents[key]
+        await self.post("prompt", id=key, turn=0, text="wait")
+        async with asyncio.timeout(5):
+            while not agent.history.stream:
+                await self.store.changed.wait()
+
+        def chunk(text):
+            agent.update(
+                {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": text},
+                }
+            )
+
+        async def read(base, tail="1"):
+            res = await self.client.get(
+                "/v1/agents",
+                params={
+                    "id": key,
+                    "detail_since": str(base),
+                    "tail": tail,
+                },
+            )
+            return (await res.json())["detail"]
+
+        first = (await self.state(key))["agents"][0]["revision"]
+        chunk("🧭")
+        second = agent.revision
+        self.assertEqual((await read(first))["append"], "🧭")
+        chunk("中文")
+        delta = await read(first)
+        self.assertNotIn("messages", delta)
+        self.assertEqual((delta["base"], delta["append"]), (first, "🧭中文"))
+        self.assertEqual((await read(second))["append"], "中文")
+        for full in (await read(first, "0"), await read(first - 1)):
+            self.assertEqual(full["messages"][-1]["text"], "Waiting🧭中文")
+        chunk("x" * (128 << 10))
+        trimmed = await read(first)
+        self.assertTrue(trimmed["truncated"])
+        self.assertEqual(trimmed["messages"][-1]["text"], "x" * (128 << 10))
+        base = agent.revision
+        agent.update({"sessionUpdate": "tool_call", "toolCallId": "x", "title": "Read"})
+        self.assertEqual((await read(base))["messages"][-1]["kind"], "tool")
+
     async def test_lookup_start_checks_the_full_receipt_without_recreating(self):
         intent = {
             "key": uuid.uuid4().hex,

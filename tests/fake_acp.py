@@ -2,6 +2,8 @@
 
 import json
 import os
+import random
+import time
 import subprocess
 import sys
 from pathlib import Path
@@ -205,6 +207,11 @@ def main():
                 say(mcp(servers[0], turn, text.removeprefix("delegate ")))
             elif text == "malformed":
                 say({"wrong": 1})
+            elif text == "stream probe":
+                say(random.Random(1).randbytes(12000).hex())
+                for _ in range(24):
+                    time.sleep(0.1)
+                    say("中文🧭")
             elif text == "large":
                 say("x" * 150000)
             else:

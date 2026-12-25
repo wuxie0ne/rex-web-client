@@ -314,6 +314,8 @@ window.agents = (() => {
       for (const [i, m] of messages.entries()) {
         let row = feed.children[i];
         const old = row?.message;
+        if (old?.source === m && old.language === language && !m.peer && !m.review)
+          continue;
         const stamp = JSON.stringify([
           language, m.kind, m.id, m.peer, m.peer_name, m.cwd, m.status, m.reason, m.review,
           m.peer && displayName(host, m.peer), m.child?.title, m.review && !!host.capabilities.review_followup,
@@ -324,6 +326,7 @@ window.agents = (() => {
             if (m.text.startsWith(old.text))
               row.lastChild.appendData(m.text.slice(old.text.length));
             else row.lastChild.data = m.text;
+            old.source = m;
             old.text = m.text;
             continue;
           }
@@ -334,7 +337,7 @@ window.agents = (() => {
         row.replaceChildren();
         delete row.dataset.pending;
         if (m.kind !== "report") row.removeAttribute("tabindex");
-        row.message = { stamp, text: m.text, detail: m.detail };
+        row.message = { source: m, language, stamp, text: m.text, detail: m.detail };
         if (m.kind === "report") row.message.report = m.id;
         row.dataset.kind = m.kind;
         row.role = "group";

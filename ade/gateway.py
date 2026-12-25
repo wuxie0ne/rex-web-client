@@ -274,7 +274,7 @@ async def agents(request):
         else:
             query = {
                 k: request.query[k]
-                for k in ("id", "since", "detail_since")
+                for k in ("id", "since", "detail_since", "tail")
                 if k in request.query
             }
             result = await endpoint.request("agents", **query)

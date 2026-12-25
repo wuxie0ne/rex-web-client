@@ -90,6 +90,7 @@ class Agent:
         self.state, self.turn, self.error = "starting", 0, None
         self.permissions = {}
         self.history = History()
+        self.stream_offsets = {}
         self.incoming = self.grant = None
         self.outgoing = {}
         self.receiving = []
@@ -97,7 +98,9 @@ class Agent:
         self.client = Client(self, store.profiles[profile], store.socket, session)
         self.changed()
 
-    def changed(self):
+    def changed(self, *, appended=False):
+        if not appended:
+            self.stream_offsets.clear()
         self.store.revision += 1
         self.revision = self.store.revision
         self.store.changed.set()
@@ -134,13 +137,25 @@ class Agent:
             **self.history.progress(),
         }
 
-    def detail(self):
+    def detail(self, base=None):
         data = {
             "id": self.id,
-            "messages": list(self.history.messages),
             "permissions": [p for _, p in self.permissions.values()],
             "truncated": self.history.truncated,
         }
+        # Remember only offsets actually served, never old text. A slow
+        # reader or a change anywhere except the tail gets a full snapshot.
+        stream = self.history.stream
+        if base in self.stream_offsets:
+            data.update(
+                base=int(base), append=stream["text"][self.stream_offsets[base] :]
+            )
+        else:
+            data["messages"] = list(self.history.messages)
+        if stream and self.history.messages and self.history.messages[-1] is stream:
+            self.stream_offsets[str(self.revision)] = len(stream["text"])
+            if len(self.stream_offsets) > 16:
+                del self.stream_offsets[next(iter(self.stream_offsets))]
         if self.history.plans:
             data["plans"] = list(self.history.plans.values())
             if self.history.plans_truncated:
@@ -230,14 +245,13 @@ class Agent:
                     report.collect(None)
                 return
             chunk = content["text"]
-            self.history.chunk(chunk, child=child)
+            appended = self.history.chunk(chunk, child=child)
             if report:
                 report.collect(chunk)
+            self.changed(appended=appended)
         elif kind in ("tool_call", "tool_call_update"):
             self.history.tool(update, child)
-        else:
-            return
-        self.changed()
+            self.changed()
 
     def request_permission(self, number, params):
         if self.state not in ("running", "waiting") or len(self.permissions) >= 8:
@@ -594,7 +608,12 @@ class Agents:
         # The host revision can advance for a different conversation.
         detail = None
         if agent and request.query.get("detail_since") != str(agent.revision):
-            detail = agent.detail()
+            base = (
+                request.query.get("detail_since")
+                if request.query.get("tail") == "1"
+                else None
+            )
+            detail = agent.detail(base)
         return web.json_response(
             {
                 "revision": self.revision,

@@ -235,8 +235,9 @@ class History:
                     else:
                         self.truncated = True
                 self.messages.extendleft(reversed(pinned))
-                break
+                return True
             available -= length
+        return False
 
     def chunk(self, text, kind="agent", child=None):
         if not isinstance(text, str):
@@ -248,10 +249,11 @@ class History:
             and self.stream_child == child
         ):
             self.messages[-1]["text"] += text
-            self.trim()
-        else:
-            self.stream_child = child
-            self.stream = self.append(kind, text, **attribution(child))
+            # Only this path can preserve the complete previous transcript.
+            return not self.trim()
+        self.stream_child = child
+        self.stream = self.append(kind, text, **attribution(child))
+        return False
 
     def tool(self, update, child=None):
         ref = (child.id if child else None, reference(update))
