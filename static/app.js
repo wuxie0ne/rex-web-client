@@ -1760,6 +1760,16 @@ function makePane(root) {
       let job;
       if (typeof data !== "string" && new Uint8Array(data)[0] === 68) {
         const view = new Uint8Array(data, 1);
+        // A noisy hidden full-screen app can cost more than reattaching.
+        // Evict the whole viewer, never skip bytes in a live VT parser.
+        if (
+          parked.has(panel) &&
+          isHostTerminal(target) &&
+          term?.buffer.active.type === "alternate" &&
+          (panel.parkedBytes += view.length) >= 128 * 1024 &&
+          panel.reusable()
+        )
+          return dropParked(panel);
         pendingBytes += view.length;
         if (pendingBytes > 16 * 1024 * 1024) {
           overloaded = true;

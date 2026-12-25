@@ -519,6 +519,7 @@ function park(p) {
   p.term.blur();
   p.root.remove();
   p.root.classList.remove("focused");
+  p.parkedBytes = 0;
   parked.set(
     p,
     setTimeout(() => dropParked(p), 90000),
