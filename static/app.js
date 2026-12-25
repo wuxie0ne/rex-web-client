@@ -1234,14 +1234,12 @@ function makePane(root) {
         ws.send(JSON.stringify(msg));
         // Keep just a flag through failed dials, never the text. A focus
         // report or an image staged without a paste isn't a user edit.
-        if (
-          msg.type === "paste" ||
-          (msg.type === "input" &&
-            msg.data !== "\x1b[I" &&
-            msg.data !== "\x1b[O")
-        )
-          sentInput = true;
-        if (msg.type === "input") feedback?.input();
+        if (msg.type === "paste") sentInput = true;
+        if (msg.type === "input") {
+          const edit = msg.data !== "\x1b[I" && msg.data !== "\x1b[O";
+          if (edit) sentInput = true;
+          feedback?.input(edit);
+        }
         if (msg.type === "input" && /[\r\n]/.test(msg.data))
           window.scheduleWorkUpdate?.(host);
       }

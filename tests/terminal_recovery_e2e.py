@@ -114,7 +114,9 @@ async def exercise(pg, root):
     assert count.read_bytes() == b"x"
     # Advance in small steps to let the live sibling answer its pings
     # and to inspect the transient warning as soon as the new dial lands.
-    for _ in range(36):
+    await pg.clock.run_for(14000)
+    assert dials == 3, "Silent connection survived interactive probes"
+    for _ in range(18):
         await pg.clock.run_for(3000)
         if await pg.evaluate("left.generation >= 4"):
             break

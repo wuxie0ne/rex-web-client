@@ -9,14 +9,22 @@ function paneFeedback(ws, badge, stalled) {
     seq = 0,
     next = 0,
     unanswered = 0,
+    interactive = false,
+    probe,
     sent,
     timer,
     expiry;
+  function resetSilence() {
+    unanswered = 0;
+    interactive = false;
+    clearTimeout(probe);
+    probe = null;
+  }
   function stop() {
     clearTimeout(timer);
     clearTimeout(expiry);
     timer = null;
-    unanswered = 0;
+    resetSilence();
     sent = undefined;
     badge.textContent = "—";
   }
@@ -28,17 +36,19 @@ function paneFeedback(ws, badge, stalled) {
     if (now > next + 6000) unanswered = 0;
     if (unanswered === 3) return stalled();
     unanswered++;
-    next = now + interval;
-    timer = setTimeout(sample, interval);
+    const delay = interactive ? 4000 : interval;
+    next = now + delay;
+    timer = setTimeout(sample, delay);
     // Count silence during attachment too, but the host accepts no pings
     // until the initial screen and input modes have been restored.
     if (!started) return;
+    clearTimeout(expiry);
     sent = now;
     ws.send(JSON.stringify({ type: "ping", seq: ++seq }));
     expiry = setTimeout(() => {
       sent = undefined;
       badge.textContent = "—";
-    }, 6000);
+    }, Math.min(delay, 6000));
   }
   function configure() {
     if (disposed) return;
@@ -68,12 +78,23 @@ function paneFeedback(ws, badge, stalled) {
       next = performance.now() + 600;
       configure();
     },
-    input() {
+    input(userEdit) {
       cursor?.input();
+      // A silent TUI may simply have echo disabled. Probe the connection
+      // after a quiet second, without sending a ping for every key.
+      if (!userEdit || !timer || probe || interactive) return;
+      probe = setTimeout(() => {
+        probe = null;
+        if (ws.bufferedAmount) return;
+        clearTimeout(timer);
+        interactive = true;
+        unanswered = 0;
+        sample();
+      }, 1000);
     },
     received() {
       // Output can outrun the renderer or delay a pong behind a large paste.
-      unanswered = 0;
+      resetSilence();
     },
     pong(id) {
       if (id !== seq || sent === undefined) return;
