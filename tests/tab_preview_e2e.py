@@ -129,7 +129,8 @@ async def exercise(pg, root):
         "active.socket === originalStream && active.owner === 'self' && !mounts"
     )
     assert layout == await pg.evaluate("JSON.stringify(terminalTabs)")
-    assert not writes and set(events) == {"input"}, (writes, events)
+    # A scheduled heartbeat can land during the preview interaction.
+    assert not writes and set(events) - {"ping"} == {"input"}, (writes, events)
     assert grids == [(path / "sizes").read_text() for path in paths]
 
     # Jump straight to the background writer, preserving the other pane's lock.
