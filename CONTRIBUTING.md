@@ -6,6 +6,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 
 | Location | Responsibility |
 | --- | --- |
+| `browser_assets.py`, `ade/responses.py` | Static asset versions, cache policy and negotiated transfer compression |
 | `server.py`, `passwords.py`, `static/idle.js` | HTTP, WebSockets, sign-in, idle locking and session permissions |
 | `machines.py`, `rexapi.py`, `session_ops.py` | Host registry, Rex control and data connections, session management |
 | `ade/host.py`, `settings.py`, `endpoint.py`, `gateway.py` | Private execution host, operator configuration, transport and browser API mapping |

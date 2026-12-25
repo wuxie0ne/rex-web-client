@@ -25,7 +25,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
 
-For Python changes, select a module or method directly. Use `mise run test` without arguments for all unit tests.
+For Python changes, select a module or method directly. Use `mise run test` without arguments for all unit tests. The full suite needs Git 2.41 or later on the test process's `PATH` for fixed commit comparisons, even if the running host has a separate [Git executable](host.md#install-an-execution-host).
 
 ```sh
 mise run test tests.test_sessions
@@ -37,6 +37,18 @@ For shared code, choose representative scenarios for affected consumers or use a
 Browser checks require Playwright Chromium and its runtime libraries. Install the browser once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Build the editor with `mise run build` after changing `editor.js` or its dependencies. Checks using Rex need `rex` on PATH. The HTTPS fixture also needs OpenSSL.
 
 Both `mise run check` and `mise run check-local` ignore remote test overrides and use disposable hosts where needed. Each Rex daemon has a private socket, home and state. Hosts still share the local filesystem. The desktop and phone fixtures connect directly to private socket B and reach C through a loopback TLS bridge. The single-host `phone-layout` scenario belongs to both `arrange` and `mobile`. It verifies that a phone reply reaches just one pane and preserves the desktop split. Simulated touch and IME events cover specific sequences. Validate native keyboard behavior on a physical device when relevant.
+
+### Limited network links
+
+Use the private ADE runtime for these measurements. Run one at a time on an otherwise idle machine. See the [network measurements](results.md#restoring-a-terminal-on-a-limited-link) for assumptions and limits.
+
+| Command | Workload |
+| --- | --- |
+| `mise exec -- python -m tests.ade_startup` | Chromium opens a shared terminal with a cold cache and reloads the page at 2 Mbit/s. |
+| `mise exec -- python -m tests.ade_weak_link` | A raw PTY echoes a key when idle and after a log burst, with and without compressed WebSockets. |
+| `mise exec -- python -m tests.ade_upload_latency` | Chromium uploads two 10 MiB files over a delayed gateway-to-host TLS link. Requires OpenSSL. |
+
+Use `mise run test tests.test_assets tests.test_ade_proxy` for version changes, conditional responses and upload acknowledgements. Use `mise run check write https` for local cancellation, queued transfers and native Rex transfers.
 
 ### Independent execution
 
