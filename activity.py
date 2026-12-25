@@ -155,7 +155,7 @@ class Watch:
     async def run(self, registry, h, snapshot):
         try:
             if endpoint := registry.ade.get(h):
-                async with endpoint.stream("terminals/events") as feed:
+                async with endpoint.stream("terminals/events", compress=True) as feed:
                     async for event in feed:
                         if event.type != web.WSMsgType.TEXT:
                             break
@@ -222,7 +222,7 @@ async def shutdown(app):
 async def subscribe(request, h, snapshot, errors):
     registry = request.app[REGISTRY]
     watches = request.app[WATCHERS]
-    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=256, compress=False)
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=256, compress=True)
     request[files.STREAM] = ws
     await ws.prepare(request)
     if not registry.available(h):

@@ -214,6 +214,28 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         changed = await self.request(path, id=agent, detail_since=revision)
         self.assertEqual(changed["detail"]["messages"][0]["text"], "hello")
 
+    async def test_large_preview_compression_on_each_network_leg(self):
+        path = self.root / "preview.txt"
+        path.write_text("中文 preview\n" * 1024)
+        async with self.endpoint.connection() as client:
+            for link, route, headers in (
+                (client, "/v1/files/preview", {}),
+                (self.client, "/api/studio/files/preview", self.headers),
+            ):
+                for encoding in ("gzip", "identity"):
+                    response = await link.get(
+                        route,
+                        params={"path": str(path)},
+                        headers={**headers, "Accept-Encoding": encoding},
+                    )
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(
+                        response.headers.get("Content-Encoding", "identity"), encoding
+                    )
+                    if encoding == "gzip":
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual((await response.json())["text"], path.read_text())
+
     async def test_independent_diagnostics_use_only_private_api(self):
         with (
             patch("doctor.Rex", side_effect=AssertionError),

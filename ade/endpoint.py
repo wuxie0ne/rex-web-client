@@ -61,6 +61,9 @@ class Endpoint:
         if connector is not None and connector.closed:
             raise aiohttp.ClientConnectionError("ADE host disconnected")
         token = read_token(self.token_file)
+        headers = {"Authorization": token} if token else {}
+        if self.socket:
+            headers["Accept-Encoding"] = "identity"
         async with aiohttp.ClientSession(
             base_url=self.origin,
             connector=connector
@@ -72,7 +75,7 @@ class Endpoint:
             connector_owner=connector is None,
             cookie_jar=aiohttp.DummyCookieJar(),
             timeout=aiohttp.ClientTimeout(total=30, sock_connect=5),
-            headers={"Authorization": token} if token else {},
+            headers=headers,
             trace_configs=[trace],
         ) as client:
             yield client

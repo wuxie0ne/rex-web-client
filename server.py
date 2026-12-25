@@ -26,6 +26,7 @@ import terminal_tools
 import workspaces
 from ade import gateway
 from ade.endpoint import CredentialsRejected
+from ade.responses import accepts_gzip, compress_json
 from machines import REGISTRY, Machines
 from pane_control import PaneControl
 from passwords import PASSWORD
@@ -181,6 +182,8 @@ async def guard(request, handler):
         prepare_asset(request, response)
     else:
         response.headers["Cache-Control"] = "no-store"
+        if files.AUTHORIZED in request:
+            compress_json(request, response)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
     )
@@ -885,7 +888,7 @@ async def terminal(request):
     ws = web.WebSocketResponse(
         heartbeat=20,
         max_msg_size=attachments.LIMIT + 1,
-        compress=ade_endpoint is not None,
+        compress=True,
     )
     request[files.STREAM] = ws
     await ws.prepare(request)
@@ -963,8 +966,7 @@ def prepare_asset(request, response):
     # transfers plain until test_assets passes without this guard.
     if any(h.lower().startswith("if-") for h in request.headers):
         return
-    encodings = request.headers.get("Accept-Encoding", "").lower().split(",")
-    if "gzip" in map(str.strip, encodings):
+    if accepts_gzip(request):
         response.enable_compression(force=web.ContentCoding.gzip)
 
 

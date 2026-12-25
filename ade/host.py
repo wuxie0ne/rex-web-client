@@ -15,6 +15,7 @@ from weakref import WeakSet
 from aiohttp import web
 
 from ade.pairing import Pairing
+from ade.responses import compress_json
 from ade.settings import child_environment, default_dir, read_token
 
 
@@ -42,6 +43,7 @@ def make_host(state, hc_socket, profiles, token=None, *, remote=False, git_bin="
                 response = await handler(request)
                 if request.method in ("GET", "HEAD") and not response.prepared:
                     files.require_authorized(request)
+                    compress_json(request, response)
                 return response
         except web.HTTPException as exc:
             headers = {

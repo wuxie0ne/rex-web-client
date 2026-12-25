@@ -298,7 +298,7 @@ class Terminals:
                 return web.json_response(await self.change(hc, data, request))
 
     async def events(self, request):
-        ws = web.WebSocketResponse(heartbeat=20, compress=False, max_msg_size=128)
+        ws = web.WebSocketResponse(heartbeat=20, compress=True, max_msg_size=128)
         async with HcClient(self.socket) as hc:
             stream = await hc.subscribe()
             stream.info.pop("terminals", None)

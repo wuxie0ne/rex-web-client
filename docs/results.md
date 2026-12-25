@@ -179,8 +179,9 @@ A Chromium probe sent six short prompts to the disposable Echo profile in one op
 | --- | ---: | ---: | ---: |
 | List then detail | 406 / 839 ms | 3,159 / 111,628 | 12.9 / 26.0 ms |
 | Conditional detail in list | 275 / 716 ms | 2,668 / 110,121 | 8.3 / 22.9 ms |
+| Conditional detail and gzip | 274 / 273 ms | 2,019 / 2,484 | 8.5 / 11.6 ms |
 
-The host used a Unix socket. This measures the network and UI path with an immediate fake reply. It excludes model inference.
+The deliberately repetitive Chinese history compresses especially well. The host used a Unix socket. This measures the network and UI path with an immediate fake reply. It excludes model inference.
 
 ### Limited link echo
 
