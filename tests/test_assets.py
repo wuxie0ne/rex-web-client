@@ -34,12 +34,10 @@ class Assets(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.headers["Vary"], "Accept-Encoding")
                 self.assertEqual(response.headers["Content-Encoding"], "gzip")
                 data = gzip.decompress(await response.read())
-                plain = (
-                    re.sub(rb"\?v=[a-f0-9]{24}", b"", data)
-                    if name == "index.html"
-                    else data
-                )
-                self.assertEqual(plain, (Path("static") / name).read_bytes())
+                if name == "index.html":
+                    self.assertIn(b"?bundle=", data)
+                else:
+                    self.assertEqual(data, (Path("static") / name).read_bytes())
                 cached = await self.get(
                     path, **{"If-None-Match": response.headers["ETag"]}
                 )
@@ -52,21 +50,56 @@ class Assets(unittest.IsolatedAsyncioTestCase):
                     body = gzip.decompress(body)
                 self.assertEqual(body, data)
 
-    async def test_only_current_fingerprints_are_immutable(self):
+    async def test_only_current_bundles_are_immutable_and_keep_source_order(self):
         page = await self.get("/", "identity")
         html = await page.text()
-        for name in ("app.js", "style.css"):
-            url = re.search(rf'"/{re.escape(name)}\?v=[0-9a-f]+"', html)[0].strip('"')
+        groups = re.findall(r'"/([a-z0-9.-]+\?bundle=[0-9a-f]+)"', html)
+        self.assertEqual(len(groups), 6)
+        sources = []
+        for group in groups:
+            url = "/" + group
             asset = await self.get(url)
             self.assertIn("immutable", asset.headers["Cache-Control"])
-            self.assertEqual(
-                gzip.decompress(await asset.read()),
-                (Path("static") / name).read_bytes(),
-            )
+            data = gzip.decompress(await asset.read())
+            names = re.findall(rb"^/\* ([a-z0-9.-]+\.(?:js|css)) \*/$", data, re.M)
+            sources.extend(names)
+            for name in names:
+                self.assertIn((Path("static") / name.decode()).read_bytes(), data)
             stale = await self.get(url + "0")
             self.assertEqual(stale.headers["Cache-Control"], "no-cache")
-            self.assertEqual(await stale.read(), await asset.read())
+            self.assertEqual(gzip.decompress(await stale.read()), data)
+        original = Path("static/index.html").read_bytes()
+        self.assertEqual(
+            sources, re.findall(rb'"/([a-z0-9.-]+\.(?:js|css))"', original)
+        )
+        self.assertEqual((await self.get("/app.js?bundle=any")).status, 404)
         self.assertEqual((await self.get("/config.json?v=any")).status, 404)
+
+    async def test_edit_inside_group_invalidates_its_entry_only(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("browser_assets.STATIC", root))
+        (root / "index.html").write_text(
+            '<!-- bundle -->\n<script src="/app.js"></script>\n'
+            '<script src="/tabs.js"></script>\n<!-- /bundle -->\n'
+            '<script src="/history.js"></script>'
+        )
+        (root / "app.js").write_text("first() // comment")
+        (root / "tabs.js").write_text("(second)()")
+        (root / "history.js").write_text("same")
+        page = await self.get("/", "identity")
+        url, other = re.findall(r'src="([^"]+)"', await page.text())
+        body = await (await self.get(url, "identity")).text()
+        self.assertIn("first() // comment\n;\n", body)
+        self.assertTrue(body.endswith("(second)()"))
+        (root / "tabs.js").write_text("changed()")
+        updated = await self.get("/", "identity")
+        new, unchanged = re.findall(r'src="([^"]+)"', await updated.text())
+        self.assertNotEqual(url, new)
+        self.assertEqual(other, unchanged)
+        stale = await self.get(url, "identity")
+        self.assertEqual(stale.headers["Cache-Control"], "no-cache")
+        self.assertTrue((await stale.text()).endswith("changed()"))
+        self.assertIn("immutable", (await self.get(new)).headers["Cache-Control"])
 
     async def test_edit_invalidates_index_and_only_changed_script(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

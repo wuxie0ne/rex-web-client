@@ -14,6 +14,8 @@ In the [offline ACP streaming probe](../tests/ade_agent_stream.py), Chromium rec
 
 In two [startup runs](../tests/ade_startup.py) at the same CDP settings, dialing before font completion and importing the Ghostty adapter during the handshake reduced cold terminal readiness from 4.67–4.77 s to 4.57–4.58 s. Reload fell from 1.06–1.10 s to 0.82–0.83 s. Total static bytes stayed near 1.77 MB cold and 2,400 bytes on reload. These times end after the restored read-only terminal becomes usable.
 
+Grouping the 70 initial style and script requests into six on the same setup reduced cold DOM readiness from 2.40–2.41 s to 1.58 s. Terminal readiness was 3.75 s cold and 0.78–0.79 s on reload in two runs. Cold static transfers fell to 1.71 MB, including fonts. Gateway and test harness CPU time through font completion went from 308–321 ms to 219–220 ms.
+
 ## Desktop continuity and review · 2026-12-24
 
 In the [empty split check](../tests/pane_start_e2e.py), Enter started the first shell, then a sibling at the original directory. The first socket survived hiding the second terminal and closing both Git and file views. Changing panes during a delayed directory lookup created no session. Changing directory after splitting required a second choice. The agent dialog displayed the original host and directory before launch.

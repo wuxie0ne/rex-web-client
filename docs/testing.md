@@ -46,6 +46,8 @@ Use the private ADE runtime for these measurements. Run one at a time on an othe
 | --- | --- |
 | `mise exec -- python -m tests.ade_startup` | Chromium opens a shared terminal with a cold cache and reloads the page at 2 Mbit/s. |
 | `mise exec -- python -m tests.ade_weak_link` | A raw PTY echoes a key when idle and after a log burst, with and without compressed WebSockets. |
+| `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. |
+| `mise exec -- python -m tests.ade_agent_stream` | A disposable ACP adapter streams a long reply over a throttled Chromium connection. |
 | `mise exec -- python -m tests.ade_upload_latency` | Chromium uploads two 10 MiB files over a delayed gateway-to-host TLS link. Requires OpenSSL. |
 
 Use `mise run test tests.test_assets tests.test_ade_proxy` for version changes, conditional responses and upload acknowledgements. Use `mise run check write https` for local cancellation, queued transfers and native Rex transfers.
