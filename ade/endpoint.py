@@ -1,7 +1,7 @@
 """The Web gateway's only route to an independent ADE host."""
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import aiohttp
@@ -23,6 +23,16 @@ class Endpoint:
     origin: str
     socket: Path | None
     token_file: str | None
+    connector: aiohttp.BaseConnector | None = field(
+        default=None, compare=False, repr=False
+    )
+
+    def pooled(self):
+        return replace(self, connector=aiohttp.TCPConnector())
+
+    async def close(self):
+        if self.connector is not None:
+            await self.connector.close()
 
     @classmethod
     def from_config(cls, row):
@@ -46,12 +56,20 @@ class Endpoint:
     async def connection(self):
         trace = aiohttp.TraceConfig()
         trace.on_request_redirect.append(reject_redirect)
+        # Reuse the HTTPS transport, never a previous request's credentials.
+        connector = self.connector
+        if connector is not None and connector.closed:
+            raise aiohttp.ClientConnectionError("ADE host disconnected")
         token = read_token(self.token_file)
         async with aiohttp.ClientSession(
             base_url=self.origin,
-            connector=aiohttp.UnixConnector(path=self.socket)
-            if self.socket
-            else aiohttp.TCPConnector(),
+            connector=connector
+            or (
+                aiohttp.UnixConnector(path=self.socket)
+                if self.socket
+                else aiohttp.TCPConnector()
+            ),
+            connector_owner=connector is None,
             cookie_jar=aiohttp.DummyCookieJar(),
             timeout=aiohttp.ClientTimeout(total=30, sock_connect=5),
             headers={"Authorization": token} if token else {},

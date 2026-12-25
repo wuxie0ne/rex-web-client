@@ -167,6 +167,10 @@ Run `mise exec -- python -m tests.ade_startup` for a signed-in Chromium client t
 
 The icon font finished at 8.70 s on a cold page after deferral, compared with 8.59 s when it competed with the engine download. Ready includes the next animation frame after Ghostty is attached. Resource Timing transfer sizes include the page, scripts, styles, WASM and fonts through font completion, with estimated headers. They exclude API and terminal data. Python CPU covers the test client, gateway and host through font completion and excludes Chromium and the terminal core.
 
+### Repeated remote host reads
+
+A private TLS bridge (`tests.https_e2e.tls_fixture`) forwarded nine sequential empty agent listings through the `tests.ade_weak_link.Link` proxy to a disposable host. TCP opens on loopback, then TLS records and HTTP traverse the simulated 120 ms round trip at 2 Mbit/s down. The first request took about 278 ms both ways. Across the next eight reads, median elapsed time fell from 276 to 125 ms and Python CPU per read from 13.3 to 1.9 ms. Downstream bytes for all nine requests fell from 46,926 to 9,542. This single run includes both sides and the proxy in Python CPU and excludes WAN connection setup, DNS and loss.
+
 ### Agent conversation updates
 
 A Chromium probe sent six short prompts to the disposable Echo profile in one open conversation and waited for each response in the DOM. A second series started with 9,000 Chinese characters echoed by the fixture, then sent five short prompts. The client waited 280 ms between prompts with CDP set to 120 ms latency and 250,000 bytes/s both ways. Medians exclude the first turn in each series. Resource Timing counts completed agent GET transfers, including overlapping polls. Python CPU excludes the browser and the child.

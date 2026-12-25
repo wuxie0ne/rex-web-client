@@ -225,7 +225,9 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(str(path), text)
         self.assertEqual((await self.load().check({"id": h}))["count"], 0)
         await self.post(status=409)
+        original = self.registry.ade[h]
         await self.post("disable", id=h)
+        self.assertTrue(original.connector.closed)
         self.assertFalse(self.registry.available(h))
         self.assertFalse(self.load().available(h))
         for suffix in (f"{h}/files/tree", f"{h}/sessions", f"ade/{h}/agents"):
@@ -233,7 +235,10 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 404)
         await self.post("enable", id=h)
         self.assertEqual((await self.post("check", id=h))["count"], 0)
+        restored = self.registry.ade[h]
+        self.assertIsNot(restored.connector, original.connector)
         result = await self.post("remove", id=h)
+        self.assertTrue(restored.connector.closed)
         self.assertTrue(result["revoked"])
         self.assertFalse(path.exists())
         self.assert_not_paired()

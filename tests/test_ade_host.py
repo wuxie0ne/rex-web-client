@@ -251,11 +251,23 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         credentials.chmod(0o600)
         async with (
             host_at(folder, self.hc, token=read_token(credentials)) as socket,
-            tls_fixture(self.root, socket) as (url, _),
+            tls_fixture(self.root, socket) as (url, peers),
         ):
             config = {"url": url, "token_file": str(credentials)}
-            endpoint = Endpoint.from_config(config)
+            registry = Machines(
+                {"rex_local": False, "ade_hosts": {"remote": config}},
+                folder / "machines.json",
+            )
+            client, _ = await signed_in_client(self, registry)
+            endpoint = registry.ade["remote"]
             self.assertEqual((await endpoint.request("agents"))["profiles"], ["Echo"])
+            (connection,) = peers
+            self.assertEqual((await endpoint.request("terminals"))["terminals"], [])
+            self.assertEqual(peers, {connection})
+            credentials.write_text("y" * 32)
+            with self.assertRaises(ClientError):
+                await endpoint.request("agents")
+            credentials.write_text("x" * 32)
             async with endpoint.stream("terminals/events") as events:
                 self.assertEqual((await events.receive_json())["terminals"], [])
                 shell = await endpoint.request(
@@ -274,6 +286,8 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ClientError):
                 async with endpoint.stream("terminals/events"):
                     self.fail("A stale token cannot open a new event stream")
+            await client.close()
+            self.assertTrue(endpoint.connector.closed)
 
     async def test_identity_keys_order_and_delete(self):
         async with HcClient(self.hc) as raw:

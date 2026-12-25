@@ -1142,6 +1142,7 @@ def make_app(hosts, service=False, registry=None):
     app[activity.WATCHERS] = {}
     app.router.add_get("/api/{host}/events", events)
     app.on_shutdown.append(activity.shutdown)
+    app.on_startup.append(machines.start)
     app.on_cleanup.append(machines.cleanup)
     app.router.add_get("/api/ade/{host}/agents", gateway.agents, allow_head=False)
     app.router.add_post("/api/ade/{host}/agents", gateway.agents)

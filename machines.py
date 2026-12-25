@@ -249,8 +249,16 @@ class Machines:
                 row["color"] = next_color(self.rows)
         self.revision = secrets.token_hex(8)
         self.clients = {}
+        self.serving = False
         self.checks = asyncio.Semaphore(3)
         self.lock = asyncio.Lock()
+
+    async def start(self, app):
+        # Diagnostics and pairing probes have no gateway cleanup lifecycle.
+        self.serving = True
+        for h, endpoint in self.ade.items():
+            if endpoint.socket is None:
+                self.ade[h] = endpoint.pooled()
 
     def paired_endpoint(self, h, url):
         return Endpoint(url, None, str(self.state.parent / "paired" / (h + ".key")))
@@ -305,7 +313,7 @@ class Machines:
                     "color": next_color(self.rows),
                 }
                 self.save({**self.rows, h: row})
-                self.ade[h] = endpoint
+                self.ade[h] = endpoint.pooled() if self.serving else endpoint
         return self.view()
 
     def available(self, h):
@@ -382,7 +390,11 @@ class Machines:
         )
 
     async def cleanup(self, app):
+        self.serving = False
         await asyncio.gather(*(self.disconnect(h) for h in list(self.clients)))
+        await asyncio.gather(
+            *(ep.close() for ep in self.ade.values() if ep.socket is None)
+        )
 
     async def update(self, data):
         forget = None
@@ -444,10 +456,13 @@ class Machines:
                 raise web.HTTPConflict(text="请使用不同的机器名称")
             self.save(rows)
             if op in ("remove", "disable"):
-                self.ade.pop(h, None)
+                endpoint = self.ade.pop(h, None)
+                if endpoint is not None:
+                    await endpoint.close()
                 await self.disconnect(h)
-            elif op == "enable" and "address" in rows[h]:
-                self.ade[h] = self.paired_endpoint(h, rows[h]["address"])
+            elif op == "enable" and "address" in rows[h] and h not in self.ade:
+                endpoint = self.paired_endpoint(h, rows[h]["address"])
+                self.ade[h] = endpoint.pooled() if self.serving else endpoint
         if forget:
             try:
                 revoked = await link.revoke(forget)

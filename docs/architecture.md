@@ -38,6 +38,8 @@ The [gateway](../ade/link.py) limits new requests to a known Tailscale peer on p
 
 The [admission policy](setup.md#configuration) applies when a user adds a connection. Existing pairings keep their exact HTTPS destination across gateway restarts, including temporary loss of the Tailscale CLI. The browser can disable or remove a pairing. It cannot redirect a stored credential. A new registration receives a fresh ID so a reused DNS name cannot inherit old tasks. Reconsider ID recovery if hosts gain a durable, independently verifiable identity.
 
+The running gateway owns a TCP connection pool per enabled HTTPS endpoint. Requests, including file operations, share the transport while reading the current token and checking file permissions for every new request. A fresh session wrapper keeps authorization headers request-local. Disabling or removing the host closes its pool, and re-enabling creates a new endpoint. Pairing, diagnostics and local Unix connections keep their short-lived transports.
+
 Disabling a paired host in the gateway and revoking a grant on the host are independent controls. A pending task or terminal change must still address the same enabled endpoint after each wait. On the host, check the grant again before dispatching a change after body reads, terminal listings or Git inspection. Revocation closes existing streams. It cannot retract a command or model turn already dispatched. Keep any confirmed receipt and treat a lost acknowledgement as uncertain.
 
 ### Pane identity and agent execution
