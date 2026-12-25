@@ -176,7 +176,11 @@ async def guard(request, handler):
         and not request[files.AUTHORIZED]()
     ):
         raise web.HTTPUnauthorized()
-    response.headers["Cache-Control"] = "no-store"
+    # API routes can also serve files. Cache only the public asset allowlist.
+    if handler is assets:
+        prepare_asset(request, response)
+    else:
+        response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
     )
@@ -944,6 +948,24 @@ async def terminal(request):
         clients.discard(ws)
         await ws.close()
     return ws
+
+
+def prepare_asset(request, response):
+    response.headers["Cache-Control"] = "no-cache"
+    if request.path != "/" and not request.path.endswith(
+        (".html", ".js", ".mjs", ".css", ".wasm")
+    ):
+        return
+    response.headers["Vary"] = "Accept-Encoding"
+    if request.method != "GET" or "Range" in request.headers:
+        return
+    # aiohttp 3.14 emits a gzip body after a 304. Keep conditional
+    # transfers plain until test_assets passes without this guard.
+    if any(h.lower().startswith("if-") for h in request.headers):
+        return
+    encodings = request.headers.get("Accept-Encoding", "").lower().split(",")
+    if "gzip" in map(str.strip, encodings):
+        response.enable_compression(force=web.ContentCoding.gzip)
 
 
 async def assets(request):

@@ -155,6 +155,17 @@ Run `mise exec -- python -m tests.ade_latency` after installing the pinned core 
 
 A second run gave 0.189 / 0.248 ms direct and 0.438 / 0.671 ms through the gateway, with 24.57 and 20.43 MiB/s respectively. The Python process includes the measurement client and, on the relayed path, the Web gateway and host. CPU excludes the core and child process. The test excludes browser paint, WAN latency and SSH. Use it to track relay changes under the same workload. The Rex rendering results below use a different measurement.
 
+### Restoring a terminal on a limited link
+
+Run `mise exec -- python -m tests.ade_startup` for a signed-in Chromium client that restores one shared, read-only ADE terminal from a private host. Each of two fresh browser contexts opens the page and then reloads it. CDP sets 120 ms latency and 250,000 bytes/s in each direction for HTTP. These are two-run means on loopback, without a real mobile network, TLS or simulated WebSocket packet loss.
+
+| Stage | Cold ready | Reload ready | Cold / reload static bytes | Cold / reload Python CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Uncompressed, no storage (`dd7a0a4`) | 14.20 s | 14.24 s | 3,337,130 / 3,337,130 | 364 / 355 ms |
+| Gzip and revalidation | 6.09 s | 2.56 s | 1,769,169 / 23,400 | 376 / 126 ms |
+
+Ready includes the next animation frame after Ghostty is attached. Resource Timing transfer sizes include the page, scripts, styles, WASM and fonts through font completion, with estimated headers. They exclude API and terminal data. Python CPU covers the test client, gateway and host through font completion and excludes Chromium and the terminal core.
+
 ### Limited link echo
 
 Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind the ADE gateway and a loopback TCP proxy. The proxy schedules 60 ms each way and limits downstream traffic to 2 Mbit/s. Two connections per setting in ABBA order each skip one warm-up, measure nine idle echoes and twice send a key immediately after triggering 4,096 colored log lines (273,581 bytes). The table gives medians of connection medians for idle and of four samples for the busy case.

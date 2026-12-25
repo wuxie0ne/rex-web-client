@@ -106,6 +106,10 @@ Loading opens a new ADE conversation with no surviving grants. The host reserves
 
 ## Control and rendering
 
+### Public asset transfers
+
+The gateway revalidates allowlisted browser assets on each visit. Stable URLs let a source checkout serve edits without a separate version manifest, so the browser must check before reusing cached content. Cold requests can use gzip for HTML, JS, CSS and WASM. Keep fonts, ranges and conditional requests out of the compressor. The [asset checks](../tests/test_assets.py) exercise aiohttp's 304 framing and API isolation. A user file from an authenticated route must never inherit the asset policy, even if it has a script or stylesheet extension.
+
 ### ADE terminal transport
 
 A key echo shares the ordered output stream with logs and full-screen redraws. ADE negotiates WebSocket permessage-deflate independently on the browser and remote HTTPS host connections to reduce time queued behind bulky output. Local Unix sockets skip compression. Older peers can decline it without changing the terminal protocol. Keep the Rex data connection and file transfers separate. Compression costs memory per connection and CPU for incompressible data. Revisit it with the [limited link probe](results.md#limited-link-echo) if these costs dominate. The client still waits for PTY output because a program can transform or suppress input, including passwords.
