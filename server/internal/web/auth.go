@@ -217,7 +217,8 @@ func (a *auth) guard(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		stream := strings.HasSuffix(path, "/terminal") || strings.HasSuffix(path, "/write") || strings.HasSuffix(path, "/events")
+		stream := r.Header.Get("Upgrade") != "" || strings.HasSuffix(path, "/terminal") ||
+			strings.HasSuffix(path, "/write") || strings.HasSuffix(path, "/copy") || strings.HasSuffix(path, "/events")
 		if r.Method != http.MethodGet || stream {
 			if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != site.origin {
 				w.WriteHeader(http.StatusForbidden)

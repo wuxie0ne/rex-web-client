@@ -477,6 +477,12 @@ export const messages = Object.freeze({
   "清除已结束记录": "Clear finished transfers",
   "等待传输": "Queued",
   "连接中…": "Connecting…",
+  // Gateway file copies
+  "正在跨主机复制": "Copying between hosts",
+  "跨主机复制完成": "Copied between hosts",
+  "跨主机复制文件？": "Copy file between hosts?",
+  "仅复制内容，不覆盖同名文件。": "Copy contents only. Existing files will not be overwritten.",
+  "源文件大小已变化，请刷新后重试": "Source size changed. Refresh and try again.",
   "上传完成": "Uploaded",
   "已交给浏览器": "In browser downloads",
   "已加入文件传输": "Added to Files · Transfers",

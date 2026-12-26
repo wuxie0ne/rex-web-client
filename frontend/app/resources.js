@@ -5,9 +5,11 @@ import { isResource, paneKey, samePane, validResource } from "../workspace/targe
 import { agents } from "./agents.js";
 import { form, login } from "./auth.js";
 import { element, icon } from "./dom.js";
+import { bindFileCopy } from "./file-copy.js";
 import { openFileAt } from "./files.js";
 import { setMessage, tr } from "./i18n.js";
 import { deniedHosts, displayHost, machine } from "./machines.js";
+import { draggablePath } from "./paths.js";
 import { reportLocations } from "./report-locations.js";
 import { sourcePreview } from "./source-preview.js";
 import { openResource, resourceRevision } from "./views.js";
@@ -16,7 +18,7 @@ import { active, currentTarget, page, panels, small } from "./workspace.js";
 let resources;
 
 export function initResources() {
-  // Each read-only pane owns its requests and renders only its original host/path.
+  // Each resource pane owns its requests and renders only its original host/path.
   // The editor remains the single owner of editable documents and unsaved changes.
 
 
@@ -126,8 +128,9 @@ export function initResources() {
     });
   }
 
-  function files({ host, path, area, panel, controls, signal, state }) {
+  function files({ host, path, area, panel, controls, signal, state, refresh }) {
     area.role = "tree";
+    bindFileCopy({ area, host, path, signal, refresh });
     area.setAttribute("aria-label", tr("文件树"));
     area.dataset.msgAriaLabel = "文件树";
     const togglePreview = action(controls, "treeToggle", "树内预览（Alt+P）", "split", toggle);
@@ -272,6 +275,7 @@ export function initResources() {
                 toggle();
               };
             } else {
+              draggablePath(row, host, child, item.size);
               if (child === state.inline?.path) show(child);
               row.onclick = (event) => {
                 select(row);
@@ -779,6 +783,9 @@ export function initResources() {
       ? saved.state : { expanded: new Set(), pages: new Map() };
     let task;
     function refresh() {
+      // A copy can outlive a tree refresh, including another completed copy.
+      // Only the mounted target owns this callback.
+      if (task?.signal.aborted) return;
       task?.abort();
       selections.delete(panel);
       task = new AbortController();
@@ -786,7 +793,7 @@ export function initResources() {
       area.onkeydown = null;
       area.replaceChildren();
       const load = { files, changes, preview }[kind];
-      load({ host, path, base, head, panel, controls, area, signal: task.signal, state });
+      load({ host, path, base, head, panel, controls, area, signal: task.signal, state, refresh });
     }
     action(bar, "resourceRefresh", "刷新", "refresh", refresh);
     refresh();

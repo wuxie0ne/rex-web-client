@@ -66,14 +66,21 @@ export function pathActions(id, path) {
   ];
 }
 let draggedPath;
-export function draggablePath(el, host, path) {
+export function draggablePath(el, host, path, size) {
   el.draggable = true;
   el.ondragstart = (e) => {
     e.dataTransfer.effectAllowed = "copy";
     e.dataTransfer.setData("application/x-portico-path", "1");
-    draggedPath = { host, path };
+    draggedPath = { host, path, size };
   };
   el.ondragend = () => (draggedPath = null);
+}
+// Accept only files dragged from this document. External drags cannot
+// supply a host or a path by forging a dataTransfer string.
+export function draggedFile(event) {
+  if (Number.isSafeInteger(draggedPath?.size) && draggedPath.size >= 0 &&
+      event.dataTransfer.types.includes("application/x-portico-path"))
+    return draggedPath;
 }
 export function bindPathDrop(pane) {
   const root = pane.root;
@@ -96,6 +103,7 @@ export function bindPathDrop(pane) {
     (e) => {
       root.classList.remove("dropPath");
       const drag = pathDrop(e) && draggedPath;
+      if (drag && pane.target?.view?.kind === "files") return;
       const files = Array.from(e.dataTransfer.files);
       if (!drag && !files.length) return;
       e.preventDefault();

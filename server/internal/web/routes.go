@@ -45,6 +45,7 @@ func registerRelay(mux *http.ServeMux, hosts *Registry, tasks *Tasks) {
 	register("GET /api/{host}/cwd", (*browserHost).cwd)
 	register("GET /api/{host}/terminal", (*browserHost).terminal)
 	register("GET /api/{host}/files/write", (*browserHost).upload)
+	register("GET /api/{host}/files/copy", (*browserHost).copyFile)
 	register("GET /api/ade/{host}/agents", (*browserHost).agents)
 	register("POST /api/ade/{host}/agents", (*browserHost).agents)
 	// Literal routes prevent forwarding paths that only the execution host

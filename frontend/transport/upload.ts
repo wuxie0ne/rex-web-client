@@ -2,12 +2,31 @@
 // when interactive traffic suffers, without changing the host protocol.
 const chunk = 256 * 1024;
 
+interface CopySource {
+  host: string;
+  path: string;
+  size: number;
+}
+
 interface Job {
+  source?: CopySource;
   host: string;
   path: string;
   file: Blob | null;
   done?: boolean;
   running?: boolean;
+}
+
+// A copy reserves a read on one link and a write on another.
+function reservations(job: Job) {
+  const endpoints = [{host: job.host, path: job.path, write: !!(job.file || job.source)}];
+  if (job.source) endpoints.push({host: job.source.host, path: job.source.path, write: false});
+  return endpoints;
+}
+
+function conflicts(job: Job, other: Job, constrained: (host: string) => boolean) {
+  return reservations(job).some(a => reservations(other).some(b =>
+    a.host === b.host && (constrained(a.host) || (a.path === b.path && (a.write || b.write)))));
 }
 
 export function nextTransfers<T extends Job>(jobs: T[], constrained: (host: string) => boolean): T[] {
@@ -16,9 +35,7 @@ export function nextTransfers<T extends Job>(jobs: T[], constrained: (host: stri
   for (const job of jobs) {
     if (running.length >= 3) break;
     if (job.running || job.done) continue;
-    const shared = running.filter(other => other.host === job.host);
-    if (shared.length && constrained(job.host)) continue;
-    if (shared.some(other => other.path === job.path && (other.file || job.file))) continue;
+    if (running.some(other => conflicts(job, other, constrained))) continue;
     running.push(job);
     start.push(job);
   }
@@ -51,24 +68,27 @@ export class UploadWindow {
   }
 }
 
-interface Upload {
+type Upload = {
   host: string;
   path: string;
   signal: AbortSignal;
-  file: Blob;
-}
+} & ({ file: Blob; source?: never } | { file: null; source: CopySource });
 
 export function uploadFile(
-  { host, path, signal, file }: Upload,
+  { host, path, signal, file, source }: Upload,
   constrained: (host: string) => boolean,
   progress: (offset: number) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const url = new URL("/api/" + host + "/files/write", location.href);
+    const route = source ? "copy" : "write";
+    const url = new URL("/api/" + host + "/files/" + route, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url);
-    const state = new UploadWindow(file.size);
+    const size = (source ?? file).size;
+    const state = new UploadWindow(size);
+    // Copy data is sent by the gateway. Validate the same ACK sequence.
+    if (source) state.sent = size;
     let reading = false;
     let committed = false;
     const abort = () => ws.close();
@@ -79,13 +99,13 @@ export function uploadFile(
     };
     ws.onopen = () => {
       if (!signal.aborted)
-        ws.send(JSON.stringify({ action: "upload", path, size: file.size }));
+        ws.send(JSON.stringify(source ? { source, path, size } : { action: "upload", path, size }));
     };
 
     // Acks can arrive while the slice is loading. Keep a single reader and
     // recheck capacity after the await before putting more data on the wire.
     async function fill() {
-      if (reading) return;
+      if (reading || !file) return;
       reading = true;
       try {
         while (true) {
@@ -113,7 +133,7 @@ export function uploadFile(
         if (!("received" in reply)) throw Error();
         const offset = state.acknowledge(reply.received);
         progress(offset);
-        if (offset === file.size) {
+        if (offset === size) {
           ws.send("commit");
           committed = true;
         } else {

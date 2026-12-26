@@ -103,7 +103,8 @@ func TestAuthSitesAndBroker(t *testing.T) {
 	f.call(t, "GET", remoteTestOrigin+"/api/auth", "", copied, "", 401)
 	f.call(t, "GET", localTestOrigin+"/api/auth", "", local, "", 204)
 	testAuth(t).call(t, "GET", localTestOrigin+"/api/auth", "", local, "", 401)
-	for _, path := range []string{"/api/studio/terminal", "/api/studio/files/write", "/api/studio/events", "/api/sync/tasks/events"} {
+	for _, path := range []string{"/api/studio/terminal", "/api/studio/files/write", "/api/studio/files/copy", "/api/studio/events", "/api/sync/tasks/events"} {
+		f.call(t, "GET", localTestOrigin+path, "", local, "", 403)
 		f.call(t, "GET", localTestOrigin+path, remoteTestOrigin, local, "", 403)
 		f.call(t, "GET", localTestOrigin+path, localTestOrigin, "", "", 401)
 	}

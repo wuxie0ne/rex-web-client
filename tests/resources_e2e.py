@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from playwright.async_api import async_playwright, expect
 
-from tests.ade_fixture import web_ade
+from tests.ade_fixture import paired_ade, web_ade
 from tests.arrange_e2e import drag
 from tests.git_fixture import git, repository
 from tests.ui import (
@@ -517,11 +517,42 @@ async def quick_look(browser):
         await expect(focused(pg).locator("img")).to_be_visible()
 
 
+async def copy_between_hosts(browser):
+    async with paired_ade() as (root, _), await browser.new_page(
+        viewport={"width": 1536, "height": 900}
+    ) as pg:
+        pg.set_default_timeout(7500)
+        left, right = root / "src", root / "dst"
+        left.mkdir()
+        right.mkdir()
+        target = right / "out"
+        target.mkdir()
+        source = left / "sample.bin"
+        source.write_bytes(bytes(range(256)) * 1100)
+        await sign_in(pg, "en")
+        await pg.wait_for_function("() => window.activePane && layoutReady")
+        await open_pane(pg, "files", left)
+        await pg.evaluate("path => openResource(active, 'files', path, 'build')", str(right))
+        row = pg.get_by_role("treeitem", name="sample.bin", exact=True)
+        folder = pg.get_by_role("treeitem", name="out", exact=True)
+        await row.drag_to(folder)
+        dialog = pg.get_by_role("alertdialog", name="Copy file between hosts?")
+        await expect(dialog).to_contain_text("Studio")
+        await expect(dialog).to_contain_text("Build")
+        assert not (target / source.name).exists()
+        await dialog.get_by_role("button", name="Copy", exact=True).click()
+        await expect(pg.locator(".transferItem")).to_have_attribute("data-state", "done")
+        assert (target / source.name).read_bytes() == source.read_bytes()
+        await folder.click()
+        await expect(pg.get_by_role("treeitem", name="sample.bin", exact=True)).to_have_count(2)
+
+
 async def main():
     async with (
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
     ):
+        await copy_between_hosts(browser)
         await files_and_reload(browser)
         await file_lines(browser)
         await quick_look(browser)

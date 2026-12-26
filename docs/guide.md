@@ -356,6 +356,8 @@ Each pane caches up to 24 images and 32 million pixels total. An additional inde
 
 ## File transfers
 
+On desktop, open **File tree** panes on two different hosts side by side. Drag one regular file onto a directory in the other pane, or onto blank tree space for its root. Check both host IDs and paths before choosing **Copy**. Files in the inspector can also be dragged to a tree pane. The destination receives only the file contents under the same name. Existing entries are never overwritten. Directories, symlinks, permissions and timestamps are excluded. Avoid changing the source during transfer. The gateway checks the listed size but a same-size edit can go undetected.
+
 In a desktop pane’s **…** menu, choose **Upload to working directory** to select local files. **Download from working directory** asks for a single filename in that directory. The host supplies the directory from the foreground process or its child shell. If neither is available, the shortcut stops. Use **Files** on a phone or to specify a path.
 
 **Files → Transfers** collects tasks across hosts and panes in this browser tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.

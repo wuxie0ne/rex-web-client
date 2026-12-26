@@ -40,3 +40,15 @@ test("a congested host does not block other hosts or allow conflicting writes", 
   assert.deepEqual(nextTransfers(jobs, id => id === "a"), [jobs[3]]);
   assert.deepEqual(nextTransfers(jobs, () => false), jobs.slice(2));
 });
+
+test("gateway copies reserve both links and leave unrelated hosts available", () => {
+  const copy = { host: "b", path: "/x", file: null, running: true,
+    source: { host: "a", path: "/x", size: 4 } };
+  const write = { host: "a", path: "/x", file: new Blob() };
+  const other = { ...write, path: "/y" };
+  const read = { host: "b", path: "/x", file: null };
+  const free = { ...write, host: "c" };
+  const jobs = [copy, write, other, read, free];
+  assert.deepEqual(nextTransfers(jobs, id => id === "a"), [free]);
+  assert.deepEqual(nextTransfers(jobs, () => false), [other, free]);
+});

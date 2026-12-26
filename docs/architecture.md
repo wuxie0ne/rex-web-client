@@ -122,6 +122,10 @@ Loading opens a new ADE conversation with no surviving grants. The host reserves
 
 ## Control and rendering
 
+### Host-to-host copies
+
+A browser download followed by a browser upload would carry both payloads across the user's link. The [gateway copy handler](../server/internal/web/copy.go) instead streams one 256 KiB frame per destination acknowledgement. This bounds memory and backpressure at the cost of throughput on distant host links. Revisit pipelining if measurements show that per-frame round trips dominate. Both host registrations and the signed-in session must still be current when the gateway forwards the commit. The transfer queue accounts for both host links. A destination copy uses the same no-overwrite publication as a regular upload.
+
 ### Public asset transfers
 
 Run `mise run web-build` after changing [the editor](../editor.js) or [Markdown rendering](../markdown.js). The [asset staging script](../scripts/web-assets.mjs) follows the entry bundle’s imports to include only the current `editor-chunk-*.js` files. Both file views import only the selected language and load Markdown rendering for Markdown files. They check cancellation after module loading and before creating a view. The extra requests trade latency on long links for [less initial transfer](results.md#cold-text-editor--2026-12-26).

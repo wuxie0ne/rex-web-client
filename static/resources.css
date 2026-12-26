@@ -399,3 +399,10 @@ article.resourcePane > :not(nav, .resourceBody) {
     min-height: 44px;
   }
 }
+
+.resourceArea.copyTarget,
+.resourceEntry.copyTarget {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--tint);
+}

@@ -180,18 +180,18 @@ export function initTransfers() {
     queueMicrotask(pump);
     callback?.(key, j.path);
   }
-  function enqueue(host, path, file, callback, expectedSize) {
+  function enqueue(host, path, file, callback, expectedSize, source) {
     const controller = new AbortController();
     const name = path.split("/").pop();
     const row = element("div", "", list);
     row.className = "transferItem";
     row.dataset.state = "waiting";
     const direction = element("span", "", row);
-    icon(direction, file ? "upload" : "download");
+    icon(direction, source ? "copy" : file ? "upload" : "download");
     const details = element("div", "", row);
     element("strong", name, details).title = path;
     const origin =
-      displayHost(host) + " · " + (path.slice(0, -name.length) || "/");
+      (source ? displayHost(source.host) + " → " : "") + displayHost(host) + " · " + (path.slice(0, -name.length) || "/");
     element("small", origin, details).title = origin;
     const meter = element("progress", "", details);
     meter.max = 100;
@@ -217,6 +217,7 @@ export function initTransfers() {
       status,
       rate,
       cancel,
+      source,
       expectedSize,
       received: 0,
       parts: [],
@@ -249,6 +250,7 @@ export function initTransfers() {
       show(
         j,
         {
+          copy: "正在跨主机复制",
           upload: "上传中",
           download: "下载中",
         }[phase],
@@ -267,9 +269,10 @@ export function initTransfers() {
   }
   const constrained = (host) => terminalNetwork.isConstrained(host);
   function socketTransfer(j) {
+    const size = (j.source ?? j.file).size;
     return uploadFile(j, constrained, (received) => {
-      progress(j, "upload", received, j.file.size);
-      if (received === j.file.size) {
+      progress(j, j.source ? "copy" : "upload", received, size);
+      if (received === size) {
         j.cancel.disabled = true;
         show(j, "正在提交…");
       }
@@ -319,10 +322,11 @@ export function initTransfers() {
   async function run(j) {
     try {
       if (!machine(j.host)?.available) throw Error();
-      if (j.file) await socketTransfer(j);
+      if (j.source && !machine(j.source.host)?.available) throw Error();
+      if (j.file || j.source) await socketTransfer(j);
       else await downloadFile(j);
       if (j.done) return;
-      if (!j.file) {
+      if (!j.file && !j.source) {
         if (j.received !== j.total) throw Error();
         const link = document.createElement("a");
         link.href = URL.createObjectURL(
@@ -337,7 +341,7 @@ export function initTransfers() {
           blobBytes -= size;
         }, 60000);
       }
-      finish(j, j.file ? "上传完成" : "已下载");
+      finish(j, j.source ? "跨主机复制完成" : j.file ? "上传完成" : "已下载");
     } catch (code) {
       if (j.done) return;
       if (code === 401) return login();
@@ -349,6 +353,7 @@ export function initTransfers() {
           403: "路径或权限不允许",
           404: "未找到文件",
           409: "同名文件或目录已存在，未覆盖",
+          412: "源文件大小已变化，请刷新后重试",
           413: "文件超出大小限制",
           507: "磁盘空间不足",
         }[code] || "操作失败，请重试",
@@ -358,6 +363,9 @@ export function initTransfers() {
   }
   transfers = {
     enqueue,
+    copy(source, host, path, callback) {
+      enqueue(host, path, null, callback, source.size, source);
+    },
     download(host, path, size) {
       enqueue(host, path, null, null, size);
     },

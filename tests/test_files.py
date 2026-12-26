@@ -420,3 +420,48 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(large["snapshot"])
         self.assertTrue(large["truncated"])
         self.assertLessEqual(len(large["diff"]), 256 * 1024)
+
+
+class GatewayCopy(unittest.IsolatedAsyncioTestCase):
+    async def test_copy_commit_boundary(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        hosts = {}
+        for name in ("studio", "build"):
+            socket = await self.enterAsyncContext(host_at(root / name, root / "unused.sock"))
+            hosts[name] = {"socket": str(socket)}
+        client, headers = await signed_in_client(self, root / "web", {"ade_hosts": hosts})
+        src = root / "studio" / "A #文"
+        dst = root / "build" / src.name
+
+        async def start(size, host="studio"):
+            ws = await client.ws_connect("/api/build/files/copy", headers=headers)
+            self.addAsyncCleanup(ws.close)
+            await ws.send_json({
+                "source": {"host": host, "path": str(src)},
+                "path": str(dst),
+                "size": size,
+            })
+            return ws
+
+        src.write_bytes(b"abc")
+        for size, host, error in ((3, "build", 400), (2, "studio", 412), (4, "studio", 412)):
+            ws = await start(size, host)
+            reply = await ws.receive_json()
+            if reply == {"received": 0}:
+                reply = await ws.receive_json()
+            self.assertEqual(reply, {"error": error})
+        ws = await start(3)
+        self.assertEqual(await ws.receive_json(), {"received": 0})
+        self.assertEqual(await ws.receive_json(), {"received": 3})
+        await ws.close()
+        self.assertFalse(dst.exists())
+        src.write_bytes(b"")
+        ws = await start(0)
+        self.assertEqual(await ws.receive_json(), {"received": 0})
+        await ws.send_str("commit")
+        self.assertEqual(await ws.receive_json(), {"done": True})
+        self.assertEqual(dst.read_bytes(), b"")
+        src.write_bytes(b"new")
+        ws = await start(3)
+        self.assertEqual(await ws.receive_json(), {"error": 409})
+        self.assertEqual(dst.read_bytes(), b"")

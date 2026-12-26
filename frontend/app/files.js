@@ -912,7 +912,7 @@ export function initFiles() {
           else if (entry.kind === "file") icon(button, "document");
           button.title = entry.name;
           if (directory || entry.kind === "file")
-            draggablePath(button, id, child);
+            draggablePath(button, id, child, directory ? undefined : entry.size);
           if (directory || entry.kind === "file")
             contextActions(button, () => [
               [
