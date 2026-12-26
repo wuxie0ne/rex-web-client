@@ -1,123 +1,129 @@
 # Independent ADE host
 
-[Setup](setup.md) · [Managed agents](agents.md) · [Architecture](architecture.md) · [Testing](testing.md)
+[Gateway setup](setup.md) · [Managed agents](agents.md) · [Protocol](protocol.md)
 
-**Studio** is the default name for an execution host. One Web gateway handles browser sign-in, workspaces and tasks. Each execution host owns its own terminals, agents, file operations and Git processes. Installing the gateway and the host on the same machine is the simplest [quick start](../README.md#start-without-rex).
+Run one ADE Server as the account that owns the work on each Linux execution machine. The Web gateway connects to the server over a local Unix socket or private HTTPS and WSS. The browser stays on the [gateway address](setup.md#private-https-for-ade-web). A connected gateway can run commands, approve agent actions and delete files with that account's privileges.
 
-To add another machine, start with [remote pairing](#connect-a-remote-host-over-https).
+**Already running the Python ADE host?** Follow [migration](#migrate-an-existing-python-host) before enabling a new service.
 
 ## Install an execution host
 
-Use an account you trust with the files and commands in this workspace. From the same revision of the checkout on a Linux x86-64 or ARM64 machine with Git, curl and mise, run the following.
+Run `mise run ade-bundle` in a [prepared checkout](setup.md#start-locally) on the build machine. The [builder](../scripts/build_server.py) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
 
-```sh
-mise trust ./mise.toml
-mise install python uv
-mise run ade-setup
-```
-
-The execution host uses [pinned Python dependencies](../requirements-host.txt) and needs no browser or frontend build. [The installer](../scripts/install_hc.py) verifies the architecture-specific archive for herdr-core 0.1.23 and installs it under `.venv/bin/ade-hc` with license notices in `.venv/share/herdr-core`. It leaves any system `hc` alone. Re-run the task after replacing the virtual environment.
-
-For a local host, run `mise run ade-host` and keep it in the foreground. For a remote host, [configure authentication first](#connect-a-remote-host-over-https).
-
-Update the execution host along with the gateway for live terminal previews. An older host can scroll a full-screen program when asked to read its history. New gateways decline that request for running terminals on older hosts. Finish any active ACP work before replacing a running host. See [lifecycle and recovery](#lifecycle-and-recovery).
-
-The default host starts a dedicated core session. Its private state directory is `~/.local/state/rex-web-ade/host` (0700). A gateway on the same machine connects to `host.sock` (0600). With `--remote`, a private HTTPS proxy connects to a separate authenticated listener, `remote.sock` (0600). Only the host connects to `hc.sock`. Use short paths for Unix sockets. The host refuses to take over another live host's socket.
-
-Optional settings go in the execution host's ignored `ade-host.json` in the working directory. To specify another file use `mise exec -- python -m ade.host --config /absolute/path/ade-host.json`. Settings are read on startup.
-
-| Setting | Purpose |
+| Execution machine (`uname -m`) | File in `dist/` |
 | --- | --- |
-| `state_dir` | Private directory for the sockets, launch registry and temporary attachments. Use a separate directory per host. |
-| `hc_bin` | Path to a trusted compatible core executable. The default is the worktree's pinned binary. |
-| `git_bin` | Absolute path to a trusted Git executable for ADE's Git operations. By default the host looks up `git` on its service path. |
-| `hc_socket` | Connect to a separately managed dedicated core instead of starting one. This overrides `hc_bin`. Use an absolute path. |
-| `agent_profiles` | Named argument lists for [trusted ACP programs](agents.md). The default is empty. |
-| `token_file` | Optional bearer token for the local listener and [operator-managed connections](#operator-managed-connections). Paired gateways receive separate credentials automatically. |
+| `x86_64` | `ade-server-linux-amd64` |
+| `aarch64` | `ade-server-linux-arm64` |
 
-The host runs processes with this account's privileges. The service provides no per-project sandbox. Consult the [agent permissions and recovery guide](agents.md#limits-and-recovery) before enabling a profile.
-
-Fixed commit comparisons and reviews need Git 2.41 or later to read [attributes from the requested commit](https://git-scm.com/docs/git/2.41.0). On a machine with an older system Git, install a maintained Git distribution alongside it and set e.g. `"git_bin": "/opt/git/bin/git"` in the host configuration. Plan a host restart to apply it. Keep Git's helper programs with the installation. This setting leaves the gateway, shells and agent programs on their usual `PATH`. Working tree changes and terminals remain available without the upgrade.
-
-## Connect a remote host over HTTPS
-
-The browser keeps its usual [gateway address](setup.md#private-https-for-ade-web). The gateway connects to each execution machine over HTTPS and opens live streams over WSS. Terminals, files, Git and ACP share that connection policy. No SSH tunnel is needed.
-
-### Prepare the remote machine
-
-Use Linux x86-64 or ARM64 with Git, curl, mise and a systemd user manager. The default path needs Tailscale on both machines, HTTPS certificates enabled on the tailnet and a private route from the gateway to port 8443 on the execution machine. Keep the gateway's existing browser port, often 9443, unchanged.
-
-Use the same revision on both machines. If the remote machine lacks a checkout, run `mise run ade-bundle` in the gateway checkout. Copy `dist/ade-host.tar.gz` over a trusted channel and extract it with `tar -xzf ade-host.tar.gz` in an empty directory on the execution machine. Enter `ade-host/`. The [bundle](../scripts/package_host.py) contains only host sources, the installer, pinned dependency information and host tasks. It excludes personal configuration, agent profiles, credentials and Web assets.
-
-Review the supplied `mise.toml`. On first use, run `mise trust ./mise.toml` and `mise install python uv`. Keep this directory in a stable location. As the account that will own the work, run the following.
+Run the following in the download directory as the execution account. Substitute `arm64` on ARM64. Stop if verification fails.
 
 ```sh
-mise run ade-remote
+sha256sum -c ade-server-linux-amd64.sha256
+chmod 700 ade-server-linux-amd64
+./ade-server-linux-amd64 version
 ```
 
-The command installs missing host dependencies and enables the `rex-web-ade-host.service` user unit. It checks that anonymous requests to the remote listener return **401** before configuring [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) in the background. The first Serve setup uses `sudo` because [serving a Unix socket on Linux requires root](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission). The ADE service itself runs under your own account. If an existing configuration uses the port, the command leaves it intact. Keep this endpoint private to the gateway.
+For a local foreground server, run `./ade-server-linux-amd64 serve`. The gateway's default Studio connection uses `~/.local/state/rex-web-ade/host/host.sock`. For remote access, choose [Tailscale](#prepare-the-remote-machine) or [your own proxy](#use-your-own-private-proxy) before starting the server.
 
-If the command warns about logout, check `loginctl show-user "$(id -u)" -p Linger`. Enable [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) with `loginctl enable-linger` if this account should run services between logins. A running local-only host is left untouched. To use that host, first arrange a [planned restart](#lifecycle-and-recovery) with `--remote` or stop its foreground process and let `ade-remote` manage it.
+### Configure the execution account
 
-### Add the host in the browser
-
-1. Copy the **last line** printed by `mise run ade-remote`. It contains the HTTPS address and a one-use code. Keep the line private. The code expires after five minutes or five incorrect exchanges. Running the command again replaces the pending code without interrupting paired gateways.
-2. In **Settings → Hosts → Add ADE host**, paste the line into **Host HTTPS address**. The form fills the code separately. You can also enter each field manually. Check the address and optionally give the machine a short name.
-3. Choose **Verify and add**. The gateway checks the address and invitation, exchanges the code and opens a live WSS event stream before saving. The new host appears immediately alongside Studio. Use **New terminal** on the host card or **+** beside its name. No gateway configuration edit or restart is needed.
-4. Close the installation shell. Use **Test** on the host card or `mise run ade-doctor` on the independent gateway. If the result of adding a host is uncertain, refresh the list before generating another code.
-
-**Disable** disconnects all browsers using this gateway and retains the host ID and credential. **Enable** reconnects it. **Remove** deletes the local registration and asks the host to revoke this gateway's credential. Removing a connection leaves remote processes running. Adding the host again creates a new ID, so choose Disable for temporary interruptions.
-
-The current page can retain recent unsent terminal drafts and their local attachments during a temporary disable. After enabling the same pairing, reopen the original terminal in that page. Nothing is sent automatically. Reloading the page, signing out, removing the pairing or changing its address clears the saved drafts.
-
-**Credentials rejected** pauses automatic reconnection to that host in the current page. Your Web login, other hosts and unsent drafts remain available. Open **Hosts** from the disconnected terminal and select **Test** after correcting the gateway or host configuration. A successful check reconnects terminals using the page input setting. If the host revoked the pairing, save any drafts and attachments before removing the connection and pairing again. A temporary network interruption still retries automatically.
-
-If revocation cannot be confirmed or a gateway has lost its credentials, `mise run ade-remote -- --revoke` on the execution machine invalidates **all** paired gateways and outstanding codes. Existing remote streams close. Other local clients and manually configured tokens are unaffected. Each disconnected gateway needs a fresh pairing.
-
-### Use your own private proxy
-
-Run `mise run ade-remote -- --url https://build.example.com` on the execution machine to use a separately managed proxy. This skips Tailscale setup. Without systemd, first run `mise run ade-host -- --remote` under your own supervisor after [installation](#install-an-execution-host).
-
-Proxy `/v1/` to **`remote.sock`** in the host state directory. Preserve the Authorization header and WebSocket upgrades. Use a trusted certificate, disable caching and keep authorization headers and request bodies out of logs. Never publish `hc.sock`. The local `host.sock` can accept unauthenticated requests and issue invitations.
-
-By default, the gateway checks new addresses against exact DNS names in its local Tailscale peer list on HTTPS port 8443. To replace this policy, set `"ade_pair_targets": ["https://build.example.com"]` in the gateway's `config.json` and restart the gateway once. The list supports the same [one-label patterns](setup.md#rex-https) as Rex. Use exact origins where possible. An empty list disables new invitations on the gateway. The policy governs enrollment. Disable or remove an existing host to withdraw its access.
-
-### Service operations
-
-- Check `systemctl --user status rex-web-ade-host.service` and `tailscale serve status` on the execution machine. The user unit runs from the directory where you first invoked `ade-remote`. Keep that directory in place.
-- To update, replace the host sources in that directory, preserve `ade-host.json`, run `mise run ade-setup` and plan a host restart. Restarting the Web gateway alone leaves the host running.
-- To retire the automatic setup, first remove the connection on each gateway. After confirming that the Serve entry on 8443 still belongs to this host, remove just that endpoint with `sudo tailscale serve --https=8443 off`. Stop and disable the unit with `systemctl --user disable --now rex-web-ade-host.service`. See [lifecycle and recovery](#lifecycle-and-recovery) before retiring the underlying core.
-
-## Operator-managed connections
-
-An existing installation can still define fixed connections in `ade_hosts`. This option is useful for infrastructure managed outside the UI. The browser can test and rename a fixed host. Only the gateway operator can change its address or remove it.
-
-For a fixed remote endpoint, generate a unique key on the execution machine. The command fails if the file already exists.
-
-```sh
-install -d -m 700 "$HOME/.config/rex-web-ade"
-.venv/bin/python -c 'import os, secrets
-path = os.path.expanduser("~/.config/rex-web-ade/build.key")
-with open(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
-    print(secrets.token_urlsafe(32), file=out)'
-```
-
-Merge this field into the execution machine's `ade-host.json`. Keep existing settings such as `agent_profiles`.
+The optional service configuration is `~/.config/ade-server/host.json`. Create it before installation if you need custom settings. Use a JSON object, omit unused fields and keep the file private. An example for a separately installed Git follows.
 
 ```json
 {
-  "token_file": "~/.config/rex-web-ade/build.key"
+  "git_bin": "/opt/git/bin/git",
+  "state_dir": "~/.local/state/rex-web-ade/host"
 }
 ```
 
-Run `.venv/bin/python -m ade.host --config ade-host.json` from the checkout under your service manager. The explicit config argument makes startup fail if the file is missing. This fixed-token setup uses the authenticated `host.sock` listener. Verify that a request without the token returns **401** before putting a private HTTPS proxy in front of it.
+| Field | Behavior |
+| --- | --- |
+| `state_dir` | Private directory owned by the execution account, mode `0700`. Defaults to the path above. Use a distinct directory for each host. |
+| `git_bin` | Absolute path to an executable. Otherwise ADE looks up `git` on the service PATH. Fixed commit comparisons and reviews need Git 2.41 or later for commit-specific attributes. Keep Git's helpers with it. |
+| `agent_profiles` | Named argument lists for [trusted ACP programs](agents.md#configure-the-execution-host). Defaults to empty. Check that the service can find the programs and their credentials. |
+| `hc_bin` | Override the embedded core with a trusted compatible executable. |
+| `hc_socket` | Connect to a dedicated, independently managed core. This takes precedence over `hc_bin` and skips starting a core. |
+| `token_file` | Require a bearer token on the local control listener for [operator-managed connections](#operator-managed-connections). |
+
+The service reads settings at startup. For another supervisor, use `serve --config /path/to/host.json` and pass the same `--config` to administration commands such as `pair` and `doctor`. Relative state, core and token paths resolve from the configuration file's directory. The checkout task `mise run ade-host` explicitly selects the checkout's `ade-host.json` if present. Managed install, update, rollback and uninstall always use the standard configuration location.
+
+## Connect a remote host over HTTPS
+
+### Prepare the remote machine
+
+For automatic setup, use a systemd user manager and sign in to Tailscale on both the gateway and the execution machine. Enable HTTPS certificates for the execution machine and allow the gateway to reach its private TCP port 8443. Run the following on the execution machine.
+
+```sh
+./ade-server-linux-amd64 install --tailscale
+~/.local/bin/ade-server doctor --remote
+```
+
+The installer stages a versioned executable under `~/.local/share/ade-server/`, links `~/.local/bin/ade-server` and enables `ade-server.service` in the user manager. It places the unit under `$XDG_CONFIG_HOME/systemd/user/` or `~/.config/systemd/user/`. Keep the account's home and service environment consistent. Check the linger warning if the service must survive logout. Where permitted, `loginctl enable-linger` enables this for the current account.
+
+The server starts two private sockets. Pairing verifies that the account owns both listeners, that one process serves them and that anonymous requests to `remote.sock` return **401**. Initial [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) setup requests sudo for the Unix socket mapping. Run ADE itself as the execution account. The helper reuses an exact private mapping and refuses conflicting Serve or Funnel configurations on 8443. Leave existing mappings alone and use a separate private origin if necessary.
+
+If installation succeeded but proxy setup failed, fix the proxy and run `~/.local/bin/ade-server pair --tailscale`. This also generates a fresh invitation without restarting a healthy host.
+
+### Add the host in the browser
+
+1. In **Settings → Hosts → Add ADE host**, paste the entire invitation line into either field. It contains the HTTPS origin and a one-use code. Keep it private. A new code replaces the previous one and expires in five minutes.
+2. Alternatively, enter the address and code separately. With the default gateway policy, a short name such as `build` must match exactly one Tailscale peer. A bare name ending in `.ts.net` also expands to HTTPS on 8443. Verify the intended machine before submitting.
+3. Choose **Verify and add**. The gateway checks the target, exchanges the code, verifies the server identity and receives a live WSS terminal snapshot before saving. The host appears without restarting the gateway.
+4. After closing the installation shell, choose **Test** on the host card or run `mise run ade-doctor` on the gateway. If the browser lost the reply, refresh the host list before issuing another invitation.
+
+### Use your own private proxy
+
+This route works without Tailscale. Reserve a private HTTPS origin with a certificate the gateway trusts. Route HTTP and WebSocket upgrades to the execution account's `~/.local/state/rex-web-ade/host/remote.sock`, adjusting for `state_dir`. Run the proxy with access to this private socket. Preserve paths, `Authorization` and `X-ADE-Host`. Avoid redirects, response buffering on streams and short idle timeouts. Keep `host.sock` and `hc.sock` private.
+
+On the gateway, merge the allowed origin into [config.json](setup.md#configuration) and restart the gateway once.
+
+```json
+{
+  "ade_pair_targets": ["https://build.example.com"]
+}
+```
+
+An explicit list replaces Tailscale peer discovery for new pairings. Use full HTTPS origins, including any nondefault port. An empty list disables enrollment. Existing connections retain access until disabled or revoked.
+
+On the execution machine, install the service and issue the invitation.
+
+```sh
+./ade-server-linux-amd64 install --url https://build.example.com
+```
+
+For an existing managed installation use `~/.local/bin/ade-server pair --url https://build.example.com`. Without systemd, supervise `./ade-server-linux-amd64 serve --remote` yourself and run `./ade-server-linux-amd64 pair --url https://build.example.com` from another shell. The URL option only sets the invitation origin. Configure and test the proxy separately, then [add the host](#add-the-host-in-the-browser).
+
+### Service operations
+
+Use the installed command to inspect the running service and paired device IDs.
+
+```sh
+~/.local/bin/ade-server status
+~/.local/bin/ade-server doctor --remote
+~/.local/bin/ade-server devices
+systemctl --user status ade-server.service
+```
+
+The remote check exercises the two Unix listeners. Use **Test** from the gateway to check the network path. If pairing fails after the code exchange, check WebSocket upgrades and generate a fresh code. If Tailscale setup fails, inspect `tailscale serve status` before making changes.
+
+To withdraw one gateway's access, run `~/.local/bin/ade-server revoke ID` with its device ID. Use `revoke all` if you cannot identify the lost credential. This disconnects all paired gateways and invalidates the outstanding invitation. Fixed tokens are managed separately.
+
+**Disable** pauses a paired connection while retaining its credentials. **Pair again** on a previously verified host rotates credentials or changes the address while preserving its workspace ID. The new endpoint must prove the same host identity. **Remove** forgets the connection and attempts revocation. If revocation cannot be confirmed, check `devices` on the execution machine and revoke outstanding access there.
+
+## Operator-managed connections
+
+For a fixed local connection, configure a private Unix socket. For a fixed remote connection, provision a distinct high-entropy bearer token on both machines. Use a secret manager to generate at least 32 random bytes encoded as unpadded URL-safe Base64. Each token file must belong to its service account with mode `0600`. Transfer secrets privately and keep them out of configuration files, command history and Git.
+
+Set `"token_file": "~/.config/ade-server/build.key"` in the **host** configuration and start the server. This authenticates every request to `host.sock`, including local control operations. Verify anonymous access returns **401** before proxying this listener.
 
 ```sh
 curl -q --unix-socket "$HOME/.local/state/rex-web-ade/host/host.sock" \
-  --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://localhost/v1/terminals
+  --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://localhost/v1/info
 ```
 
-Transfer a copy of the token to the gateway over a trusted channel. Each copy must belong to the respective service account and have mode `0600`. Merge the following into the gateway's [configuration](setup.md#configuration), using the target's lowercase HTTPS origin without a trailing slash or path.
+For this fixed-token deployment only, use a dedicated private HTTPS proxy to the authenticated `host.sock`. The bearer token grants administrative access. The paired listener `remote.sock` uses separate per-gateway credentials. Never point a pairing origin at the control listener.
+
+Merge the following into the **gateway** configuration. The token path here refers to the gateway's private copy.
 
 ```json
 {
@@ -128,29 +134,57 @@ Transfer a copy of the token to the gateway over a trusted channel. Each copy mu
     },
     "build": {
       "label": "Build",
-      "url": "https://build.example.ts.net:8443",
-      "token_file": "~/.config/rex-web-ade/build.key"
+      "url": "https://build.example.com",
+      "token_file": "~/.config/ade-server/build.key"
     }
   }
 }
 ```
 
-A nonempty `ade_hosts` map replaces automatic Studio discovery. Keep `studio` for a local host or omit it for remote-only use. When migrating a forwarded socket for the same host, replace its `socket` field with `url` and `token_file`. Retain the ID so existing paths and tasks stay on that machine.
+A nonempty `ade_hosts` map replaces automatic Studio discovery. Include a `token_file` on a local entry too if its listener requires one. Keep each ID stable for tasks and layouts. Restart the gateway and run `mise run ade-doctor`. For token rotation, close connections, replace both private copies and schedule a host restart.
 
-Run `mise run ade-doctor` and check for `OK` beside the remote ID. Restart the gateway after editing `config.json`. The gateway reads the token for each new connection. When rotating a fixed token, close existing connections and coordinate the new token with a host restart.
+## Upgrade, roll back or uninstall
+
+Save important transcripts, finish and remove all managed ACP conversations, and let transfers and edits finish. The installer checks for conversations and blocks new ACP actions during maintenance. A manual service restart bypasses this protection. Verify the dedicated core is independently supervised before relying on terminal survival, especially with a custom `XDG_RUNTIME_DIR`.
+
+Verify the new download as in [installation](#install-an-execution-host). Run **update from the new binary** on the execution machine.
+
+```sh
+./ade-server-linux-amd64 update
+~/.local/bin/ade-server doctor --remote
+```
+
+The installer checks the managed unit and process, switches the executable, restarts the service and verifies the selected executable, instance, host identity, protocol, version and terminal access. If activation fails it attempts to restore the previous release. Inspect service status if recovery also fails. Repeating `install` on a healthy installation checks it without switching versions.
+
+Use `~/.local/bin/ade-server rollback` to switch to the verified previous release. A stopped or failed managed service can roll back when neither listener is active. The installer refuses ambiguous processes, custom unit overrides and unverified releases. Rollback changes executables only. It does not restore files, databases or a previous running core.
+
+To retire a host, remove the connection from each gateway and verify revocation. Remove only the private proxy route you own. For Tailscale, inspect the route before using `sudo tailscale serve --https=8443 off`. Run `~/.local/bin/ade-server uninstall` to remove the user service and command. State, staged releases and proxy configuration remain on disk. Check for a surviving core before disposing of any files.
+
+## Migrate an existing Python host
+
+The independent gateway requires [protocol version 2](protocol.md). Upgrade the gateway and execution servers together during a maintenance window. The old Python service and the binary cannot share a live state directory.
+
+1. Record the old configuration, state path, actual core socket and private proxy target. Save drafts, work and agent transcripts. Stop the gateway and back up its [state](#lifecycle-and-recovery). Retain the previous checkout, service file and configuration for offline recovery.
+2. Check whether the old core runs independently. If you need the live PTYs and cannot confirm this, finish their work before stopping the service. For the former managed unit, inspect `systemctl --user cat rex-web-ade-host.service`. Once confirmed, run `systemctl --user disable --now rex-web-ade-host.service`, move its unit file outside the unit search path and run `systemctl --user daemon-reload`. Stop any foreground Python host separately. The installer refuses an existing legacy unit even when stopped.
+3. Back up the quiescent host state. Transfer the relevant settings from `ade-host.json` to `~/.config/ade-server/host.json`. Keep the same absolute state directory and execution account. Replace relative paths with absolute paths and remove references to the old virtual environment unless you deliberately manage those programs. To attach to a surviving separately managed core, set `hc_socket` to its existing private socket.
+4. Run `./ade-server-linux-amd64 install` and `~/.local/bin/ade-server doctor --remote`. Keep an existing private proxy if it still targets the correct paired listener. The binary reads the previous ADE launch registry and gateway grants. It creates a persistent `host.id` on first start if missing.
+5. Start the updated gateway with the same registry and keys. Check each saved host with **Test** and inspect the actual terminals before launching replacements. Verify the addresses carefully on first connection, when the gateway records each server identity. Do not add duplicate entries for the same machine.
+
+The first binary installation has no Python release to roll back to. If migration fails, keep the gateway stopped, stop the new server, preserve any new work and restore the matching old server, gateway and private backups together. Check for changed or revoked credentials before allowing connections again.
 
 ## Lifecycle and recovery
 
-| Event | What to expect |
+| Event | What survives |
 | --- | --- |
-| Hide a terminal or close the browser | The shell keeps running. Reopen it from the host, workspace or switcher. Normal switches follow this page’s input setting. |
-| Return to a terminal in another workspace tab | The browser can resume input on the same host process if no other Web viewer has input enabled. Older hosts without instance IDs require **Enable input** on return. |
-| End a terminal | Confirm the displayed host and terminal. The host ends its PTY and removes the retained terminal. Detached services and files may remain. |
-| Stop the Web gateway | Terminals and agents continue on their hosts. Use a new login code when the gateway starts again. |
-| Stop the ADE host | Managed agents end and in-memory transcripts disappear. Restarting with the same state directory and live core restores the registered terminals. |
-| Lose the remote connection | Restore HTTPS access and check the page input setting. Check prior work before retrying a failed launch, edit, prompt or permission decision. |
-| Stop the underlying core or reboot | The gateway layout and launch registry alone cannot recover a PTY. Inspect the actual sessions and files before starting replacements. |
+| Hide a terminal or close the browser | The shell continues. Reopened terminals follow the page's single input switch. |
+| Restart the Web gateway | Hosts continue running terminals and agents. Sign in again. |
+| Restart ADE Server | Managed ACP processes and in-memory conversations end. Registered terminals return only with the same state and live core. |
+| Lose connectivity | Check actual work before retrying a launch, edit, prompt or approval. Interrupted terminal input is never replayed. |
+| Stop the core or reboot | Running PTYs are lost. Layouts and launch records cannot recreate processes. |
 
-Stopping the gateway or the host leaves the dedicated core available. To retire the default core, first end its terminals and stop the ADE host. Inspect the correct private socket. Only when you intend to stop that core, run `HC_SOCKET="$HOME/.local/state/rex-web-ade/host/hc.sock" .venv/bin/ade-hc server stop` from this checkout. For an externally managed core, use its own operator procedure.
+Back up the two private state directories separately with their writers stopped. Preserve ownership and permissions. Exclude live sockets and keep repository and working-file backups separately.
 
-Back up gateway state and host state separately. Protect the gateway’s private `paired/` directory alongside `machines.json`. Preserve the execution host’s `gateways.json` with its state. The gateway stores layouts, task data, login settings and host labels. The host keeps the correspondence between launch keys and terminal IDs in `terminals.sqlite3`. Removing this file loses the host's knowledge of existing sessions. Do not reuse the same state directory concurrently or copy it onto a different machine as a way to migrate running processes.
+- **Gateway** — `~/.local/state/rex-web-ade/standalone/` includes `machines.json`, `paired/`, `identities/`, layouts, tasks and login settings. Keep the keys and identity bindings with the machine registry.
+- **Execution host** — preserve `host.id`, `gateways.json`, `terminals.sqlite3` and attachments in `state_dir`. Back up configuration and fixed credentials separately. The runtime cache can be rebuilt from the binary.
+
+Restore only to the intended machine with the services stopped. Never run two hosts with cloned identities or share a state directory between active installations. If an identity check fails, verify the address and recover the matching state before reconnecting. Use a distinct registration for a replacement machine. Restoring an old grant registry can restore revoked access, so review and revoke stale grants before reopening the private proxy.

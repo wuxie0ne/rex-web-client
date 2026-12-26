@@ -30,7 +30,7 @@ The sidebar helps find hosts, workspaces and pending work. The center belongs to
 
 On an independent host, **×** on a terminal asks to end it and release its output. **−** hides it and keeps it running. This makes short-lived shells cheap to discard and long-running work easy to recover. A single-terminal tab follows the same rule. Closing a split tab removes the views together and keeps the processes running. Closing the browser also leaves the processes running.
 
-Closing a resource releases the view. Closing an agent pane hides the conversation. **End agent** and **Delete conversation** are separate actions. On official Rex hosts, preserve the distinction between [closing a block's view and ending an entire session](guide.md#open-a-terminal).
+Closing a resource releases the view. Closing an agent pane hides the conversation. **End agent** and **Delete conversation** are separate actions.
 
 ## Execution and compatibility
 
@@ -65,6 +65,6 @@ The next step is the reverse direction. Check that the host, repository, saved t
 
 ## What remains open
 
-Broader plugin compatibility needs a named client or plugin, the operations it needs and a test against the official server. A compatible server subset is one possible implementation. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
+A future OpenSSH connector could forward the authenticated remote socket without Tailscale. Decide how to verify host keys, handle prompts and reconnect before adding it. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
 
 When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a pending request and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.

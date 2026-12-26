@@ -1,101 +1,65 @@
-# Rex revision 31 protocol notes
+# ADE execution server protocol
 
-[Architecture](architecture.md) · [Test results](results.md) · [Rex API](https://www.superlogical.com/rex/docs/reference/api)
+[Architecture](architecture.md) · [Deployment](host.md) · [Testing](testing.md)
 
-These notes apply to the official Rex adapter in the standard and mixed gateways. The [independent execution host](host.md) uses its own private API. The adapter resumes a lost data leg while the browser, parser and control connection survive. A new browser connection always receives a fresh snapshot.
+## Boundary and version
 
-## Control connection
+The browser talks to the Web gateway. The gateway resolves a host ID to an execution server and translates the browser API to the private HTTP and WebSocket routes below. The server connects to its terminal core separately. Never expose the core socket to the gateway or browser.
 
-Open a persistent WebSocket at `GET /api/control` with subprotocol `rex.control.v1`. Each WebSocket text message carries one JSON object. The server supports optional `permessage-deflate` without context takeover.
+The current protocol is **2**. The HTTP route prefix stays `/v1`. Clients must read the protocol version from authenticated `GET /v1/info` independently of the route prefix, executable version or core version. Use matching gateway and server releases. An incompatible host needs an upgrade before use. Do not fall back to another machine, a local filesystem operation or another terminal protocol.
 
-The client sends exactly one `hello` within five seconds of connecting, followed only by `request` messages. Keep the hello under 512 bytes and uncompressed to avoid exposing reconnect tokens through compression. The server starts with `welcome` and then sends `response` and `event` messages. Ignore unknown types. Older servers may close the connection, so send new message types only when the negotiated revision supports them.
-
-### Negotiation
-
-- `hello.api_revision` and `hello.api_min_revision` declare the supported range. Rex Web requests revision 31. The server selects `welcome.api_revision` or closes with `1008` if the ranges do not overlap.
-- Require `welcome.protocol` to equal `rex.control.v1`. The server advertises at least 65,536 bytes in `limits.max_message_bytes`. Enforce the lower of the local and advertised limits.
-- A client attempting control reconnection may send the latest `reconnect_token` in `hello`. Older servers may omit `welcome.client`. When present, `resumed` indicates whether the previous client identity was restored. Otherwise treat the connection as new. Each welcome issues a replacement token. Retain the previous one until a new welcome arrives. Never log tokens.
-
-### Requests and events
-
-Each `request.id` must be a nonempty string unique among outstanding requests. Reuse while pending closes the connection. Match replies by `response.id`. The response's `seq` is the last event sequence queued before the server started processing that request. Apply subsequent events with higher sequence numbers on top of the result.
-
-Failures contain `error` instead of `payload`, with a stable `code`, human-readable `message` and HTTP-style `status`. Use the status for unfamiliar error codes.
-
-## Open a terminal stream
-
-1. Attach the control connection to the session with `session.attach` or `session.bootstrap`. Listing via `session.attach_all` alone is insufficient.
-2. Rex Web requests terminal tickets in `session.bootstrap` and selects the one for the requested session, block, data source and subprotocol. Bootstrap may issue unused tickets for other visible blocks. If the server lacks bootstrap, the adapter falls back to `session.attach`. When there is no matching ticket, call `data.connect` with `data_ref_id` set to `terminal` and subprotocol `rex.data.terminal.v1`. The ticket is 16 bytes encoded as 22 unpadded base64url characters. It is single-use, valid for 60 seconds and bound to the control connection's user.
-3. Connect to `GET /api/data` with the same data subprotocol and compression disabled.
-4. Within five seconds, send a binary `HELLO` containing `0x01` followed by the 16 decoded ticket bytes.
-5. Expect a single binary `WELCOME` or `REJECT`. Rejection closes the connection with reason `data handshake rejected`. After acceptance, concatenate the binary messages in order. Each carries 1 to 65,536 stream bytes. WebSocket message boundaries have no stream meaning.
-
-### Handshake layout
-
-All integers are unsigned and little-endian.
-
-| Message | Bytes | Fields in wire order |
-| --- | ---: | --- |
-| `HELLO` | 17 | `0x01`, 16-byte ticket |
-| `RESUME` | 25 | `0x02`, latest 16-byte stream token, 64-bit received byte count |
-| `WELCOME` | 32 | `0x81`, new 16-byte stream token, three zero bytes, 32-bit retention in milliseconds, nonzero 64-bit channel nonce |
-| `REJECT` | 2 | `0x82`, reason code |
-
-Extra bytes after the fixed parts of `HELLO` and `RESUME` are ignored for extensibility. `WELCOME` is exactly 32 bytes.
-
-### Rejection codes
-
-| Code | Meaning |
+| Field | Meaning |
 | --- | --- |
-| `0x01` | Unknown, expired, used or wrong-user ticket or token, or missing session |
-| `0x02` | Existing connection for this client, block and data source |
-| `0x03` | Stream unavailable, block closed or resume count below the server's sent count |
-| `0x04` | Connection limit reached, reserved for retry later |
-| `0x05` | Malformed handshake, timeout or resume count above the sent count |
-| `0x06` | Internal server failure |
-| `0x07` | Ticket or token belongs to another subprotocol |
+| `host_id` | Persistent UUID in the execution server’s private state directory |
+| `instance_id` | UUID generated each time the execution server starts |
+| `server_version`, `protocol_version` | Build identifier and integer protocol version |
+| `arch`, `hostname` | CPU architecture and machine name for diagnostics |
+| `capabilities` | Required features `local_input`, `snapshot`, `files`, `git`, `acp` and `review_checks`, plus optional `diagnostics` |
 
-Treat unknown codes as failures. A rejected `HELLO` still consumes the ticket. After a rejected `RESUME`, obtain a new ticket and start a fresh stream with `HELLO`.
+The [server runtime](../server/internal/host/runtime.go) owns these fields. The gateway’s short host ID in tasks and layouts is a separate registry key. A restarted process may still reach a surviving PTY. A previous approval, pending keystroke or in-memory ACP turn must never be applied to a different process.
 
-## Snapshot and stream boundaries
+The gateway caches the first successful protocol handshake for the endpoint. A failed refresh invalidates the cache. Initial verification binds that endpoint to the persistent `host_id`. Send the expected UUID in `X-ADE-Host` on subsequent requests. A mismatched identity returns HTTP 409 with `host_changed` before dispatch. Stop and verify the destination. Replacing a host or restoring state merits an explicit operator decision. A stable server identity does not make a previous in-memory turn valid.
 
-A fresh stream starts with one Ghostty terminal snapshot, followed by program output. Rex inserts control records at safe boundaries. The record format is `ESC _ rex1;<nonce>;<json> ESC \`. Compare the decimal nonce with the value in `WELCOME`. Ignore mismatches and unknown JSON types.
+## Enrollment and authorization
 
-- `resize` carries columns, rows, cell dimensions in pixels (zero if unknown) and the block owner at the time the size was set. It appears immediately after the snapshot and on size changes. Ownership changes alone do not emit it.
-- `theme` replaces the previous foreground, background, cursor and 256-color palette settings. Omitted colors use built-in defaults. The first theme normally follows the initial resize and can be omitted for default colors.
-- `child_exited` reports the exit code. Program output ends but the stream stays open.
+The gateway reaches a local server on a private Unix socket. A private HTTPS proxy forwards remote HTTP and WSS traffic to the authenticated listener on `remote.sock`. Preserve Authorization and WebSocket upgrades. Keep the administrative listener private.
 
-Resuming does not send another snapshot. A client must preserve its terminal state and exact stream position. To obtain a fresh snapshot, start a new stream. For plain screen text, the API also offers `com.superlogical.terminal.format`.
+1. A local operator requests a one-use code for an exact HTTPS origin via `POST /v1/pair/admin`. The code expires in five minutes or after five wrong attempts.
+2. The gateway checks the allowed destination and reads `GET /v1/pair`. The public selector contains the service, intended origin and invitation prefix. A mismatch ends the exchange before the full code is sent.
+3. The gateway stages a new per-pairing credential, then posts the invitation, origin and token to `/v1/pair`. The server consumes the invitation once and stores a token digest. The gateway verifies the live event stream before publishing the registry entry.
+4. Subsequent requests use bearer authentication. `POST /v1/unpair` withdraws the calling gateway’s grant. The local operator can list or revoke device IDs independently. Revocation cancels the affected requests and closes streams. Verify the result on the host if the connection fails during removal.
 
-## Stream resumption and data loss
+See [server access control](../server/internal/access/access.go) and [gateway enrollment](../ade/link.py). Keep tokens, invitations, terminal bytes and personal paths out of logs.
 
-The documented retention window after disconnection is 60 seconds. Stop reading the old connection, open another data connection with the same subprotocol and send `RESUME` with the latest stream token and cumulative byte count. Only one connection may be active per client, block and data source. A second `HELLO` while the previous connection is still active can fail with `0x02`.
+## Terminals
 
-A successful resume needs neither a ticket nor a control connection. The new `WELCOME` rotates the token, preserves the nonce and reports the retention period in milliseconds. Output resumes at the first unconsumed byte.
+| Route | Operation |
+| --- | --- |
+| `GET /v1/terminals` | Current terminal records and core version |
+| `POST /v1/terminals` | Create, rename, reorder or destroy one terminal |
+| `GET /v1/terminals/events` | WebSocket snapshots for host activity and terminal state |
+| `GET /v1/terminals/{id}/snapshot` | Passive text, scope and completeness. Live applications return a screen sample. Finished terminals may return history. |
+| `GET /v1/terminals/{id}/stream?local_input={id}` | Interactive WebSocket for a live terminal |
 
-Count only stream bytes the application actually consumed across all connections. Exclude handshake bytes and any bytes prefetched by the WebSocket library but not processed. An incorrect count can end the stream.
+The [gateway](../ade/gateway.py) maps session `term:{id}` and block `{id}` to the same terminal. The server rejects a missing or mismatched input selector. A finished terminal cannot open a new interactive stream.
 
-After rejection, retention expiry or backlog overflow (`1013`), obtain a fresh ticket and send `HELLO`. A new stream discards any unconsumed output from the old stream. Close code `1000` ends the stream, including when sent by the client. A `1001` keepalive timeout calls for resumption. Do not reconnect after `4000 block closed`. Inspect other close codes and reasons for provider cancellation, unavailable capabilities or internal failure. Data and control connections use the same ping cadence.
+The [stream](../server/internal/terminal/stream.go) carries JSON text messages and binary terminal output. A `resize` notice precedes its output. The first binary message starts with ASCII `V` and following messages start with `D`. Feed the bytes after the marker to the same terminal parser in order. A VT paint can span messages. Wait for `ready` before accepting user input.
 
-### Recovery in Rex Web
+- `input` carries user data. `automatic` carries terminal device replies from one eligible renderer. The browser suppresses replies while restoring the initial paint.
+- Each browser page owns one local input switch. There is no access negotiation on tab changes. Concurrent clients can type. The focused pane receives the page’s input.
+- `fit`, `take` and `release` manage the grid independently. `owner` reports control changes. A parked viewer sends `visibility` and stops sending input.
+- `ping` and `pong` measure transport responsiveness. They do not acknowledge a command. Discard pending input on disconnect. Reattach by exact identity and restore a new paint before accepting more keys.
+- PNG staging and explicit paste are separate operations. Check the foreground process again before insertion. A failed or canceled paste must never submit text to a newly focused pane.
 
-`rexapi.frames` counts each complete binary WebSocket message after the parser yields all available output. This includes any suffix that remains in the parser, such as a partial APC prefix. For an interrupted upstream stream, keep that parser, use the next `WELCOME` token and require the same nonce. A resume attempt needs a complete initial snapshot, a live control reader and server retention. The adapter requires new data before another resume attempt. A failed attempt closes the browser bridge so its retry can request a fresh snapshot.
+## Files, Git and reviews
 
-An interruption revokes input immediately and advances the browser grant epoch. The browser might still be sending input or sizing requests before it receives the interruption notice. The adapter discards these queued requests until it sees an explicit access request for the new epoch and target. WebSocket ordering ensures that previously queued keys arrive before the new access request. A write already dispatched to Rex has an uncertain outcome. Rex Web asks the user to check the terminal and never repeats the write.
+The [disk routes](../server/internal/disk/routes.go) all run on the selected execution server. Paths are literal. The browser and gateway must preserve the target across asynchronous operations.
 
-Control loss also closes the bridge. For up to 30 seconds the server can reuse the opaque reconnect token with the same login, host, endpoint, session, block and browser connection ID. Only the server sees the token. After a resumed welcome it releases any retained size claim. The browser gets a fresh snapshot even if Rex preserved its client ID. Both recovery paths resume typing only when the stream is ready and page input is enabled.
+- `GET /v1/files/tree`, `preview` and `download` read metadata or file bytes. For terminal path completion, the gateway resolves relative paths against that terminal’s current directory. A supplied `prefix` requests case-insensitive name filtering and a truncation flag.
+- `POST /v1/files/save` checks the preview version. Rename and delete require the displayed identity. Permanent deletion requires an exact path confirmation. On failure, inspect `X-Delete-State` for `unstarted` or `partial`.
+- The `/v1/files/write` WebSocket starts with a JSON header containing action, path and upload size. For uploads, wait for received offset zero. Send binary chunks of 256 KiB except the last. The gateway allows four outstanding frames. Only after all offsets are acknowledged can it forward the text message `commit`. A successful response has `done: true`. Verify the destination after an uncertain result.
+- `GET /v1/files/git-files`, `git-status` and `git-diff` read working-tree paths or changes. Posting previous text to `git-diff` compares it with the live file. Fixed comparisons use `/v1/files/commits/git-status` and `git-diff` with exact commit IDs and root. Git older than 2.41 returns HTTP 501 for fixed comparisons.
+- `GET /v1/files/task-repo` discovers the repository and starting commit. `POST /v1/worktree` previews or explicitly creates a sibling checkout.
+- `GET /v1/agents` and `POST /v1/agents` list conversations and perform typed actions. `POST /v1/review-checks` separates inspection, launch and receipt lookup. Historical inspection cannot authorize another check. `POST /v1/review-summary` binds a checked summary to a particular run.
 
-## Input boundary
-
-Terminal data flows from server to client. The server ignores client data after `WELCOME`. Use the control connection for input through `client.key` or `com.superlogical.terminal.write`. Block methods identify the target by `session_id` and `block_id` with method parameters under `args`. Missing methods return `method_not_found`.
-
-`pane_control.py` binds a writable grant to the current connection. A data interruption advances the grant epoch. With `local_input=1`, a successful snapshot negotiates a writable connection in `ready`. After resumption the client sends the matching epoch as a transport barrier and blocks typing until the acknowledgement arrives. Older clients request a grant when enabling input. Separate `session.own_block` requests use `request` for ordinary fits and `take` only for an explicit takeover. The bridge observes ownership events as well as resize markers.
-
-## Optional terminal methods
-
-The shared activity connection checks `block_creator.list` for known methods. Only a list of supported names goes to the browser. Missing discovery metadata leaves the older request-and-handle-error path available.
-
-- `list_dir` returns the resolved directory and optional prefix-filtered entries. The HTTPS folder reader uses `download_begin` and a one-use `rex.data.bytes.v1` ticket. Size is advisory. An ordinary file download completes on a normal data close.
-- `format` returns text, HTML or VT. If there is a result ID, keep the exact ID and continue through `blob_read` using the UTF-8 byte length already collected. A truncated `ports` response instead stores the whole JSON result, starting at offset zero.
-- `ports` supplies an initial TCP listener list. `ports_changed` updates the count and refreshes an open details dialog. Only the selected-record flag from `program_resume_records` reaches the browser.
-- The shared feed handles OSC 7501 program status and OSC 9;4 progress. Bell and desktop notification events are reduced to change stamps before transmission. Program text never becomes a browser command.
+A request can reach the execution server before the gateway observes a failure. Use a known receipt or inspect the original target. Never silently issue another launch, edit, approval or prompt.

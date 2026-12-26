@@ -1,5 +1,3 @@
 {
-  "port": 17832,
-  "origin": "http://127.0.0.1:17832",
-  "https_targets": []
+  "ade_web_port": 17835
 }

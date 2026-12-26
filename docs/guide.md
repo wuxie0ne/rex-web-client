@@ -8,7 +8,7 @@ In an empty workspace, choose **New terminal** or press **Enter**. Use **+** bes
 
 On desktop, split a running terminal to see its host and directory in the new pane. Press **Enter** to start a second terminal there, or choose the host's default directory. If the directory has changed, check the new path and choose again. You can also open a file tree, Git changes or a configured agent on that host. **Agent** lets you review the profile and directory before starting. An empty split starts nothing on its own.
 
-On an independent host or the local Rex host, you can also enter a repository and use the pane's **…** menu to add a companion view.
+Enter a repository and use the pane's **…** menu to add a companion view.
 
 - Choose **Open file tree in pane**. Use the arrow keys to browse and Enter to expand a folder or open a preview. Markdown, text and images stay read-only. **Open in editor** takes you to Files for editing. You can also open a clean file from the inspector in its own pane.
 - To read several files next to a running terminal, turn on **Preview** in that tree or press **Alt+P** while it has focus. Click a file or move with the arrow keys to reuse the preview. Double-click, press **Enter** or choose **Open in pane** to keep one separately. **Esc** in the tree closes its preview. With Preview off, clicking a file opens its own pane as usual.
@@ -33,7 +33,7 @@ Press **Esc** inside the floating inspector to return to the source. Changing pa
 Open **Tasks** in the sidebar or use the command palette. A task has a goal, an optional primary terminal or ACP conversation and any additional linked panes. They can span hosts. Use **New task** to plan, link existing panes or start a shell, CLI or [ACP conversation](agents.md). You can also choose **Link to a new task** from the terminal menu. Use **Add pane** on an existing task to start a collaborator while keeping the original primary pane.
 
 1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Rex Web does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
-2. To isolate work on an independent host or the local Rex host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
+2. To isolate work on the execution host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
 3. Choose **Create and start**. An **ACP** profile requires an absolute directory. Check the host and profile before starting. The program can access the host account's files and contact paid services. When the new conversation opens, the goal appears in an unsent draft on this page. A launch can succeed even if the program later fails to initialize. Check the conversation for its status. Closing the dialog does not cancel a submitted launch.
 4. **Open terminal** follows the page input setting. **Reply** opens a draft in the selected terminal. When locked, **Unlock and reply** enables page input first. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
 5. Press **Alt+I** for the [inbox](#handle-an-interruption). It includes questions, permissions and errors even from unlinked terminals and conversations, plus failed or uncertain checks and tasks ready for review.
@@ -57,7 +57,7 @@ After you choose **Collect report only** in an [agent conversation](agents.md#de
 
 ### Work across terminals
 
-A planned task can start a program later. Open the task and choose **Start a terminal or agent**. Use **Add terminal** or **Add pane** to launch another program. Use **Edit → Link more panes** to attach an existing terminal or ACP conversation. If only Rex hosts are available, the field is called **Link more terminals**. Each additional start keeps the earlier terminals and any worktree review bases. When changing the primary terminal, uncheck the previous one to detach it.
+A planned task can start a program later. Open the task and choose **Start a terminal or agent**. Use **Add terminal** or **Add pane** to launch another program. Use **Edit → Link more panes** to attach an existing terminal or ACP conversation. Each additional start keeps the earlier terminals and any worktree review bases. When changing the primary terminal, uncheck the previous one to detach it.
 
 - Above the terminal, open **Linked terminals and task actions**. The number counts linked terminals and conversations. Choose a host and session to switch to that block in its own workspace. On a phone this also works across desktop splits. All blocks follow the page input setting.
 - On desktop, **Open together** puts two to four linked panes from one workspace in a shared tab. Confirm the move if any are already open. Other panes, processes and drafts stay in place. Switching between different workspaces does not move sessions. To arrange those terminals together, first [move their sessions to one workspace](#organize-sessions-in-workspaces).
@@ -87,7 +87,7 @@ Keep secrets out of commands and output. Commands may be visible to other proces
 
 ### Review a task
 
-Select **Review changes** on a task's local Rex or independent terminal or ACP conversation. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
+Select **Review changes** on a task's terminal or ACP conversation. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
 
 Choose **Open in a separate pane** while viewing **Task base** to keep that comparison beside the terminal. The pane shows **Since** and the starting commit. You can keep a second Git pane for uncommitted work in the same directory. Refresh either pane to read the current checkout. A collaborator's **View changes** also uses the recorded base when its directory matches a linked task worktree. It cannot establish who made a change.
 
@@ -113,16 +113,7 @@ On an independent host the pane keeps the last screen while reconnecting. **View
 - **Reorder sessions** on desktop by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. The host stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
 - **Find** a session by its saved name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and saved name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
 - **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
-- **Independent terminals** have two actions. **×** asks to **End terminal** and removes the PTY after confirmation. Check the target first. There is no undo. Choose **−** or **Hide and keep running** to remove just the view. Reopen the terminal from the host or workspace. Closing the browser leaves it running.
-- **On Rex hosts**, **Close view** disconnects a pane and leaves its session running. Select **Undo** or run **Reopen closed view** to restore it with the page input setting. The browser tab remembers up to eight closed views and can recreate a nearby split when there is space. The **Hosts** sidebar also offers shortcuts to recently used terminals that are no longer open.
-- **Close session…** on Rex asks for confirmation and briefly keeps the programs available for undo. Choose **Undo** in the message within about 49 seconds. Keep the page and connection open. If the connection fails before confirmation, refresh the list to check the result.
-- **Delete session…** on Rex permanently terminates every window and program in the session after confirmation.
-
-### Run a Rex action
-
-On a [configured official Rex host](setup.md#allow-rex-actions), enable page input and focus the intended terminal. Choose **… → Rex actions…** or search for it in the command palette. Confirm the host and session. Expand **Target IDs** for the full block and session identifiers. Select an action and check its configuration source before choosing **Run action**. A chooser expires after one minute.
-
-A server script can start programs, change files and affect other sessions. Inspect the result on the host. Rex Web skips any returned client commands. Closing this dialog cannot cancel an action already sent. If the result is unclear, check the affected sessions before running another action. A script can fail after creating a window.
+- **Terminals** have two actions. **×** asks to **End terminal** and removes the PTY after confirmation. Check the target first. There is no undo. Choose **−** or **Hide and keep running** to remove just the view. Reopen the terminal from the host or workspace. Closing the browser leaves it running.
 
 ### Recognize the focused pane
 
@@ -188,7 +179,7 @@ Top and bottom session bars show hosts. Use side navigation for the grouped list
 
 ### Arrange tabs and panes
 
-A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. Closing a view leaves the session running.
+A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view.
 
 To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
 
@@ -202,7 +193,7 @@ To put an existing log stream beside a build, open the build and drag the log se
 | Drag a different tab onto a pane | Merge the tab with its existing splits intact |
 | Drag a tab along the tab bar | Reorder tabs |
 
-You can also choose **Move into current tab…** in a session menu, **Move pane…** or **Move to new tab** in a pane menu, or **Merge into current tab…** from a different tab's context menu. Pick a destination pane and direction. Esc cancels the operation. When a move crosses workspaces, confirm the transfer of the whole Rex session. An empty source tab closes automatically.
+You can also choose **Move into current tab…** in a session menu, **Move pane…** or **Move to new tab** in a pane menu, or **Merge into current tab…** from a different tab's context menu. Pick a destination pane and direction. Esc cancels the operation. When a move crosses workspaces, confirm the transfer of the session. An empty source tab closes automatically.
 
 The controls at the right end of the tab bar split or maximize the focused pane. Drag a divider to resize or double-click it for equal sizes. A number on the tab shows its pane count and a colored dot summarizes activity. See [a terminal, agent, diff and tree in one tab](assets/ade-host.png).
 
@@ -259,9 +250,9 @@ In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break
 
 ### Insert files and paths
 
-- **Remote paths** — Choose the folder icon inside the text box or **Insert remote path** from the pane menu. Check multiple files and folders. If Rex returns a partial listing, type a filename prefix to search the full directory. Click a folder name to enter it, or use **This folder**. Choose **Relative** or **Absolute**, then **Insert**. Ctrl/Cmd+Enter also inserts the selection. If the shell changed directory, select again or use absolute paths.
+- **Remote paths** — Choose the folder icon inside the text box or **Insert remote path** from the pane menu. Check multiple files and folders. If the list is clipped, type part of a filename to search the full directory. Click a folder name to enter it, or use **This folder**. Choose **Relative** or **Absolute**, then **Insert**. Ctrl/Cmd+Enter also inserts the selection. If the shell changed directory, select again or use absolute paths.
 - **From Files** — Drag a remote entry to a writable terminal on the same machine to paste its absolute path. Drop it on the pencil or hold Shift to put it in a draft. The context menu offers both actions. Paths are quoted for a POSIX shell. Inserting a path does not press Enter.
-- **Local files** — Use the paperclip, paste files into the text box or drag them from your desktop to the pane. Remove unwanted items before confirming. **Insert only** and **Send with Enter** upload to randomly named files in the target host's `/tmp` (`/var/tmp` on HTTPS hosts to accommodate Rex's free space requirement), then append the paths in selection order. You can cancel while uploading. If a transfer fails, no paths are inserted. Files already uploaded remain on the host and can be reused by the draft. Check **Files** for transfer results and delete temporary files when finished.
+- **Local files** — Use the paperclip, paste files into the text box or drag them from your desktop to the pane. Remove unwanted items before confirming. **Insert only** and **Send with Enter** upload to randomly named files in the target host's `/tmp`, then append the paths in selection order. You can cancel while uploading. If a transfer fails, no paths are inserted. Files already uploaded remain on the host and can be reused by the draft. Check **Files** for transfer results and delete temporary files when finished.
 
 If the pane disconnects during upload, check the destination and review the draft before trying again. A tab that lost focus during upload asks you to confirm when you return.
 
@@ -269,15 +260,13 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-**Ghostty** is the default terminal engine. Open **… → Terminal details** to check which engine a pane uses. Independent hosts always use Ghostty. To change the engine for Rex terminals, go to **Settings → Preferences → Terminal engine**. The choice applies to new connections. To switch an open pane, choose **… → Reconnect** and review the restored screen. The program keeps running on the host.
-
-Ghostty draws on Canvas and sizes rows from the font. The temporary xterm.js fallback has separate renderer, line height and cursor motion controls. If Ghostty fails during initialization, Rex Web reports a fallback when available.
+Ghostty renders terminal text on Canvas. The selected font determines row height. Changing terminal preferences leaves running programs on the server.
 
 In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
 
 On a slow link, use **Ctrl+Shift+M** (Mac **⌘⇧M**) to draft locally. Press **Ctrl+Enter** or **⌘+Enter** to submit. With the latency indicator enabled, two samples of at least 120 ms highlight the pencil button. Wide panes also show **Edit locally**. A brief underline on the pencil button means the browser has sent input. Check the program output for confirmation.
 
-The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures a round trip through the gateway to the ADE host or the official Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling. If the connection falls silent after typing, the pane checks more frequently and can start a reconnect in about 13 seconds. Check the last input before trying it again.
+The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures a round trip through the gateway to the ADE host, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling. If the connection falls silent after typing, the pane checks more frequently and can start a reconnect in about 13 seconds. Check the last input before trying it again.
 
 ### Scrollback and full-screen apps
 
@@ -295,7 +284,7 @@ Use **Settings → Preferences → Scrollback lines** to request 5,000 (default)
 
 ![Activity by host with blocked work first and progress for running tasks](assets/activity.png)
 
-Programs on both independent and official Rex hosts can send [Rex program reports](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501). A single terminal can report work in progress, a child waiting for a decision and a failed check. The inbox counts that terminal once. Expand its task or open Overview to see the named entries. A new request or error wakes a snoozed terminal. Progress and the removal of individual entries leave the other known issues snoozed.
+Terminal programs can send [program status reports](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501). A single terminal can report work in progress, a child waiting for a decision and a failed check. The inbox counts that terminal once. Expand its task or open Overview to see the named entries. A new request or error wakes a snoozed terminal. Progress and the removal of individual entries leave the other known issues snoozed.
 
 Answer a terminal's authorization, question or sign-in prompt in the original program. Its status text cannot grant permission. Only an ACP conversation can display an actionable agent permission request. Missing reports appear as unknown. A terminal bell briefly highlights its row.
 
@@ -309,9 +298,7 @@ Locked terminals retain the program's size and allow scrolling. Desktop input en
 
 On desktop, **Details** follows the focused terminal and shows its host. Moving to a conversation or file clears the previous terminal's actions. Return to the terminal to copy its screen or adjust its size.
 
-Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it. On Rex, the size owner can share the light or dark scheme with programs. Disable **Sync theme when controlling size** under Preferences to keep changes local.
-
-On Rex hosts, **Listening ports** lists TCP addresses reported by Rex for processes in this terminal. A count appears on wider pane toolbars. Copy an address or refresh the list from the dialog. A loopback address belongs to the machine running the terminal. The web client never forwards traffic to the listener or probes it. An HTTP shortcut is offered only for a matching non-loopback IP on the local Web host. A service may still require TLS or another protocol.
+Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it.
 
 **Copy screen** uses the visible browser viewport. Clipboard access requires browser permission.
 
@@ -319,17 +306,13 @@ For a live independent terminal, **Copy history** and TXT use the active screen 
 
 When copying a long command after reconnecting, check the line breaks before running it. The current independent core can turn a soft wrap into a newline on restore.
 
-On Rex, **Copy history**, TXT, HTML and VT use the screen and scrollback retained by the Rex server, up to 32 MiB. VT contains terminal escape sequences. Inspect a file before replaying it.
-
-When the current program has a recovery record, **Resume available** indicates what Rex reported. Rex Web leaves the choice to resume a program to the user.
-
 ## Keyboard, mouse and clipboard
 
 For a reliable copy, drag to select and check that **Copy** is enabled in the pane’s **…** menu. Use it or press Ctrl+Insert. In a mouse-driven app, hold Shift while dragging in Ghostty, including on macOS. The pane’s **Terminal details → How to copy and paste** provides a quick reminder.
 
 | Task | What to do |
 | --- | --- |
-| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag. The temporary xterm.js fallback on macOS uses Option + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
+| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
 | Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
 | Use Ctrl+V | In the terminal, Ctrl+V goes to the foreground program. In Vim normal mode it starts Visual Block selection. |
 | Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
@@ -349,7 +332,7 @@ With input enabled on a local or HTTPS host, paste a PNG directly into the termi
 - **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
 - **agy** — Confirm insertion and check for the media attachment indicator.
 
-Pasting an image never starts or restarts these tools. Rex Web does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Independent hosts store pastes under `attachments/` in their private state directory. Local Rex pastes use `/run/user/<uid>/rex-web-attachments`. A later paste removes files older than 24 hours in the respective directory. On Rex HTTPS hosts the native transfer creates `/var/tmp/rex-clip-<random>.png` with owner-only permissions. Rex Web cannot remove remote files, including files uploaded before a paste was canceled. Remove them on that host when finished. Copies managed by other programs have their own lifecycle.
+Pasting an image never starts or restarts these tools. Rex Web does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Independent hosts store pastes under `attachments/` in their private state directory. A subsequent paste removes files older than 24 hours. Programs may retain their own copies.
 
 ### Inline images
 
@@ -363,19 +346,7 @@ In a desktop pane’s **…** menu, choose **Upload to working directory** to se
 
 **Files → Transfers** collects tasks across hosts and panes in this browser tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
 
-Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Local downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
-
-### Rex HTTPS transfers
-
-With an available terminal, **Files** opens the Rex directory tree. Expand the target folder, verify the path in the address bar and choose **Upload file** or **New folder**. Right-click a folder to target it directly. Choose a file to preview or download it. New files use mode `0600` and new directories use `0700`.
-
-**Transfer by path** also works with no terminal session. Enter an existing upload directory or an absolute or home-relative download path such as `~/src/README.md`. After a manual upload the download field points to the uploaded file.
-
-Native transfers support regular files up to 64 MiB each. Wildcards and directory archives are unavailable. Rex Web stages data in `/var/tmp` and downloads also use browser memory. Rex may require at least 2 GiB of free space at the destination.
-
-Transfers use a temporary `rex-web-transfer-*` session with a Rex FS block and `rex.data.bytes.v1`. They send no terminal input. If a control connection fails, check for a leftover session before removing it. Progress separates browser and Rex stages. The download estimate uses archive bytes and verification finishes before browser delivery.
-
-Rex Web serializes the preflight check and upload for the same HTTPS origin and literal path within one server process. Existing filenames fail the check. Other paths to the same file (including home-directory aliases), other server instances and external writers are outside this lock. Another process can create a file after that check and Rex may overwrite it. Canceling cannot guarantee rollback of bytes already delivered. Remote Rex determines path resolution, permissions and symlink behavior.
+Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
 
 ## Find a file by name
 
@@ -386,7 +357,7 @@ Type `#auth/token:42` to find a path such as `src/auth/handlers/token.py` and ju
 - **Enter** opens the file in the inspector, reusing any unsaved copy there. Press **Esc** to leave a floating inspector.
 - **Shift+Enter** opens a read-only file pane. An existing pane for this path and host is reused. You can also keep a clean file from the inspector with **Open in pane**. This carries the visible source line across. Markdown line jumps use the source view.
 
-Search covers tracked paths and new files Git does not ignore. The switcher displays up to 50 matches. Narrow your query for more. When the list is incomplete or a host lacks search support, use **Files** to browse. A listed file may have moved or been deleted. Search is available on independent hosts and local Rex. For a fixed commit comparison use its file list to stay on the recorded revision.
+Search covers tracked paths and new files Git does not ignore. The switcher displays up to 50 matches. Narrow your query for more. When the list is incomplete or a host lacks search support, use **Files** to browse. A listed file may have moved or been deleted. For a fixed commit comparison use its file list to stay on the recorded revision.
 
 ## Browse and edit files
 
@@ -394,17 +365,13 @@ Search covers tracked paths and new files Git does not ignore. The switcher disp
 
 On independent ADE hosts, the same file operations are available over private local and remote connections. Confirm the displayed host and full path before a save, rename, transfer or deletion. A disconnect during a write can leave its outcome uncertain. Refresh before retrying.
 
-On Rex HTTPS hosts, a terminal provides directory listings, path insertion and read-only previews. If a listing is truncated, type a name prefix to narrow it. You can create folders and upload new files. To edit, rename or delete remote files, use an application on that host. Rex enforces permissions and resolves symbolic links.
-
 - **Layout** — On desktop, **Files**, **Changes** and **Details** share one resizable panel. Switching tabs keeps the panel width, expanded view and current folder. Opening a file makes room for the editor alongside the tree. Drag either divider to resize and double-click to reset. On a phone, the tree and file contents appear separately.
 - **Navigation** — Folders load on demand in pages of 80. Search filters the current directory. Open up to ten tabs. Older non-editing tabs are reused first. Each tab keeps its host and path when you switch the tree to another host.
-- **Editing on independent hosts and local Rex** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
+- **Editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
 - **Preview** — Markdown opens rendered. Switch to source or preview the draft. Relative links stay on the file's host. External HTTP(S) links open on click. Raw HTML and automatic image requests are disabled. Downloads use the saved version.
 - **Images** — PNG, JPEG, GIF and WebP files up to 12 MiB are identified by signature. Click to toggle original size and fit. Download larger images. SVG is never executed as a web image.
 
-### Local file operations and limits
-
-These operations apply on the local Rex host and on each independent ADE host.
+### File operations and limits
 
 Right-click a folder to create a subfolder. Right-click a file to open it, copy its absolute path or download it. The blank tree area targets the current directory. Rename uses `renameat2` with `RENAME_NOREPLACE`. Clean tabs follow the new path. Pending edits or saves block conflicting operations.
 

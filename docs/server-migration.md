@@ -4,6 +4,10 @@
 
 The user should be able to run one command on a Linux execution account, paste the resulting invitation in the Web UI and close the installation shell. A remote machine should need no checkout, Python, Node, mise or project build tools. Git and user-selected agent programs are external tools. Tailscale is an optional way to publish the authenticated listener.
 
+## Implementation status
+
+The ADE branch now uses the Go execution server and a single Web gateway profile. [Deployment and migration](host.md) describe the operator steps. [Measured results](results.md) cover native arm64 execution. The amd64 binary is cross-compiled. Native amd64, real systemd user services and a real tailnet still need deployment validation. The installation tests simulate both service managers. No public download or automatic update service is assumed.
+
 ## Migration order and acceptance
 
 1. Pin the Go toolchain and capture independent host behavior with disposable cores. Use the existing API as a behavioral fixture while replacing the implementation.

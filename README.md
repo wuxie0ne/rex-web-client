@@ -30,12 +30,18 @@ Keep the host running. In a second terminal, start `mise run ade-web`. In a thir
 
 The independent host uses [herdr-core](https://github.com/herdrdev/herdr-core) for PTYs. The [host guide](docs/host.md#lifecycle-and-recovery) explains which state survives a restart.
 
-Existing [Rex](https://www.superlogical.com/rex/docs/reference/api) sessions remain available in the [mixed preview](docs/setup.md#ade-preview) on port 17834. Use the official Rex Server for Rex clients and plugins.
-
 **For a single trusted account.** Signed-in browsers can execute commands, approve tools and permanently delete files on connected hosts. Keep the Web service on loopback and the execution sockets private.
 
 ## Add a remote ADE host
 
-On a [prepared Tailscale peer](docs/host.md#connect-a-remote-host-over-https), run `mise run ade-remote`. Copy the last line into **Settings → Hosts → Add ADE host** and select **Verify and add**. The gateway checks HTTPS and WSS, then adds the host without restarting. Use **New terminal** on its card.
+Run `mise run ade-bundle` on the build machine. Transfer the executable and matching `.sha256` file from `dist/` to the execution machine through a trusted channel. Choose `ade-server-linux-amd64` for x86-64 or `ade-server-linux-arm64` for ARM64. Each executable includes its terminal runtime. The remote machine needs no checkout, Python or Go toolchain.
 
-To prepare a machine without a checkout, run `mise run ade-bundle` on the gateway and transfer `dist/ade-host.tar.gz`. The [installation guide](docs/host.md#prepare-the-remote-machine) covers the user service, Tailscale Serve and private proxy options.
+For example, on an x86-64 machine with a systemd user manager and a configured private Tailscale network, run the following as the account that should own the terminals.
+
+```sh
+sha256sum -c ade-server-linux-amd64.sha256
+chmod +x ade-server-linux-amd64
+./ade-server-linux-amd64 install --tailscale
+```
+
+Paste the invitation into **Settings → Hosts → Add ADE host**. The gateway checks the private endpoint and live stream before adding the host. No gateway restart is required. See [server deployment](docs/host.md) for private proxies, credentials, updates and recovery.

@@ -6,7 +6,7 @@ An ADE host owns each conversation and its process. Start a review on a computer
 
 ## Configure the execution host
 
-Profiles are empty by default. Install and sign in to a trusted [ACP v1](https://agentclientprotocol.com/protocol/v1/initialization) program under the account that runs the ADE host. Add an `agent_profiles` section to that host's `ade-host.json`. Keep any other host settings. The examples below assume [Codex ACP](https://github.com/agentclientprotocol/codex-acp), [Pi ACP](https://github.com/svkozak/pi-acp) with the Pi CLI, and [OpenCode](https://opencode.ai/docs/acp/) are on the host's PATH. Include only the programs you use.
+Profiles are empty by default. Install and sign in to a trusted [ACP v1](https://agentclientprotocol.com/protocol/v1/initialization) program under the account that runs the ADE host. Add an `agent_profiles` section to `~/.config/ade-server/host.json` for a managed install or `ade-host.json` for a development checkout. Keep any other host settings. The examples below assume [Codex ACP](https://github.com/agentclientprotocol/codex-acp), [Pi ACP](https://github.com/svkozak/pi-acp) with the Pi CLI, and [OpenCode](https://opencode.ai/docs/acp/) are on the host's PATH. Include only the programs you use.
 
 ```json
 {
