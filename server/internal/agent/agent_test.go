@@ -144,15 +144,11 @@ func TestProjection(t *testing.T) {
 		t.Fatal("plan deduplication")
 	}
 	h.plan(plan, c, true)
-	summary := object{}
-	h.progress(summary)
-	if summary["plan_total"] != 1 || summary["plan_done"] != 1 {
+	if progress := h.progress(); progress == nil || progress.Total != 1 || progress.Done != 1 {
 		t.Fatal("child affected root progress")
 	}
 	h.finish("interrupted", "")
-	summary = object{}
-	h.progress(summary)
-	if len(summary) != 0 {
+	if h.progress() != nil {
 		t.Fatal("inactive plan counted")
 	}
 }

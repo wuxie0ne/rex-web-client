@@ -19,10 +19,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -120,22 +118,23 @@ type receipt struct {
 // mu protects the entire graph of live conversations. Delivery, turn checks
 // and receipts must advance together. No adapter I/O or Git work holds mu.
 type Service struct {
-	mu          sync.Mutex
-	wg          sync.WaitGroup
-	closed      bool
-	profiles    map[string][]string
-	gitBin      string
-	agents      map[string]*conversation
-	order       []string
-	actions     map[string]receipt
-	actionOrder []string
-	pages       map[string]*page
-	clients     map[*conversation]bool
-	changed     chan struct{}
-	revision    uint64
-	listener    net.Listener
-	tools       map[net.Conn]bool
-	socket      string
+	mu           sync.Mutex
+	wg           sync.WaitGroup
+	closed       bool
+	profiles     map[string][]string
+	profileNames []string
+	gitBin       string
+	agents       map[string]*conversation
+	order        []string
+	actions      map[string]receipt
+	actionOrder  []string
+	pages        map[string]*page
+	clients      map[*conversation]bool
+	changed      chan struct{}
+	revision     uint64
+	listener     net.Listener
+	tools        map[net.Conn]bool
+	socket       string
 }
 
 func New(stateDir string, profiles map[string][]string, gitBin string) (*Service, error) {
@@ -150,6 +149,7 @@ func New(stateDir string, profiles map[string][]string, gitBin string) (*Service
 	var seed [8]byte
 	rand.Read(seed[:])
 	s := &Service{profiles: profiles, gitBin: gitBin, agents: map[string]*conversation{}, actions: map[string]receipt{}, pages: map[string]*page{}, clients: map[*conversation]bool{}, changed: make(chan struct{}), revision: binary.LittleEndian.Uint64(seed[:]) >> 24}
+	s.profileNames = slices.Sorted(maps.Keys(profiles))
 	if len(profiles) > 0 {
 		if len(stateDir) >= 80 {
 			stateDir = ""
@@ -206,48 +206,6 @@ func (s *Service) notify() {
 	s.changed = make(chan struct{})
 }
 
-var capabilities = object{
-	"conditional_detail": true, "report_review": true, "review_issues": true, "parallel_reports": true, "fixed_review": true,
-	"review_followup": true, "review_checks": true, "review_receipts": true, "action_receipts": true, "recovery": true,
-}
-
-func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	s.mu.Lock()
-	if !s.closed && q.Get("since") == strconv.FormatUint(s.revision, 10) {
-		ch := s.changed
-		s.mu.Unlock()
-		select {
-		case <-ch:
-		case <-time.After(5 * time.Second):
-		case <-r.Context().Done():
-			return
-		}
-		s.mu.Lock()
-	}
-	rows := make([]object, 0, len(s.order))
-	for _, id := range s.order {
-		rows = append(rows, s.agents[id].summary())
-	}
-	var detail object
-	if a := s.agents[q.Get("id")]; a != nil && q.Get("detail_since") != strconv.FormatUint(a.revision, 10) {
-		var base uint64
-		if q.Get("tail") == "1" {
-			base, _ = strconv.ParseUint(q.Get("detail_since"), 10, 64)
-		}
-		detail = a.detail(base)
-	}
-	profiles := slices.Sorted(maps.Keys(s.profiles))
-	if profiles == nil {
-		profiles = []string{}
-	}
-	// Freeze mutable history before releasing the lock, not while writing to a slow client.
-	response := encoded(object{"revision": s.revision, "capabilities": capabilities, "profiles": profiles, "agents": rows, "detail": detail})
-	s.mu.Unlock()
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(response)
-}
 func (s *Service) post(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var data object

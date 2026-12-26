@@ -329,9 +329,6 @@ func (s *Service) Receipt(ctx context.Context, key string) (object, error) {
 	}
 	return nil, problem{404, "missing_receipt"}
 }
-func (s *Service) Create(ctx context.Context, data object) (object, error) {
-	return s.change(ctx, data, true, nil)
-}
 func (s *Service) CreateChecked(ctx context.Context, data object, authorize func() error) (object, error) {
 	return s.change(ctx, data, true, authorize)
 }

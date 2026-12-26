@@ -393,9 +393,9 @@ func (h *history) plan(u object, c child, active bool) bool {
 	h.plans[ref] = v
 	return true
 }
-func (h *history) progress(summary object) {
+func (h *history) progress() *planProgress {
 	if h.incomplete {
-		return
+		return nil
 	}
 	done, total := 0, 0
 	for _, v := range h.plans {
@@ -403,7 +403,7 @@ func (h *history) progress(summary object) {
 			continue
 		}
 		if v["truncated"] == true {
-			return
+			return nil
 		}
 		for _, e := range v["entries"].([]object) {
 			total++
@@ -412,8 +412,8 @@ func (h *history) progress(summary object) {
 			}
 		}
 	}
-	if total > 0 {
-		summary["plan_done"] = done
-		summary["plan_total"] = total
+	if total == 0 {
+		return nil
 	}
+	return &planProgress{done, total}
 }

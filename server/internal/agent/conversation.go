@@ -23,7 +23,8 @@ type conversation struct {
 	dir                *directory
 	turn, seq, pending int
 	revision           uint64
-	failure            any
+	failure            *string
+	projection         *agentSummary
 	history            history
 	permissions        map[string]permission
 	permissionOrder    []string
@@ -41,6 +42,7 @@ func (a *conversation) changed(appended bool) {
 	if !appended {
 		a.offsets = nil
 	}
+	a.projection = nil
 	a.s.notify()
 	a.revision = a.s.revision
 }
@@ -56,75 +58,6 @@ func (a *conversation) unread() (int, int) {
 	}
 	return n, m
 }
-func (a *conversation) summary() object {
-	n, m := a.unread()
-	var to, from, granted any
-	manual := 0
-	for _, id := range a.s.order {
-		if d := a.outgoing[id]; d != nil {
-			if to == nil {
-				to = id
-			}
-			if d.manual {
-				manual++
-			}
-		}
-	}
-	if a.grant != nil {
-		granted = a.grant.peer.id
-	}
-	if a.incoming != nil {
-		from = a.incoming.lead.id
-	}
-	o := object{"id": a.id, "name": a.name, "profile": a.profile, "cwd": a.cwd, "state": a.state, "turn": a.turn, "revision": a.revision, "permissions": len(a.permissions), "grant_to": granted, "delegated_to": to, "manual_pending": manual, "from": from, "reports": n, "review_issues": m, "error": a.failure}
-	a.history.progress(o)
-	return o
-}
-func (a *conversation) detail(base uint64) object {
-	p := []object{}
-	for _, k := range a.permissionOrder {
-		p = append(p, a.permissions[k].item)
-	}
-	h := &a.history
-	o := object{"id": a.id, "permissions": p, "truncated": h.truncated}
-	if h.messages == nil {
-		h.messages = []object{}
-	}
-	o["messages"] = h.messages
-	if h.streaming && len(h.messages) > 0 {
-		text := str(h.messages[len(h.messages)-1]["text"])
-		if off, ok := a.offsets[base]; ok && off <= len(text) {
-			delete(o, "messages")
-			o["base"] = base
-			o["append"] = text[off:]
-		}
-		if a.offsets == nil {
-			a.offsets = map[uint64]int{}
-		}
-		a.offsets[a.revision] = len(text)
-		if len(a.offsets) > 16 {
-			min := a.revision
-			for k := range a.offsets {
-				if k < min {
-					min = k
-				}
-			}
-			delete(a.offsets, min)
-		}
-	}
-	if len(h.plans) > 0 {
-		plans := []object{}
-		for _, k := range h.planOrder {
-			plans = append(plans, h.plans[k])
-		}
-		o["plans"] = plans
-		if h.plansTruncated {
-			o["plans_truncated"] = true
-		}
-	}
-	return o
-}
-
 func (s *Service) act(d object) (*conversation, *rejection) {
 	action := str(d["action"])
 	if action == "create" || action == "restore" {
@@ -381,7 +314,7 @@ func (a *conversation) fail(code string) {
 	}
 	status := "failed"
 	a.state = "failed"
-	a.failure = code
+	a.failure = &code
 	if code == "" {
 		status = "cancelled"
 		a.state = "ended"
