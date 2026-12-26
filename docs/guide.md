@@ -298,6 +298,8 @@ Locked terminals retain the program's size and allow scrolling. Desktop input en
 
 ### Terminal details and history
 
+Open **Terminal details → Network diagnostics** for round-trip time, incoming and outgoing message bytes, queued sends, pending and peak rendering bytes, successful reconnects and the last recovery duration. Totals are uncompressed application bytes on this connection. Recovery statistics follow this terminal in the current pane. The panel refreshes every second while expanded and records no terminal text.
+
 On desktop, **Details** follows the focused terminal and shows its host. Moving to a conversation or file clears the previous terminal's actions. Return to the terminal to copy its screen or adjust its size.
 
 Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it.

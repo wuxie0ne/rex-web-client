@@ -1,3 +1,4 @@
+import { TerminalTraffic } from "../terminal/network.ts";
 import { scheduleReconnect } from "../transport/reconnect.ts";
 import { isAgent, isHostTerminal, isResource, isTerminal, samePane } from "../workspace/target.ts";
 import { agents } from "./agents.js";
@@ -131,7 +132,7 @@ export function makePane(root) {
       return;
     lastFit = key;
     released = false;
-    socket.send(JSON.stringify({ type: take ? "take" : "fit", cols, rows }));
+    panel.traffic.send(socket, JSON.stringify({ type: take ? "take" : "fit", cols, rows }));
   }
   function queueFit() {
     if (small.matches) historyTools?.revealCursor();
@@ -166,7 +167,7 @@ export function makePane(root) {
           (term.options.disableStdin && !(action === "release" && panel.owner === "self"))) return;
       if (action === "release") {
         released = true;
-        socket.send(JSON.stringify({ type: "release" }));
+        panel.traffic.send(socket, JSON.stringify({ type: "release" }));
       } else {
         resize(true, action === "take");
       }
@@ -660,6 +661,7 @@ export function makePane(root) {
     disposeView = null;
     const same = samePane(target, current);
     if (!same) {
+      panel.traffic = null;
       sentInput = false;
     }
     panel.owner = null;
@@ -736,6 +738,7 @@ export function makePane(root) {
     const url = new URL("/api/" + host + "/terminal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     url.search = new URLSearchParams({ session_id, block_id });
+    const traffic = (panel.traffic = new TerminalTraffic(panel.traffic));
     const ws = (socket = new WebSocket(url));
     ws.binaryType = "arraybuffer";
     // Overlap the shared download with the handshake and remote attach.
@@ -748,10 +751,11 @@ export function makePane(root) {
       failed = false,
       ended = false,
       chain = Promise.resolve();
-    feedback = paneFeedback(host, ws, $("#latency"), draft, () => {
+    feedback = paneFeedback(host, ws, $("#latency"), draft, traffic, () => {
       if (id !== generation || ended || failed) return;
       resumeDraft.delete(target);
       if (terminalCache.drop(panel)) return;
+      traffic.interrupted(performance.now());
       // Retire this generation immediately. Waiting for a close handshake
       // on a silent connection could leave the pane accepting keystrokes.
       connect(target, { attempt: attempt + 1 });
@@ -761,23 +765,23 @@ export function makePane(root) {
       epoch++;
       draft.cancelSend();
       if (pasting && imageSent && ws.readyState === 1)
-        ws.send(JSON.stringify({ type: "cancelPaste" }));
+        traffic.send(ws, JSON.stringify({ type: "cancelPaste" }));
       pasting = imageSent = false;
     };
     panel.setParked = (hidden) => {
       if (!attached || id !== generation || ws.readyState !== 1) return;
-      ws.send(JSON.stringify({type: "visibility", visible: !hidden}));
+      traffic.send(ws, JSON.stringify({type: "visibility", visible: !hidden}));
       panel.syncInput();
     };
     panel.busy = () => panel.transfer.busy || pasting || !$("#rename").hidden;
     function send(msg) {
       if (id !== generation || ws.readyState !== 1 || terminalCache.has(panel)) return;
       if (msg.type === "automatic" && attached) {
-        ws.send(JSON.stringify(msg));
+        traffic.send(ws, JSON.stringify(msg));
         return;
       }
       if (ready && terminalInput.enabled && active === panel && page === "panes") {
-        ws.send(JSON.stringify(msg));
+        traffic.send(ws, JSON.stringify(msg));
         // Keep just a flag through failed dials, never the text. A focus
         // report or an image staged without a paste isn't a user edit.
         if (msg.type === "paste") sentInput = true;
@@ -845,7 +849,7 @@ export function makePane(root) {
           pasting = false;
           return;
         }
-        ws.send(bytes);
+        traffic.send(ws, bytes);
         imageSent = true;
       } catch {
         if (grant !== epoch) return;
@@ -1102,6 +1106,7 @@ export function makePane(root) {
         panel.owner = m.owner;
         if (panel === active) syncTerminalDetails?.();
         attempt = 0;
+        traffic.attached(performance.now());
         feedback?.start();
         if (active === panel) rememberPane(target);
         term.onSelectionChange(() => {
@@ -1178,10 +1183,10 @@ export function makePane(root) {
     // batch across a snapshot, resize, permission change or exit message.
     let batch = null,
       finishBatch,
-      pendingBytes = 0,
       overloaded = false;
     ws.onmessage = ({ data }) => {
       if (id !== generation || ended || failed || overloaded) return;
+      traffic.receive(data);
       feedback.received();
       if (typeof data === "string" && data.includes('"pong"')) {
         const msg = JSON.parse(data);
@@ -1195,8 +1200,7 @@ export function makePane(root) {
       if (typeof data !== "string" && new Uint8Array(data)[0] === 68) {
         const view = new Uint8Array(data, 1);
         if (terminalCache.retireOnOutput(panel, view.length)) return;
-        pendingBytes += view.length;
-        if (pendingBytes > 16 * 1024 * 1024) {
+        if (traffic.enqueue(view.length)) {
           overloaded = true;
           note(tr("输出积压，重新同步画面"));
           ws.close();
@@ -1235,7 +1239,7 @@ export function makePane(root) {
             data = buf.buffer;
           }
           await handle(data);
-          pendingBytes -= job.length;
+          traffic.pending -= job.length;
         })
         .catch(() => {
           if (id !== generation) return;
@@ -1258,6 +1262,7 @@ export function makePane(root) {
         setHostDenied(host, true);
         return;
       }
+      traffic.interrupted(performance.now());
       // Renewing a host credential closes its sockets. Preserve the focused
       // editor on reconnect, without resuming a send or moving focus to it.
       if (active === panel && draft.editingDraft()) resumeDraft.add(target);

@@ -152,6 +152,10 @@ async def exercise(pg, root):
     # The first command reached the PTY. The second leaves the browser but
     # is lost in transit. Neither may be issued again on a replacement dial.
     silent = 2
+    # Simulate a browser send queue that stays nonempty beyond the first
+    # interactive check. A ping must not count against a draining paste.
+    await pg.evaluate("""Object.defineProperty(left.socket, "bufferedAmount",
+        {value: 4096, configurable: true})""")
     keys = messages.count((2, "input"))
     await command(pg, f"printf y >>{count}")
     assert messages.count((2, "input")) > keys
@@ -164,6 +168,9 @@ async def exercise(pg, root):
         active.focus();
     }""")
     assert count.read_bytes() == b"x"
+    await pg.clock.run_for(4500)
+    assert dials == 2
+    await pg.evaluate("delete left.socket.bufferedAmount")
     # Advance in small steps to let the live sibling answer its pings
     # and to inspect the transient warning as soon as the new dial lands.
     await pg.clock.run_for(14000)
@@ -173,6 +180,9 @@ async def exercise(pg, root):
         if await pg.evaluate("left.generation >= 4"):
             break
     await until(pg, "left.generation === 4 && left.reusable()")
+    assert await pg.evaluate(
+        "left.traffic.reconnects === 2 && left.traffic.lastRecovery > 0"
+    )
     assert dials == 4 and all(dial != 3 for dial, _ in messages)
     await pg.evaluate("""() => {
         old.onmessage({data: JSON.stringify({type:"access",writable:true})});

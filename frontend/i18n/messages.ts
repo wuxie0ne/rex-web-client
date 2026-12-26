@@ -1,5 +1,15 @@
 // Only UI labels are translated. Keep host data out of this dictionary.
 export const messages = Object.freeze({
+  // Terminal network diagnostics
+  "网络诊断": "Network diagnostics",
+  "往返时间": "Round trip",
+  "接收流量": "Received",
+  "发送流量": "Sent",
+  "待发送": "Send queue",
+  "待渲染 / 峰值": "Render queue / peak",
+  "成功重连": "Reconnects",
+  "上次恢复耗时": "Last recovery",
+  "流量为本次连接的未压缩消息大小。重连统计仅限当前窗格和终端。": "Traffic counts uncompressed messages on this connection. Reconnects apply to this terminal in this pane.",
   // Shared controls
   "返回工作区": "Return to workspace",
   "核对授权": "Review permission",

@@ -19,6 +19,8 @@ export function createTerminalNetwork(clock = () => performance.now()) {
   // One observer per socket generation. Stop on hide as well as disposal.
   function watch(host: string) {
     const token = Symbol();
+    const uplink = Symbol();
+    let queuedUntil = 0;
     let slow = 0;
     let expires = 0;
     let unanswered = 0;
@@ -41,9 +43,26 @@ export function createTerminalNetwork(clock = () => performance.now()) {
         received();
         slow = 0;
         slowLinks.delete(token);
+        slowLinks.delete(uplink);
+        queuedUntil = 0;
       },
       get slow() {
-        return slow === 2 && clock() < expires;
+        const now = clock();
+        return (slow === 2 && now < expires) || now < queuedUntil;
+      },
+      // Sample one second after editing. Avoid treating a transient send as
+      // congestion. Output and pongs only attest to the opposite direction.
+      buffered(bytes: number) {
+        if (bytes) {
+          queuedUntil = clock() + interactiveInterval;
+          slowLinks.set(uplink, { host, until: queuedUntil });
+          // Keep idle liveness checks but don't expedite a disconnect while
+          // a paste is still draining ahead of any ping.
+          if (interactive) received();
+        } else {
+          queuedUntil = 0;
+          slowLinks.delete(uplink);
+        }
       },
       pong(ms: number) {
         const now = clock();
@@ -87,3 +106,54 @@ export function createTerminalNetwork(clock = () => performance.now()) {
 }
 
 export const terminalNetwork = createTerminalNetwork();
+
+// Application payload sizes after decompression. Do not retain messages,
+// sockets, targets or a reference to the previous connection.
+const encoder = new TextEncoder();
+function payloadBytes(data: string | ArrayBuffer) {
+  if (typeof data !== "string") return data.byteLength;
+  return /[^\x00-\x7f]/.test(data) ? encoder.encode(data).length : data.length;
+}
+
+export class TerminalTraffic {
+  received = 0;
+  sent = 0;
+  pending = 0;
+  peak = 0;
+  rtt: number | null = null;
+  reconnects: number;
+  lastRecovery: number | null;
+  private interruptedAt: number | null;
+
+  constructor(previous?: TerminalTraffic) {
+    this.reconnects = previous?.reconnects ?? 0;
+    this.lastRecovery = previous?.lastRecovery ?? null;
+    this.interruptedAt = previous?.interruptedAt ?? null;
+  }
+
+  interrupted(now: number) {
+    this.interruptedAt ??= now;
+  }
+
+  attached(now: number) {
+    if (this.interruptedAt === null) return;
+    this.reconnects++;
+    this.lastRecovery = Math.round(now - this.interruptedAt);
+    this.interruptedAt = null;
+  }
+
+  receive(data: string | ArrayBuffer) {
+    this.received += payloadBytes(data);
+  }
+
+  send(socket: Pick<WebSocket, "send">, data: string | ArrayBuffer) {
+    socket.send(data);
+    this.sent += payloadBytes(data);
+  }
+
+  enqueue(length: number) {
+    this.pending += length;
+    this.peak = Math.max(this.peak, this.pending);
+    return this.pending > 16 * 1024 * 1024;
+  }
+}

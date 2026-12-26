@@ -3,7 +3,7 @@ import { form } from "./auth.js";
 import { $, element, renderNotice } from "./dom.js";
 import { openInspector } from "./files.js";
 import { gitStatus } from "./git-status.js";
-import { tr } from "./i18n.js";
+import { setMessage, tr } from "./i18n.js";
 import { displayHost, hostBadge, machine } from "./machines.js";
 import { workInfo } from "./overview.js";
 import { terminalSnapshot } from "./sessions.js";
@@ -33,6 +33,43 @@ export function initTerminalTools() {
       empty = $("#detailsEmpty"),
       facts = $("#terminalFacts"),
       message = $("#detailsMessage");
+    const diagnostics = document.createElement("details");
+    diagnostics.id = "terminalNetwork";
+    facts.after(diagnostics);
+    setMessage(element("summary", "", diagnostics), "网络诊断");
+    const metrics = element("dl", "", diagnostics);
+    function metric(label) {
+      setMessage(element("dt", "", metrics), label);
+      return element("dd", "", metrics);
+    }
+    const rtt = metric("往返时间");
+    const received = metric("接收流量");
+    const sent = metric("发送流量");
+    const queued = metric("待发送");
+    const pending = metric("待渲染 / 峰值");
+    const reconnects = metric("成功重连");
+    const recovery = metric("上次恢复耗时");
+    setMessage(element("small", "", diagnostics), "流量为本次连接的未压缩消息大小。重连统计仅限当前窗格和终端。");
+    let refresh;
+    function bytes(n) {
+      if (n < 1024) return n + " B";
+      return n < 1024 ** 2 ? (n / 1024).toFixed(1) + " KiB" :
+        (n / 1024 ** 2).toFixed(1) + " MiB";
+    }
+    function updateNetwork() {
+      clearTimeout(refresh);
+      if (!diagnostics.open || !isDetailsOpen() || !current(shown)) return;
+      const { traffic, socket } = shown.pane;
+      rtt.textContent = traffic.rtt == null ? "—" : traffic.rtt + " ms";
+      received.textContent = bytes(traffic.received);
+      sent.textContent = bytes(traffic.sent);
+      queued.textContent = bytes(socket?.bufferedAmount ?? 0);
+      pending.textContent = bytes(traffic.pending) + " / " + bytes(traffic.peak);
+      reconnects.textContent = String(traffic.reconnects);
+      recovery.textContent = traffic.lastRecovery == null ? "—" : traffic.lastRecovery + " ms";
+      refresh = setTimeout(updateNetwork, 1000);
+    }
+    diagnostics.ontoggle = updateNetwork;
     let shown;
     function available(pane) {
       return form.hidden && pane === active && pane?.term && isTerminal(pane.target);
@@ -44,6 +81,9 @@ export function initTerminalTools() {
     function clear() {
       shown?.pane.exporting?.abort();
       shown = null;
+      clearTimeout(refresh);
+      diagnostics.open = false;
+      for (const value of metrics.querySelectorAll("dd")) value.textContent = "";
       facts.replaceChildren();
       message.replaceChildren();
       detailsContent.hidden = true;

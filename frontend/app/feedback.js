@@ -4,7 +4,7 @@ import { prefs } from "./workspace.js";
 
 // The browser can leave a disconnected WebSocket OPEN after network loss.
 // Use the same probes for visible panes even when latency is hidden.
-export function paneFeedback(host, ws, badge, draft, stalled) {
+export function paneFeedback(host, ws, badge, draft, traffic, stalled) {
   const link = terminalNetwork.watch(host);
   const pane = badge.closest("article");
   let pulse;
@@ -24,17 +24,33 @@ export function paneFeedback(host, ws, badge, draft, stalled) {
     disposed = false,
     seq = 0,
     probe,
+    waiting = false,
     sent,
     timer,
     expiry;
   function resetSilence() {
     link.received();
-    clearTimeout(probe);
+    waiting = false;
+  }
+  function checkUplink() {
     probe = null;
+    const queued = ws.bufferedAmount;
+    link.buffered(queued);
+    showLink();
+    if (queued) {
+      // A ping cannot jump ahead of queued bytes. Check again without
+      // replacing the normal silence timer, even if output keeps flowing.
+      probe = setTimeout(checkUplink, 1000);
+    } else if (waiting && !link.interactive) {
+      clearTimeout(timer);
+      sample(true);
+    }
   }
   function stop() {
     link.stop();
     showLink();
+    clearTimeout(probe);
+    probe = null;
     clearTimeout(pulse);
     clearPulse();
     clearTimeout(timer);
@@ -42,6 +58,7 @@ export function paneFeedback(host, ws, badge, draft, stalled) {
     timer = null;
     resetSilence();
     sent = undefined;
+    traffic.rtt = null;
     badge.textContent = "—";
   }
   function sample(afterInput = false) {
@@ -55,10 +72,11 @@ export function paneFeedback(host, ws, badge, draft, stalled) {
     if (!started) return;
     clearTimeout(expiry);
     sent = now;
-    ws.send(JSON.stringify({ type: "ping", seq: ++seq }));
+    traffic.send(ws, JSON.stringify({ type: "ping", seq: ++seq }));
     expiry = setTimeout(() => {
       sent = undefined;
       showLink();
+      traffic.rtt = null;
       badge.textContent = "—";
     }, Math.min(delay, 6000));
   }
@@ -100,21 +118,25 @@ export function paneFeedback(host, ws, badge, draft, stalled) {
       }
       // A silent TUI may simply have echo disabled. Probe the connection
       // after a quiet second, without sending a ping for every key.
-      if (!userEdit || !timer || probe || link.interactive) return;
-      probe = setTimeout(() => {
-        probe = null;
-        if (ws.bufferedAmount) return;
-        clearTimeout(timer);
-        sample(true);
-      }, 1000);
+      if (!userEdit || !timer) return;
+      waiting = true;
+      probe ??= setTimeout(checkUplink, 1000);
     },
     received() {
-      // Output can outrun the renderer or delay a pong behind a large paste.
+      // A new edit after this response gets a full quiet second. Continue
+      // checking an already queued paste even while output is arriving.
+      if (waiting && !ws.bufferedAmount) {
+        clearTimeout(probe);
+        probe = null;
+        link.buffered(0);
+        showLink();
+      }
       resetSilence();
     },
     pong(id) {
       if (id !== seq || sent === undefined) return;
       const ms = Math.round(performance.now() - sent);
+      traffic.rtt = ms;
       link.pong(ms);
       showLink();
       badge.textContent = ms ? ms + " ms" : "<1 ms";

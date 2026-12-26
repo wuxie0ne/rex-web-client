@@ -130,6 +130,8 @@ kbd {
   padding: 6px;
 }
 #quickModes {
+  overflow-x: auto;
+  scrollbar-width: thin;
   padding: 0 16px 10px;
   gap: 4px;
   color: var(--sub);
@@ -1391,4 +1393,24 @@ article.dropPath {
   #overview .pageTitle {
     padding-top: max(6px, env(safe-area-inset-top));
   }
+}
+
+#terminalNetwork {
+  margin-top: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+#terminalNetwork dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+}
+#terminalNetwork dt,
+#terminalNetwork small {
+  color: var(--sub);
+}
+#terminalNetwork dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }

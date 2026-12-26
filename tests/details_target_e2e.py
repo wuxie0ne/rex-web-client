@@ -166,6 +166,13 @@ async def exercise(pg, root):
     await expect(facts).to_contain_text("Studio")
     await expect(facts).to_contain_text("Origin TUI")
     await expect(facts.locator("button")).to_be_enabled()
+    network = pg.locator("#terminalNetwork")
+    await expect(network.locator("dl")).to_be_hidden()
+    await network.locator("summary").press("Enter")
+    await expect(network.locator("dl")).to_be_visible()
+    await expect(network.locator("dd").first).to_contain_text("ms")
+    await expect(network.locator("dd").nth(1)).to_contain_text("B")
+    await expect(network.locator("dd").nth(5)).to_have_text("0")
     # Keep the fixture output inside this disposable page.
     await pg.evaluate("""() => {
         window.originPane = active;
@@ -194,6 +201,7 @@ async def exercise(pg, root):
     await ready(pg, sid, True)
     await palette(pg, ">Terminal details")
     await expect(facts).to_contain_text("Origin TUI")
+    await expect(network.locator("dl")).to_be_hidden()
     await pg.click("#detailsPane [data-capture=screen]")
     assert await pg.evaluate("copies") == ["Waiting"]
     await history(pg, path)

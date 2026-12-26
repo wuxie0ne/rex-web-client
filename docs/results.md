@@ -4,6 +4,24 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Terminal uplink pressure and diagnostics · 2026-12-26
+
+Run `mise exec -- python -m tests.ade_weak_link --browser --slowdown` after the browser build. The [Chromium probe](../tests/ade_weak_link.py) used a disposable raw PTY, 60 ms propagation each way and 2 Mbit/s downstream. Each 4,096-line burst triggered 500 ms at 120 ms each way and 0.5 Mbit/s downstream. The browser timed keydown through the next animation frame after Ghostty rendered the expected line. This excludes physical display latency.
+
+The same driver alternated the `76906a2` browser probe and that revision with the network changes in A–B–B–A order. Each run measured nine idle keys after warm-up, two log bursts and a forced TCP disconnect. The details panel stayed closed.
+
+| Measurement | Baseline | With diagnostics |
+| --- | ---: | ---: |
+| Median of the two idle medians | 126.4 ms | 126.1 ms |
+| Median echo behind a burst | 697 ms | 690 ms |
+| Median Chromium main-thread task time per burst | 247 ms | 266 ms |
+| Median downstream bytes per burst at the proxy | 32,426 | 32,809 |
+| Disconnect through first successful echo | 1.74–2.13 s | 1.74–1.91 s |
+
+The new counters recorded peak queued terminal deltas of 32,760 and 59,900 bytes and 1.57–1.75 s from detected disconnect to the next ready frame. The queue measures decoded bytes waiting for the terminal writer. The proxy counts compressed traffic. Reconnect backoff has random jitter, other checks shared the machine and the task time ranges overlapped. This sample is too small to establish a speed or CPU improvement.
+
+A separate [silent connection scenario](../tests/terminal_recovery_e2e.py) used a controlled clock and overrode the socket's reported send queue for 4.5 seconds. After it drained without an inbound frame, interactive probes replaced the socket within 14 seconds and never repeated the interrupted input. This exercises the browser's queue signal and recovery logic. It does not emulate real TCP congestion or device radio behavior.
+
 ## Application module startup · 2026-12-26
 
 [Startup check](../tests/ade_startup.py) with authenticated Chromium, a disposable read-only Ghostty terminal, 120 ms simulated latency and 250,000 bytes/s each way. The same driver alternated embedded production gateways in A–B–B–A order, with two fresh pages and a reload of each per run. Medians of four observations per build follow.

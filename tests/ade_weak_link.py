@@ -188,13 +188,26 @@ async def browser_measure(link, origin, tid):
         await select_session(pg, sid)
         await until(pg, "term.engine === 'ghostty' && active.owner === 'self'")
         assert link.stream is not None
+        cdp = await pg.context.new_cdp_session(pg)
+        await cdp.send("Performance.enable")
+
+        async def task_ms():
+            metrics = (await cdp.send("Performance.getMetrics"))["metrics"]
+            return (
+                next(m["value"] for m in metrics if m["name"] == "TaskDuration") * 1000
+            )
+
         idle = [await key_echo(pg, link, k) for k in "abcdefghij"]
         for key in "xy":
             before = link.received
+            start_task = await task_ms()
             busy = await key_echo(pg, link, key, True)
+            work = await task_ms() - start_task
+            peak = await pg.evaluate("active.traffic?.peak")
             print(
                 f"Chromium idle={statistics.median(idle[1:]):.2f} ms "
-                f"busy={busy:.2f} ms bytes={link.received - before}",
+                f"busy={busy:.2f} ms bytes={link.received - before} "
+                f"task={work:.2f} ms peak pending output={peak} B",
                 flush=True,
             )
         stream = link.stream
@@ -206,9 +219,12 @@ async def browser_measure(link, origin, tid):
         await ready(pg, sid, False)
         writable = time.perf_counter()
         await key_echo(pg, link, "z")
+        through_echo = time.perf_counter()
+        recovery = await pg.evaluate("active.traffic?.lastRecovery")
         print(
             f"Chromium reconnect writable={(writable - start) * 1000:.2f} ms "
-            f"through echo={(time.perf_counter() - start) * 1000:.2f} ms",
+            f"through echo={(through_echo - start) * 1000:.2f} ms "
+            f"browser close to ready={recovery} ms",
             flush=True,
         )
 
