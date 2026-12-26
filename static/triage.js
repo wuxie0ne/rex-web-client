@@ -77,7 +77,7 @@
       const pre = element("pre", tr("加载中…"), wrap);
       pre.className = "attentionSnippet";
       if (!supportsTerminal(item.host, "format")) {
-        pre.textContent = tr("需要支持此功能的 Rex 版本");
+        pre.textContent = tr("此主机不支持该功能");
         return;
       }
       controller = new AbortController();
@@ -121,7 +121,7 @@
     row.dataset.state = group.state;
     hostBadge(badge, host && machine(host));
     name.textContent = [title, multiple].filter(Boolean).join(" · ");
-    const pane = item && terminalName(item.session, item);
+    const pane = item?.session;
     summary.textContent = [
       alert || !item ? label : item.status,
       alert?.name || (pane !== title && pane),
@@ -129,7 +129,7 @@
     ].filter(Boolean).join(" · ");
     row.title = [
       title,
-      ...urgent.map((i) => [i.status, terminalName(i.session, i), displayHost(i.host), i.cwd].join(" · ")),
+      ...urgent.map((i) => [i.status, i.session, displayHost(i.host), i.cwd].join(" · ")),
       ...group.runs.alerts.map((r) => [taskChecks.status(r), r.name, displayHost(r.source.host), r.cwd].join(" · ")),
       !item && !alert && label,
     ].filter(Boolean).join("\n");

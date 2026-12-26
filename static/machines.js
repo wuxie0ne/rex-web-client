@@ -103,18 +103,18 @@ function setFleet(data) {
   updateBackgroundTabs((target) => target && !machine(target.host)?.available);
   for (const prior of priorHosts) {
     const next = machine(prior.id);
-    if (prior.runtime === "ade" && (next?.runtime !== prior.runtime || next.address !== prior.address)) {
+    if (prior.runtime === "ade" && (next?.runtime !== prior.runtime)) {
       reviewNotes.forgetHost(prior.id);
       clearHostPreviews(prior.id);
     }
   }
   // Resetting the pane above detaches its draft. A temporary disable keeps
-  // the pairing, but removal or a different address ends that association.
+  // the pairing. A verified credential rotation also keeps the same host.
   forgetTerminalDrafts((target) => {
     const host = machine(target.host);
     if (!isHostTerminal(target)) return !host?.available;
     const prior = priorHosts.find((h) => h.id === target.host);
-    if (prior?.address !== host?.address || prior?.runtime !== host?.runtime)
+    if (prior?.runtime !== host?.runtime)
       return true;
     const paused = host?.runtime === "ade" && host.address && host.enabled === false;
     return !host?.available && !paused;
@@ -160,6 +160,15 @@ async function change(body) {
     return false;
   }
 }
+function describeHostMetrics({cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, git_version}) {
+  const usage = (used, total) => [used, total].map(bytes => (bytes / 2 ** 30).toFixed(1)).join(" / ") + " GiB";
+  return [
+    cpu_percent != null && "CPU " + Math.round(cpu_percent) + "%",
+    memory_total_bytes && tr("内存") + " " + usage(memory_used_bytes, memory_total_bytes),
+    disk_total_bytes && tr("磁盘") + " " + usage(disk_used_bytes, disk_total_bytes),
+    git_version && "Git " + git_version,
+  ].filter(Boolean).join(" · ");
+}
 async function check(button, out, params) {
   const seq = String(++checkNumber);
   out.dataset.seq = seq;
@@ -175,7 +184,8 @@ async function check(button, out, params) {
         countLabel(result.count, " 个会话") +
         "  ·  RPC " +
         result.rpcMs +
-        " ms";
+        " ms" +
+        (result.metrics ? " · " + describeHostMetrics(result.metrics) : "");
   } catch (e) {
     if (out.dataset.seq === seq) {
       out.textContent = e.message;
@@ -338,7 +348,7 @@ function paintCredentials(card, host) {
   const hint = card.querySelector(".credentialHint");
   hint.hidden = !denied;
   if (denied) setMessage(hint, host.address
-    ? "凭证被拒，已暂停重连。请检测连接。若已撤销配对，请先保存草稿，再移除主机并重新配对。"
+    ? "凭证被拒，已暂停重连。请检测连接。若已撤销授权，请选择重新配对以保留工作区。"
     : "凭证被拒，已暂停重连。请检查网关与主机的凭证配置，再检测连接。");
 }
 
@@ -368,6 +378,10 @@ function renderManager() {
     test.className = "hostCheck";
     test.disabled = !h.available;
     test.onclick = () => check(test, output, { id: h.id });
+    if (h.address && fleet.adePairing) {
+      const renew = element("button", tr("重新配对"), controls);
+      renew.onclick = () => openPairing(h);
+    }
     const rename = element("button", tr("改名"), controls);
     head.className = "machineName";
     if (fleet.nextColor) appearancePicker(head, card, h);
@@ -426,6 +440,7 @@ window.addEventListener("rex-language", () => {
   report("");
 });
 
+let openPairing;
 // A pairing invitation is short-lived. Keep it out of URLs, drafts and storage.
 (() => {
   const dialog = $("#pairDialog"), start = $("#pairOpen"), form = $("#pairForm");
@@ -458,9 +473,17 @@ window.addEventListener("rex-language", () => {
       if (!fill(input.value)) update();
     };
   }
-  start.onclick = () => {
+  let replacing;
+  start.onclick = () => openPairing();
+  openPairing = (host) => {
     if (!fleet.adePairing || start.disabled) return;
     form.reset();
+    replacing = host;
+    setMessage($("#pairTitle"), host ? "重新配对" : "添加 ADE 主机");
+    if (host) {
+      url.value = host.address;
+      label.value = host.label;
+    }
     update();
     // The command palette can open this dialog without a click in Settings.
     // Give Escape a visible control to return to when the dialog closes.
@@ -485,7 +508,7 @@ window.addEventListener("rex-language", () => {
     event.preventDefault();
     if (start.disabled || submit.disabled) return;
     const body = {
-      action: "pair", revision: fleet.revision,
+      action: "pair", id: replacing?.id, revision: fleet.revision,
       url: url.value.trim().replace(/\/$/, ""), code: code.value.trim(),
       label: label.value.trim() || label.placeholder,
     };
@@ -499,7 +522,10 @@ window.addEventListener("rex-language", () => {
       const host = data.hosts.find((h) => h.label === body.label);
       setFleet(data);
       renderManager();
-      report(tr("已添加主机 · ") + body.label);
+      if (body.id) {
+        setHostDenied(body.id, false);
+        report(tr(data.revoked ? "已更新配对" : "配对已更新，旧凭据撤销结果未确认"), !data.revoked);
+      } else report(tr("已添加主机 · ") + body.label);
       if (dialog.open) {
         dialog.close();
         if (host && page === "machines") {

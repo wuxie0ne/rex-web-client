@@ -138,3 +138,20 @@ async def exercise(pg, first, second, base):
     await expect(pg.locator(".terminalGrid")).to_have_count(1)
     assert capture.read_bytes() == expected + b"\r"
     print("Ghostty snapshot, graphemes, input origin, reconnect and split isolation OK")
+
+    # A failed Ghostty load must still mount the host VT redraw on this socket.
+    await pg.route("**/ghostty.wasm*", lambda route: route.abort())
+    await pg.reload()
+    await session_button(pg, second).click()
+    await ready(pg, second, False)
+    await until(pg, "term.engine === 'xterm'")
+    await until(
+        pg, "term.buffer.active.getLine(0)?.translateToString(true).includes('other')"
+    )
+    await pg.keyboard.type("fallback")
+    await until(
+        pg,
+        "term.buffer.active.getLine(0)?.translateToString(true).includes('fallback')",
+    )
+    assert capture.read_bytes() == expected + b"\r"
+    print("xterm fallback restores ADE VT and sends input only to its own pane")

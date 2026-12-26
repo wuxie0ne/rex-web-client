@@ -22,16 +22,7 @@
     t.cm.view.state.doc !== t.initial &&
     !t.cm.view.state.doc.eq(t.initial);
   function canEdit(t) {
-    return !!(t?.version && !t.source && machine(t.host)?.files);
-  }
-  function canBrowse(id) {
-    return (
-      machine(id)?.files ||
-      (supportsTerminal(id, "list_dir") &&
-        supportsTerminal(id, "download_begin") &&
-        (window.current?.host === id ||
-          !!hostSection(id)?.querySelector(".paneRow")))
-    );
+    return !!(t?.version && machine(t.host)?.files);
   }
   async function canDrop(t) {
     if (t.saving) return false;
@@ -56,19 +47,7 @@
       e.returnValue = true;
     }
   });
-  function terminalSource(id) {
-    if (machine(id)?.transport !== "https" || machine(id).files) return null;
-    if (window.current?.host === id) return window.current;
-    const row = hostSection(id)?.querySelector(".paneRow");
-    if (!row) throw Error(tr("请先在这台机器上打开一个终端"));
-    return {
-      host: id,
-      session_id: row.querySelector("[data-session]").dataset.session,
-      block_id: row.dataset.block,
-    };
-  }
-  function url(action, path, machine = host, source = null) {
-    if (source) return terminalURL(source, "terminal/" + action, { path });
+  function url(action, path, machine = host) {
     return (
       "/api/" +
       machine +
@@ -78,8 +57,8 @@
       new URLSearchParams({ path })
     );
   }
-  async function read(action, path, signal, machine = host, source = null) {
-    const res = await fetch(url(action, path, machine, source), { signal });
+  async function read(action, path, signal, machine = host) {
+    const res = await fetch(url(action, path, machine), { signal });
     if (res.status === 401) login();
     if (!res.ok)
       throw Error(
@@ -88,7 +67,7 @@
           404: tr("文件已移动或删除"),
           413: tr("此目录条目过多"),
           429: tr("请求较多，请稍后重试"),
-          501: tr("需要支持此功能的 Rex 版本"),
+          501: tr("此主机不支持该功能"),
         }[res.status] || tr("读取失败，请重试"),
       );
     return res.json();
@@ -162,11 +141,7 @@
     ];
   }
   function downloadFile(t) {
-    if (!t.source) return transfers.download(t.host, t.path, t.size);
-    const link = document.createElement("a");
-    link.href = url("download", t.path, t.host, t.source);
-    link.download = t.path.split("/").pop();
-    link.click();
+    return transfers.download(t.host, t.path, t.size);
   }
   contextActions($(".reader"), () => {
     const t = tab;
@@ -328,7 +303,7 @@
     $("#conflict").hidden = !t.conflict;
     $("#diskText").textContent = t.conflict?.text ?? "";
     $("#adopt").hidden = !t.conflict?.version;
-    link.href = url("download", t.path, t.host, t.source);
+    link.href = url("download", t.path, t.host);
     link.hidden = !t.loaded || !machine(t.host)?.available;
     link.onclick = (e) => {
       e.preventDefault();
@@ -345,7 +320,7 @@
     if (preview.firstChild !== t.content) preview.replaceChildren(t.content);
     if (md && t.rendered && t.renderDoc !== t.cm.view.state.doc) {
       t.lib.render(t.content, t.cm.text(), t.path, (path) =>
-        select(path, t.host, t.source),
+        select(path, t.host),
       );
       t.renderDoc = t.cm.view.state.doc;
     }
@@ -374,7 +349,7 @@
     const controller = (t.controller = new AbortController()),
       signal = controller.signal;
     try {
-      const data = await read("preview", t.path, signal, t.host, t.source);
+      const data = await read("preview", t.path, signal, t.host);
       if (signal.aborted) return;
       t.loaded = true;
       t.size = data.size;
@@ -385,8 +360,7 @@
         t.note = "正在加载图片…";
         show(t);
         const response = await fetch(
-          url("download", t.path, t.host, t.source) +
-            (t.source ? "&image=1" : ""),
+          url("download", t.path, t.host),
           {
             signal,
           },
@@ -452,20 +426,11 @@
     }
     show(t);
   }
-  async function select(path, hostId = host, source = treeSource) {
+  async function select(path, hostId = host) {
     const existing = tabs.find((t) => t.host === hostId && t.path === path);
     if (existing) {
       existing.lineError = false;
       activate(existing);
-      // A new session may offer a different read path. Never discard edits
-      // when switching between local and native Rex previews.
-      if (
-        !existing.saving &&
-        !existing.editing &&
-        (!!existing.source !== !!source ||
-          (source && !samePane(source, existing.source)))
-      )
-        return reloadFile();
       return existing.loading;
     }
     if (tabs.length >= 10) {
@@ -478,7 +443,6 @@
     }
     const t = {
       host: hostId,
-      source,
       path,
       node: document.createElement("div"),
       content: document.createElement("div"),
@@ -503,15 +467,6 @@
     } else {
       navigate("panes");
     }
-    let source;
-    try {
-      source = terminalSource(hostId);
-    } catch (e) {
-      const pane = window.activePane?.();
-      if (pane?.notice) pane.notice(e.message, "error", 3000);
-      else notifyFile(e.message);
-      return;
-    }
     // Switching via an editor link must also cancel the previous machine's
     // directory read and invalidate its tree, selection and write destination.
     const request = ++fileRequest, target = window.current;
@@ -519,7 +474,7 @@
     if (host !== hostId || !folder) openPath(parent(filePath), hostId);
     syncFiles();
     if (!small.matches) focusInspectorTab();
-    await select(filePath, hostId, source);
+    await select(filePath, hostId);
     if (lineNumber == null || request !== fileRequest || window.current !== target ||
         panel.hidden || activeInspector !== "files" || !reading || !tab?.loaded ||
         tab.path !== filePath || tab.host !== hostId) return;
@@ -536,16 +491,9 @@
   async function reloadFile() {
     if (!(await canDrop(tab))) return;
     const { host, path } = tab;
-    let source;
-    try {
-      source = terminalSource(host);
-    } catch (e) {
-      return notifyFile(e.message);
-    }
     release(tab);
     const t = {
       host,
-      source,
       path,
       node: document.createElement("div"),
       content: document.createElement("div"),
@@ -889,9 +837,8 @@
     container.replaceChildren(body);
     body.textContent = tr("加载中…");
     try {
-      const source = treeSource;
-      const { items, truncated } =
-        loaded ?? (await read("tree", path, request?.signal, id, source));
+      const { items } =
+        loaded ?? (await read("tree", path, request?.signal, id));
       if (!body.isConnected) return;
       body.dataset.listing = "";
       listings.set(body, { items, path });
@@ -947,7 +894,6 @@
                     path: child,
                     host: id,
                     size: entry.size,
-                    source,
                   })),
               ...entryActions(button, container, entry, path, child, id),
             ]);
@@ -969,7 +915,7 @@
             };
           } else if (entry.kind === "file")
             button.onclick = () => {
-              select(child, id, source);
+              select(child, id);
             };
           else {
             button.disabled = true;
@@ -1012,34 +958,13 @@
         search.placeholder =
           tr("筛选当前目录 · ") + countLabel(items.length, " 项");
         search.type = "search";
-        search.hidden = !truncated && items.length <= pageSize;
-        if (truncated)
-          search.placeholder = tr("目录条目过多，请输入文件名前缀");
+        search.hidden = items.length <= pageSize;
         body.prepend(search);
         let timeout;
         search.oninput = () => {
           clearTimeout(timeout);
           timeout = setTimeout(async () => {
             const query = search.value.toLowerCase();
-            if (truncated && source) {
-              try {
-                const res = await fetch(
-                  terminalURL(source, "terminal/tree", { path, prefix: query }),
-                  { signal: request.signal },
-                );
-                if (!res.ok) throw Error();
-                const data = await res.json();
-                if (!search.isConnected || query !== search.value.toLowerCase())
-                  return;
-                filtered = data.items;
-                offset = 0;
-                render();
-              } catch (e) {
-                if (e.name !== "AbortError" && search.isConnected)
-                  notifyFile(tr("读取失败，请重试"));
-              }
-              return;
-            }
             filtered = items.filter((item) =>
               item.name.toLowerCase().includes(query),
             );
@@ -1097,7 +1022,6 @@
     syncInspectorPane();
     box = branch;
     if (document.activeElement !== address) address.value = path;
-    if (treeSource && !$("#nativeTransfer").open) nativeDir.value = path;
     $("#rootTarget").disabled = path === "/";
   }
   function busy(value) {
@@ -1110,44 +1034,18 @@
       "treeReload",
       "filesClose",
       "fileHost",
-      "nativeDir",
-      "nativePath",
-      "nativeUpload",
-      "nativeDownload",
     ])
       $("#" + id).disabled = value;
   }
-  let treeSource;
-  const nativeDir = $("#nativeDir"),
-    nativePath = $("#nativePath");
-  const literalPath = (path) =>
-    /^(~)?\//.test(path) && !/[?*\[\]\\]/.test(path);
-  async function downloadNative() {
-    if (active || machine(host)?.transport !== "https") return;
-    const path = nativePath.value;
-    if (!literalPath(path) || path.endsWith("/"))
-      return notifyFile(tr("请输入绝对路径或 ~/ 路径，不支持通配符"));
-    transfers.enqueue(host, path, null, true);
-  }
-  $("#nativeDownload").onclick = downloadNative;
-  nativePath.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) downloadNative();
-  };
-  function transfer(filename, file, manual = false) {
-    if (active || !filename || !machine(host)?.available) return;
-    const native = machine(host).transport === "https";
-    if (manual) {
-      if (!file || !native) return;
-    } else if (tree.hidden || tree.inert || !folder || address.value !== folder)
+  function transfer(filename, file) {
+    if (active || !filename || !machine(host)?.available ||
+        tree.hidden || tree.inert || !folder || address.value !== folder)
       return;
     if ([".", ".."].includes(filename) || /[\/]/.test(filename)) {
       notifyFile(tr("名称不能包含路径"));
       return;
     }
-    const path = join(
-      manual ? nativeDir.value.replace(/\/+$/, "") || "/" : folder,
-      filename,
-    );
+    const path = join(folder, filename);
     const id = host,
       branch = box,
       dest = folder;
@@ -1157,25 +1055,12 @@
       else reload();
     }
     if (file) {
-      const original = nativePath.value,
-        dir = nativeDir.value;
-      transfers.enqueue(id, path, file, native, (key) => {
-        if (key !== "上传完成") return;
-        if (!manual || path === join(dest, filename)) refresh();
-        if (
-          manual &&
-          host === id &&
-          nativeDir.value === dir &&
-          nativePath.value === original
-        )
-          nativePath.value = path;
+      transfers.enqueue(id, path, file, (key) => {
+        if (key === "上传完成") refresh();
       });
       return;
     }
-    const endpoint = new URL(
-      "/api/" + id + (native ? "/native/write" : "/files/write"),
-      location.href,
-    );
+    const endpoint = new URL("/api/" + id + "/files/write", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = (active = new WebSocket(endpoint));
     busy(true);
@@ -1260,11 +1145,8 @@
     }
   };
   let picked;
-  $("#nativeUpload").onclick = $("#upload").onclick = (event) => {
-    const manual = event.currentTarget.id === "nativeUpload";
-    if (manual && nativeDir.value !== "~" && !literalPath(nativeDir.value))
-      return notifyFile(tr("请输入绝对路径或 ~/ 路径，不支持通配符"));
-    picked = { host, manual, dir: manual ? nativeDir.value : folder };
+  $("#upload").onclick = () => {
+    picked = { host, dir: folder };
     pick.click();
   };
   pick.oncancel = () => (picked = null);
@@ -1273,13 +1155,9 @@
     pick.value = "";
     const target = picked;
     picked = null;
-    if (
-      target &&
-      (host !== target.host ||
-        target.dir !== (target.manual ? nativeDir.value : folder))
-    )
+    if (target && (host !== target.host || target.dir !== folder))
       return notifyFile(tr("目录已变化，请重新选择或使用绝对路径"));
-    for (const f of files) transfer(f.name, f, target?.manual);
+    for (const f of files) transfer(f.name, f);
   };
   const dir = $("#newFolder input");
   function namePopup(anchor, original, apply) {
@@ -1342,43 +1220,6 @@
       syncFiles();
     }
     picker.value = host;
-    const remote = machine(id).transport === "https";
-    const browse = canBrowse(id);
-    for (const el of [
-      tree,
-      $("#operations"),
-      $("#treeReload"),
-      $("#mkdir"),
-      $("#upload"),
-    ])
-      el.hidden = !browse;
-    $("#treeAccess").hidden = !remote;
-    if (remote)
-      setMessage(
-        $("#treeAccess"),
-        browse
-          ? "Rex · 可上传新文件和新建目录"
-          : "目录树需要可用的终端会话，仍可按路径传输文件",
-      );
-    const manual = $("#nativeTransfer");
-    manual.hidden = !remote;
-    if (changedHost) {
-      manual.open = !browse;
-      nativeDir.value = "~";
-      nativePath.value = "";
-    }
-    treeSource = null;
-    if (!browse) {
-      manual.open = true;
-      folder = "";
-      tree.replaceChildren();
-      tree.inert = false;
-      tree.removeAttribute("aria-busy");
-      reading = full = false;
-      result.textContent = "";
-      syncFiles();
-      return;
-    }
     delete tree.dataset.msg;
     const follow = path === null;
     tree.inert = true;
@@ -1388,21 +1229,20 @@
     result.textContent = "";
     clearTimeout(resultTimer);
     try {
-      treeSource = terminalSource(id);
       if (follow) path = await sessionPath(id, signal);
       if (signal.aborted) return;
       if (document.activeElement !== address) address.value = path;
       let data, file;
       try {
-        data = await read("tree", path, signal, id, treeSource);
+        data = await read("tree", path, signal, id);
       } catch (e) {
         if (signal.aborted || !follow || path === "~") throw e;
-        data = await read("tree", "~", signal, id, treeSource);
+        data = await read("tree", "~", signal, id);
         if (!signal.aborted) notifyFile(tr("无法打开会话目录，已回到主目录"));
       }
       if (data.kind === "file") {
         file = data.path;
-        data = await read("tree", parent(file), signal, id, treeSource);
+        data = await read("tree", parent(file), signal, id);
       }
       if (signal.aborted) return;
       home = data.home;
@@ -1427,23 +1267,12 @@
   function reload() {
     openPath(folder || null);
   }
-  window.syncFileSource = (id) => {
-    if (
-      shown &&
-      !active &&
-      id === host &&
-      machine(id)?.transport === "https" &&
-      tree.hidden === canBrowse(id)
-    )
-      openPath(null, id);
-  };
   window.updateFileHosts = () => {
     picker.replaceChildren(
       ...activeHosts().map((h) => new Option(h.label, h.id)),
     );
     if (machine(host)?.available) {
       picker.value = host;
-      window.syncFileSource(host);
     } else if (!active) {
       request?.abort();
       folder = "";

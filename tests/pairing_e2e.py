@@ -62,9 +62,7 @@ async def rejected(pg, token, card, h, sid):
         await recovery.locator(".recoveryRetry").click()
         check = card.locator(".hostCheck")
         await expect(check).to_be_focused()
-        await expect(card.locator(".credentialHint")).to_contain_text(
-            "save your drafts"
-        )
+        await expect(card.locator(".credentialHint")).to_contain_text("Pair again")
         await check.click()
         await expect(card.locator("output")).to_contain_text("rejected")
         await pg.evaluate('window.dispatchEvent(new Event("online"))')
@@ -170,6 +168,19 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         )
         await expect(draft(pg).locator(".draftItems button")).to_have_count(1)
         controls = manager.locator(f".machineCard[data-host={h}]")
+        await activate(controls.locator(".hostCheck"))
+        await expect(controls.locator("output")).to_contain_text("GiB")
+        assert await controls.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        key = registry.ade[h].token_file
+        await activate(controls.get_by_role("button", name="重新配对"))
+        await expect(manager.locator("#pairUrl")).to_have_value(url)
+        code = (await admin({}, root / "remote", {"origin": url}))["code"]
+        await manager.fill("#pairCode", code)
+        await activate(manager.locator("#pairSubmit"))
+        await expect(manager.locator("#machineNotice")).to_contain_text("已更新配对")
+        assert registry.ade[h].token_file != key and not Path(key).exists()
+        await ready(pg, sid, False)
+        await expect(draft(pg).locator("textarea")).to_have_value("keep this draft")
         disable = controls.get_by_role("button", name="停用")
         enable = controls.get_by_role("button", name="启用")
         await activate(disable)

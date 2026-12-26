@@ -241,108 +241,11 @@ function terminalImages(term) {
     cache(id, img, pixels, resource);
     place(id, +first.c, +first.r);
   }
-  function restoreImages(snapshot) {
-    try {
-      for (const item of snapshotGraphics(snapshot)) {
-        const { id, width, height, format, data, cols, rows, x, y } = item;
-        const count = width * height;
-        const channels = [3, 4, 0, 2, 1][format];
-        if (
-          !channels ||
-          !count ||
-          count > limit ||
-          data.length !== channels * count ||
-          y + rows <= 0 ||
-          y >= term.rows
-        )
-          continue;
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const rgba = new ImageData(width, height);
-        if (channels === 4) rgba.data.set(data);
-        else
-          for (let i = 0, j = 0; i < data.length; i += channels, j += 4) {
-            rgba.data[j] = data[i];
-            rgba.data[j + 1] = data[i + (channels === 3 ? 1 : 0)];
-            rgba.data[j + 2] = data[i + (channels === 3 ? 2 : 0)];
-            rgba.data[j + 3] = channels === 2 ? data[i + 1] : 255;
-          }
-        canvas.getContext("2d").putImageData(rgba, 0, 0);
-        cache(id, canvas, count);
-        place(id, cols, rows, x, y);
-      }
-    } catch {
-      /* Ignore optional records not understood by this client. */
-    }
-  }
   return {
     write,
-    restoreImages,
     dispose() {
       cancelAnimationFrame(scrollFrame);
       clear();
     },
   };
-}
-
-// After Ghostty validates the snapshot, recover image placements for the
-// browser overlay. GHOSTSNP v1 snapshot.ksy, little endian.
-function* snapshotGraphics(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint16(8, true) !== 1) return;
-  let active,
-    key,
-    history,
-    rows = 0,
-    pages = [];
-  const stored = new Map();
-  for (let i = 10; i + 10 <= bytes.length; ) {
-    const tag = view.getUint16(i, true),
-      size = view.getUint32(i + 2, true);
-    const record = new DataView(bytes.buffer, bytes.byteOffset + i + 10, size);
-    i += 10 + size;
-    const u16 = (p) => record.getUint16(p, true),
-      u32 = (p) => record.getUint32(p, true);
-    if (tag === 6) return;
-    if (tag === 1) active = u16(21);
-    if (tag === 2) {
-      key = u16(0);
-      history = Number(record.getBigUint64(4, true));
-      rows = 0;
-      pages = [];
-    }
-    if (tag === 3) {
-      pages.push(rows);
-      rows += u16(2);
-    }
-    if (tag === 8 && key === active && u16(0) === active) {
-      let pos = 19;
-      for (let n = u32(10); n > 0; n--, pos += 27) {
-        if (record.getUint8(pos + 26)) return; // animation
-        stored.set(u32(pos), {
-          width: u32(pos + 8),
-          height: u32(pos + 12),
-          format: record.getUint8(pos + 16),
-        });
-      }
-      for (let n = u32(14); n > 0; n--, pos += 52) {
-        if (record.getUint8(pos + 9) !== 0) return; // virtual or relative
-        const item = stored.get(u32(pos));
-        if (!item) continue;
-        Object.assign(item, {
-          y: pages[u16(pos + 10)] + u16(pos + 12) - history,
-          x: u16(pos + 14),
-          cols: u32(pos + 40),
-          rows: u32(pos + 44),
-        });
-      }
-    }
-    if (tag === 9 && u16(0) === active && u32(6) === 1) {
-      const id = u32(2),
-        item = stored.get(id);
-      if (item?.cols && item.rows)
-        yield { ...item, id, data: bytes.subarray(i - size + 18, i) };
-    }
-  }
 }

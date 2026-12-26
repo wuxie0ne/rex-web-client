@@ -104,7 +104,7 @@ window.checkPeek = (() => {
       const hint = canAppend() ? "草稿目标" : draftUnavailable(panel);
       element("small", tr(hint), to);
       const info = workInfo(target);
-      const name = terminalName(info?.conversation || info?.work || info?.session || target.label, info);
+      const name = info?.conversation || info?.work || info?.session || target.label;
       element("bdi", displayHost(target.host) + " / " + name, to);
     } else element("small", tr("请先打开此任务中的可编辑窗格"), to);
     const append = button(footer, "将摘要加入草稿", "pencil", () => {

@@ -105,7 +105,7 @@ const taskPanes = (() => {
         const title =
           displayHost(t.host) +
           " / " +
-          terminalName(info?.session || t.label, info);
+          (info?.session || t.label);
         const hint = [
           !i && tr(isAgent(t) ? "主 Agent" : "主终端"),
           info?.progressLabel,

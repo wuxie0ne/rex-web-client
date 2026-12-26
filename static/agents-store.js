@@ -215,7 +215,7 @@ const agentStore = (() => {
   }
 
   function watch(update) {
-    const enabled = new Set(activeHosts().filter((h) => h.runtime === "ade").map((h) => h.id));
+    const enabled = new Set(activeHosts().map((h) => h.id));
     for (const host of hosts.values()) if (!enabled.has(host.id)) close(host);
     for (const id of enabled) {
       if (hosts.has(id)) continue;

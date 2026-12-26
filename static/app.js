@@ -242,11 +242,6 @@ function element(name, text, parent) {
 function createSessionRow(box, host, session, block) {
   const row = element("div", "", box);
   const btn = element("button", "", row);
-  if (!block) {
-    row.className = "ended";
-    sessionMenu(row, btn, host, session);
-    return row;
-  }
   const target = {
     host,
     session_id: session.session_id,
@@ -277,28 +272,23 @@ function createSessionRow(box, host, session, block) {
 // the original button attached so the browser still delivers the click.
 function syncSessionRows(box, host, sessions) {
   const existing = new Map();
-  for (const row of box.querySelectorAll(".paneRow,.ended")) {
+  for (const row of box.querySelectorAll(".paneRow")) {
     existing.set(JSON.stringify([row.dataset.sessionId, row.dataset.block]), row);
   }
   box.querySelector(":scope > p")?.remove();
   if (!sessions.length) setMessage(element("p", "", box), "暂无会话");
   const ordered = [];
   for (const session of sessions) {
-    const multiple = session.items.length > 1;
-    for (const block of session.items.length ? session.items : [null]) {
-      const key = JSON.stringify([session.session_id, block?.block_id]);
-      const row = existing.get(key) || createSessionRow(box, host, session, block);
-      existing.delete(key);
-      ordered.push(row);
-      row.applyLabel(session.label);
-      const btn = row.querySelector("button");
-      btn.draggable = !small.matches;
-      if (!block) continue;
-      hostBadge(btn.querySelector(".tile"), machine(host));
-      btn.dataset.window = multiple ? block.window : "";
-      btn.dataset.detail =
-        (multiple ? block.window + " / " : "") + (block.label || "Shell");
-    }
+    const [terminal] = session.items;
+    const key = JSON.stringify([session.session_id, terminal.block_id]);
+    const row = existing.get(key) || createSessionRow(box, host, session, terminal);
+    existing.delete(key);
+    ordered.push(row);
+    row.applyLabel(session.label);
+    const btn = row.querySelector("button");
+    btn.draggable = !small.matches;
+    hostBadge(btn.querySelector(".tile"), machine(host));
+    btn.dataset.detail = terminal.label || "Shell";
   }
   for (const row of existing.values()) row.remove();
   // Remove stale rows first so their surviving siblings stay in place.
@@ -356,7 +346,6 @@ async function list(host, rows) {
     syncSessionRows(box, host, rows);
     highlight();
     window.paintActivity?.(host);
-    window.syncFileSource?.(host);
   } catch {
     if (h.isConnected) box.replaceChildren(h);
     window.updateNewSession?.();
@@ -396,12 +385,9 @@ function workName(t) {
   const item = window.workInfo?.(t);
   return item?.work || "";
 }
-function terminalName(name, info) {
-  return info?.blockTag ? name + " " + info.blockTag : name;
-}
 function paneLabel(t, info) {
   if (isAgent(t)) return info?.conversation || t.label;
-  return terminalName(t.label, info);
+  return t.label;
 }
 function routeName(t) {
   const info = window.workInfo?.(t);
@@ -529,22 +515,6 @@ function makePane(root) {
     released = false;
     socket.send(JSON.stringify({ type: take ? "take" : "fit", cols, rows }));
   }
-  function syncTheme() {
-    if (
-      term &&
-      !term.options.disableStdin &&
-      socket?.readyState === 1 &&
-      supportsTerminal(current.host, "set_theme")
-    )
-      socket.send(
-        JSON.stringify({
-          type: "theme",
-          scheme: prefs.syncTheme
-            ? document.documentElement.dataset.theme
-            : null,
-        }),
-      );
-  }
   function queueFit() {
     if (small.matches) historyTools?.revealCursor();
     clearTimeout(fitTimer);
@@ -580,7 +550,6 @@ function makePane(root) {
         released = true;
         socket.send(JSON.stringify({ type: "release" }));
       } else {
-        syncTheme();
         resize(true, action === "take");
       }
     },
@@ -621,7 +590,6 @@ function makePane(root) {
       feedback?.configure();
       if (term) {
         term.applyAppearance(appearance(), root);
-        syncTheme();
         lastFit = "";
         queueFit();
       }
@@ -754,15 +722,6 @@ function makePane(root) {
   ));
   const recovery = terminalRecovery(panel);
   panel.notice = showNotice;
-  const ports = $("#panePorts");
-  ports.onclick = () => showPortsPopover(panel, ports);
-  panel.showPorts = (count) => {
-    if (count == null) return;
-    ports.hidden = !count;
-    ports.dataset.count = count;
-    ports.title = tr("监听端口") + " · " + count;
-    ports.setAttribute("aria-label", ports.title);
-  };
   panel.transfer = paneTransfers(panel);
   panels.add(panel);
   root.addEventListener(
@@ -1064,7 +1023,6 @@ function makePane(root) {
     panel.syncInput = panel.cancelInput = panel.setParked = null;
     openDraftOnUnlock = false;
     showKeys(false);
-    ports.hidden = true;
     if (quickChips) quickChips.hidden = true;
     window.closeTerminalDetails?.(panel);
     if (keepDraft) draft.enable(false);
@@ -1163,10 +1121,8 @@ function makePane(root) {
     // Overlap the shared download with the handshake and remote attach.
     // Mount owns error handling and can retry a failed speculative fetch.
     prepareTerminalWasm().catch(() => {});
-    if (isHostTerminal(target) || prefs.engine === "ghostty")
-      loadTerminalEngine("ghostty").catch(() => {});
-    let resizable = false,
-      pasting = false,
+    loadTerminalEngine("ghostty").catch(() => {});
+    let pasting = false,
       imageSent = false;
     let ready = false,
       failed = false,
@@ -1365,13 +1321,12 @@ function makePane(root) {
       }
       ended = true;
       ready = false;
-      const hostTerminal = isHostTerminal(target);
-      resetControls(hostTerminal);
+      resetControls(true);
       if (term) term.options.disableStdin = true;
       panel.owner = null;
       panel.transfer.bind(null);
       $("#pasteStatus").textContent = "";
-      if (hostTerminal && missing) {
+      if (missing) {
         // Missing on this host does not identify a process exit. Preserve
         // the address, frame and draft until the user closes this view.
         resumeDraft.delete(target);
@@ -1392,25 +1347,10 @@ function makePane(root) {
       $("#hint").hidden = false;
       // A completed hc check still has a readable capture. Keep its identity
       // until removed. A kill event may arrive before the destroy HTTP reply.
-      if (hostTerminal) {
-        resumeDraft.delete(target);
-        if (draft.hasDraft()) recovery.show("exited");
-        panel.title();
-        $("#hint").hidden = !!term;
-        ws.close();
-        return;
-      }
-      recent = recent.filter((t) => t.host !== host || t.block_id !== block_id);
-      drawRecent();
-      if (active === panel) sessionStorage.removeItem("pane");
-      current = null;
+      resumeDraft.delete(target);
+      if (draft.hasDraft()) recovery.show("exited");
       panel.title();
-      hostBadge(root.querySelector(".paneGlyph"), null);
-      saveLayout();
-      highlight();
-      list(host);
-      if (!small.matches && document.querySelector("aside").hidden)
-        toggleSidebar(true);
+      $("#hint").hidden = !!term;
       ws.close();
     }
     function titleChanged(value) {
@@ -1435,17 +1375,15 @@ function makePane(root) {
       }
       return true;
     }
-    const engine = isHostTerminal(target) ? "ghostty" : prefs.engine;
     let size;
-    async function openSnapshot(snapshot) {
+    async function openTerminal() {
       if (retained) clearScreen();
       const mounted = await mountTerminal(
-        engine,
+        "ghostty",
         $("#screen"),
         {
           ...size,
           ...appearance(),
-          snapshot,
           automaticReply: (data) => send({ type: "automatic", data }),
           disableStdin: true,
           cursorBlink: true,
@@ -1479,12 +1417,6 @@ function makePane(root) {
       bindTerminalPaste(term, pasteText, pasteImage);
       bindTerminalInput(term, send, () => epoch);
       window.bindTerminalLinks?.(term, () => current, () => $("#screen"));
-      if (term.initialOutput) {
-        const bytes = term.initialOutput;
-        delete term.initialOutput;
-        await graphics.write(bytes);
-      }
-      if (id === generation && snapshot) graphics.restoreImages(snapshot);
     }
     panel.syncInput = (initial = false) => {
       if (!attached || id !== generation || ended || failed || ws.readyState !== 1) return;
@@ -1507,10 +1439,9 @@ function makePane(root) {
         $("#ime").value = "";
       }
       if (active === panel) window.updateReviewPermission?.();
-      // Toggling the local lock must not change grid ownership or theme.
+      // Toggling the local lock must not change grid ownership.
       if (initial && ready) {
-        syncTheme();
-        if (isHostTerminal(target) && !small.matches) {
+        if (!small.matches) {
           requestAnimationFrame(() => {
             if (id === generation && ready && !parked.has(panel)) resize();
           });
@@ -1532,11 +1463,10 @@ function makePane(root) {
       if (typeof data !== "string") {
         const bytes = new Uint8Array(data, 1);
         const kind = new Uint8Array(data)[0];
-        if (kind === 83) await openSnapshot(bytes);
-        else {
-          if (kind === 86) await openSnapshot();
-          if (id === generation) await graphics.write(bytes);
-        }
+        // ADE sends a complete VT redraw (V) followed by raw deltas (D).
+        if (kind === 86) await openTerminal();
+        else if (kind !== 68) throw Error("Unexpected terminal frame");
+        if (id === generation) await graphics.write(bytes);
         if (id !== generation) return;
         if (!$("#hint").hidden && !isBlank()) $("#hint").hidden = true;
         return;
@@ -1550,10 +1480,6 @@ function makePane(root) {
         }
       } else if (m.type === "ready" && ws.readyState === 1) {
         recovery.clear();
-        const count = workInfo(target)?.signal?.ports;
-        panel.showPorts(count);
-        if (supportsTerminal(host, "ports"))
-          ws.send(JSON.stringify({ type: "ports" }));
         panel.owner = m.owner;
         if (panel === active) window.syncTerminalDetails?.();
         attempt = 0;
@@ -1565,21 +1491,15 @@ function makePane(root) {
         });
         $("#copy").onclick = () => copyText(term.getSelection());
         attached = true;
-        resizable = m.resizable;
         if (isBlank()) {
-          $("#hint").className = resizable ? "echo" : "";
-          setMessage(
-            $("#hint"),
-            resizable
-              ? "输入文字试试 · 这里只回显，不执行命令"
-              : "已连接，等待终端输出",
-          );
+          $("#hint").className = "";
+          setMessage($("#hint"), "已连接，等待终端输出");
           $("#hint").hidden = false;
         }
         statusLine.dataset.ms = String(Math.round(performance.now() - start));
         panel.syncInput(true);
         if (sentInput) recovered();
-        else if (engine !== term.engine)
+        else if (term.engine !== "ghostty")
           note(tr("Ghostty 初始化失败，已改用 xterm.js"), "error", 6000);
       } else if (m.type === "owner") {
         panel.owner = m.value;
@@ -1725,10 +1645,13 @@ function makePane(root) {
       if (id === generation && parked.has(panel)) return dropParked(panel);
       await chain;
       if (id !== generation || failed || ended) return;
-      if (event?.code === 4403 && isHostTerminal(target)) {
+      if (event?.code === 4403) {
         setHostDenied(host, true);
         return;
       }
+      // Renewing a host credential closes its sockets. Preserve the focused
+      // editor on reconnect, without resuming a send or moving focus to it.
+      if (active === panel && draft.editingDraft()) resumeDraft.add(target);
       ready = false;
       resetControls(true);
       panel.owner = null;
@@ -1743,7 +1666,7 @@ function makePane(root) {
         if (id === generation && machine(host)?.available)
           connect(target, { attempt: attempt + 1 });
       }
-      if (isHostTerminal(target)) recovery.show("reconnecting", retry);
+      recovery.show("reconnecting", retry);
       cancelRetry = scheduleReconnect(attempt, retry);
     };
   }
@@ -1805,7 +1728,5 @@ window.addEventListener("rex-language", () => {
     p.localize();
   }
   for (const p of panels) p.localize();
-  for (const el of document.querySelectorAll(".ended button[data-label]"))
-    el.textContent = el.dataset.label + tr(" · 已结束");
   for (const host of fleet.hosts) paintActivity(host.id);
 });

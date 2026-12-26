@@ -41,9 +41,8 @@ const sourcePreview = (() => {
   function location(source, concise = false) {
     if (source.kind === "terminal") {
       const info = workInfo(source);
-      if (concise && info) return [info.session, info.blockTag, info.cwd].filter(Boolean).join(" · ");
-      return [info?.session, source.session_id, source.block_id]
-        .filter((value, i) => value && (i !== 2 || !isHostTerminal(source))).join(" · ");
+      if (concise && info) return [info.session, info.cwd].filter(Boolean).join(" · ");
+      return [info?.session, source.session_id].filter(Boolean).join(" · ");
     }
     return source.kind === "diff" ? source.path.replace(/\/$/, "") + "/" + source.file : source.path;
   }

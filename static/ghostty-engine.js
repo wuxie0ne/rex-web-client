@@ -1,7 +1,7 @@
 import { Ghostty, SearchAddon, Terminal } from "./ghostty-web.js";
 
 // Split replies from keystrokes and focus reports before ghostty-web combines
-// them on onData. Rex answers queries itself. An ADE host elects one renderer
+// them on onData. An ADE host elects one renderer
 // to send replies on its automatic channel.
 // Remove when upstream exposes a switch or separate channel for replies.
 class HostVT extends Ghostty {

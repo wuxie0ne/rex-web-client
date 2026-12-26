@@ -292,12 +292,7 @@ window.taskForm = (() => {
   }
 
   function loadChoices(preferred) {
-    const mixed = activeHosts().some((h) => h.runtime === "ade");
-    primary.parentElement.dataset.msg = mixed ? "主窗格" : "主终端";
-    $("#taskMore summary").dataset.msg = mixed ? "关联更多窗格" : "关联更多终端";
-    mode.querySelector('[value="link"]').dataset.msg = mixed ? "关联已有窗格" : "关联已有终端";
-    localizeTemplate(dialog);
-    primary.replaceChildren(new Option(tr(mixed ? "不关联窗格" : "不关联终端"), ""));
+    primary.replaceChildren(new Option(tr("不关联窗格"), ""));
     others.replaceChildren();
     $("#taskMore").open = false;
     choices = new Map();
@@ -314,7 +309,7 @@ window.taskForm = (() => {
       const info = workInfo(target);
       const name = [
         displayHost(host),
-        terminalName(label, info),
+        label,
         isAgent(t)
           ? ["ACP", info?.program !== label && info?.program, info?.cwd].filter(Boolean).join(" · ")
           : info?.conversation || info?.work || tr("暂时不可用"),

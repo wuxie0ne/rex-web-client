@@ -91,13 +91,20 @@ async def draft_input(pg):
     await expect(warn).to_be_hidden()
     await expect(text).to_have_value("测试输入。\n第二行")
     assert await pg.evaluate("draftWrites") == []
-    await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004h", done))')
+    await pg.evaluate(
+        r"""savedSend.call(socket, JSON.stringify({type:"input",data:"\r"}))"""
+    )
+    await until(pg, "term.modes.bracketedPasteMode")
     await dialog.locator(".primary").click()
+    await expect(dialog).to_be_hidden()
     assert await pg.evaluate("draftWrites.splice(0)") == [
         "\x1b[200~测试输入。\r第二行\x1b[201~",
         "\r",
     ]
-    await pg.evaluate(r'new Promise(done => term.write("\x1b[?2004l", done))')
+    await pg.evaluate(
+        r"""savedSend.call(socket, JSON.stringify({type:"input",data:"\r"}))"""
+    )
+    await until(pg, "!term.modes.bracketedPasteMode")
     await part(pg, "draftOpen").click()
     await text.fill("确认插入")
     await dialog.locator(".draftInsert").click()
@@ -125,7 +132,10 @@ import time
 def output(s):
     print(s, end="", flush=True)
 
-input('READY')
+# Switch the real PTY mode so a concurrent host redraw preserves it.
+input('DRAFT')
+input('\x1b[?2004h')
+input('\x1b[?2004l\x1b[2J\x1b[HREADY')
 for n in range(5500):print(f'log-{n:05}')
 input('HISTORY')
 time.sleep(.5)

@@ -883,7 +883,6 @@ kbd {
 #pathLocation,
 #pathResults > div,
 #terminalFacts > div,
-#terminalPorts > div,
 #captureActions,
 .draftItems,
 #pathSelection,
@@ -934,12 +933,6 @@ kbd {
 #clipboardHelp p {
   margin: 8px 0 0;
 }
-#portHint {
-  margin-left: 10px;
-  color: var(--sub);
-  font-size: 12px;
-  font-weight: normal;
-}
 #terminalFacts > div {
   font-size: 13px;
   min-height: 30px;
@@ -947,8 +940,6 @@ kbd {
   flex-wrap: wrap;
 }
 #terminalFacts span,
-#terminalPorts span,
-#terminalPorts p,
 #detailsMessage {
   color: var(--sub);
   font-size: 12px;
@@ -956,8 +947,7 @@ kbd {
 #terminalFacts span:first-child {
   min-width: 90px;
 }
-#terminalFacts bdi,
-#terminalPorts > div > div {
+#terminalFacts bdi {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -965,27 +955,6 @@ kbd {
   color: var(--accent);
   padding-block: 3px;
   min-height: 26px;
-}
-#terminalPorts {
-  background: var(--hover);
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-#terminalPorts > div + div {
-  border-top: 1px solid var(--rule);
-  padding-top: 8px;
-  margin-top: 8px;
-}
-#terminalPorts > div > div {
-  flex: 1;
-}
-#terminalPorts b {
-  font-family: "JetBrains Mono", monospace;
-  font-size: 13px;
-}
-#terminalPorts span {
-  display: block;
 }
 #captureActions,
 .draftItems,
@@ -1118,12 +1087,6 @@ kbd {
 #pickFolder {
   margin-left: auto;
 }
-#treeAccess {
-  display: block;
-  padding: 3px 8px;
-  font-size: 11px;
-  color: var(--sub);
-}
 .draftItems:not(:empty) {
   min-height: 28px;
   max-height: 84px;
@@ -1188,26 +1151,6 @@ button.hasDraft::after {
 article.dropPath {
   outline: 2px dashed var(--accent);
   outline-offset: -3px;
-}
-#portsPopover {
-  width: min(360px, calc(100vw - 16px));
-  max-height: min(360px, 60dvh);
-  padding: 10px 12px;
-  overflow: auto;
-}
-#portsPopover header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-#portsPopover header strong {
-  flex: 1;
-  font-size: 13px;
-}
-#portsPopover header button {
-  min-height: 28px;
-  padding: 4px;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   .quickChips {
@@ -1348,10 +1291,6 @@ article.dropPath {
 }
 
 @media (max-width: 360px) {
-  #portHint {
-    display: block;
-    margin: 3px 0 0;
-  }
   .terminalDraft footer button {
     font-size: 12px;
   }
@@ -1438,20 +1377,7 @@ article.dropPath {
   );
   opacity: 0.7;
 }
-.paneRow.ring {
-  outline: 2px solid var(--amber);
-  outline-offset: -2px;
-}
-nav [data-part="panePorts"] {
-  color: var(--accent);
-  gap: 3px;
-}
-nav [data-part="panePorts"]::after {
-  content: attr(data-count);
-  font-size: 11px;
-}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
-  nav [data-part="panePorts"],
   #overviewGrid h3 small {
     display: none;
   }
@@ -1464,10 +1390,5 @@ nav [data-part="panePorts"]::after {
   }
   #overview .pageTitle {
     padding-top: max(6px, env(safe-area-inset-top));
-  }
-}
-@container (max-width:640px) {
-  nav [data-part="panePorts"] {
-    display: none;
   }
 }

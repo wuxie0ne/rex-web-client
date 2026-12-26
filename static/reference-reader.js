@@ -29,11 +29,7 @@ const referenceReader = (() => {
     if (kind === "terminal") {
       if (typeof session_id !== "string" || typeof block_id !== "string")
         fail("资料来源无效");
-      const valid = endpoint.runtime === "ade"
-        ? isHostTerminal(input) && id.test(block_id)
-        : session_id.startsWith("session:") && id.test(session_id.slice(8)) &&
-          block_id.startsWith("block:") && id.test(block_id.slice(6));
-      if (!valid) fail("资料来源无效");
+      if (!isHostTerminal(input) || !id.test(block_id)) fail("资料来源无效");
       return { kind, host, session_id, block_id };
     }
     if (!endpoint.files) fail(unavailable);

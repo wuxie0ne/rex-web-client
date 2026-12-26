@@ -16,10 +16,7 @@ const paneKey = (t) => JSON.stringify([t.host, t.session_id, t.block_id]);
 function tabTitle(tab, target) {
   if (tab.name) return tab.name;
   const info = target && window.workInfo?.(target);
-  return terminalName(
-    info?.conversation || info?.session || target?.label || tr("终端"),
-    info,
-  );
+  return info?.conversation || info?.session || target?.label || tr("终端");
 }
 function openPaneLabels() {
   const opened = new Map();
@@ -244,7 +241,7 @@ function restoreLayout(saved, live = false) {
 }
 
 function normalizeLegacyLayout() {
-  // Keep one location per Rex block even when an older layout contains
+  // Keep one location per pane even when an older layout contains
   // repeated views. Retain the selected tab in preference to hidden copies.
   const seen = new Set();
   function unique(item) {

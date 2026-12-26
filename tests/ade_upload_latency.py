@@ -24,7 +24,7 @@ async def upload(page, path):
     result = await page.evaluate(
         """path => new Promise(resolve => {
         const chunks = Array.from({length:40}, (_,i) => new Uint8Array(262144).fill(i));
-        transfers.enqueue("studio", path, new File(chunks, "data"), false, resolve);
+        transfers.enqueue("studio", path, new File(chunks, "data"), resolve);
     })""",
         str(path),
     )

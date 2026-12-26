@@ -375,8 +375,7 @@ section h3 span.online {
 section h3 button {
   min-height: 25px;
 }
-section p,
-section .ended {
+section p {
   color: var(--sub);
   font-size: 12px;
   padding: 7px;
@@ -2942,13 +2941,8 @@ mark.diffWord {
   margin: 4px 6px;
 }
 
-.paneRow,
-.ended {
+.paneRow {
   position: relative;
-}
-.ended > button:first-child {
-  font-size: inherit;
-  color: inherit;
 }
 .rowRename {
   position: absolute;
@@ -3088,66 +3082,6 @@ mark.diffWord {
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 10%, var(--card));
   border-color: color-mix(in srgb, var(--amber) 30%, transparent);
-}
-
-#nativeTransfer {
-  border: 0;
-  border-radius: 0;
-  padding: 0 8px;
-  font-size: 12px;
-  color: var(--fg);
-}
-#nativeTransfer[open] {
-  padding-bottom: 12px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--rule);
-}
-#nativeTransfer p {
-  color: var(--sub);
-  margin: 5px 0 14px;
-  line-height: 1.5;
-}
-#nativeTransfer label {
-  display: block;
-  margin: 12px 0 5px;
-}
-#nativeTransfer > div {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-#nativeTransfer input {
-  flex: 1 1 105px;
-  min-width: 0;
-  padding: 7px;
-  font: 12px monospace;
-  background: var(--hover);
-  color: var(--fg);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-}
-#nativeTransfer button {
-  font-size: 12px;
-  padding: 6px 9px;
-  background: var(--hover);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-}
-#nativeTransfer button:hover {
-  color: var(--accent);
-  border-color: currentColor;
-}
-
-#nativeTransfer summary {
-  padding: 7px 0;
-  cursor: pointer;
-  color: var(--accent);
-  font-weight: 550;
-}
-@media (pointer: coarse) {
-  #nativeTransfer summary {
-    padding: 14px 0;
-  }
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
@@ -4126,7 +4060,6 @@ aside:has(#workspaceList:not([hidden])) #recent {
   color: var(--accent);
   margin-right: 4px;
 }
-.rexActionDialog,
 .recoveryPreview,
 #arrangeDialog,
 #workspaceDialog {
@@ -4139,7 +4072,6 @@ aside:has(#workspaceList:not([hidden])) #recent {
   border-radius: 14px;
   box-shadow: var(--shade);
 }
-.rexActionDialog::backdrop,
 .recoveryPreview::backdrop,
 #arrangeDialog::backdrop,
 #workspaceDialog::backdrop {
@@ -4149,45 +4081,6 @@ aside:has(#workspaceList:not([hidden])) #recent {
   display: grid;
   gap: 16px;
   grid-template-columns: minmax(0, 1fr);
-}
-.rexActionDialog[open] {
-  display: grid;
-  width: min(460px, 92vw);
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.rexActionDialog :is(h2, footer) {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.rexActionDialog footer {
-  justify-content: flex-end;
-}
-.rexActionDialog p {
-  font-size: 13px;
-  color: var(--text);
-}
-.rexActionDialog :is(details, code) {
-  font-size: 12px;
-  color: var(--sub);
-}
-.rexActionDialog > :is(details, code) {
-  margin-top: -6px;
-}
-.rexActionDialog summary {
-  cursor: pointer;
-}
-.rexActionDialog details code {
-  display: block;
-  margin-top: 4px;
-}
-.rexActionDialog :is(code, output):empty {
-  display: none;
-}
-.rexActionDialog output {
-  color: var(--amber);
 }
 #workspaceDialog form div {
   display: flex;

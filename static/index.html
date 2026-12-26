@@ -163,12 +163,6 @@
                 <span id="latency" hidden></span>
                 <span id="status" role="status"></span>
                 <button
-                  id="panePorts"
-                  data-icon="network"
-                  title="监听端口"
-                  hidden
-                ></button>
-                <button
                   id="historyBottom"
                   data-icon="down"
                   title="回到最新输出"
@@ -484,32 +478,7 @@
               <output id="result"></output>
             </div>
             <button hidden id="openTabs"></button>
-            <small id="treeAccess" hidden>Rex · 可上传新文件和新建目录</small>
             <div id="modalBody">
-              <details id="nativeTransfer" hidden>
-                <summary>按路径传输文件</summary>
-                <p>单文件最大 64 MiB。请输入绝对路径或 ~/ 路径。</p>
-                <label for="nativeDir">上传到已有目录</label>
-                <div>
-                  <input
-                    id="nativeDir"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    placeholder="~/"
-                  /><button id="nativeUpload">选择文件</button>
-                </div>
-                <label for="nativePath">下载文件路径</label>
-                <div>
-                  <input
-                    id="nativePath"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    placeholder="~/report.pdf"
-                  /><button id="nativeDownload">下载</button>
-                </div>
-              </details>
               <div id="fileTree"></div>
             </div>
             <div id="transferCenter">
@@ -788,12 +757,6 @@
               <label class="desktop auto"
                 ><input type="checkbox" id="autoFit" />桌面自动适应窗口</label
               >
-              <label class="auto rexSetting"
-                ><input
-                  type="checkbox"
-                  id="syncTheme"
-                />控制尺寸时同步终端主题</label
-              >
               <div class="fontPreview">
                 <span>所有字体均支持内置 Nerd Fonts 图标</span>
                 <code id="sample"><span>❯ ~/src git status · 中文 0123456789</span><br />⌘C ⌘⇧K ⌥Z · &#xf120; &#xf07b; &#xe0a0; main &#xe0b0; &#xf04c5;</code>
@@ -915,35 +878,20 @@
           <button id="pickApply" class="primary" disabled>插入</button>
         </footer>
       </dialog>
-      <div id="portsPopover" class="floating" popover="auto" role="dialog" aria-label="监听端口">
-        <header>
-          <strong>监听端口</strong>
-          <button id="portsRefresh" data-icon="refresh" title="刷新"></button>
-          <button id="portsOpenDetails" data-icon="info" title="终端详情"></button>
-        </header>
-        <div id="portsPopoverBody"></div>
-      </div>
       <dialog id="terminalDetails" class="toolDialog" aria-label="终端详情">
         <header class="toolHead">
           <i></i>
           <h2>终端详情</h2>
           <small></small>
-          <button id="detailsRefresh" data-icon="refresh" title="刷新"></button>
           <button class="closeTool" data-icon="x" title="关闭"></button>
         </header>
         <div id="detailsContent" class="toolBody">
           <div id="terminalFacts"></div>
-          <div id="detailsPortsHost">
-            <h3>监听端口<small id="portHint" hidden>目标机器上的地址</small></h3>
-            <div id="terminalPorts"></div>
-          </div>
           <h3>终端输出</h3>
           <div id="captureActions">
             <button data-capture="screen" data-icon="copy">复制当前屏幕</button>
             <button data-capture="copy" data-icon="copy">复制历史输出</button>
             <button data-capture="text" data-icon="download">TXT</button>
-            <button data-capture="html" data-icon="download">HTML</button>
-            <button data-capture="vt" data-icon="download">VT</button>
           </div>
           <output id="detailsMessage" role="status"></output>
           <details id="clipboardHelp">
@@ -1036,14 +984,14 @@
             <label>任务目标<textarea id="taskGoal" rows="3" maxlength="8000" placeholder="描述预期结果和验证方式"></textarea></label>
             <small id="taskGoalHint">目标在设备间同步。加入草稿后，由你确认发送。</small>
             <label id="taskModeLabel">工作方式<select id="taskMode">
-              <option value="link">关联已有终端</option>
+              <option value="link">关联已有窗格</option>
               <option value="launch">启动新终端或 Agent</option>
               <option value="plan">仅记录任务</option>
             </select></label>
             <div id="taskLinkFields">
-              <label>主终端<select id="taskPrimary"></select></label>
+              <label>主窗格<select id="taskPrimary"></select></label>
               <details id="taskMore">
-                <summary>关联更多终端</summary>
+                <summary>关联更多窗格</summary>
                 <div id="taskOthers"></div>
               </details>
             </div>

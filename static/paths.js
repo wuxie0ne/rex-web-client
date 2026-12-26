@@ -285,7 +285,7 @@ function bindPathDrop(pane) {
         throw Error(
           tr(
             res.status === 501
-              ? "需要支持此功能的 Rex 版本"
+              ? "此主机不支持该功能"
               : "读取失败，请重试",
           ),
         );
@@ -299,7 +299,7 @@ function bindPathDrop(pane) {
       files = data.items;
       truncated = !!data.truncated;
       remoteFilter = truncated || !!prefix;
-      // The user can start typing before we know that Rex has returned
+      // The user can start typing before we know that the host returned
       // only part of the directory. Apply that first query on the host.
       if (!searching && truncated && input.value)
         return browse(folderPath, input.value);

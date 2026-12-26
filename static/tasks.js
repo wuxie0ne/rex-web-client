@@ -1,4 +1,4 @@
-// Tasks keep intent separate from the live Rex activity of each linked block.
+// Tasks keep intent separate from the live activity of each linked pane.
 // Untracked interruptions still belong in the inbox.
 window.ade = (() => {
   Object.assign(messages, {
@@ -204,11 +204,11 @@ window.ade = (() => {
     const id = task?.id || paneKey(targets[0]);
     const title =
       task?.title ||
-      terminalName(first.conversation || first.session || first.work, first);
+      first.conversation || first.session || first.work;
     let context;
     if (alert) context = [displayHost(alert.source.host), alert.cwd];
     else if (urgent.length) {
-      const name = terminalName(first.session, first);
+      const name = first.session;
       context = [
         displayHost(first.host),
         (task || name !== title) && name,
@@ -355,7 +355,7 @@ window.ade = (() => {
     head.className = "taskTerminalHead";
     if (machine(target.host))
       hostBadge(element("i", "", head), machine(target.host));
-    const name = terminalName(info?.session || target.label, info);
+    const name = info?.session || target.label;
     const label = draft ? "#" + target.block_id.slice(0, 8) + " · " + name : name;
     element("bdi", displayHost(target.host) + " / " + label, head);
     if (!index) element("small", tr(isAgent(target) ? "主 Agent" : "主终端"), head);
@@ -642,7 +642,7 @@ window.ade = (() => {
       if (!targets.length)
         action(
           buttons,
-          agentStore.hosts.size ? "关联已有窗格" : "关联已有终端",
+          "关联已有窗格",
           "plus",
           () => window.taskForm.open(task),
           "taskLink",

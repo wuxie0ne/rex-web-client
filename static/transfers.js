@@ -63,7 +63,7 @@ const transfers = (() => {
     queueMicrotask(pump);
     callback?.(key, j.path);
   }
-  function enqueue(host, path, file, native, callback, expectedSize) {
+  function enqueue(host, path, file, callback, expectedSize) {
     const controller = new AbortController();
     const name = path.split("/").pop();
     const row = element("div", "", list);
@@ -94,7 +94,6 @@ const transfers = (() => {
       path,
       name,
       file,
-      native,
       callback,
       row,
       meter,
@@ -146,8 +145,6 @@ const transfers = (() => {
       show(
         j,
         {
-          send: "发送中",
-          receive: "读取中",
           upload: "上传中",
           download: "下载中",
         }[phase],
@@ -163,20 +160,15 @@ const transfers = (() => {
       (speed >= 1024
         ? (speed / 1024).toFixed(1) + " MiB/s"
         : speed.toFixed(1) + " KiB/s");
-    if (phase === "send" && n === total) {
-      j.cancel.disabled = true;
-      show(j, "正在提交…");
-    }
   }
   function socketTransfer(j) {
     return new Promise((resolve, reject) => {
       const url = new URL(
-        j.base + (j.native ? "native/write" : "files/write"),
+        j.base + "files/write",
         location.href,
       );
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(url);
-      ws.binaryType = "arraybuffer";
       j.signal.addEventListener("abort", () => ws.close(), { once: true });
       const file = j.file;
       // Count unacknowledged bytes, including the browser's socket buffer.
@@ -202,24 +194,19 @@ const transfers = (() => {
       ws.onopen = () =>
         ws.send(
           JSON.stringify({
-            action: file ? "upload" : "download",
+            action: "upload",
             path: j.path,
-            size: file?.size,
-            progress: true,
+            size: file.size,
           }),
         );
       ws.onclose = () => reject();
       ws.onmessage = async (event) => {
         if (j.done) return;
         try {
-          if (typeof event.data !== "string") return append(j, event.data);
+          if (typeof event.data !== "string") throw Error();
           const m = JSON.parse(event.data);
           if (m.error) throw m.error;
           if (m.done) return resolve();
-          if (m.phase) {
-            j.total = m.total;
-            return progress(j, m.phase, m.bytes, m.total);
-          }
           const expected = acknowledged === null
             ? 0 : Math.min(file.size, acknowledged + chunkSize);
           if (m.received !== expected || m.received > sent || acknowledged === file.size)
@@ -227,7 +214,7 @@ const transfers = (() => {
           acknowledged = m.received;
           progress(j, "upload", m.received, file.size);
           if (m.received === file.size) {
-            j.cancel.disabled = !j.native;
+            j.cancel.disabled = true;
             show(j, "正在提交…");
             ws.send("commit");
             return;
@@ -262,7 +249,7 @@ const transfers = (() => {
     link.click();
     finish(j, "已交给浏览器");
   }
-  async function localDownload(j) {
+  async function downloadFile(j) {
     const url =
       j.base + "files/download?" + new URLSearchParams({ path: j.path });
     if (j.expectedSize != null && !fitsInMemory(j.expectedSize))
@@ -287,9 +274,8 @@ const transfers = (() => {
   async function run(j) {
     try {
       if (!machine(j.host)?.available) throw Error();
-      if (j.native && j.file?.size > 64 * 1024 * 1024) throw 413;
-      if (j.file || j.native) await socketTransfer(j);
-      else await localDownload(j);
+      if (j.file) await socketTransfer(j);
+      else await downloadFile(j);
       if (j.done) return;
       if (!j.file) {
         if (j.received !== j.total) throw Error();
@@ -317,7 +303,7 @@ const transfers = (() => {
           403: "路径或权限不允许",
           404: "未找到文件",
           409: "同名文件或目录已存在，未覆盖",
-          413: "文件超过 64 MiB",
+          413: "文件超出大小限制",
           507: "磁盘空间不足",
         }[code] || "操作失败，请重试",
         true,
@@ -327,7 +313,7 @@ const transfers = (() => {
   return {
     enqueue,
     download(host, path, size) {
-      enqueue(host, path, null, false, null, size);
+      enqueue(host, path, null, null, size);
     },
     get busy() {
       return jobs.some(active);
@@ -370,7 +356,6 @@ function paneTransfers(panel) {
       t.host,
       path,
       file,
-      machine(t.host)?.transport === "https",
       (key) => {
         if (target === t && (key === "上传完成" || key === "已下载"))
           last = { dir, name };

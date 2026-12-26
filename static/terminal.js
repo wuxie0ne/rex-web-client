@@ -487,12 +487,7 @@ function terminalDraft(pane, writableTerminal) {
     cancel.hidden = !busy;
     items.inert = busy;
   }
-  function attachmentDir() {
-    // Rex native transfers reserve more free space than most /tmp mounts have.
-    return machine(pane.target.host)?.transport === "https"
-      ? "/var/tmp"
-      : "/tmp";
-  }
+  const attachmentDir = "/tmp";
   function draw() {
     items.replaceChildren();
     for (const item of attachments) {
@@ -511,7 +506,7 @@ function terminalDraft(pane, writableTerminal) {
     note.textContent = attachments.length
       ? tr("确认时上传到目标机器的 {dir}，文件会保留在该机器上").replace(
           "{dir}",
-          attachmentDir(),
+          attachmentDir,
         )
       : "";
     update();
@@ -520,7 +515,7 @@ function terminalDraft(pane, writableTerminal) {
     if (!writableTerminal()) return false;
     title.textContent = [
       displayHost(pane.target.host),
-      terminalName(pane.target.label, workInfo(pane.target)),
+      pane.target.label,
       workInfo(pane.target)?.conversation,
     ]
       .filter(Boolean)
@@ -552,13 +547,12 @@ function terminalDraft(pane, writableTerminal) {
     const name = Array.from(item.file.name.replace(/[^\p{L}\p{N}._-]/gu, "_"))
       .slice(-48)
       .join("");
-    const path = attachmentDir() + "/rex-" + crypto.randomUUID() + "-" + name;
+    const path = attachmentDir + "/rex-" + crypto.randomUUID() + "-" + name;
     return new Promise((resolve, reject) => {
       const abort = transfers.enqueue(
         host,
         path,
         item.file,
-        machine(host).transport === "https",
         (status) => {
           if (status === "上传完成") {
             if (work !== sending) return;

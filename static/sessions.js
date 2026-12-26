@@ -10,7 +10,7 @@ function filterSessions(opened) {
       .querySelector("h3")
       .textContent.toLowerCase()
       .includes(q);
-    for (const row of section.querySelectorAll(".paneRow,.ended")) {
+    for (const row of section.querySelectorAll(".paneRow")) {
       const target = {
         host: section.dataset.host,
         session_id: row.dataset.sessionId,
@@ -218,12 +218,9 @@ async function changeSession(host, session, label, destroy = false) {
   for (const p of panels)
     if (matches(p.target)) {
       if (destroy) {
-        const remove = isHostTerminal(p.target);
         p.reset("会话已删除");
-        if (remove) {
-          closePane(p);
-          break;
-        }
+        closePane(p);
+        break;
       } else {
         p.target.label = label;
         p.title();
@@ -237,7 +234,7 @@ async function changeSession(host, session, label, destroy = false) {
     list(host);
   } else {
     for (const row of hostSection(host)
-      ?.querySelectorAll(".paneRow,.ended") || []) {
+      ?.querySelectorAll(".paneRow") || []) {
       if (row.dataset.sessionId === session_id) row.applyLabel(label);
     }
     paintActivity(host);
@@ -394,13 +391,8 @@ function sessionMenu(row, trigger, host, session, target) {
   row.applyLabel = (label) => {
     session.label = label;
     label ||= session.session_id;
-    if (target) {
-      target.label = label;
-      row.querySelector("button[data-session]").dataset.label = label;
-    } else {
-      trigger.dataset.label = label;
-      trigger.textContent = label + tr(" · 已结束");
-    }
+    target.label = label;
+    row.querySelector("button[data-session]").dataset.label = label;
   };
   contextActions(
     row,
@@ -416,82 +408,38 @@ function sessionMenu(row, trigger, host, session, target) {
 }
 
 // Session lifecycle actions are the same in both sidebar views. Only the
-// host list can change the order stored by Rex.
+// host list can change the order shared by all clients.
 function sessionActions(
   row,
   trigger,
   { target, host = target.host, session = target, order = [] },
 ) {
   const actions = [];
-  if (target) {
-    const resource = isResource(target);
-    const agent = isAgent(target);
-    const [label, glyph] = resource
-      ? ["打开视图", resourceKinds[target.view.kind][1]]
-      : agent ? ["打开对话", "chip"] : ["打开终端", "terminal"];
-    actions.push(
-      [tr(label), glyph, () => openPane(target)],
-      [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
-    );
-    if (!resource && !agent) actions.push(null);
-    if (isHostTerminal(target))
-      actions.push([tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)]);
-    actions.push(sessionPlacementAction(target));
-    if (!small.matches)
-      actions.push([tr("移至工作区"), "folder", () => workspaceDialog(null, target)]);
-    if (agent)
-      actions.push([tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"), "tasks", () => window.ade.forPane(target)]);
-    if (resource || agent) return actions;
-  }
-  // An ended Rex session still supports lifecycle actions without a live block.
+  const resource = isResource(target);
+  const agent = isAgent(target);
+  const [label, glyph] = resource
+    ? ["打开视图", resourceKinds[target.view.kind][1]]
+    : agent ? ["打开对话", "chip"] : ["打开终端", "terminal"];
+  actions.push(
+    [tr(label), glyph, () => openPane(target)],
+    [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
+  );
+  if (!resource && !agent) actions.push(null);
+  if (isHostTerminal(target))
+    actions.push([tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)]);
+  actions.push(sessionPlacementAction(target));
+  if (!small.matches)
+    actions.push([tr("移至工作区"), "folder", () => workspaceDialog(null, target)]);
+  if (agent)
+    actions.push([tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"), "tasks", () => window.ade.forPane(target)]);
+  if (resource || agent) return actions;
   return [
     ...actions,
     ...order,
     [tr("重命名"), "pencil", () => renameSession(row, trigger, host, session)],
     [tr("新建会话"), "plus", () => createSession(host)],
     null,
-    target && !isHostTerminal(target) && [
-      tr("关闭会话…"),
-      "x",
-      () => {
-        const request = {
-          session_id: session.session_id,
-          expected: session.label,
-        };
-        confirmAction(trigger, {
-          title: tr("关闭会话 · ") + displayHost(host),
-          detail:
-            request.expected +
-            " · " +
-            tr("关闭后程序会继续运行约一分钟，期间可撤销。"),
-          accept: tr("关闭会话"),
-          run: () => closeSession(host, request),
-        });
-      },
-    ],
-    isHostTerminal(target)
-      ? [tr("结束终端…"), "x", () => endTerminal(target, trigger), true]
-      : [
-      tr("删除会话…"),
-      "x",
-      () => {
-        const selected = {
-          session_id: session.session_id,
-          label: session.label,
-        };
-        confirmAction(trigger, {
-          title: tr("删除会话 · ") + machine(host).label,
-          detail:
-            tr("将终止「") +
-            selected.label +
-            tr("」的所有窗口和程序。此操作无法撤销。"),
-          accept: tr("确认删除"),
-          danger: true,
-          run: () => changeSession(host, selected, null, true),
-        });
-      },
-      true,
-    ],
+    [tr("结束终端…"), "x", () => endTerminal(target, trigger), true],
   ];
 }
 function renameSession(row, trigger, host, session) {
@@ -503,7 +451,6 @@ function renameSession(row, trigger, host, session) {
 
 // View history stays local to this page.
 const closedViews = [];
-const leases = new Set();
 // A host restart can remove the conversation before or after its pane is
 // closed. Only this page's draft for that exact host and ID can reopen it.
 function missingAgentDraft(target) {
@@ -517,8 +464,6 @@ function lastClosedView() {
   return closedViews.find(({ target, missing }) => restorableView(target, missing));
 }
 function clearUndo() {
-  for (const ws of leases) ws.close();
-  leases.clear();
   closedViews.length = 0;
   $("#undoNotices").replaceChildren();
 }
@@ -609,48 +554,4 @@ function rememberClosedView(pane) {
   );
   closedViews.unshift({ target, missing, restore });
   if (closedViews.length > 8) closedViews.pop();
-}
-function closeSession(host, request) {
-  const url = new URL("/api/" + host + "/sessions/write", location.href);
-  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(url);
-  leases.add(ws);
-  let remove,
-    phase = "opening";
-  const matches = (t) =>
-    t?.host === host && t.session_id === request.session_id;
-  ws.onopen = () => ws.send(JSON.stringify(request));
-  ws.onmessage = ({ data }) => {
-    if (!leases.has(ws)) return;
-    const msg = JSON.parse(data);
-    remove?.();
-    if (msg.type === "closed") {
-      phase = "closed";
-      for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
-      for (const p of panels) if (matches(p.target)) p.reset();
-      updateBackgroundTabs(matches);
-      recent = recent.filter((t) => !matches(t));
-      drawRecent();
-      remove = undoNotice(
-        tr("已关闭会话 · ") + request.expected,
-        () => {
-          if (ws.readyState !== 1) return;
-          phase = "undo";
-          ws.send("undo");
-        },
-        49000,
-        () => ws.close(),
-      );
-    } else {
-      phase = "done";
-      undoNotice(tr(msg.error || "已恢复会话"), null, 3500);
-    }
-    refreshSessionOrder(host);
-  };
-  ws.onclose = () => {
-    if (!leases.delete(ws)) return;
-    remove?.();
-    if (phase === "opening" || phase === "undo")
-      undoNotice(tr("结果未确认，请先刷新会话列表"), null, 5000);
-  };
 }

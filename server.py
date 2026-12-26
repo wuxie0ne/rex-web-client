@@ -494,7 +494,6 @@ async def assets(request):
         "overview.js",
         "machines.js",
         "style.css",
-        "decode.js",
         "images.js",
         "engines.js",
         "xterm-engine.js",

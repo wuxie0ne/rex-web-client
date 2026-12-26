@@ -2,15 +2,14 @@ import { Terminal } from "./xterm.mjs";
 import { FitAddon } from "./addon-fit.mjs";
 import { SearchAddon } from "./addon-search.mjs";
 import { WebglAddon } from "./addon-webgl.mjs";
-import { restore } from "./decode.js";
 import { cursorGlide, terminalPaint } from "./paint.js";
 
-export function createTerminal(module, {snapshot, ...options}) {
+export function createTerminal(_module, { automaticReply, ...options }) {
   const term = new XtermTerminal({
     ...options,
     macOptionClickForcesSelection: true,
   });
-  term.initialOutput = restore(module, snapshot, (title) => term.initialTitle = title);
+  term.automaticReply = automaticReply;
   return term;
 }
 
@@ -85,22 +84,19 @@ class XtermTerminal extends Terminal {
   }
 
   onUserData(listener) {
-  // Rex owns the PTY. Feeding the renderer’s device replies back to
-  // it can execute Vim commands (e.g. the "y" ending a mode report).
-  // xterm 6 fires onUserInput immediately before the matching onData
-  // for keys, IME, paste and mouse. Focus reports are separate.
-  let userInput = false;
-  this._core.coreService.onUserInput(() => {
-    userInput = true;
-  });
-  this.onData((data) => {
-    const forward = userInput || data === "\x1b[I" || data === "\x1b[O";
-    userInput = false;
-    if (!forward) return;
-    listener(data);
-  });
-}
-
+    // xterm 6 fires onUserInput immediately before the matching onData
+    // for keys, IME, paste and mouse. Focus reports are separate.
+    let userInput = false;
+    this._core.coreService.onUserInput(() => {
+      userInput = true;
+    });
+    this.onData((data) => {
+      const forward = userInput || data === "\x1b[I" || data === "\x1b[O";
+      userInput = false;
+      if (forward) listener(data);
+      else this.automaticReply?.(data);
+    });
+  }
 
   onClipboardWrite(listener) {
   return this.parser.registerOscHandler(52, (data) => {

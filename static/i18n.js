@@ -31,14 +31,13 @@ const messages = {
   "主 Agent": "Primary agent",
   "在当前目录新建 Agent": "New agent in this directory",
   "请检查仓库和分支名称": "Check the repository and branch name",
-  "此主机不支持端口发现": "Port discovery is unavailable on this host",
   "正在验证 ADE 主机…": "Checking ADE host…",
   "ADE 主机": "ADE host",
   "无法连接 ADE 主机": "Could not connect to the ADE host",
   "凭证被拒": "Credentials rejected",
   "ADE 主机拒绝了连接凭证": "The ADE host rejected the gateway credentials",
-  "凭证被拒，已暂停重连。请检测连接。若已撤销配对，请先保存草稿，再移除主机并重新配对。":
-    "Credentials rejected. Reconnecting is paused. Test the connection. If pairing was revoked, save your drafts before removing and pairing this host again.",
+  "凭证被拒，已暂停重连。请检测连接。若已撤销授权，请选择重新配对以保留工作区。":
+    "Credentials rejected. Reconnecting is paused. Test the connection. If access was revoked, choose Pair again to keep your workspace.",
   "凭证被拒，已暂停重连。请检查网关与主机的凭证配置，再检测连接。":
     "Credentials rejected. Reconnecting is paused. Check the gateway and host credentials, then test the connection.",
   "请检查终端名称和目录": "Check the terminal name and directory",
@@ -122,11 +121,9 @@ const messages = {
   "描述预期结果和验证方式": "Describe the expected result and how to verify it",
   "目标在设备间同步。加入草稿后，由你确认发送。": "Goals sync across devices. Add a goal to a draft and review it before sending.",
   "工作方式": "How to start",
-  "关联已有终端": "Link existing terminals",
   "启动新终端或 Agent": "Start a terminal or agent",
   "仅记录任务": "Plan only",
   "主终端": "Primary terminal",
-  "关联更多终端": "Link more terminals",
   "启动程序": "Program",
   "其他程序…": "Other program…",
   "自定义程序": "Custom program",
@@ -155,7 +152,6 @@ const messages = {
   "从当前提交创建工作树，不复制未提交的修改。": "The worktree starts at the current commit. Uncommitted changes stay here.",
   "程序使用目标主机上的默认权限和配置。": "The program uses its default permissions and settings on this host.",
   "请选择有提交记录的 Git 仓库": "Choose a Git repository with at least one commit.",
-  "不关联终端": "No linked terminal",
   "编辑任务": "Edit task",
   "正在启动，关闭窗口后可在任务列表查看进度": "Starting… You can close this window and check progress in Tasks.",
   "启动已中止，请核对工作目录": "Start interrupted. Check the working directory.",
@@ -364,19 +360,9 @@ const messages = {
   "新终端的工作目录未确认，请在输入前核对":
     "Check the new terminal's directory before typing. The requested path could not be verified.",
   "已新建会话 · ": "Session created · ",
-  "关闭会话…": "Close session…",
-  "关闭会话 · ": "Close session · ",
-  "关闭后程序会继续运行约一分钟，期间可撤销。":
-    "Programs continue running for about a minute. You can undo the close during this time.",
   "已关闭视图 · ": "Closed view · ",
-  "已关闭会话 · ": "Closed session · ",
-  已恢复会话: "Session restored",
   "无法恢复，请刷新会话列表": "Could not restore. Refresh the session list.",
-  关闭会话: "Close session",
   撤销: "Undo",
-  已暂停: "Paused",
-  终端通知: "Terminal notification",
-  控制尺寸时同步终端主题: "Sync theme when controlling size",
   正在恢复输出: "Restoring output",
   输出已恢复: "Output restored",
   "连接已恢复，请核对断线前的输入": "Reconnected. Check your last input before retrying.",
@@ -393,7 +379,6 @@ const messages = {
   绝对路径: "Absolute",
   当前目录: "This folder",
   终端详情: "Terminal details",
-  监听端口: "Listening ports",
   终端输出: "Terminal output",
   如何复制和粘贴: "How to copy and paste",
   "直接拖选文字。程序接管鼠标时，按住 Shift 拖选。程序自己的高亮不算网页选区。":
@@ -411,10 +396,6 @@ const messages = {
   导出终端历史: "Export history",
   "已失去写入权限，草稿仍可复制":
     "Write access removed. You can still copy your draft.",
-  "Rex · 可上传新文件和新建目录": "Rex · Upload new files and create folders",
-  "单文件最大 64 MiB。请输入绝对路径或 ~/ 路径。":
-    "64 MiB per file. Use an absolute path or a path under ~/.",
-  请先在这台机器上打开一个终端: "Open a terminal on this host first",
   "目录条目过多，请输入文件名前缀":
     "Too many entries. Filter by a name prefix.",
   "目录已变化，请重新选择或使用绝对路径":
@@ -433,13 +414,7 @@ const messages = {
     "Send canceled. Uploaded files remain on the target.",
   "终端已变化，未发送": "Terminal changed. Nothing sent.",
   "上传完成，请确认后发送": "Uploaded. Confirm to send.",
-  "需要支持此功能的 Rex 版本": "This Rex server does not support this feature",
-  无监听端口: "No listening ports",
-  部分进程不可见: "Some processes are not visible",
-  目标机器上的地址: "Address on the target host",
-  在浏览器中打开: "Open in browser",
-  复制地址: "Copy address",
-  可恢复: "Resume available",
+  "此主机不支持该功能": "This host does not support this feature",
   工作目录: "Working directory",
   终端尺寸: "Terminal size",
   本窗格控制: "This pane controls size",
@@ -530,8 +505,6 @@ const messages = {
   无法获取当前目录: "Working directory unavailable",
   未找到文件: "File not found",
   已下载: "Downloaded",
-  读取中: "Receiving",
-  发送中: "Sending",
   上传中: "Uploading",
   下载中: "Downloading",
 
@@ -690,10 +663,16 @@ const messages = {
   "ADE 主机使用 Ghostty。关闭网页后，终端和 Agent 继续在各自主机上运行。":
     "ADE hosts use Ghostty. Terminals and agents keep running on their hosts when you close this page.",
   "添加 ADE 主机": "Add ADE host",
-  "添加 Rex 主机": "Add Rex host",
   "在远端运行安装命令，5 分钟内粘贴最后一行。已安装的主机可运行 ade-server pair --tailscale。":
     "Run the installer remotely and paste the last line within 5 minutes. For an existing installation, run ade-server pair --tailscale.",
   "复制命令": "Copy command",
+  "内存": "Memory",
+  "磁盘": "Disk",
+  "请先验证原主机的身份": "Test the original server connection first to confirm its identity.",
+  "主机身份或协议不匹配，请检查地址和 ADE Server 版本": "Server identity or protocol mismatch. Check the address and ADE Server version.",
+  "重新配对": "Pair again",
+  "已更新配对": "Pairing updated",
+  "配对已更新，旧凭据撤销结果未确认": "Pairing updated. Revocation of the previous credential is unconfirmed.",
   "主机名或 HTTPS 地址": "Host name or HTTPS address",
   "一次性配对码": "One-time pairing code",
   "显示名称（可选）": "Display name (optional)",
@@ -724,27 +703,11 @@ const messages = {
   "已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。":
     "Connection removed locally. Revocation could not be confirmed. To revoke all pairings, run this on the remote host.",
   添加机器: "Add host",
-  "请在服务端允许名单中添加 Rex HTTPS 地址。远程文件支持浏览、上传和下载。":
-    "Allow the Rex HTTPS origin on the web server to browse, upload and download remote files.",
-  "目录树需要可用的终端会话，仍可按路径传输文件":
-    "Browsing needs an available terminal session. You can still transfer files by path.",
-  按路径传输文件: "Transfer by path",
-  上传到已有目录: "Upload to an existing directory",
   下载: "Download",
-  下载文件路径: "File to download",
-  选择文件: "Choose file",
   "请输入绝对路径或 ~/ 路径，不支持通配符":
     "Use an absolute or ~/ path without wildcards.",
-  "文件超过 64 MiB": "File exceeds 64 MiB",
-  "请在服务端 config.json 中设置 https_targets":
-    "Configure https_targets in config.json on the Web server.",
-  地址不在服务端允许名单中: "This origin is not on the server allowlist.",
-  "连接失败，请检查 HTTPS 地址、证书和远端 Rex 权限":
-    "Check the HTTPS origin, certificate and Rex access permissions.",
-  终端与文件传输: "Terminal and file transfer",
+  "文件超出大小限制": "File exceeds the size limit",
   验证并添加: "Verify and add",
-  显示名称: "Display name",
-  测试连接: "Test connection",
   添加: "Add",
   保存名称: "Save name",
   取消改名: "Cancel rename",
@@ -753,7 +716,6 @@ const messages = {
   连接中: "Connecting",
   在线: "Online",
   暂无会话: "No sessions",
-  " · 已结束": " · Ended",
   管理会话: "Manage session",
   打开终端: "Open terminal",
   "● 离线": "● Offline",
@@ -776,8 +738,6 @@ const messages = {
   "进程已退出，请选择其他窗格": "Process exited. Choose another pane.",
   已复制: "Copied",
   浏览器不允许写剪贴板: "Clipboard access denied",
-  "输入文字试试 · 这里只回显，不执行命令":
-    "Type to test echo. No commands will run.",
   "已连接，等待终端输出": "Connected. Waiting for output…",
   可输入: "Input enabled",
   只读: "Read-only",
@@ -807,12 +767,6 @@ const messages = {
   "新建失败 · ": "Could not create session · ",
   重试: "Retry",
   会话已删除: "Session deleted",
-  "删除会话…": "Delete session…",
-  "删除会话 · ": "Delete session · ",
-  "将终止「": "All windows and programs in “",
-  "」的所有窗口和程序。此操作无法撤销。":
-    "” will be terminated. This cannot be undone.",
-  确认删除: "Delete session",
   会话名称: "Session name",
   已移除: "Removed",
   登录已失效: "Login expired",
@@ -821,14 +775,9 @@ const messages = {
   已停用: "Disabled",
   机器已停用或移除: "Host disabled or removed",
   "保存中…": "Saving…",
-  "已移除连接，远端进程仍由 Rex 管理":
-    "Connection removed. Remote processes remain managed by Rex.",
   配置已保存: "Settings saved",
-  "正在验证 Rex API…": "Checking Rex API…",
   " 个会话": "session",
   机器名称: "Host name",
-  已启用: "Enabled",
-  "本机 Rex": "Local Rex",
   检测: "Test",
   改名: "Rename",
   停用: "Disable",
@@ -920,14 +869,10 @@ const messages = {
   "会话名称已变化，请刷新后再操作":
     "Session name changed. Refresh before retrying.",
   确认名称不匹配: "Confirmation name does not match",
-  "Rex 未接受操作，请核对会话名称及状态":
-    "Rex rejected the change. Check the session name and state.",
   "结果未确认，请先刷新会话列表":
     "Result unconfirmed. Refresh the session list.",
   "名称应为 1–40 个可见字符": "Enter 1–40 printable characters",
   "配置已更新，请刷新后重试": "Configuration changed. Refresh to retry.",
-  "目标不在允许名单中或已达到 16 台上限":
-    "Target not allowed or 16-host limit reached",
   此目标已添加: "Host already added",
   本机不支持此操作: "This action is unavailable for the local host",
   请选择有效的机器颜色和图标: "Choose a valid host color and icon",
@@ -962,10 +907,6 @@ const messages = {
   石墨: "Graphite",
   请使用不同的机器名称: "Choose a different host name",
   "检测繁忙，请稍后重试": "Checks busy. Try again later.",
-  请选择已授权的目标: "Choose an authorized host",
-  "Rex API 不兼容，需要 rev 31": "Incompatible Rex API. Revision 31 required.",
-  "连接失败，请检查本机 Rex 服务":
-    "Connection failed. Check the local Rex server.",
   "配置保存失败，原配置未更改": "Save failed. Original settings unchanged.",
   语言: "Language",
   最近关闭的视图: "Recently closed views",

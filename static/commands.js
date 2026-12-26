@@ -128,16 +128,14 @@
             ].filter(Boolean),
           ),
         ];
-        const name = info?.conversation || info?.work || t.label;
-        const title = terminalName(name, info);
+        const title = info?.work || t.label;
         const tab = opened.get(paneKey(t));
         const context = [
           window.ade.find(t)?.title,
           workspaceOf(t).name,
           tab !== title && tab !== t.label && tab,
           host.label,
-          btn.dataset.window,
-          name !== t.label && t.label,
+          title !== t.label && t.label,
           info?.cwd,
         ].filter(Boolean);
         const detail = [info?.conversation && info.program, ...context]
@@ -257,7 +255,7 @@
     add("任务", "tasks", () => window.ade.open());
     add("任务收件箱", "inbox", () => window.ade.open("inbox"), "", altKey + "I");
     add("新建任务", "plus", () => window.taskForm.open());
-    if (activeHosts().some((h) => h.runtime === "ade"))
+    if (activeHosts().length)
       add("新建 Agent", "chip", () => window.agents.create(), "", "", "ACP");
     if (window.ade.find(target))
       add("任务详情", "tasks", () => window.ade.forPane(target), window.ade.find(target).title);
@@ -324,9 +322,9 @@
           "终端详情",
           "info",
           connected && (() => showTerminalDetails(pane)),
-          tr("监听端口") + " · " + tr("终端输出"),
+          tr("终端尺寸") + " · " + tr("终端输出"),
           "",
-          "端口 历史 导出 尺寸 ports size history export",
+          "历史 导出 尺寸 size history export",
         );
         add(
           "复制当前屏幕",
@@ -343,7 +341,7 @@
             "导出终端历史",
             "download",
             connected && (() => showTerminalDetails(pane, true)),
-            isHostTerminal(target) ? "TXT" : "TXT · HTML · VT",
+            "TXT",
           );
         }
         add(

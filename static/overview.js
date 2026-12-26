@@ -21,23 +21,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     const folder = cwd.split("/").filter(Boolean).at(-1) || cwd;
     const name = clean(item.program);
     const app = /^(ba|da|z|fi|k)?sh$/.test(name) && folder ? "" : name;
-    const title = clean(item.harness_title);
-    const suffix = " | " + folder;
-    const conversation =
-      folder && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
-    const bar = item.signal?.progress;
-    const extra = bar
-      ? [
-          {
-            state: bar.state === "error" ? "error" : "working",
-            progress: bar.progress,
-            title: bar.state === "pause" ? tr("已暂停") : "",
-            id: "",
-            source: "terminal",
-          },
-        ]
-      : [];
-    const records = [...(item.records || []), ...extra]
+    const records = (item.records || [])
       .map((r) => ({
         ...r,
         state: Object.hasOwn(labels, r.state) ? r.state : "unknown",
@@ -60,7 +44,6 @@ function activityTarget({ host, session_id, block_id, session }) {
           .join(" ");
       },
       cwd,
-      conversation,
       work: [folder, app].filter(Boolean).join(" · "),
     };
   }
@@ -139,24 +122,14 @@ function activityTarget({ host, session_id, block_id, session }) {
       const btn = el.querySelector("button[data-session]");
       const { label, detail } = btn.dataset;
       const check = window.ade?.checkFor(item);
-      const title = terminalName(
-        item?.conversation || item?.work || label,
-        item,
-      );
+      const title = item?.work || label;
       const subtitle = item?.work
-        ? [
-            item.conversation && item.work,
-            label === item.work ? item.cwd : label,
-            btn.dataset.window,
-          ]
-            .filter(Boolean)
-            .join(" / ")
+        ? (label === item.work ? item.cwd : label)
         : detail;
       updateText(btn.querySelector("b"), check ? check.name : title);
       updateText(btn.querySelector("small"), check ? check.cwd || label : subtitle);
       btn.dataset.cwd = item?.cwd || "";
       const tooltip = [
-        item?.conversation,
         item?.cwd,
         item?.program,
         label,
@@ -200,7 +173,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     for (const p of panels)
       if (p.target?.host === host) {
         p.title();
-        p.showPorts?.(workInfo(p.target)?.signal?.ports);
+        window.refreshTerminalSize?.(p);
       }
     filterSessions();
     renderTabs();
@@ -321,16 +294,12 @@ function activityTarget({ host, session_id, block_id, session }) {
     return !!a && a.id === b.id && a.source === b.source && a.state === b.state &&
       a.kind === b.kind && a.title === b.title && a.msg === b.msg;
   }
-  function recordKey(record) {
-    // A separate OSC 9;4 progress signal and an OSC 7501 root both use "".
-    return record.source === "terminal" ? null : record.id;
-  }
   function changeInActivity(before, item) {
-    const earlier = new Map(before?.records.map((r) => [recordKey(r), r]));
+    const earlier = new Map(before?.records.map((r) => [r.id, r]));
     const waiting = (r) => r.state === "blocked" || r.state === "error";
     if (waiting(item)) {
       const incoming = item.records.find((r) =>
-        waiting(r) && !sameRequest(earlier.get(recordKey(r)), r));
+        waiting(r) && !sameRequest(earlier.get(r.id), r));
       item.waitRevision = incoming ? ++waitRevision : before.waitRevision;
       const stamp = Date.parse(item.records[0].updated_at);
       item.waitSince = sameRequest(before?.records[0], item.records[0])
@@ -339,7 +308,7 @@ function activityTarget({ host, session_id, block_id, session }) {
       if (incoming) return incoming;
     }
     return item.records.find((r) =>
-      r.state === "done" && earlier.get(recordKey(r))?.state !== "done");
+      r.state === "done" && earlier.get(r.id)?.state !== "done");
   }
   function transitions(previous, items) {
     for (const [id, item] of items) {
@@ -347,23 +316,6 @@ function activityTarget({ host, session_id, block_id, session }) {
       const before = old?.session_id === item.session_id ? old : null;
       const changed = changeInActivity(before, item);
       if (!before) continue;
-      const changedSignal = (key) =>
-        item.signal?.[key] && item.signal[key] !== before.signal?.[key];
-      if (changedSignal("details"))
-        window.refreshTerminalDetails?.(activityTarget(item));
-      if (changedSignal("bell") || changedSignal("desktop_notification")) {
-        const row = Array.from(
-          hostSection(item.host)?.querySelectorAll(".paneRow") ||
-            [],
-        ).find((el) => el.dataset.block === id);
-        if (row) {
-          row.classList.add("ring");
-          clearTimeout(row.ringTimer);
-          row.ringTimer = setTimeout(() => row.classList.remove("ring"), 1400);
-        }
-        if (changedSignal("desktop_notification"))
-          alertPane(item, tr("终端通知"));
-      }
       if (changed) {
         window.notifyWorkChanged?.(item.host, item.cwd);
         if (document.hidden && enabled()) alertPane(item, recordLabel(changed));
@@ -442,7 +394,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     head.className = "overviewDetailHead";
     const titleWrap = element("div", "", head);
     const title = item.conversation || item.work || item.session;
-    element("b", terminalName(title, item), titleWrap);
+    element("b", title, titleWrap);
     element(
       "small",
       [displayHost(item.host), item.session, item.cwd]
@@ -468,7 +420,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     pre.className = "overviewSnapshot";
     detail.replaceChildren(frag);
     if (!supportsTerminal(item.host, "format")) {
-      pre.textContent = tr("需要支持此功能的 Rex 版本");
+      pre.textContent = tr("此主机不支持该功能");
       return;
     }
     try {
@@ -507,11 +459,10 @@ function activityTarget({ host, session_id, block_id, session }) {
       item.conversation || (!small.matches && item.work) || item.session;
     const caption = button.firstElementChild;
     if (groupBy !== "host") hostBadge(caption.firstElementChild, machine(item.host));
-    updateText(caption.lastElementChild, terminalName(title, item));
+    updateText(caption.lastElementChild, title);
     const details = [
       groupBy !== "host" && displayHost(item.host),
       title !== item.session && item.session,
-      item.window,
       item.cwd,
     ].filter(Boolean);
     const subtitle = small.matches
@@ -682,7 +633,6 @@ function activityTarget({ host, session_id, block_id, session }) {
         if (!box) {
           box = element("div", "", grid);
           box.dataset.host = id;
-          if (machine(id)?.runtime !== "ade") box.id = "overview" + id;
         }
         if (!changed || changed === id || !box.childElementCount)
           renderHost(box, id, rows);
@@ -764,28 +714,17 @@ function activityTarget({ host, session_id, block_id, session }) {
     const events = pushed || feeds.get(host)?.data;
     // A feed restart or a failed refresh alone is not an outage. Require
     // the HTTP fallback after a lost feed to fail on the same ADE host.
-    if (disconnected && !events && data.error === "unavailable" && machine(host).runtime === "ade")
+    if (disconnected && !events && data.error === "unavailable")
       clearHostPreviews(host);
     const items = new Map(
       (data.blocks || []).map((b) => [
         b.block_id,
-        describe({ ...b, host, signal: events?.signals?.[b.block_id] }),
+        describe({ ...b, host }),
       ]),
     );
-    // Rex lists blocks in layout order. Their names and working directories
-    // may coincide, even within a window. Keep the ordinal out of saved IDs.
-    const sessions = Map.groupBy(items.values(), (item) => item.session_id);
-    for (const blocks of sessions.values()) {
-      if (blocks.length < 2) continue;
-      blocks.forEach((item, i) => {
-        const name = item.block === "shell" ? "" : item.block;
-        item.blockTag = ["#" + (i + 1), name].filter(Boolean).join(" ");
-      });
-    }
     transitions(cache.get(host), items);
     meta.set(host, {
       version: data.version,
-      revision: data.revision,
       error: data.error,
       capabilities: events?.capabilities,
     });

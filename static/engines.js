@@ -44,10 +44,9 @@ function prepareTerminalWasm() {
   }));
 }
 async function mountTerminal(engine, screen, options, current) {
-  const wasm = prepareTerminalWasm();
   async function mount(name) {
     const [module, { createTerminal }] = await Promise.all([
-      wasm,
+      name === "ghostty" ? prepareTerminalWasm() : null,
       loadTerminalEngine(name),
       prepareTerminalFonts(),
     ]);
@@ -68,11 +67,10 @@ async function mountTerminal(engine, screen, options, current) {
   try {
     return await mount(engine);
   } catch (error) {
-    // Both paths require the same WASM binary. Retry only before attaching
-    // input listeners or consuming output, and only on the same connection.
+    // The fallback accepts the same VT redraw without requiring WASM.
+    // Retry before binding input or consuming bytes on this connection.
     if (!current()) return;
-    if (!options.snapshot || engine !== "ghostty" || wasm !== terminalModule)
-      throw error;
+    if (options.snapshot || engine !== "ghostty") throw error;
     return mount("xterm");
   }
 }

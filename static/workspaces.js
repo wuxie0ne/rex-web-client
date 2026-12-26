@@ -365,17 +365,16 @@ function renderWorkspaces() {
     row.dataset.state = info?.state || "";
     if (small.matches) item.status.textContent = info?.progressLabel || "";
     const name = info?.conversation || t.label;
-    const caption = terminalName(name, info);
     const tab = opened.get(key);
     const description = [
       displayHost(t.host),
-      tab !== caption && tab,
+      tab !== name && tab,
       name !== t.label ? t.label : !tab && info?.work !== "~" && info?.work,
-      btn?.dataset.window || t.view?.path,
+      t.view?.path,
     ]
       .filter(Boolean)
       .join(" · ");
-    if (title.textContent !== caption) title.textContent = caption;
+    if (title.textContent !== name) title.textContent = name;
     if (detail.textContent !== description) detail.textContent = description;
     open.title = [routeName(t), tab && tr("标签页") + " · " + tab, info?.status]
       .filter(Boolean)

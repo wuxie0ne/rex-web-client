@@ -109,7 +109,6 @@ const defaults = {
   scrollback: 5000,
   leading: 1.2,
   autoFit: true,
-  syncTheme: true,
 };
 function storedJSON(raw) {
   try {
