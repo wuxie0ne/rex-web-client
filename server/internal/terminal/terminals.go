@@ -24,8 +24,6 @@ import (
 
 var (
 	keyPattern = regexp.MustCompile("^[a-zA-Z0-9-]{16,80}$")
-	appPattern = regexp.MustCompile("^[a-zA-Z0-9_.+-]{1,32}$")
-	bidi       = regexp.MustCompile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 	invalid    = problem{400, "invalid_request"}
 	missing    = problem{404, "missing_terminal"}
 )
@@ -55,42 +53,6 @@ type record struct {
 
 func (r record) id() string { return r.Labels["ade.id"] }
 
-// Terminal-provided status is display data, never an agent permission request.
-func status(raw object) object {
-	state := str(raw["state"])
-	switch state {
-	case "idle", "working", "blocked", "error", "done":
-	default:
-		return nil
-	}
-	out := object{"state": state}
-	if app := str(raw["app"]); appPattern.MatchString(app) {
-		out["app"] = app
-	}
-	if k := str(raw["kind"]); state == "blocked" && (k == "permission" || k == "question" || k == "auth") {
-		out["kind"] = k
-	}
-	if p, ok := raw["progress"].(float64); ok && p >= 0 && p <= 100 && p == float64(int(p)) && (state == "working" || state == "blocked") {
-		out["progress"] = int(p)
-	}
-	for k, n := range map[string]int{"title": 192, "msg": 2048} {
-		if v, ok := raw[k].(string); ok && len(v) <= n && strings.IndexFunc(v, unicode.IsControl) < 0 {
-			out[k] = bidi.ReplaceAllString(v, "")
-		}
-	}
-	return out
-}
-func validRecordKey(k string) bool {
-	if len(k) > 128 || strings.Count(k, "/") >= 8 {
-		return false
-	}
-	for part := range strings.SplitSeq(k, "/") {
-		if !appPattern.MatchString(part) {
-			return false
-		}
-	}
-	return true
-}
 func (r record) project() object {
 	label := r.Labels["ade.label"]
 	if label == "" {
@@ -105,7 +67,7 @@ func (r record) project() object {
 		cwd = r.Cwd
 	}
 	title := []rune(r.Title)
-	root := status(r.Status)
+	root := api.ProgramStatus(r.Status)
 	out := object{"id": r.id(), "label": label, "cwd": cwd, "program": program, "title": string(title[:min(256, len(title))]), "status": root, "cols": r.Cols, "rows": r.Rows, "live": r.State == "live", "exit_code": r.ExitCode}
 	// Do not forward argv, PID, environment or arbitrary labels.
 	children := object{}
@@ -117,8 +79,8 @@ func (r record) project() object {
 		if len(children) >= limit {
 			break
 		}
-		if validRecordKey(k) {
-			if child := status(v); child != nil {
+		if api.ValidRecordKey(k) {
+			if child := api.ProgramStatus(v); child != nil {
 				children[k] = child
 			}
 		}

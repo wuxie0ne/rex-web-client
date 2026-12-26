@@ -1,4 +1,4 @@
-package host
+package api
 
 import (
 	"compress/gzip"
@@ -17,6 +17,7 @@ type jsonResponse struct {
 	sent   bool
 }
 
+func (w *jsonResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *jsonResponse) WriteHeader(status int) {
 	if w.sent || w.status != 0 {
 		return
@@ -54,7 +55,7 @@ func (w *jsonResponse) Write(p []byte) (int, error) {
 	}
 	return w.ResponseWriter.Write(p)
 }
-func compress(next http.Handler) http.Handler {
+func CompressJSON(next http.Handler) http.Handler {
 	pool := &sync.Pool{New: func() any {
 		z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
 		return z

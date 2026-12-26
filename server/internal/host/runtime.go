@@ -171,7 +171,7 @@ func Run(ctx context.Context, c Config, remote bool, register Services) error {
 	defer acl.Close()
 	done := make(chan error, 2)
 	start := func(l net.Listener, external bool) *http.Server {
-		server := &http.Server{Handler: acl.Handler(external, compress(checked)), ConnContext: access.WithConn, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
+		server := &http.Server{Handler: acl.Handler(external, api.CompressJSON(checked)), ConnContext: access.WithConn, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
 		go func() { done <- server.Serve(l) }()
 		return server
 	}

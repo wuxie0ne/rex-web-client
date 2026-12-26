@@ -1,4 +1,4 @@
-package host
+package api
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 )
 
 func TestIndependentCompressedResponses(t *testing.T) {
-	h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := CompressJSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(r.Header.Get("X-Test-Payload")))
 	}))
@@ -50,7 +50,7 @@ func BenchmarkCompressedJSON(b *testing.B) {
 		data = append([]byte{'['}, data...)
 		data[len(data)-1] = ']'
 		b.Run(strconv.Itoa(len(data)), func(b *testing.B) {
-			h := compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := CompressJSON(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.Write(data)
 			}))
