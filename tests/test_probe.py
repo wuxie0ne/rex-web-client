@@ -17,6 +17,15 @@ import terminal_routes
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
+    async def test_duplicate_gateway_explains_how_to_restart(self):
+        login = server.local_login
+        with patch.object(login, "ADDRESS", f"\0ade-test-{os.getpid()}"):
+            async with await login.listen({}):
+                with self.assertRaisesRegex(login.LoginSocketBusy, "existing gateway"):
+                    await login.listen({})
+            async with await login.listen({}):
+                pass
+
     def test_standalone_profile_has_own_origin_state_and_login(self):
         script = Path(server.__file__).resolve()
         with (

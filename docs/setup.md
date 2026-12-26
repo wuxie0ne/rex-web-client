@@ -15,6 +15,8 @@ mise run setup
 mise run ade-setup
 ```
 
+Each Linux user has one ADE login socket across all checkouts, even when their HTTP ports differ. To load gateway changes, press Ctrl+C in the original gateway terminal and start it again from the updated checkout. Use `ss -xlpn | grep "rex-web-code-$(id -u)-ade-web"` to find the process and `ps -p PID -o tty,args` to identify its terminal. The socket disappears when the process exits.
+
 Run `mise run ade-host` on the execution machine. In a separate terminal on the gateway, run `mise run ade-web`. From another terminal in the same checkout, use `mise run ade-web-login` and sign in at [127.0.0.1:17835](http://127.0.0.1:17835) within five minutes. Run `mise run ade-doctor` on the gateway to check the configured hosts.
 
 **Use one trusted account.** A signed-in browser can run commands, terminate programs, approve agent actions and permanently delete files as the account on each connected machine. The page input lock only prevents accidental terminal input. Keep the gateway on loopback or behind a private HTTPS proxy.

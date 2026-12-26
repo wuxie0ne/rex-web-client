@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import errno
 import os
 import secrets
 import socket
@@ -9,6 +10,10 @@ import struct
 import time
 
 ADDRESS = "\0rex-web-code-" + str(os.getuid()) + "-ade-web"
+
+
+class LoginSocketBusy(Exception):
+    pass
 
 
 def same_uid(sock):
@@ -32,7 +37,17 @@ async def listen(codes):
         finally:
             writer.close()
 
-    return await asyncio.start_unix_server(issue, ADDRESS)
+    try:
+        return await asyncio.start_unix_server(issue, ADDRESS)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        raise LoginSocketBusy(
+            "The ADE login socket is already in use for this user. "
+            "Stop the existing gateway with Ctrl+C in its terminal before restarting. "
+            "Find it with 'ss -xlpn | grep rex-web-code-"
+            f"{os.getuid()}-ade-web'."
+        ) from exc
 
 
 if __name__ == "__main__":

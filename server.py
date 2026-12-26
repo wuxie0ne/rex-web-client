@@ -315,6 +315,13 @@ if __name__ == "__main__":
         except (TypeError, ValueError) as exc:
             p.error(f"ade_web_origin: {exc}")
         print("Private HTTPS access enabled via ade_web_origin", flush=True)
-    web.run_app(
-        app, host="127.0.0.1", port=config["port"], access_log=None, shutdown_timeout=2
-    )
+    try:
+        web.run_app(
+            app,
+            host="127.0.0.1",
+            port=config["port"],
+            access_log=None,
+            shutdown_timeout=2,
+        )
+    except local_login.LoginSocketBusy as exc:
+        raise SystemExit(str(exc)) from None
