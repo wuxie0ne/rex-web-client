@@ -5,9 +5,9 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.git_fixture import git, repository
+from tests.host_client import HostClient
 from tests.inspector_e2e import activity
 from tests.terminal_journey_e2e import launch, received, split_grid
 from tests.ui import (
@@ -43,7 +43,7 @@ async def exercise(pg, root):
     paths = (repo / "ui", repo / "api")
     sessions = []
     for folder, path in zip(("left", "right"), paths, strict=True):
-        host = Endpoint.from_config({"socket": str(root / folder / "host.sock")})
+        host = HostClient(root / folder / "host.sock")
         sessions.append(await launch(host, path, folder))
         (path / "go").touch()
     await sign_in(pg, "en")

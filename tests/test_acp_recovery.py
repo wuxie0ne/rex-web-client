@@ -8,12 +8,10 @@ import unittest
 import uuid
 from pathlib import Path
 
-from aiohttp import ClientSession, ServerDisconnectedError, UnixConnector, web
+from aiohttp import ClientSession, ServerDisconnectedError, UnixConnector
 
-from ade import agents
-from browser_session import AUTHORIZED
-from machines import REGISTRY
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_config
+from tests.web_client import signed_in_client
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
@@ -342,23 +340,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             host_at(self.root / "host", self.root / "absent", self.profiles)
         )
 
-        # TestServer opts in to cancellation on disconnect. Production uses
-        # AppRunner's default, where a handler can outlive the browser.
-        async def authorized(request):
-            request[AUTHORIZED] = lambda: True
-            return await agents.handle(request, evidence=None)
-
-        app = web.Application()
-        app[REGISTRY] = ade_registry(self.root, socket)
-        app.router.add_post("/api/ade/{host}/agents", authorized)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        self.addAsyncCleanup(runner.cleanup)
-        gateway_socket = self.root / "gateway.sock"
-        await web.UnixSite(runner, str(gateway_socket)).start()
-        client = await self.enterAsyncContext(
-            ClientSession(connector=UnixConnector(gateway_socket))
-        )
+        client, headers = await signed_in_client(self, self.root, studio_config(socket))
         data = {
             "action": "discover",
             "key": uuid.uuid4().hex,
@@ -366,7 +348,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             "cwd": self.cwd,
         }
         query = asyncio.create_task(
-            client.post("http://localhost/api/ade/studio/agents", json=data)
+            client.post("/api/ade/studio/agents", headers=headers, json=data)
         )
         await self.wait_file("listing")
         query.cancel()

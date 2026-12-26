@@ -125,7 +125,11 @@ async def tall_grid(browser, desktop, sid, errors):
     await phone.tap("#historyBottom")
     await until(phone, latest)
     observed = await phone.evaluate("[term.cols,term.rows]")
-    assert observed == grid, (observed, grid, await desktop.evaluate("[term.cols,term.rows]"))
+    assert observed == grid, (
+        observed,
+        grid,
+        await desktop.evaluate("[term.cols,term.rows]"),
+    )
     assert await desktop.evaluate("active.owner==='self'")
     await phone.touchscreen.tap(132, 230)
     await expect(phone.locator(".terminalInput")).to_be_focused()

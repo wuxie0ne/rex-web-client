@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from aiohttp import WSMsgType, WSServerHandshakeError
 from PIL import Image
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         root = self.path.parent / "server"
         self.images = root / "attachments"
         sock = await self.enterAsyncContext(host_at(root, self.path, profiles={}))
-        self.endpoint = Endpoint.from_config({"socket": str(sock)})
+        self.endpoint = HostClient(sock)
         self.client = await self.enterAsyncContext(self.endpoint.connection())
         self.host_instance = (await self.endpoint.request("info"))["instance_id"]
 

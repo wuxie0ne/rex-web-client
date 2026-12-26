@@ -11,10 +11,11 @@ from pathlib import Path
 
 from aiohttp import WSMsgType
 
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_config
 from tests.ade_latency import BURST, PROGRAM, wait_ready
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 from tests.web_client import signed_in_client
 
 
@@ -27,9 +28,10 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
         sock = await self.host.enter_async_context(
             host_at(self.root, self.path, profiles={})
         )
-        self.registry = ade_registry(self.root, sock)
-        self.client, self.headers = await signed_in_client(self, self.registry)
-        row = await self.registry.ade["studio"].request(
+        self.client, self.headers = await signed_in_client(
+            self, self.root, studio_config(sock)
+        )
+        row = await HostClient(sock).request(
             "terminals",
             {
                 "action": "create",
@@ -74,11 +76,11 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
     async def test_stalled_size_owner_does_not_block_input_reattach_or_shutdown(self):
         async with asyncio.timeout(12):
             slow = await self.open("free")
-            # Limit both TCP buffers so loopback cannot absorb the burst.
-            # Leave this client unread through the entire host shutdown.
-            (gateway,) = self.registry.clients["studio"]
-            for ws, option in ((slow, socket.SO_RCVBUF), (gateway, socket.SO_SNDBUF)):
-                ws.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, option, 32768)
+            # Constrain the receiver and exceed loopback's send queue below.
+            self.addAsyncCleanup(slow.close)
+            slow.get_extra_info("socket").setsockopt(
+                socket.SOL_SOCKET, socket.SO_RCVBUF, 32768
+            )
             await slow.send_json({"type": "fit", "cols": 100, "rows": 30})
             self.assertEqual((await self.event(slow, "owner"))["value"], "self")
 

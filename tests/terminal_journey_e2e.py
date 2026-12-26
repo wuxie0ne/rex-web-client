@@ -7,9 +7,9 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.arrange_e2e import drag
+from tests.host_client import HostClient
 from tests.ui import (
     browser_env,
     draft,
@@ -153,7 +153,7 @@ async def nested_zoom(pg, host, paths):
 
 
 async def exercise(pg, work):
-    host = Endpoint.from_config({"socket": str(work / "host.sock")})
+    host = HostClient(work / "host.sock")
     editor, monitor = paths = (work / "editor", work / "monitor")
     first, second = await launch(host, editor), await launch(host, monitor)
     (monitor / "go").touch()

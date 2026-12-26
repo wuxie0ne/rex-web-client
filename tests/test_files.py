@@ -1,14 +1,13 @@
 import asyncio
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import files
-import server
-from tests.ade_fixture import ade_registry, host_at
+from aiohttp import WSServerHandshakeError
+
+from tests.ade_fixture import host_at, studio_config
 from tests.git_fixture import git, repository
 from tests.web_client import signed_in_client
 
@@ -30,47 +29,14 @@ class Files(unittest.IsolatedAsyncioTestCase):
             socket = await self.enterAsyncContext(
                 host_at(base / "host", base / "unused.sock", {})
             )
-        self.registry = ade_registry(base, socket)
-        self.client, self.headers = await signed_in_client(self, self.registry)
+        self.client, self.headers = await signed_in_client(
+            self, base / "web", studio_config(socket)
+        )
 
     async def get(self, action="tree", path=""):
         return await self.client.get(
             "/api/studio/files/" + action, params={"path": path}, headers=self.headers
         )
-
-    async def test_terminal_tree_uses_the_selected_cwd_and_filter(self):
-        target = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-        row = {"cwd": str(self.root / "dir")}
-        (self.root / "dir" / "hello world").touch()
-        (self.root / "dir" / "other").touch()
-        params = {
-            "session_id": "term:" + target,
-            "block_id": target,
-            "path": "",
-            "prefix": "HELLO",
-        }
-        url = "/api/studio/terminal/tree"
-        with patch("ade.gateway.describe", return_value=row) as describe:
-            invalid = await self.client.get(
-                url, params={**params, "path": "../outside"}, headers=self.headers
-            )
-            self.assertEqual(invalid.status, 400)
-            describe.assert_not_awaited()
-            response = await self.client.get(url, params=params, headers=self.headers)
-            self.assertEqual(response.status, 200)
-            result = await response.json()
-            self.assertEqual(result["path"], row["cwd"])
-            self.assertEqual(
-                [item["name"] for item in result["items"]], ["hello world"]
-            )
-            self.assertFalse(result["truncated"])
-            describe.assert_awaited_once_with(
-                self.registry.ade["studio"], params["session_id"], target
-            )
-            params["block_id"] = "different"
-            response = await self.client.get(url, params=params, headers=self.headers)
-            self.assertEqual(response.status, 400)
-            describe.assert_awaited_once()
 
     async def test_boundary(self):
         for path in (
@@ -171,7 +137,9 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
     async def test_methods(self):
         url = "/api/studio/files/tree"
-        anonymous = await self.client.get(url, headers={"Host": self.headers["Host"]})
+        anonymous = await self.client.get(
+            url,
+        )
         self.assertEqual(anonymous.status, 401)
         self.assertEqual((await self.get()).status, 200)
         await self.change("tree", "", status=405)
@@ -229,6 +197,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
             f"/api/{host}/files/write",
             headers=self.headers,
         )
+        self.addAsyncCleanup(ws.close)
         await ws.send_json({"action": action, "path": path, "size": size})
         return ws
 
@@ -239,10 +208,15 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await ws.receive_json())["received"], len(data))
         return ws
 
-    async def test_expired_upload(self):
-        self.client.server.app[server.LOGINS].sessions["ok"] = time.monotonic() + 0.8
+    async def test_lock_aborts_staged_upload(self):
         ws = await self.stage("expired")
-        await asyncio.sleep(0.9)
+        auth = await self.client.get("/api/auth", headers=self.headers)
+        lock = await self.client.post(
+            "/api/idle",
+            headers=self.headers,
+            json={"login": auth.headers["X-Rex-Login"], "lock": True},
+        )
+        self.assertEqual(lock.status, 204)
         self.assertEqual((await self.get()).status, 401)
         try:
             await ws.send_str("commit")
@@ -251,18 +225,33 @@ class Files(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(ws.receive(), 2)
         self.assertTrue(ws.closed)
         self.assertFalse((self.root / "expired").exists())
-        slots = self.client.server.app[files.UPLOAD_SLOTS]
-        async with asyncio.timeout(1), slots, slots, slots, slots:
-            self.assertTrue(slots.locked())
+
+    async def test_upload_slot_released_on_disconnect(self):
+        uploads = [await self.stage(f"waiting-{i}") for i in range(4)]
+        with self.assertRaises(WSServerHandshakeError) as rejected:
+            await self.write("upload", "extra")
+        self.assertEqual(rejected.exception.status, 429)
+        await uploads[0].close()
+        async with asyncio.timeout(2):
+            while True:
+                try:
+                    await self.stage("extra")
+                    break
+                except WSServerHandshakeError as exc:
+                    self.assertEqual(exc.status, 429)
+                    await asyncio.sleep(0.02)
 
     async def test_upload(self):
         ws = await self.write("mkdir", "新目录")
         self.assertTrue((await ws.receive_json())["done"])
+        await ws.close()
         ws = await self.write("mkdir", "新目录")
         self.assertEqual((await ws.receive_json())["error"], 409)
+        await ws.close()
         for name in ("link", "escape", "alias"):
             ws = await self.write("upload", name + "/file")
             self.assertEqual((await ws.receive_json())["error"], 403)
+            await ws.close()
         for action in ("cancel", "race", "commit"):
             path = "新目录/" + action
             ws = await self.stage(path, data=b"abc")

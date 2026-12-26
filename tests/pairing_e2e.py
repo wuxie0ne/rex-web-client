@@ -10,7 +10,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import admin, host_at
 from tests.ade_host_e2e import command
-from tests.gateway import BINARY, workspace
+from tests.gateway import workspace
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
 from tests.isolated import terminals
@@ -245,9 +245,7 @@ async def main(*, desktop_only=False):
             isolated_hc() as right,
             host_at(root / "local", left) as studio,
             host_at(root / "remote", right, remote=True),
-            tls_fixture(
-                root, root / "remote/remote.sock", client_cert=BINARY == "python"
-            ) as (url, _),
+            tls_fixture(root, root / "remote/remote.sock") as (url, _),
         ):
             config = {
                 "ade_hosts": {"studio": {"label": "Studio", "socket": str(studio)}},

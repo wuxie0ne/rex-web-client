@@ -6,10 +6,10 @@ import re
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.agents_e2e import chat, start
 from tests.commit_pane_e2e import commits, compare
+from tests.host_client import HostClient
 from tests.resources_e2e import environment, open_pane
 from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
@@ -24,7 +24,7 @@ from tests.ui import (
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     paths = [root / name for name in ("release", "regression", "local", "smoke")]
     terminals = []
     for path, name in zip(paths, ("server", "tests", "server", "tests")):

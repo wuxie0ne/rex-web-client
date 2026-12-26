@@ -6,10 +6,10 @@ import uuid
 
 from playwright.async_api import async_playwright
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at, studio_workspace
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 from tests.ui import browser_env, ready, select_session, sign_in, until
 
 PROGRAM = r"""
@@ -66,7 +66,7 @@ async def main():
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,
     ):
         pg.on("pageerror", errors.append)
-        row = await Endpoint.from_config({"socket": str(socket)}).request(
+        row = await HostClient(socket).request(
             "terminals",
             {
                 "action": "create",

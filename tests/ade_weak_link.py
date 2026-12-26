@@ -9,11 +9,11 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at, studio_workspace
 from tests.ade_latency import relayed, wait_ready
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 
 LOG = r"""b''.join(
     f'\033[32m{n:06d}\033[0m src/component{n%73}/index.ts: test completed in {n%103} ms\r\n'.encode()
@@ -123,7 +123,7 @@ async def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
         async with isolated_hc() as path, host_at(root, path) as socket:
-            endpoint = Endpoint.from_config({"socket": str(socket)})
+            endpoint = HostClient(socket)
             async with studio_workspace(root, socket) as url, asyncio.timeout(60):
                 await compare(root, path, endpoint, url)
 

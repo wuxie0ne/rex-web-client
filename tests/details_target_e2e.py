@@ -6,10 +6,10 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.ade_targets_e2e import reviewer
 from tests.agents_e2e import chat
+from tests.host_client import HostClient
 from tests.ui import (
     browser_env,
     delayed,
@@ -141,7 +141,7 @@ async def history(pg, path):
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "left" / "host.sock")})
+    host = HostClient(root / "left" / "host.sock")
     path = root / "terminal"
     path.mkdir()
     row = await host.request(

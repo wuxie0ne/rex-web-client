@@ -6,8 +6,8 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
+from tests.host_client import HostClient
 from tests.ui import browser_env, palette, part, ready, select_session, sign_in, until
 
 PROGRAM = r"""
@@ -45,7 +45,7 @@ while key := os.read(0, 1):
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     row = await host.request(
         "terminals",
         {

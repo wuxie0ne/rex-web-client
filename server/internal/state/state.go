@@ -1,4 +1,4 @@
-// Package state owns private files in the execution account's state directory.
+// Package state owns private state files for the gateway and execution host.
 package state
 
 import (

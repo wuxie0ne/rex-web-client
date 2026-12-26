@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +54,11 @@ func taskSetup(t *testing.T, handle http.HandlerFunc) *taskFixture {
 
 func (f *taskFixture) send(path string, body object) *httptest.ResponseRecorder {
 	raw, _ := json.Marshal(body)
-	r := httptest.NewRequest("POST", localTestOrigin+"/api/tasks"+path, bytes.NewReader(raw))
+	return f.sendBody(path, bytes.NewReader(raw))
+}
+
+func (f *taskFixture) sendBody(path string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", localTestOrigin+"/api/tasks"+path, body)
 	r.Header.Set("Origin", localTestOrigin)
 	r.Header.Set("Cookie", f.cookie)
 	w := httptest.NewRecorder()
@@ -273,12 +278,24 @@ func TestTaskCheckReceiptAndObservation(t *testing.T) {
 	f.post(t, "", entry, 200)
 	path := "/" + str(entry["id"]) + "/checks"
 	run := object{"action": "run", "id": id, "version": 1, "name": "Test", "command": command, "cwd": cwd, "source": source, "remember": false}
+	before := f.store.tracked("studio")
 	saved := f.post(t, path, run, 200)
 	if saved["state"] != "running" {
 		t.Fatal("check not running")
 	}
 	run["id"] = uuid.NewString()
 	f.post(t, path, run, 409)
+	// A slow overview and a queued event can both predate the new terminal.
+	if err := f.store.observe(before, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	hosts := f.store.hosts
+	h := browserHost{&relayRoutes{hosts: hosts, tasks: f.store}, hosts.Endpoint("studio"), "studio"}
+	stale := object{"terminals": []any{}}
+	snapshot, err := h.snapshot(t.Context(), stale, false)
+	if err != nil || len(snapshot["blocks"].([]object)) != 1 || f.store.snapshot().Checks[id]["state"] != "running" {
+		t.Fatal("lost active check after stale snapshot", err)
+	}
 	tracked := f.store.tracked("studio")
 	if len(tracked) != 1 || len(f.store.tracked("other")) != 0 {
 		t.Fatal("tracked wrong host")
@@ -377,6 +394,64 @@ func TestTaskHostChangeBeforeReservation(t *testing.T) {
 	f.post(t, "", entry, 409)
 	if f.store.snapshot().Revision != 0 {
 		t.Fatal("host changed during preflight")
+	}
+}
+
+type taskBody struct {
+	io.Reader
+	beforeRead func()
+}
+
+func (b *taskBody) Read(p []byte) (int, error) {
+	if b.beforeRead != nil {
+		b.beforeRead()
+		b.beforeRead = nil
+	}
+	return b.Reader.Read(p)
+}
+
+func TestTaskHostChangeDuringAgentLaunchAndRecovery(t *testing.T) {
+	// A new registration may use the same URL. Replies belong to the exact
+	// registration that handled the request, even when it replies successfully.
+	var f *taskFixture
+	replace := func() {
+		hosts := f.store.hosts
+		hosts.mu.Lock()
+		defer hosts.mu.Unlock()
+		next := newEndpoint(hosts.endpoints["studio"].Origin, "", "", "")
+		t.Cleanup(next.Close)
+		hosts.endpoints["studio"] = next
+	}
+	var writes atomic.Int32
+	agent := uuid.NewString()
+	f = taskSetup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			writeJSON(w, 200, object{"profiles": []string{"test"}})
+			return
+		}
+		writes.Add(1)
+		replace()
+		writeJSON(w, 200, object{"id": agent, "name": "Test"})
+	})
+	entry := taskInput()
+	entry["launch"] = object{"program": "acp", "profile": "test", "host": "studio", "cwd": "/work"}
+	saved := f.post(t, "", entry, 200)
+	launch := taskObject(taskList(saved["launches"])[0])
+	if launch["state"] != "unknown" || len(taskList(saved["targets"])) != 0 {
+		t.Fatal("creation reply linked a replaced host")
+	}
+	id := str(entry["id"])
+	path := "/" + id + "/recover"
+	lookup := object{"version": saved["version"], "key": launch["key"]}
+	raw, _ := json.Marshal(lookup)
+	taskResponse(t, f.sendBody(path, &taskBody{bytes.NewReader(raw), replace}), 409)
+	if writes.Load() != 1 {
+		t.Fatal("lookup sent after host changed while reading the body")
+	}
+	before := f.store.snapshot().Revision
+	f.post(t, path, lookup, 409)
+	if writes.Load() != 2 || f.store.snapshot().Revision != before {
+		t.Fatal("late lookup modified task after host change")
 	}
 }
 

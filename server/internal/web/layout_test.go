@@ -87,3 +87,36 @@ func TestWebConfig(t *testing.T) {
 		}
 	}
 }
+
+// A suspended browser can miss intermediate snapshots. Its first invalidation
+// must stay visible while a faster browser observes each individual revision.
+func TestSlowRevisionSubscriber(t *testing.T) {
+	var stream revisions
+	_, slow := stream.watch()
+	for revision := 1; revision <= 3; revision++ {
+		prior, fast := stream.watch()
+		if prior != revision-1 {
+			t.Fatalf("fast subscriber saw revision %d", prior)
+		}
+		stream.publish(revision)
+		select {
+		case <-fast:
+		default:
+			t.Fatal("fast subscriber missed update")
+		}
+	}
+	select {
+	case <-slow:
+	default:
+		t.Fatal("slow subscriber missed invalidation")
+	}
+	latest, next := stream.watch()
+	if latest != 3 {
+		t.Fatalf("caught up to %d", latest)
+	}
+	select {
+	case <-next:
+		t.Fatal("obsolete revision queued")
+	default:
+	}
+}

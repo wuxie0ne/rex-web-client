@@ -4,7 +4,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 
 ## Where to make changes
 
-The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go module and deploy independently. Gateway filenames below are relative to `server/internal/web/` unless otherwise specified. The [frozen Python gateway](tests/reference/README.md) supports white-box tests and benchmarks only.
+The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go module and deploy independently. Gateway filenames below are relative to `server/internal/web/` unless otherwise specified. The [protocol](docs/protocol.md) defines the boundary between the two processes. Python is used for development tooling, test clients and simulated peers.
 
 | Location | Responsibility |
 | --- | --- |
@@ -13,7 +13,8 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `auth.go`, `login.go`, `password.go`, `static/idle.js` | Sign-in, idle locking and session permissions |
 | `machines.go`, `endpoint.go`, `pairing.go`, `tailnet.go` | Host registry, private connections, pairing and peer selection |
 | `routes.go`, `relay.go`, `terminal_activity.go`, `terminal_projection.go` | Browser API translation, streams, host events and session actions |
-| `server/cmd/ade-server`, `server/internal/host`, `deploy`, `access` | Go server, lifecycle, private listeners, enrollment and revocation |
+| `server/cmd/ade-server`, `server/internal/host`, `server/internal/deploy`, `server/internal/access` | Go server, lifecycle, private listeners, enrollment and revocation |
+| `server/internal/userservice`, `server/internal/state` | Shared systemd user service management and atomic private file storage |
 | `server/internal/terminal` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `server/internal/disk` | Linux file operations, Git, worktrees and reviewed checks |
 | `server/internal/agent` | ACP processes, conversation recovery, permissions and delegation |
@@ -36,7 +37,8 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `static/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
 | `static/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
 | `static/files.js`, `changes.js`, `transfers.js`, `editor.js`, `markdown.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
-| `tests/test_*.py`, `tests/web_client.py` | Python tests and an authenticated HTTP client fixture |
+| `tests/test_*.py`, `tests/web_client.py` | Integration cases and explicit browser credentials for a disposable Go gateway |
+| `tests/host_client.py`, `tests/host_proxy.py`, `tests/task_fixture.py` | Direct Unix socket client, transport failures and controllable host replies |
 | `tests/local_checks.py`, `tests/gateway.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable ADE fixtures |
 | `tests/hc_fixture.py`, `ade_fixture.py`, `fake_acp.py`, `fake_acp_history.py`, `fake_acp_provider.py` | Disposable independent hosts, model-free agents and adapter probes |
 | `tests/*_e2e.py`, `tests/tab_checks.py`, `tests/draft_checks.py` | Browser scenarios and integration checks |

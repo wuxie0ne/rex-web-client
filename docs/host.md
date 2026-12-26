@@ -4,8 +4,6 @@
 
 Run one ADE Server as the account that owns the work on each Linux execution machine. The Web gateway connects to the server over a local Unix socket or private HTTPS and WSS. The browser stays on the [gateway address](setup.md#private-https-for-ade-web). A connected gateway can run commands, approve agent actions and delete files with that account's privileges.
 
-**Already running the Python ADE host?** Follow [migration](#migrate-an-existing-python-host) before enabling a new service.
-
 ## Install an execution host
 
 Run `mise run ade-bundle` in a [prepared checkout](setup.md#start-locally) on the build machine. The [builder](../scripts/build_server.py) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
@@ -163,18 +161,6 @@ The installer checks the managed unit and process, switches the executable, rest
 Use `~/.local/bin/ade-server rollback` to switch to the verified previous release. A stopped or failed managed service can roll back when neither listener is active. The installer refuses ambiguous processes, custom unit overrides and unverified releases. Rollback changes executables only. It does not restore files, databases or a previous running core.
 
 To retire a host, remove the connection from each gateway and verify revocation. Remove only the private proxy route you own. For Tailscale, inspect the route before using `sudo tailscale serve --https=8443 off`. Run `~/.local/bin/ade-server uninstall` to remove the user service and command. State, staged releases and proxy configuration remain on disk. Check for a surviving core before disposing of any files.
-
-## Migrate an existing Python host
-
-The independent gateway requires [protocol version 2](protocol.md). Upgrade the gateway and execution servers together during a maintenance window. The old Python service and the binary cannot share a live state directory.
-
-1. Record the old configuration, state path, actual core socket and private proxy target. Save drafts, work and agent transcripts. Stop the gateway and back up its [state](#lifecycle-and-recovery). Retain the previous checkout, service file and configuration for offline recovery.
-2. Check whether the old core runs independently. If you need the live PTYs and cannot confirm this, finish their work before stopping the service. For the former managed unit, inspect `systemctl --user cat rex-web-ade-host.service`. Once confirmed, run `systemctl --user disable --now rex-web-ade-host.service`, move its unit file outside the unit search path and run `systemctl --user daemon-reload`. Stop any foreground Python host separately.
-3. Back up the quiescent host state. Transfer the relevant settings from `ade-host.json` to `~/.config/ade-server/host.json`. Keep the same absolute state directory and execution account. Replace relative paths with absolute paths and remove references to the old virtual environment unless you deliberately manage those programs. To attach to a surviving separately managed core, set `hc_socket` to its existing private socket.
-4. Run `./ade-server-linux-amd64 install` and `~/.local/bin/ade-server doctor --remote`. Keep an existing private proxy if it still targets the correct paired listener. The binary reads the previous ADE launch registry and gateway grants. It creates a persistent `host.id` on first start if missing.
-5. Start the updated gateway with the same registry and keys. Check each saved host with **Test** and inspect the actual terminals before launching replacements. Verify the addresses carefully on first connection, when the gateway records each server identity. Do not add duplicate entries for the same machine.
-
-The first binary installation has no Python release to roll back to. If migration fails, keep the gateway stopped, stop the new server, preserve any new work and restore the matching old server, gateway and private backups together. Check for changed or revoked credentials before allowing connections again.
 
 ## Lifecycle and recovery
 

@@ -6,9 +6,9 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.git_fixture import repository
+from tests.host_client import HostClient
 from tests.ui import (
     browser_env,
     palette,
@@ -151,7 +151,7 @@ async def main():
     ):
         root = work / "project"
         await asyncio.to_thread(repository, root)
-        endpoint = Endpoint.from_config({"socket": str(work / "host.sock")})
+        endpoint = HostClient(work / "host.sock")
         terminal = await endpoint.request(
             "terminals",
             {

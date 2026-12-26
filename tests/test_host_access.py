@@ -9,10 +9,10 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at
 from tests.git_fixture import git, repository
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 
 
 class InFlightGrant(unittest.IsolatedAsyncioTestCase):
@@ -20,8 +20,8 @@ class InFlightGrant(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
         hc = await self.enterAsyncContext(isolated_hc())
         sock = await self.enterAsyncContext(host_at(self.root, hc, remote=True))
-        self.admin = Endpoint.from_config({"socket": sock})
-        remote = Endpoint.from_config({"socket": self.root / "remote.sock"})
+        self.admin = HostClient(sock)
+        remote = HostClient(self.root / "remote.sock")
         self.client = await self.enterAsyncContext(remote.connection())
         url = "https://fixture.lab.ts.net"
         code = (await self.admin.request("pair/admin", {"origin": url}))["code"]

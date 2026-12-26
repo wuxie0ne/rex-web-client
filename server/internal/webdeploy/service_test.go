@@ -75,7 +75,7 @@ func TestRefuseSourceService(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(i.Service), 0700); err != nil {
 		t.Fatal(err)
 	}
-	orig := "[Service]\nExecStart=%h/src/portico/.venv/bin/python server.py --service\n"
+	orig := "[Service]\nExecStart=%h/src/portico/dist/portico serve\n"
 	if err := os.WriteFile(i.Service, []byte(orig), 0600); err != nil {
 		t.Fatal(err)
 	}

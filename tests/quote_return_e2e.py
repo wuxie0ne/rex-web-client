@@ -5,9 +5,9 @@ from uuid import uuid4
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.agents_e2e import chat
+from tests.host_client import HostClient
 from tests.report_handoff_e2e import BUILD_AGENTS, offline, setup
 from tests.ui import browser_env, until
 
@@ -47,7 +47,7 @@ async def exercise(pg, root):
     text = await field.input_value() + "\nEdited here <img src=x>"
     await field.fill(text)
     sender = await pg.evaluate("current.block_id")
-    remote = Endpoint.from_config({"socket": str(root / "right" / "host.sock")})
+    remote = HostClient(root / "right" / "host.sock")
     writes = []
 
     def record(request):

@@ -1,15 +1,11 @@
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp import web
-
-import server
-from machines import Machines
+from tests.ade_fixture import studio_config
 from tests.web_client import signed_in_client
-from workspaces import Workspaces
 
 
 class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
@@ -17,7 +13,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "workspaces.json"
         self.client, self.headers = await signed_in_client(
-            self, Machines({}, root / "machines.json")
+            self, root, studio_config(root / "unused.sock")
         )
         self.groups = [
             {"id": "unassigned", "members": [], "tabs": [{"id": "one", "layout": {}}]}
@@ -44,47 +40,19 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data[key], await separate.json())
 
     async def test_logout_during_layout_upload(self):
-        read = web.Request.json
+        async def body():
+            yield b'{"revision":0,'
+            async with self.client.post(
+                "/api/logout", headers=self.headers
+            ) as response:
+                response.raise_for_status()
+            yield b'"workspaces":' + json.dumps(self.groups).encode() + b"}"
 
-        async def read_then_logout(request, **kwargs):
-            data = await read(request, **kwargs)
-            self.client.server.app[server.LOGINS].revoke("ok")
-            return data
-
-        with patch.object(web.Request, "json", read_then_logout):
-            self.assertEqual((await self.save(0, self.groups)).status, 401)
+        async with self.client.post(
+            "/api/workspaces", headers=self.headers, data=body()
+        ) as response:
+            self.assertEqual(response.status, 401)
         self.assertFalse(self.path.exists())
-
-    async def test_slow_browser_does_not_block_commits_or_other_clients(self):
-        entered, release = asyncio.Event(), asyncio.Event()
-        original = web.WebSocketResponse.send_json
-
-        async def send(ws, value, **kwargs):
-            if value == 0 and not entered.is_set():
-                entered.set()
-                await release.wait()
-            await original(ws, value, **kwargs)
-
-        route = "/api/sync/workspaces/events"
-        with patch.object(web.WebSocketResponse, "send_json", send):
-            async with asyncio.timeout(4):
-                slow = await self.client.ws_connect(route, headers=self.headers)
-                await entered.wait()
-                fast = await self.client.ws_connect(route, headers=self.headers)
-                self.assertEqual(await fast.receive_json(), 0)
-                try:
-                    for version in range(3):
-                        self.assertEqual(
-                            (await self.save(version, self.groups)).status, 200
-                        )
-                        self.assertEqual(await fast.receive_json(), version + 1)
-                    self.assertEqual(Workspaces(self.path).snapshot["revision"], 3)
-                finally:
-                    release.set()
-                self.assertEqual(await slow.receive_json(), 0)
-                self.assertEqual(await slow.receive_json(), 3)
-                await slow.close()
-                await fast.close()
 
     async def test_concurrent_import_and_restart(self):
         ws = await self.client.ws_connect(
@@ -98,7 +66,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await ws.receive_json(), 1)
         await ws.close()
         self.assertEqual(
-            Workspaces(self.path).snapshot, {"revision": 1, "workspaces": self.groups}
+            json.loads(self.path.read_text()),
+            {"revision": 1, "workspaces": self.groups},
         )
         self.assertEqual(self.path.stat().st_mode & 0o077, 0)
         self.assertEqual((await self.save(0, [])).status, 409)
@@ -145,7 +114,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             await (await self.client.get(path, headers=updated)).json(), snapshot
         )
-        self.assertEqual(Workspaces(self.path).snapshot, snapshot)
+        self.assertEqual(json.loads(self.path.read_text()), snapshot)
         self.assertEqual((await self.save(1, self.groups, ranges=True)).status, 200)
         self.assertEqual(
             (await self.client.get(path, headers=self.headers)).status, 200
@@ -176,7 +145,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         leaf = self.groups[0]["tabs"][0]["layout"]
         leaf["target"] = target
         self.assertEqual((await self.save(0, self.groups)).status, 200)
-        self.assertEqual(Workspaces(self.path).snapshot["workspaces"], self.groups)
+        self.assertEqual(json.loads(self.path.read_text())["workspaces"], self.groups)
         for view in [
             {"kind": "preview", "path": "https://example.invalid"},
             {"kind": "preview", "path": "/work/../private"},
@@ -208,6 +177,6 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     (await self.save(revision, self.groups, ranges=True)).status, 200
                 )
                 self.assertEqual(
-                    Workspaces(self.path).snapshot["workspaces"], self.groups
+                    json.loads(self.path.read_text())["workspaces"], self.groups
                 )
                 revision += 1

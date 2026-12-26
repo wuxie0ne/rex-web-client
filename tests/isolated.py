@@ -6,12 +6,12 @@ from contextlib import asynccontextmanager
 
 from playwright.async_api import async_playwright
 
-from ade.endpoint import Endpoint
+from tests.host_client import HostClient
 from tests.ui import browser_env
 
 
 async def launch_terminal(socket, label, *argv, cwd=None):
-    endpoint = Endpoint.from_config({"socket": str(socket)})
+    endpoint = HostClient(socket)
     body = {
         "action": "create",
         "key": str(uuid.uuid4()),
@@ -25,7 +25,7 @@ async def launch_terminal(socket, label, *argv, cwd=None):
 
 
 async def terminals(socket):
-    endpoint = Endpoint.from_config({"socket": str(socket)})
+    endpoint = HostClient(socket)
     rows = (await endpoint.request("terminals"))["terminals"]
     return {"term:" + row["id"]: row for row in rows}
 

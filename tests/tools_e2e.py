@@ -6,8 +6,8 @@ import asyncio
 from aiohttp import WSMsgType
 from playwright.async_api import expect
 
-from ade.endpoint import Endpoint
 from tests import draft_checks, ghostty_checks, idle_checks, tab_checks
+from tests.host_client import HostClient
 from tests.isolated import launch_terminal, run_scenarios
 from tests.local_checks import TOOLS, scenarios
 from tests.ui import (
@@ -52,7 +52,7 @@ read end"""
     await pg.evaluate(
         "background=true; document.dispatchEvent(new Event('visibilitychange'))"
     )
-    host = Endpoint.from_config({"socket": str(path)})
+    host = HostClient(path)
     tid = sid.removeprefix("term:")
     async with host.stream(f"terminals/{tid}/stream?local_input={tid}") as writer:
         async with asyncio.timeout(5):

@@ -30,35 +30,6 @@ async def login_code():
 
 
 @asynccontextmanager
-async def reference(state, config, broker):
-    """Run the previous implementation when comparing the same workload."""
-    from unittest.mock import patch
-
-    from aiohttp.test_utils import TestServer
-
-    import server
-    from machines import Machines
-
-    registry = Machines(
-        config,
-        state / "machines.json",
-        allow_pairing=bool(config.get("ade_pair_targets")),
-    )
-
-    app = TestServer(
-        server.make_app(service=True, registry=registry), shutdown_timeout=1
-    )
-    with patch("local_login.ADDRESS", str(broker)):
-        await app.start_server()
-    try:
-        url = str(app.make_url("/")).rstrip("/")
-        app.app[server.LOGINS].origin = url
-        yield url
-    finally:
-        await app.close()
-
-
-@asynccontextmanager
 async def executable(state, config, broker, *, ca=None):
     # Never fall back to discovering the user's default host or tailnet.
     assert config["ade_hosts"]
@@ -121,12 +92,7 @@ async def executable(state, config, broker, *, ca=None):
 async def workspace(state, config, *, ca=None):
     with tempfile.TemporaryDirectory(prefix="gateway-", dir="/tmp") as directory:
         broker = Path(directory) / "login.sock"
-        gateway = (
-            reference(state, config, broker)
-            if BINARY == "python"
-            else executable(state, config, broker, ca=ca)
-        )
-        async with gateway as url:
+        async with executable(state, config, broker, ca=ca) as url:
             token = _active.set((url, broker))
             try:
                 yield url

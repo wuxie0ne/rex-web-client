@@ -6,10 +6,10 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at, isolated_hc
 from tests.ade_host_e2e import command
 from tests.gateway import workspace
+from tests.host_client import HostClient
 from tests.terminal_journey_e2e import launch, received, split_grid
 from tests.ui import (
     browser_env,
@@ -186,7 +186,7 @@ async def main():
             },
         }
         endpoints = {
-            name: Endpoint.from_config(row) for name, row in config["ade_hosts"].items()
+            name: HostClient(row["socket"]) for name, row in config["ade_hosts"].items()
         }
         async with (
             isolated_hc() as sibling,

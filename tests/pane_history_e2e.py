@@ -7,11 +7,11 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.ade_targets_e2e import reviewer
 from tests.commit_pane_e2e import commits, compare
 from tests.git_fixture import repository
+from tests.host_client import HostClient
 from tests.task_focus_e2e import TUI
 from tests.ui import (
     browser_env,
@@ -31,7 +31,7 @@ async def exercise(pg, peer, root):
     repository(repo)
     (repo / "app.py").write_text("".join(f"value = {i}\n" for i in range(180)))
     base, head = commits(repo)
-    remote = Endpoint.from_config({"socket": str(root / "right" / "host.sock")})
+    remote = HostClient(root / "right" / "host.sock")
     terminal = await remote.request(
         "terminals",
         {

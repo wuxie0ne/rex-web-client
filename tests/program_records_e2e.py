@@ -8,9 +8,9 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.attention_e2e import counts
+from tests.host_client import HostClient
 from tests.test_ade_status import PROGRAM
 from tests.ui import browser_env, ready, select_session, session_button, sign_in
 
@@ -31,7 +31,7 @@ async def exercise(writer, reader, root):
         "state=error:id=lint",
         "state=clear:id=lint",
     ]
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     terminal = await host.request(
         "terminals",
         {

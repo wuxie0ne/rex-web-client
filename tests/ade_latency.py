@@ -12,11 +12,11 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, WSMsgType
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import host_at, studio_workspace
 from tests.gateway import login_code, origin
 from tests.hc_client import PAINT_END, HcClient
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 
 PROGRAM = r"""
 import os, tty
@@ -167,7 +167,7 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="ade-probe-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with isolated_hc() as path, host_at(root, path) as socket:
-            endpoint = Endpoint.from_config({"socket": str(socket)})
+            endpoint = HostClient(socket)
             async with studio_workspace(root, socket) as url, asyncio.timeout(90):
                 await compare(root, path, endpoint, url)
 

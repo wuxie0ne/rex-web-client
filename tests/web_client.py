@@ -1,23 +1,22 @@
-"""Authenticated HTTP fixture for unittest cases with their own host registry."""
+"""Sign in to an isolated Go gateway. Requests opt in to the returned cookie."""
 
-import time
-from unittest.mock import patch
+from urllib.parse import urlsplit
 
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp import ClientSession, DummyCookieJar
 
-import server
+from tests.gateway import login_code, workspace
 
 
-async def signed_in_client(case, registry):
-    case.enterContext(patch("builtins.print"))
+async def signed_in_client(case, root, config, *, ca=None):
+    origin = await case.enterAsyncContext(workspace(root, config, ca=ca))
     client = await case.enterAsyncContext(
-        TestClient(TestServer(server.make_app(registry=registry)))
+        ClientSession(origin, cookie_jar=DummyCookieJar())
     )
-    logins = client.server.app[server.LOGINS]
-    logins.sessions["ok"] = time.monotonic() + 120
-    headers = {
-        "Host": server.urlsplit(logins.origin).netloc,
-        "Origin": logins.origin,
-        "Cookie": logins.cookie + "=ok",
-    }
+    headers = {"Host": urlsplit(origin).netloc, "Origin": origin}
+    async with client.post(
+        "/api/login", data=await login_code(), headers=headers
+    ) as response:
+        response.raise_for_status()
+        (cookie,) = response.cookies.values()
+        headers["Cookie"] = f"{cookie.key}={cookie.coded_value}"
     return client, headers

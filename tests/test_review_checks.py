@@ -7,15 +7,13 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from ade import gateway
-from ade.endpoint import Endpoint, HostError
-from task_checks import CHECKS
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_config
 from tests.git_fixture import git, repository
 from tests.hc_fixture import isolated_hc
-from tests.test_tasks import task
+from tests.host_client import HostClient, HostError
+from tests.task_fixture import task, task_socket
 from tests.web_client import signed_in_client
 
 
@@ -29,10 +27,12 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         )
         hc = await self.enterAsyncContext(isolated_hc())
         sock = await self.enterAsyncContext(host_at(self.root, hc))
-        registry = ade_registry(self.root, sock)
-        self.host = registry.ade["studio"]
-        self.client, self.headers = await signed_in_client(self, registry)
-        self.checks = self.client.server.app[CHECKS]
+        self.host = HostClient(sock)
+        self.remote = AsyncMock(wraps=self.host)
+        listener = await task_socket(self, self.root, self.remote)
+        self.client, self.headers = await signed_in_client(
+            self, self.root, studio_config(listener)
+        )
         self.repo = self.root / "work tree"
         self.peer = self.root / "peer"
         repository(self.repo)
@@ -120,12 +120,19 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, status, await res.text())
             return await res.json() if status == 200 else None
 
+    async def snapshot(self):
+        async with self.client.get("/api/tasks", headers=self.headers) as res:
+            self.assertEqual(res.status, 200)
+            return await res.json()
+
     async def result(self, run):
         async with asyncio.timeout(5):
             while run["state"] == "running":
-                rows = gateway.snapshot(await self.host.request("terminals"))
-                self.checks.observe([run], rows["blocks"], full=True)
-                run = self.checks.store.snapshot["checks"][run["id"]]
+                async with self.client.get(
+                    "/api/studio/overview", headers=self.headers
+                ) as res:
+                    self.assertEqual(res.status, 200)
+                run = (await self.snapshot())["checks"][run["id"]]
                 await asyncio.sleep(0.02)
         return run
 
@@ -188,7 +195,8 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         await self.submit({**body, "id": self.worker}, 409)
         await self.submit({**body, "exit_code": 0}, 400)
         await self.submit({**body, "note": "x" * 2001}, 400)
-        evidence = self.checks.evidence("studio", self.lead, run["id"])
+        evidence = {k: run[k] for k in ("id", "name", "cwd", "started", "exit_code")}
+        evidence.update({k: run["review"][k] for k in ("source", "base", "head")})
         fake = {**body, "check": {**evidence, "exit_code": 0}}
         await self.submit(fake, 400)
         with self.assertRaises(HostError) as error:
@@ -220,7 +228,7 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         )
         (self.repo / "extra").touch()
         self.assertEqual(await self.send(probe), {"reason": "review_dirty"})
-        self.assertFalse(self.checks.store.snapshot["checks"])
+        self.assertFalse((await self.snapshot())["checks"])
         run = await self.send(body)
         self.assertEqual(run["state"], "skipped")
         self.assertEqual(run["reason"], "review_dirty")
@@ -233,16 +241,15 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         await self.idle(self.lead, 1)
         await self.send({"id": run["id"], "action": "close"})
         query = {"id": run["id"], "action": "inspect_record"}
-        before = self.checks.store.snapshot
+        before = await self.snapshot()
         requests = []
-        original = Endpoint.request
 
-        async def observe(endpoint, path, body):
+        async def observe(path, body):
             self.assertEqual(path, "review-checks")
             requests.append(body)
-            return await original(endpoint, path, body)
+            return await self.host.request(path, body)
 
-        with patch.object(Endpoint, "request", observe):
+        with patch.object(self.remote, "request", observe):
             await self.send({**query, "cwd": str(self.peer)}, 400)
             await self.send({**query, "id": str(uuid.uuid4())}, 404)
             self.assertEqual(
@@ -261,7 +268,7 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HostError) as exc:
             await self.host.request("review-checks", {**requests[0], "argv": ["true"]})
         self.assertEqual(exc.exception.status, 400)
-        self.assertIs(self.checks.store.snapshot, before)
+        self.assertEqual(await self.snapshot(), before)
         self.assertFalse((await self.host.request("terminals"))["terminals"])
 
     async def test_history_cannot_substitute_paths_or_persist_a_stale_observation(self):
@@ -279,12 +286,12 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
             {"head": self.base},
             {"cwd": str(self.peer)},
         ):
-            with patch.object(Endpoint, "request", return_value={**good, **bad}):
+            with patch.object(self.remote, "request", return_value={**good, **bad}):
                 self.assertEqual(
                     await self.send(query), {"reason": "review_unavailable"}
                 )
         with patch.object(
-            Endpoint, "request", side_effect=HostError(400, "Bad Request")
+            self.remote, "request", side_effect=HostError(400, "Bad Request")
         ):
             self.assertEqual(await self.send(query), {"reason": "review_unsupported"})
 
@@ -292,7 +299,7 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
             await self.send({**query, "action": "acknowledge"})
             return good
 
-        with patch.object(Endpoint, "request", late):
+        with patch.object(self.remote, "request", late):
             await self.send(query, 409)
 
     async def test_recreated_author_path_cannot_authorize_a_command(self):
@@ -318,7 +325,7 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         run = await self.result(await self.send(data))
         self.assertEqual((run["state"], run["exit_code"]), ("failed", 17))
         self.assertEqual(run["review"], data["review"])
-        self.assertNotIn(data["command"], json.dumps(self.checks.store.snapshot))
+        self.assertNotIn(data["command"], json.dumps(await self.snapshot()))
         self.assertEqual(git(Path(run["cwd"]), "rev-parse", "HEAD"), self.head)
         self.assertEqual(app.read_text(), "value = 4\n")
         await self.send(data, 409)
@@ -346,17 +353,16 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
     ):
         data = self.command(command="printf once > receipt")
         sent = []
-        original = Endpoint.request
 
-        async def drop(endpoint, path, body=None, **kwargs):
-            reply = await original(endpoint, path, body, **kwargs)
+        async def drop(path, body=None, **kwargs):
+            reply = await self.host.request(path, body, **kwargs)
             if path == "review-checks":
                 sent.append(body)
                 if body["action"] == "run":
                     raise TimeoutError
             return reply
 
-        with patch.object(Endpoint, "request", drop):
+        with patch.object(self.remote, "request", drop):
             run = await self.send(data)
             self.assertEqual(run["state"], "unknown")
             self.assertNotIn("target", run)
@@ -375,11 +381,11 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status, 404)
 
     async def test_old_host_has_no_unchecked_fallback(self):
-        async def old(endpoint, path, body):
+        async def old(path, body):
             self.assertEqual(path, "review-checks")
             raise HostError(404, "Not Found")
 
-        with patch.object(Endpoint, "request", old):
+        with patch.object(self.remote, "request", old):
             run = await self.send(self.command())
             self.assertEqual(
                 (run["state"], run["reason"]), ("skipped", "review_unsupported")

@@ -3,27 +3,20 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
-from ade.endpoint import HostError
-from machines import Machines
-from task_checks import CHECKS, check_argv
-from tasks import Tasks
-from tests.test_tasks import target, task
+from tests.host_client import HostError
+from tests.task_fixture import target, task, task_socket
 from tests.web_client import signed_in_client
 
 
 class CheckTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        registry = Machines(
-            {"ade_hosts": {"build": {"socket": str(self.root / "unused")}}},
-            self.root / "machines.json",
-        )
-        self.host = registry.ade["build"] = AsyncMock()
-        self.host.pooled = Mock(return_value=self.host)
-        self.client, self.headers = await signed_in_client(self, registry)
-        self.checks = self.client.server.app[CHECKS]
+        self.host = AsyncMock()
+        socket = await task_socket(self, self.root, self.host)
+        self.config = {"ade_hosts": {"build": {"socket": str(socket)}}}
+        self.client, self.headers = await signed_in_client(self, self.root, self.config)
         self.source = target()
         data = task(targets=[self.source])
         self.task = await (
@@ -53,7 +46,7 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
             json={"action": "close", "id": self.data["id"]},
         )
 
-    async def test_validation_and_launch_arguments(self):
+    async def test_validation_before_launch(self):
         for data in [
             {"version": False},
             {"source": target()},
@@ -69,10 +62,6 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.send(**data)).status, 400)
         self.assertEqual((await self.send(version=2)).status, 409)
         self.host.request.assert_not_awaited()
-        cwd = "/path ' $(literal) with spaces"
-        argv = check_argv(cwd, self.data["command"])
-        self.assertEqual(argv[-2:], [cwd, self.data["command"]])
-        self.assertNotIn(cwd, argv[2])
 
     async def test_missing_directory_refusal_precedes_launch_reservation(self):
         self.host.request.side_effect = HostError(409, "missing_directory")
@@ -92,7 +81,17 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
         self.host.request.side_effect = timeout
         pending = asyncio.create_task(self.send())
         await asyncio.wait_for(started.wait(), 2)
-        run = Tasks(self.root / "tasks.json").snapshot["checks"][self.data["id"]]
+        # Restart from the durable reservation while the original host call is in flight.
+        copy = self.root / "restart"
+        copy.mkdir()
+        (copy / "tasks.json").write_bytes((self.root / "tasks.json").read_bytes())
+        restarted, headers = await signed_in_client(self, copy, self.config)
+        async with restarted.get("/api/tasks", headers=headers) as response:
+            run = (await response.json())["checks"][self.data["id"]]
+        async with restarted.post(
+            self.path, headers=headers, json=self.data
+        ) as response:
+            self.assertEqual(response.status, 409)
         self.assertEqual(run["state"], "unknown")
         self.assertEqual((await self.send()).status, 409)
         self.assertEqual((await self.send(id=str(uuid.uuid4()))).status, 409)
@@ -116,13 +115,15 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["command"], self.data["command"])
         return result
 
-    async def test_reconcile_only_original_block_and_host(self):
+    async def observe(self, rows):
+        self.host.request.side_effect = [{"terminals": rows}]
+        async with self.client.get("/api/build/overview", headers=self.headers) as res:
+            self.assertEqual(res.status, 200)
+        async with self.client.get("/api/tasks", headers=self.headers) as res:
+            return await res.json()
+
+    async def test_reconcile_preserves_concurrent_task_edit(self):
         run = await self.running()
-        self.assertFalse(self.checks.tracked("other"))
-        active = self.checks.tracked("build")
-        self.assertEqual(active, [run])
-        self.checks.observe(active, [{**self.source, "exit_code": 0}], full=False)
-        self.assertEqual(self.checks.tracked("build"), active)
         edit = dict(self.task, title="Edited")
         del edit["updated"]
         self.assertEqual(
@@ -131,51 +132,21 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
             ).status,
             200,
         )
-        self.checks.observe(active, [{**run["target"], "exit_code": 17}], full=True)
-        self.checks.observe(active, [{**run["target"], "exit_code": 0}], full=True)
-        self.assertFalse(self.checks.tracked("build"))
-        snapshot = Tasks(self.root / "tasks.json").snapshot
+        await self.observe([dict(self.row, exit_code=17)])
+        snapshot = await self.observe([dict(self.row, exit_code=0)])
         result = snapshot["checks"][run["id"]]
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["exit_code"], 17)
         self.assertEqual(snapshot["tasks"][run["task_id"]]["title"], "Edited")
 
-    async def test_lost_block_is_unknown_only_after_complete_snapshot(self):
+    async def test_lost_block_is_unknown_after_complete_snapshot(self):
         run = await self.running()
-        active = self.checks.tracked("build")
-        self.checks.observe(active, [], full=False)
-        self.assertEqual(self.checks.tracked("build"), [run])
-        self.checks.observe(active, [], full=True)
-        result = self.checks.store.snapshot["checks"][run["id"]]
+        result = (await self.observe([]))["checks"][run["id"]]
         self.assertEqual(result["state"], "unknown")
         self.assertNotIn("exit_code", result)
 
-    async def test_close_cannot_restore_a_forgotten_command(self):
-        run = await self.running()
-        self.checks.observe(
-            self.checks.tracked("build"), [{**run["target"], "exit_code": 0}], full=True
-        )
-
-        async def close(method, body=None):
-            self.assertEqual(method, "terminals")
-            if body is None:
-                return {"terminals": [dict(self.row, exit_code=0)]}
-            self.assertEqual(body["action"], "destroy")
-            response = await self.client.post(
-                self.path,
-                headers=self.headers,
-                json={"action": "forget", "id": run["id"]},
-            )
-            self.assertEqual(response.status, 200)
-            return {}
-
-        self.host.request.side_effect = close
-        self.assertEqual((await self.close()).status, 200)
-        self.assertNotIn("private-fixture", (self.root / "tasks.json").read_text())
-
     async def test_stop_exact_block_and_guard_renames(self):
         run = await self.running()
-        active = self.checks.tracked("build")
         self.host.request.side_effect = [
             {"terminals": [dict(self.row, label="changed")]}
         ]
@@ -193,6 +164,6 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
                 "confirm": run["label"],
             },
         )
-        self.checks.observe(active, [{**run["target"], "exit_code": 0}], full=True)
-        self.assertEqual(self.checks.store.snapshot["checks"][run["id"]], result)
+        snapshot = await self.observe([dict(self.row, exit_code=0)])
+        self.assertEqual(snapshot["checks"][run["id"]], result)
         self.assertEqual((await self.close()).status, 409)

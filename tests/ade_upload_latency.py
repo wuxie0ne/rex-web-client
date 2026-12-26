@@ -8,10 +8,9 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-from ade.settings import read_token
 from tests.ade_fixture import host_at
 from tests.ade_weak_link import Link
-from tests.gateway import BINARY, workspace
+from tests.gateway import workspace
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
 from tests.ui import browser_env, sign_in, until
@@ -38,12 +37,13 @@ async def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
         token = root / "token"
-        token.write_text(secrets.token_urlsafe(32))
+        secret = secrets.token_urlsafe(32)
+        token.write_text(secret)
         token.chmod(0o600)
         async with (
             isolated_hc() as hc,
-            host_at(root, hc, token=read_token(token)) as socket,
-            tls_fixture(root, socket, client_cert=BINARY == "python") as (url, _),
+            host_at(root, hc, token="Bearer " + secret) as socket,
+            tls_fixture(root, socket) as (url, _),
             await asyncio.start_server(Link(url).proxy, "127.0.0.1", 0) as gate,
         ):
             host = {

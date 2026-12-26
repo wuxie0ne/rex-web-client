@@ -10,7 +10,16 @@ Run a terminal, review a diff and respond to an agent from the same browser work
 
 ## Quick start
 
-To run without a checkout, install the [standalone Go gateway](docs/gateway.md) and an independent [execution host](docs/host.md). Each ships as a Linux executable. You can upgrade the gateway while the host keeps your terminals running.
+Portico ships as two standalone Linux executables for ARM64 and x86-64. Run both on one machine or connect the gateway to multiple hosts over private HTTPS. A gateway restart leaves the execution hosts and their terminals running.
+
+| Component | Install | Build from source |
+| --- | --- | --- |
+| Browser UI, authentication, workspaces and tasks | [`portico` gateway](docs/gateway.md) | `mise run web-bundle` |
+| Terminals, files, Git and agent processes | [`ade-server` execution host](docs/host.md) | `mise run ade-bundle` |
+
+Both executables include their runtime assets. The installed services run without a checkout or language toolchain.
+
+### Run from a checkout
 
 For a source build, use Linux x86-64 or ARM64 with [mise](https://mise.jdx.dev/), Git and curl. Review [mise.toml](mise.toml), then run the following in the checkout.
 

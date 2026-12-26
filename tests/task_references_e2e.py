@@ -8,9 +8,9 @@ from urllib.parse import urlsplit
 from PIL import Image
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.git_fixture import git, repository
+from tests.host_client import HostClient
 from tests.resources_e2e import focused
 from tests.task_focus_e2e import TUI
 from tests.ui import (
@@ -60,7 +60,7 @@ async def exercise(pg, work):
     picture = repo / "screen.png"
     Image.new("RGB", (16, 8), "red").save(picture, compress_level=0)
     size = picture.stat().st_size
-    studio = Endpoint.from_config({"socket": str(work / "left" / "host.sock")})
+    studio = HostClient(work / "left" / "host.sock")
     terminal = await studio.request(
         "terminals",
         {

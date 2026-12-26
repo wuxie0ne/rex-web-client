@@ -33,8 +33,8 @@ type HostConfig struct {
 }
 type HostConfigs map[string]HostConfig
 
-// Python preserved object order for the sidebar, including older records
-// that still rely on the order of insertion for their default color.
+// Preserve sidebar order from the configuration and registry. Hosts without
+// an explicit color also use that order when choosing their default.
 func orderedHosts(raw []byte, add func(string, json.RawMessage) error) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	first, err := d.Token()

@@ -1,19 +1,17 @@
 """Task launches against an isolated ACP host without a terminal runtime."""
 
 import asyncio
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
-from aiohttp import web
-
-import server
-from tasks import Tasks
-from tests.ade_fixture import ade_registry, echo_profiles, host_at
+from tests.ade_fixture import echo_profiles, host_at, studio_config
 from tests.git_fixture import git, repository
-from tests.test_tasks import task
+from tests.host_client import HostClient
+from tests.task_fixture import task, task_socket
 from tests.web_client import signed_in_client
 
 
@@ -29,12 +27,12 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         socket = await self.enterAsyncContext(
             host_at(self.root, self.root / "unused", profiles)
         )
-        self.registry = ade_registry(self.root, socket)
-        self.host = self.registry.ade["studio"]
+        self.host = HostClient(socket)
         self.remote = AsyncMock(wraps=self.host)
-        self.registry.ade["studio"] = self.remote
-        self.remote.pooled = Mock(return_value=self.remote)
-        self.client, self.headers = await signed_in_client(self, self.registry)
+        listener = await task_socket(self, self.root, self.remote)
+        self.client, self.headers = await signed_in_client(
+            self, self.root, studio_config(listener)
+        )
         self.path = self.root / "tasks.json"
         self.launch = {
             "host": "studio",
@@ -181,14 +179,16 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         pending = asyncio.create_task(self.save(data))
         try:
             await asyncio.wait_for(accepted.wait(), 3)
-            record = Tasks(self.path).snapshot["tasks"][data["id"]]["launches"][0]
-            self.assertEqual(record["state"], "unknown")
+            record = json.loads(self.path.read_text())["tasks"][data["id"]]["launches"][
+                0
+            ]
+            self.assertEqual(record["state"], "starting")
             self.assertEqual(record["key"], data["id"] + "-1")
             await self.save(data, 409)
         finally:
             resume.set()
         saved = await pending
-        self.assertEqual(saved["launches"][0], record)
+        self.assertEqual(saved["launches"][0], dict(record, state="unknown"))
         self.assertFalse(saved["targets"])
         await self.save(data, 409)
         self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
@@ -197,21 +197,14 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual(len(writes), 1)
 
-    async def test_endpoint_changed_between_profile_check_and_reservation(self):
-        async def changed(path):
-            self.registry.ade["studio"] = self.host
-            return await self.host.request(path)
-
-        self.remote.request.side_effect = changed
-        await self.save(task(launch=await self.checkout()), 409)
-        self.remote.request.assert_awaited_once_with("agents")
-        self.assertFalse(self.path.exists())
-        self.assertEqual((await self.host.request("agents"))["agents"], [])
+    async def logout(self):
+        async with self.client.post("/api/logout", headers=self.headers) as res:
+            self.assertEqual(res.status, 204)
 
     async def test_logout_during_profile_check_prevents_worktree_probe(self):
         async def logout(path):
             reply = await self.host.request(path)
-            self.client.server.app[server.LOGINS].sessions.clear()
+            await self.logout()
             return reply
 
         self.remote.request.side_effect = logout
@@ -249,7 +242,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         await self.save(task(launch=self.launch))
         saved = await self.missed(self.launch, accepted=False)
         self.assertEqual("portico.launch_missing", await self.recover(saved, 409))
-        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
+        self.assertEqual(json.loads(self.path.read_text())["tasks"][saved["id"]], saved)
         self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
 
     async def test_recovery_cannot_overwrite_a_concurrent_task_edit(self):
@@ -263,56 +256,20 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
 
         self.remote.request.side_effect = edit
         await self.recover(saved, 409)
-        current = Tasks(self.path).snapshot["tasks"][saved["id"]]
+        current = json.loads(self.path.read_text())["tasks"][saved["id"]]
         self.assertEqual(current["title"], "Changed")
         self.assertFalse(current["targets"])
 
-    async def test_recovery_requires_the_same_host_and_an_active_login(self):
+    async def test_recovery_requires_an_active_login(self):
         saved = await self.missed(self.launch)
 
-        async def changed(path, body):
-            self.registry.ade["studio"] = self.host
-            return await self.host.request(path, body)
-
-        self.remote.request.side_effect = changed
-        await self.recover(saved, 409)
-        self.registry.ade["studio"] = self.remote
-
         async def revoked(path, body):
-            self.client.server.app[server.LOGINS].sessions.clear()
+            await self.logout()
             return await self.host.request(path, body)
 
         self.remote.request.side_effect = revoked
         await self.recover(saved, 401)
-        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
-
-    async def test_recovery_never_queries_a_host_replaced_while_reading(self):
-        saved = await self.missed(self.launch)
-        replacement = AsyncMock(wraps=self.host)
-        read = web.Request.read
-
-        async def changed(request):
-            self.registry.ade["studio"] = replacement
-            return await read(request)
-
-        with patch.object(web.Request, "read", changed):
-            await self.recover(saved, 409)
-        self.remote.request.assert_not_awaited()
-        replacement.request.assert_not_awaited()
-        self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
-
-    async def test_late_creation_cannot_link_to_replaced_host(self):
-        async def changed(path, body=None):
-            reply = await self.host.request(path, body)
-            if body:
-                self.registry.ade["studio"] = self.host
-            return reply
-
-        self.remote.request.side_effect = changed
-        saved = await self.save(task(launch=self.launch))
-        self.assertFalse(saved["targets"])
-        self.assertEqual(saved["launches"][0]["state"], "unknown")
-        self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
+        self.assertEqual(json.loads(self.path.read_text())["tasks"][saved["id"]], saved)
 
     async def test_other_task_claimed_new_agent_before_acknowledgement(self):
         other = task()
@@ -339,7 +296,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(launch["base"], options["base"])
         self.assertEqual(launch["target"], other["targets"][0])
         self.assertEqual(saved["targets"], [])
-        records = Tasks(self.path).snapshot["tasks"]
+        records = json.loads(self.path.read_text())["tasks"]
         self.assertEqual(records[other["id"]]["targets"], other["targets"])
         self.remote.request.side_effect = None
         self.assertEqual("portico.conversation_linked", await self.recover(saved, 409))
@@ -366,13 +323,13 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         async def revoked(path, body=None):
             reply = await self.host.request(path, body)
             if path == "worktree" and body["create"]:
-                self.client.server.app[server.LOGINS].sessions.clear()
+                await self.logout()
             return reply
 
         self.remote.request.side_effect = revoked
         data = task(launch=await self.checkout())
         await self.save(data, 401)
-        launch = Tasks(self.path).snapshot["tasks"][data["id"]]["launches"][0]
+        launch = json.loads(self.path.read_text())["tasks"][data["id"]]["launches"][0]
         self.assertEqual(launch["state"], "stopped")
         self.assertTrue(Path(launch["cwd"]).is_dir())
         self.assertEqual((await self.host.request("agents"))["agents"], [])

@@ -187,7 +187,7 @@ func TestAuthRevokesHijackedStream(t *testing.T) {
 	}
 }
 
-func TestAuthPythonPasswordAndReset(t *testing.T) {
+func TestAuthStoredPasswordAndReset(t *testing.T) {
 	f := testAuth(t)
 	// Synthetic fixture produced by hashlib.scrypt using the v1 parameters.
 	original := "  example fixture 密码  "

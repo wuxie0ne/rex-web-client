@@ -53,20 +53,9 @@ The gateway stores state in `~/.local/state/portico/standalone/`. Preserve `mach
 
 Fixed commit comparisons require Git 2.41 or later on the execution host. Older Git versions still support ordinary working-tree changes. Check the [server guide](host.md) before upgrading the server and refresh browsers after updating the gateway.
 
-## Move an existing installation to Portico
-
-The default state root is now `~/.local/state/portico`. Neither component looks for old paths. The terminal core derives its session name from the host path, so a move requires downtime. Upgrade each machine separately.
-
-1. Save drafts and terminal work, finish agent conversations and stop the gateway. Back up both state directories privately. For a managed Go host using the old default, run the old `~/.local/bin/ade-server uninstall` before switching binaries. This retains the host state. Otherwise stop the foreground host. Shut down the corresponding terminal core.
-2. Move `~/.local/state/rex-web-ade` to `~/.local/state/portico` as one directory. If both exist, stop and reconcile them first. Never overwrite an identity or combine registries. Update explicit paths in host configuration, gateway settings and service units.
-3. Install the new [host binary](host.md) or start the updated foreground host. If this host owns the private Tailscale Serve route on 8443, update it with `sudo tailscale serve --bg --https=8443 "unix:$HOME/.local/state/portico/host/remote.sock"`. Update any custom proxy to the new socket.
-4. Verify the host with `~/.local/bin/ade-server doctor --remote` for a managed installation. Start the updated gateway and check each saved connection with **Test**. If recovery is necessary, stop the new processes and restore the matching binaries, state and proxy configuration together.
-
 ## Run as a user service
 
 For a standalone executable, follow the [managed gateway guide](gateway.md). For a checkout service, run `mise run web-build` after each update. The resulting `dist/portico` includes the UI. Use `mise run serve` for development when editing existing public files.
-
-**Upgrading a Python checkout service.** Keep the old checkout revision, unit, configuration and environment for recovery. Build the new gateway first. Save drafts and finish transfers. Stop only `portico.service`, then privately back up `~/.local/state/portico/standalone/` and leave its contents in place. Keep the same working directory, origin, port and host IDs. Replace the Python command in the service with the absolute path to `dist/portico serve` as shown below, preserving any overrides. A temporary `server.py` launcher can also start the built binary from the prior unit. Remove the launcher once checkout services have migrated. After restarting, refresh tabs, sign in and verify the existing hosts, tasks and terminals. For recovery, stop the gateway and restore the prior checkout and service. Preserve newer work before restoring state.
 
 The sample unit starts the Web gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [portico.service](../deploy/portico.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
 

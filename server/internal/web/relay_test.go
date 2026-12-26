@@ -124,7 +124,7 @@ func relayDial(t *testing.T, f authFixture, cookie string) (context.Context, fun
 func TestRelayEventsAndTerminal(t *testing.T) {
 	routes := http.NewServeMux()
 	var feeds atomic.Int32
-	id := uuid.NewString()
+	id, unavailable := uuid.NewString(), uuid.NewString()
 	routes.HandleFunc("GET /v1/terminals/events", func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -151,7 +151,7 @@ func TestRelayEventsAndTerminal(t *testing.T) {
 		_, _, _ = c.Read(r.Context())
 	})
 	routes.HandleFunc("GET /v1/terminals", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, object{"terminals": []object{{"id": id, "live": true}}})
+		writeJSON(w, 200, object{"terminals": []object{{"id": id, "live": true}, {"id": unavailable, "live": true}}})
 	})
 	f, cookie := relayFixture(t, routes)
 	ctx, dial := relayDial(t, f, cookie)
@@ -166,6 +166,10 @@ func TestRelayEventsAndTerminal(t *testing.T) {
 	}
 	terminal := func(target string) *websocket.Conn {
 		return dial("terminal?session_id=term:" + target + "&block_id=" + target + "&local_input=other")
+	}
+	// An absent stream route does not imply exit if the terminal is still listed.
+	if _, _, err := terminal(unavailable).Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatal("expected a retryable close without a terminal exit")
 	}
 	missing := terminal(uuid.NewString())
 	_, b, err := missing.Read(ctx)
@@ -324,4 +328,18 @@ func TestRelayInterruptedDownload(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOverviewRevokedBeforeReply(t *testing.T) {
+	routes := http.NewServeMux()
+	f, cookie := relayFixture(t, routes)
+	routes.HandleFunc("GET /v1/terminals", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		for _, login := range f.sessions {
+			login.removeLocked()
+		}
+		f.mu.Unlock()
+		writeJSON(w, 200, object{"terminals": []object{}})
+	})
+	f.call(t, "GET", localTestOrigin+"/api/studio/overview", "", cookie, "", 401)
 }

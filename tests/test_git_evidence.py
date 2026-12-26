@@ -6,10 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ade.endpoint import HostError
-from machines import Machines
 from tests.ade_fixture import host_at
 from tests.git_fixture import git, repository
+from tests.host_client import HostClient, HostError
 from tests.web_client import signed_in_client
 
 
@@ -25,17 +24,17 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
         socket = await self.enterAsyncContext(
             host_at(root / "server", root / "unused.sock", {})
         )
-        registry = Machines(
+        self.client, self.headers = await signed_in_client(
+            self,
+            root,
             {
                 "ade_hosts": {
                     "studio": {"socket": str(root / "host.sock")},
                     "main": {"socket": str(socket)},
                 }
             },
-            root / "machines.json",
         )
-        self.endpoint = registry.ade["studio"]
-        self.client, self.headers = await signed_in_client(self, registry)
+        self.endpoint = HostClient(root / "host.sock")
 
     async def diff(self, base=None, previous=None):
         params = {"path": str(self.repo), "file": "app.py"}

@@ -2,55 +2,27 @@ import asyncio
 import json
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
-from ade.gateway import change
-from machines import Machines
-from tasks import Tasks
+from tests.task_fixture import target, task, task_socket
 from tests.web_client import signed_in_client
-
-
-def task(**fields):
-    return {
-        "id": str(uuid.uuid4()),
-        "version": 0,
-        "title": "Restore connection",
-        "goal": "Preserve drafts",
-        "archived": False,
-        "stage": "active",
-        "targets": [],
-        **fields,
-    }
-
-
-def target():
-    key = str(uuid.uuid4())
-    return {
-        "host": "build",
-        "session_id": "term:" + key,
-        "block_id": key,
-        "label": "demo",
-    }
 
 
 class TaskTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "tasks.json"
+        self.remote = AsyncMock()
+        socket = await task_socket(self, root, self.remote)
         self.client, self.headers = await signed_in_client(
-            self,
-            Machines(
-                {"ade_hosts": {"build": {"socket": str(root / "unused")}}},
-                root / "machines.json",
-            ),
+            self, root, {"ade_hosts": {"build": {"socket": str(socket)}}}
         )
 
     async def save(self, data):
         return await self.client.post("/api/tasks", headers=self.headers, json=data)
 
-    async def test_per_task_conflicts_events_and_restart(self):
+    async def test_per_task_conflicts_events_and_persistence(self):
         ws = await self.client.ws_connect(
             "/api/sync/tasks/events", headers=self.headers
         )
@@ -65,7 +37,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         change = dict(entry, version=1, stage="review")
         self.assertEqual((await self.save(change)).status, 200)
         self.assertEqual((await self.save(change)).status, 409)
-        saved = Tasks(self.path).snapshot
+        saved = json.loads(self.path.read_text())
         self.assertEqual(saved["revision"], 3)
         self.assertEqual(saved["tasks"][entry["id"]]["stage"], "review")
         self.assertEqual(self.path.stat().st_mode & 0o077, 0)
@@ -114,44 +86,6 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.save(data)).status, 400)
         self.assertFalse(self.path.exists())
 
-    async def test_restart_and_duplicate_request_never_relaunch(self):
-        started = asyncio.Event()
-        finish = asyncio.Event()
-
-        async def slow_start(request, entry, argv, endpoint):
-            started.set()
-            await finish.wait()
-            raise ConnectionError()
-
-        data = task(launch={"host": "build", "program": "shell", "cwd": ""})
-        with patch("tasks.start", side_effect=slow_start) as start:
-            pending = asyncio.create_task(self.save(data))
-            await asyncio.wait_for(started.wait(), 2)
-            self.assertEqual((await self.save(data)).status, 409)
-            self.assertEqual(
-                Tasks(self.path).snapshot["tasks"][data["id"]]["launches"][0]["state"],
-                "unknown",
-            )
-            finish.set()
-            self.assertEqual(
-                (await (await pending).json())["launches"][0]["state"], "unknown"
-            )
-            start.assert_awaited_once()
-
-    async def test_legacy_launch_infers_only_matching_terminal(self):
-        entry = task(version=2, targets=[target(), target()])
-        entry["launch"] = {
-            "host": "build",
-            "program": "shell",
-            "state": "ready",
-            "cwd": "/work",
-        }
-        entry["targets"][1]["label"] = "ade-" + entry["id"][:8]
-        self.path.write_text(json.dumps({"revision": 2, "tasks": {entry["id"]: entry}}))
-        read = Tasks(self.path).snapshot["tasks"][entry["id"]]
-        self.assertNotIn("launch", read)
-        self.assertEqual(read["launches"][0]["target"], entry["targets"][1])
-
     async def test_add_terminal_reserves_new_version_and_keeps_existing_views(self):
         data = task(targets=[target()])
         self.assertEqual((await self.save(data)).status, 200)
@@ -159,34 +93,23 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             "host": "build",
             "program": "custom",
             "command": "test-tool --flag 'one two'",
-            "cwd": "/",
+            "cwd": "/dir with ' & $(data)",
         }
         addition = dict(data, version=1, launch=launch)
         attached = target()
-
-        async def start(request, entry, argv, endpoint):
-            self.assertEqual(argv, ["test-tool", "--flag", "one two"])
-            entry["launches"][-1]["target"] = attached
-            return "ready"
-
-        with patch("tasks.start", side_effect=start) as start:
-            self.assertEqual((await self.save(dict(addition, targets=[]))).status, 409)
-            result = await (await self.save(addition)).json()
-            self.assertEqual(result["targets"], data["targets"] + [attached])
-            self.assertEqual(result["version"], 3)
-            self.assertNotIn("--flag", self.path.read_text())
-            self.assertEqual((await self.save(addition)).status, 409)
-            start.assert_awaited_once()
-
-    async def test_directory_and_program_are_arguments(self):
-        r = AsyncMock()
-        cwd = "/dir with ' & $(data)"
-        r.request.return_value = {"id": str(uuid.uuid4()), "label": "demo", "cwd": cwd}
-        await change(
-            r,
-            {"action": "create", "key": "x" * 16, "label": "demo", "cwd": cwd},
-            argv=["pi"],
-        )
-        options = r.request.await_args.args[1]
-        self.assertEqual(options["argv"], ["pi"])
-        self.assertEqual(options["cwd"], cwd)
+        self.remote.request.return_value = {
+            "id": attached["block_id"],
+            "label": attached["label"],
+            "cwd": launch["cwd"],
+        }
+        self.assertEqual((await self.save(dict(addition, targets=[]))).status, 409)
+        result = await (await self.save(addition)).json()
+        self.assertEqual(result["targets"], data["targets"] + [attached])
+        self.assertEqual(result["version"], 3)
+        self.assertNotIn("--flag", self.path.read_text())
+        self.assertEqual((await self.save(addition)).status, 409)
+        self.remote.request.assert_awaited_once()
+        path, options = self.remote.request.await_args.args
+        self.assertEqual(path, "terminals")
+        self.assertEqual(options["argv"], ["test-tool", "--flag", "one two"])
+        self.assertEqual(options["cwd"], launch["cwd"])

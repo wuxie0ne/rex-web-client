@@ -5,7 +5,6 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import (
@@ -16,6 +15,7 @@ from tests.fixed_review_e2e import (
     turns,
 )
 from tests.git_fixture import git
+from tests.host_client import HostClient
 from tests.ui import browser_env, delayed
 
 
@@ -26,7 +26,7 @@ async def reports(host, author):
 
 async def review(pg, root):
     author, reviewers, head = await setup(pg, root)
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     base, work = author["base"], Path(author["cwd"])
     worker = reviewers[0]["target"]["block_id"]
     pane = chat(pg)

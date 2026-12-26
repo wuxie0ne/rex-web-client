@@ -11,8 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
+from tests.host_client import HostClient
 from tests.terminal_journey_e2e import launch, received
 from tests.ui import browser_env, ready, select_session, sign_in, tab_buttons, until
 
@@ -43,7 +43,7 @@ while key := os.read(0, 128):
 
 async def exercise(pg, root, mode, hold):
     logs = mode != "tui"
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     work = root / "busy"
     work.mkdir()
     row = await host.request(

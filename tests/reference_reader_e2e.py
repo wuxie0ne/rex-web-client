@@ -7,8 +7,8 @@ import uuid
 
 from playwright.async_api import async_playwright
 
-from ade.endpoint import Endpoint
 from tests.git_fixture import git
+from tests.host_client import HostClient
 from tests.resources_e2e import PNG, environment
 from tests.ui import browser_env
 
@@ -38,7 +38,7 @@ async def reject(pg, source, expected):
 
 
 async def capture(pg, work):
-    endpoint = Endpoint.from_config({"socket": str(work / "host.sock")})
+    endpoint = HostClient(work / "host.sock")
     terminal = await endpoint.request(
         "terminals",
         {

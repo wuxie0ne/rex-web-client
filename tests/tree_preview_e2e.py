@@ -4,9 +4,9 @@ import asyncio
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.agents_e2e import chat, start
+from tests.host_client import HostClient
 from tests.resources_e2e import environment, open_pane, samples
 from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
@@ -27,7 +27,7 @@ async def exercise(pg, work):
     for i in range(10):
         (root / f"test_{i}.py").write_text(f"assert value == {i}\n")
     tui = work / "run"
-    host = Endpoint.from_config({"socket": str(work / "host.sock")})
+    host = HostClient(work / "host.sock")
     sid = await launch(host, tui)
     (tui / "go").touch()
     await sign_in(pg, "en")

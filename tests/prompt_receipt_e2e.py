@@ -4,10 +4,10 @@ import asyncio
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import AGENTS, chat, send, start
 from tests.fixed_review_e2e import turns
+from tests.host_client import HostClient
 from tests.task_agent_e2e import new_task, unsent
 from tests.ui import browser_env, delayed, sign_in
 
@@ -22,7 +22,7 @@ async def launch(pg, root, name, goal):
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     await sign_in(pg, "en")
     await start(pg, "Reviewer", root)
     await launch(pg, root, "Planner", "permission")

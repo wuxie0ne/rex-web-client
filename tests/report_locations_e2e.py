@@ -6,10 +6,10 @@ from urllib.parse import parse_qsl, urlsplit
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, retire, setup, turns
+from tests.host_client import HostClient
 from tests.quote_return_e2e import advance
 from tests.ui import browser_env, delayed, tab_buttons
 
@@ -120,7 +120,7 @@ async def review(pg, root):
     await expect(reports.first).to_be_focused()
     await expect(pane.locator(".agentReview")).to_have_count(2)
     await expect(pane.locator("textarea")).to_have_value("Keep this reply")
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
 
     # Bring a verified location back to this author without copying any

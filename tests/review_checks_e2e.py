@@ -6,11 +6,11 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, setup, turns
 from tests.git_fixture import git
+from tests.host_client import HostClient
 from tests.host_proxy import LostReply
 from tests.ui import browser_env
 
@@ -56,7 +56,7 @@ async def dropped_summary(pg):
 
 async def verify(pg, root):
     author, reviewers, head = await setup(pg, root)
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     work = Path(author["cwd"])
     summary = await reports(pg, reviewers)
     app = work / "app.py"
@@ -174,7 +174,7 @@ async def recover(pg, root, fault):
 
 async def note_recovery(pg, root):
     _, reviewers, _ = await setup(pg, root)
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     summary = await reports(pg, reviewers[:1])
     await summary.locator(".reviewVerify").press("Enter")
     form = pg.locator("dialog.reviewRun")

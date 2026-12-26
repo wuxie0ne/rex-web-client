@@ -13,24 +13,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aiohttp import (
-    ClientError,
     ClientSession,
     UnixConnector,
     WSMsgType,
     WSServerHandshakeError,
 )
 
-import doctor
-import server
-import terminal_routes
-from ade.endpoint import Endpoint, HostError
-from ade.settings import read_token
-from machines import Machines
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_config
+from tests.gateway import ROOT
 from tests.git_fixture import repository
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
-from tests.test_tasks import task
+from tests.host_client import HostClient, HostError
+from tests.task_fixture import task
 from tests.web_client import signed_in_client
 
 
@@ -51,37 +46,9 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             os.environ, GIT_DIR=str(first / ".git"), GIT_WORK_TREE=str(first)
         ):
             async with host_at(self.root, self.root / "absent") as sock:
-                host = Endpoint.from_config({"socket": sock})
+                host = HostClient(sock)
                 result = await host.request("files/task-repo", path=str(second))
         self.assertEqual(result["root"], str(second))
-
-    def test_operator_only_and_no_credentials_in_registry(self):
-        token = self.root / "credentials"
-        token.write_text("x" * 32)
-        token.chmod(0o644)
-        with self.assertRaises(ValueError):
-            read_token(token)
-        token.chmod(0o600)
-        self.assertEqual(read_token(token), "Bearer " + "x" * 32)
-        for bad in (
-            {"url": "https://host.invalid"},
-            {"socket": "relative"},
-            {"url": "http://host.invalid", "token_file": str(token)},
-            {"url": "https://host.invalid/path", "token_file": str(token)},
-            {"socket": str(self.socket), "url": "https://host.invalid"},
-        ):
-            with self.assertRaises(ValueError):
-                Endpoint.from_config(bad)
-        state = self.root / "web.json"
-        endpoint = {"url": "https://host.invalid", "token_file": str(token)}
-        hosts = Machines({"ade_hosts": {"arm": endpoint}}, state)
-        self.assertTrue(hosts.available("arm"))
-        self.assertFalse(hosts.available("local"))
-        hosts.save(hosts.rows)
-        for body in (json.dumps(hosts.view()), state.read_text()):
-            self.assertNotIn("host.invalid", body)
-            self.assertNotIn("credentials", body)
-        self.assertFalse(Machines({}, state).available("arm"))
 
     async def test_socket_liveness_and_token(self):
         async with host_at(self.root, self.root / "absent", token="Bearer " + "x" * 32):
@@ -94,9 +61,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             token = self.root / "credentials"
             token.write_text("x" * 32)
             token.chmod(0o600)
-            endpoint = Endpoint.from_config(
-                {"socket": str(self.socket), "token_file": str(token)}
-            )
+            endpoint = HostClient(self.socket, token)
             self.assertEqual((await endpoint.request("agents"))["profiles"], ["Echo"])
             with self.assertRaises(HostError) as exc:
                 await endpoint.request("terminals")
@@ -122,9 +87,12 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 401)
 
     async def test_browser_auth_origin_and_no_local_fallback(self):
-        registry = ade_registry(self.root, self.socket)
-        self.assertFalse(registry.available("local"))
-        client, headers = await signed_in_client(self, registry)
+        client, headers = await signed_in_client(
+            self, self.root, studio_config(self.socket)
+        )
+        self.assertEqual(
+            (await client.get("/api/local/sessions", headers=headers)).status, 404
+        )
         path = "/api/ade/studio/agents"
         for method, missing, status in (
             ("GET", "Cookie", 401),
@@ -163,9 +131,10 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
         self.hc = await self.enterAsyncContext(isolated_hc())
         self.sock = await self.enterAsyncContext(host_at(self.root, self.hc))
-        self.registry = ade_registry(self.root, self.sock)
-        self.client, self.headers = await signed_in_client(self, self.registry)
-        self.endpoint = self.registry.ade["studio"]
+        self.client, self.headers = await signed_in_client(
+            self, self.root / "web", studio_config(self.sock)
+        )
+        self.endpoint = HostClient(self.sock)
 
     async def test_agent_poll_skips_only_the_known_transcript(self):
         path = "ade/studio/agents"
@@ -224,16 +193,26 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await response.json())["text"], path.read_text())
 
     async def test_independent_diagnostics_use_only_private_api(self):
-        with (
-            patch("builtins.print") as log,
+        config = self.root / "config.json"
+        for sock, expected, status in (
+            (self.sock, b"herdr-core", 0),
+            (self.root / "absent", b"unavailable", 1),
         ):
-            await doctor.main(self.registry)
-            self.assertIn("herdr-core", str(log.call_args))
-            offline = ade_registry(self.root, self.root / "absent")
-            with self.assertRaises(SystemExit):
-                await doctor.main(offline)
-            self.assertIn("unavailable", str(log.call_args))
-            self.assertNotIn(str(self.root), str(log.call_args_list))
+            config.write_text(json.dumps(studio_config(sock)))
+            proc = await asyncio.create_subprocess_exec(
+                ROOT / "dist/portico",
+                "doctor",
+                "--config",
+                config,
+                "--state-dir",
+                self.root / "web",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            output, _ = await proc.communicate()
+            self.assertEqual(proc.returncode, status)
+            self.assertIn(expected, output)
+            self.assertNotIn(os.fsencode(self.root), output)
 
     async def request(self, path, /, data=None, expect=200, **query):
         async with self.client.request(
@@ -257,46 +236,52 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         credentials = self.root / "token"
         credentials.write_text("x" * 32)
         credentials.chmod(0o600)
+        socket = await self.enterAsyncContext(
+            host_at(folder, self.hc, token="Bearer " + "x" * 32)
+        )
+        url, peers = await self.enterAsyncContext(tls_fixture(self.root, socket))
+        config = {"ade_hosts": {"remote": {"url": url, "token_file": str(credentials)}}}
+        client, headers = await signed_in_client(
+            self, folder / "web", config, ca=self.root / "cert.pem"
+        )
+
+        agents = "/api/ade/remote/agents"
+        async with client.get(agents, headers=headers) as response:
+            self.assertEqual((await response.json())["profiles"], ["Echo"])
+        (connection,) = peers
+        async with client.get("/api/remote/sessions", headers=headers) as response:
+            self.assertEqual(await response.json(), [])
+        self.assertEqual(peers, {connection})
+        credentials.write_text("y" * 32)
+        async with client.get(agents, headers=headers) as denied:
+            self.assertEqual(denied.status, 502)
+            self.assertEqual(denied.headers.get("X-ADE-Error"), "credentials")
+        credentials.write_text("x" * 32)
         async with (
-            host_at(folder, self.hc, token=read_token(credentials)) as socket,
-            tls_fixture(self.root, socket) as (url, peers),
+            asyncio.timeout(6),
+            client.ws_connect("/api/remote/events", headers=headers) as events,
         ):
-            config = {"url": url, "token_file": str(credentials)}
-            registry = Machines(
-                {"ade_hosts": {"remote": config}},
-                folder / "machines.json",
-            )
-            client, _ = await signed_in_client(self, registry)
-            endpoint = registry.ade["remote"]
-            self.assertEqual((await endpoint.request("agents"))["profiles"], ["Echo"])
-            (connection,) = peers
-            self.assertEqual((await endpoint.request("terminals"))["terminals"], [])
-            self.assertEqual(peers, {connection})
-            credentials.write_text("y" * 32)
-            with self.assertRaises(ClientError):
-                await endpoint.request("agents")
-            credentials.write_text("x" * 32)
-            async with endpoint.stream("terminals/events") as events:
-                self.assertEqual((await events.receive_json())["terminals"], [])
-                shell = await endpoint.request(
-                    "terminals", {"action": "create", "key": key()}
-                )
-                changed = await asyncio.wait_for(events.receive_json(), timeout=5)
-                self.assertEqual(changed["terminals"][0]["id"], shell["id"])
-            async with endpoint.stream(
-                f"terminals/{shell['id']}/stream?local_input={shell['id']}",
-                compress=True,
-            ) as terminal:
-                self.assertEqual(terminal.compress, 15)
-                self.assertEqual((await terminal.receive_json())["type"], "resize")
-            credentials.write_text("y" * 32)
-            with self.assertRaises(ClientError):
-                await endpoint.request("agents")
-            with self.assertRaises(ClientError):
-                async with endpoint.stream("terminals/events"):
-                    self.fail("A stale token cannot open a new event stream")
-            await client.close()
-            self.assertTrue(endpoint.connector.closed)
+            self.assertEqual((await events.receive_json())["tree"], [])
+            async with client.post(
+                "/api/remote/sessions",
+                headers=headers,
+                json={"action": "create", "key": key()},
+            ) as res:
+                shell = await res.json()
+            while not (changed := (await events.receive_json())["tree"]):
+                pass
+            self.assertEqual(changed[0]["session_id"], shell["session_id"])
+        params = {k: shell[k] for k in ("session_id", "block_id")}
+        async with client.ws_connect(
+            "/api/remote/terminal", headers=headers, params=params
+        ) as terminal:
+            self.assertEqual((await terminal.receive_json())["type"], "resize")
+        credentials.write_text("y" * 32)
+        async with client.ws_connect(
+            "/api/remote/terminal", headers=headers, params=params
+        ) as terminal:
+            self.assertEqual((await terminal.receive()).type, WSMsgType.CLOSE)
+            self.assertEqual(terminal.close_code, 4403)
 
     async def test_identity_keys_order_and_delete(self):
         async with HcClient(self.hc) as raw:
@@ -378,7 +363,7 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         pending = folder / "pending.txt"
         async with AsyncExitStack() as clients:
             async with host_at(folder, self.hc) as socket:
-                endpoint = Endpoint.from_config({"socket": str(socket)})
+                endpoint = HostClient(socket)
                 feed = await clients.enter_async_context(
                     endpoint.stream("terminals/events")
                 )
@@ -401,7 +386,7 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         data = {"action": "create", "key": key(), "label": "Recover"}
         state = self.root / "aux"
         async with host_at(state, self.hc) as sock:
-            endpoint = Endpoint.from_config({"socket": str(sock)})
+            endpoint = HostClient(sock)
             # Drop the response without reading the new terminal ID. The
             # same idempotency key must recover it after server restart.
             async with endpoint.connection() as c:
@@ -419,17 +404,6 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                 session_id="term:" + recovered["id"],
                 block_id=recovered["id"],
             )
-
-    async def test_overview_response_cannot_outlive_login(self):
-        original = Endpoint.request
-
-        async def delayed(endpoint, *args, **kwargs):
-            result = await original(endpoint, *args, **kwargs)
-            self.client.server.app[server.LOGINS].revoke("ok")
-            return result
-
-        with patch.object(Endpoint, "request", delayed):
-            await self.request("studio/overview", expect=401)
 
     async def test_capture_is_passive_for_live_mouse_tuis(self):
         # A positive hc history limit can scroll a full-screen application
@@ -484,22 +458,6 @@ os.write(1, f"input bytes {size}".encode())
             body = await res.read()
             self.assertIn(b"first result", body)
             self.assertIn(b"input bytes 0", body)
-
-    async def test_stream_route_404_does_not_mean_exit(self):
-        item = await self.request("studio/sessions", {"action": "create", "key": key()})
-        ref = {k: item[k] for k in ("session_id", "block_id")}
-        # Only the stream route is unavailable. The same host still lists
-        # this terminal, so close for a retry without emitting an exit event.
-        with patch.object(
-            Endpoint, "stream", return_value=self.endpoint.stream("absent")
-        ):
-            async with (
-                asyncio.timeout(4),
-                self.client.ws_connect(
-                    "/api/studio/terminal", headers=self.headers, params=ref
-                ) as ws,
-            ):
-                self.assertEqual((await ws.receive()).type, WSMsgType.CLOSE)
 
     async def test_initial_write_requires_exact_target_and_complete_paint(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
@@ -560,60 +518,11 @@ os.write(1, f"input bytes {size}".encode())
             "/api/studio/terminal", headers=self.headers, params=ref
         )
         self.assertEqual((await ws.receive_json())["type"], "resize")
-        self.client.server.app[server.LOGINS].revoke("ok")
+        await self.request("logout", {}, 204)
         async with asyncio.timeout(4):
             async for _ in ws:
                 pass
         self.assertTrue(ws.closed)
-
-    async def test_old_overview_and_queued_event_cannot_lose_new_check(self):
-        launch = {"host": "studio", "program": "shell", "cwd": str(self.root)}
-        entry = await self.request("tasks", task(launch=launch))
-        route = "tasks/" + entry["id"] + "/checks"
-        body = {
-            "action": "run",
-            "version": entry["version"],
-            "id": key(),
-            "name": "stale",
-            "source": entry["targets"][0],
-            "cwd": str(self.root),
-            "command": "while ! test -f finished; do sleep 0.05; done; exit 3",
-            "remember": False,
-        }
-        before = asyncio.get_running_loop().create_future()
-        release = asyncio.Event()
-        original = Endpoint.request
-
-        async def delayed(endpoint, path, body=None, **query):
-            data = await original(endpoint, path, body, **query)
-            if path == "terminals" and body is None and not before.done():
-                before.set_result(data)
-                await release.wait()
-            return data
-
-        async with asyncio.timeout(8):
-            with patch.object(Endpoint, "request", delayed):
-                old = asyncio.create_task(self.request("studio/overview"))
-                payload = await before
-                try:
-                    result = await self.request(route, body)
-                finally:
-                    release.set()
-                    await old
-            self.assertEqual(result["state"], "running")
-            checks = self.client.server.app[server.task_checks.CHECKS]
-            await terminal_routes.ade_snapshot(
-                checks, "studio", self.endpoint, payload, registry=self.registry
-            )
-            self.assertEqual(
-                (await self.request("tasks"))["checks"][body["id"]]["state"], "running"
-            )
-            (self.root / "finished").touch()
-            while result["state"] == "running":
-                await self.request("studio/overview")
-                result = (await self.request("tasks"))["checks"][body["id"]]
-                await asyncio.sleep(0.03)
-            self.assertEqual(result["exit_code"], 3)
 
     async def test_remote_git_check_and_file_boundaries(self):
         repo = self.root / "repo"

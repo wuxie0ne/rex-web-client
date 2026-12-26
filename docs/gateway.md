@@ -31,15 +31,11 @@ The installer enables and starts a user service. Its unit lives under `${XDG_CON
 
 ## Move from a source service
 
-The installer refuses to replace a custom service, a unit with drop-ins, or an unrelated `~/.local/bin/portico`. The Python service and the checkout-based Go service both count as custom. Keep your original checkout, matching executable or Python environment and configuration for recovery.
+The installer leaves custom units, drop-ins and unrelated command symlinks untouched. Keep the same Linux account, browser origin, port and host IDs to retain access to the current workspace.
 
-1. Save file edits, unsent drafts and important output, and let transfers finish. Check `systemctl --user cat portico.service` locally to find the actual working directory, unit and overrides. Keep private settings out of shared logs.
-2. Copy the checkout's `config.json`, if present, to `~/.config/portico/config.json` with mode 0600. Create the parent directory with mode 0700 if needed. Reconcile existing files manually. Resolve relative paths against the original working directory and use absolute paths for the new service. Keep the same public origin, port and host IDs.
-3. Stop and disable the old gateway with `systemctl --user disable --now portico.service`. Back up the complete `~/.local/state/portico/standalone/` directory privately, including the registry, paired credentials, identities, tasks, layouts and password verifier. Keep this directory in place. For older state roots follow [the Portico migration guide](setup.md#move-an-existing-installation-to-portico) first.
-4. Move your old user unit and any drop-ins to a private backup outside systemd's unit search path. Run `systemctl --user daemon-reload`. If an administrator controls the unit, arrange the change with them.
-5. Follow [the managed installation steps](#install-a-managed-gateway). Reload browser tabs, sign in and check saved hosts, tasks and open terminals before retrying interrupted actions. Never launch a second copy of an operation whose result is unknown.
-
-For recovery after the **first** migration there is no previous managed release. Disable and stop the managed unit, move it and the managed command symlink aside, and restore the original unit and checkout. Restore matching state from backup only if necessary while all gateways are stopped. Back up any newer work first. Run `systemctl --user daemon-reload` and `systemctl --user enable --now portico.service`.
+1. Inspect `systemctl --user cat portico.service` locally. Copy the checkout configuration to `~/.config/portico/config.json` with mode 0600. Resolve relative paths against the original working directory. Reconcile an existing configuration before replacing it.
+2. Save drafts, finish transfers and stop the foreground gateway or user service. Disable a persistent checkout unit and move it and its drop-ins out of systemd's unit search path. Run `systemctl --user daemon-reload`. A transient unit disappears after it stops.
+3. Keep `~/.local/state/portico/standalone/` in place. Follow [the installation steps](#install-a-managed-gateway), reload the page and sign in. Check saved hosts, tasks and open terminals before retrying any interrupted operation.
 
 ## Update and roll back
 

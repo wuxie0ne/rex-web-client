@@ -6,10 +6,10 @@ from uuid import uuid4
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import chat, send
 from tests.git_fixture import git, repository
+from tests.host_client import HostClient
 from tests.task_agent_e2e import new_task, unsent
 from tests.ui import browser_env, sign_in
 
@@ -109,7 +109,7 @@ async def retire(pg, report, work, reviewer):
 
 async def review(pg, root):
     author, reviewers, head = await setup(pg, root)
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     work = Path(author["cwd"])
     question = (
         "How does the new default affect existing users? Check the upgrade path "
@@ -272,7 +272,7 @@ async def uncertain(pg, root):
     await expect(pane.locator("textarea")).to_have_value("")
     await expect(pane.locator(".agentMode")).to_have_value("prompt")
     assert len(calls) == 4 and calls[-1] in calls[:-1]
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     assert await turns(host) == {"Author": 0, "Logic": 1, "Regression": 1}
 
     # Resolve two uncertain recipients independently. A manual dismissal does
@@ -301,7 +301,7 @@ async def uncertain(pg, root):
 
 async def namesakes(pg, root):
     _, reviewers, _ = await setup(pg, root)
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     first = reviewers[0]["target"]["block_id"]
     cwd = reviewers[0]["cwd"]
     pane = chat(pg)

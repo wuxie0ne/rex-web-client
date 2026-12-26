@@ -4,9 +4,9 @@ import asyncio
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import web_ade
 from tests.git_fixture import git, repository
+from tests.host_client import HostClient
 from tests.inspector_e2e import activity
 from tests.terminal_journey_e2e import launch, split_grid
 from tests.ui import browser_env, select_session, sign_in
@@ -55,7 +55,7 @@ async def line_links(pg):
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "host.sock")})
+    host = HostClient(root / "host.sock")
     repo = root / "sample"
     await asyncio.to_thread(setup, repo)
     paths = (repo / "api", repo / "ui")

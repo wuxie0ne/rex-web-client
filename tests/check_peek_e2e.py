@@ -5,11 +5,11 @@ import uuid
 
 from playwright.async_api import async_playwright, expect
 
-from ade.endpoint import Endpoint
 from tests.ade_fixture import paired_ade
 from tests.ade_targets_e2e import reviewer
 from tests.agents_e2e import chat
 from tests.git_fixture import repository
+from tests.host_client import HostClient
 from tests.ui import (
     browser_env,
     delayed,
@@ -23,7 +23,7 @@ from tests.ui import (
 
 
 async def exercise(pg, root):
-    host = Endpoint.from_config({"socket": str(root / "left" / "host.sock")})
+    host = HostClient(root / "left" / "host.sock")
     repo = root / "project"
     await asyncio.to_thread(repository, repo)
     result = await host.request(

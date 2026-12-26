@@ -13,8 +13,8 @@ from pathlib import Path
 
 from aiohttp import ClientConnectionError
 
-from ade.endpoint import Endpoint
 from tests.hc_client import HcClient
+from tests.host_client import HostClient
 
 
 class HostBundle(unittest.IsolatedAsyncioTestCase):
@@ -73,7 +73,7 @@ class HostBundle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(proc.returncode, 0)
             return out.decode()
 
-        local = Endpoint.from_config({"socket": str(state / "host.sock")})
+        local = HostClient(state / "host.sock")
         for attempt in range(2):
             if attempt:
                 cached = next((state / "runtime").glob("*/ade-hc"))
@@ -101,9 +101,7 @@ class HostBundle(unittest.IsolatedAsyncioTestCase):
                     result = await command("pair", "--url", "https://build.example.com")
                     url, code = result.splitlines()[-1].split()
                     token = "Z" * 43
-                    remote = Endpoint.from_config(
-                        {"socket": str(state / "remote.sock")}
-                    )
+                    remote = HostClient(state / "remote.sock")
                     self.assertEqual(
                         await remote.request(
                             "pair", {"origin": url, "code": code, "token": token}
@@ -192,7 +190,7 @@ class HostBundle(unittest.IsolatedAsyncioTestCase):
             "ExecStart=%h/.local/bin/ade-server serve --remote", unit.read_text()
         )
         first = current.resolve()
-        local = Endpoint.from_config({"socket": str(state / "host.sock")})
+        local = HostClient(state / "host.sock")
         info = await local.request("info")
         await run("pair", "--tailscale")
         serve = root / "serve.json"

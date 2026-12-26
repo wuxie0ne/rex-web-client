@@ -3,62 +3,17 @@
 import asyncio
 import json
 import secrets
-import socket
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
 
-from aiohttp import web
-
-import server
-from ade import link, pairing, tailnet
-from ade.endpoint import CredentialsRejected, Endpoint, IncompatibleHost
-from machines import HttpsTargets, Machines
-from task_checks import CHECKS
 from tests.ade_fixture import admin, host_at
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 from tests.https_e2e import tls_fixture
-from tests.test_tasks import task
+from tests.task_fixture import task
 from tests.web_client import signed_in_client
-
-
-class PeerDNS(unittest.IsolatedAsyncioTestCase):
-    async def test_exact_peer_fallback_keeps_tls_name(self):
-        name = "build.example.ts.net"
-        peer = {
-            "DNSName": name + ".",
-            "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7", "127.0.0.1"],
-        }
-        resolver = tailnet.PeerResolver()
-        with (
-            patch.object(
-                tailnet.ThreadedResolver, "resolve", side_effect=socket.gaierror
-            ),
-            patch.object(
-                tailnet, "status", return_value={"Peer": {"1": peer}}
-            ) as status,
-        ):
-            with self.assertRaises(socket.gaierror):
-                await resolver.resolve("build.example.com", 8443)
-            status.assert_not_called()
-            rows = await resolver.resolve(name, 8443, socket.AF_UNSPEC)
-            self.assertEqual(
-                [(r["hostname"], r["port"], r["host"]) for r in rows],
-                [(name, 8443, ip) for ip in peer["TailscaleIPs"][:2]],
-            )
-            with self.assertRaises(socket.gaierror):
-                await resolver.resolve("other.example.ts.net", 8443)
-            status.return_value["Peer"]["2"] = peer
-            with self.assertRaises(socket.gaierror):
-                await resolver.resolve(name, 8443)
-        with (
-            patch.object(tailnet.ThreadedResolver, "resolve", return_value=["system"]),
-            patch.object(tailnet, "status") as status,
-        ):
-            self.assertEqual(await resolver.resolve(name, 8443), ["system"])
-            status.assert_not_called()
 
 
 class HostInvitations(unittest.IsolatedAsyncioTestCase):
@@ -68,8 +23,8 @@ class HostInvitations(unittest.IsolatedAsyncioTestCase):
         socket = await self.enterAsyncContext(
             host_at(self.state, self.state / "unused", remote=True)
         )
-        self.local = Endpoint.from_config({"socket": socket})
-        self.remote = Endpoint.from_config({"socket": self.state / "remote.sock"})
+        self.local = HostClient(socket)
+        self.remote = HostClient(self.state / "remote.sock")
         self.token = secrets.token_urlsafe(32)
 
     async def issue(self):
@@ -86,22 +41,14 @@ class HostInvitations(unittest.IsolatedAsyncioTestCase):
         ):
             return response.status
 
-    async def test_failed_refresh_invalidates_cached_identity(self):
-        path = self.state / "pin"
-        bound = self.local.bind(path)
+    async def test_rejects_mismatched_host(self):
         async with (
-            bound.connection() as client,
+            self.local.connection() as client,
             client.get(
                 "/v1/terminals", headers={"X-ADE-Host": str(uuid.uuid4())}
             ) as response,
         ):
             self.assertEqual(response.status, 409)
-        path.write_text("")
-        with self.assertRaises(IncompatibleHost):
-            async with bound.connection(refresh=True):
-                self.fail()
-        with self.assertRaises(IncompatibleHost):
-            await bound.request("pair/admin", {"origin": self.url})
 
     async def test_one_use_and_private_admin(self):
         async with self.remote.connection() as client:
@@ -166,17 +113,21 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         self.url, _ = await self.enterAsyncContext(
             tls_fixture(self.root, self.host / "remote.sock")
         )
-        self.config = {
-            "ade_hosts": {"studio": {"socket": str(self.root / "other.sock")}},
+        config = {
+            "ade_hosts": {
+                "studio": {"socket": str(self.root / "other.sock"), "label": "Studio"}
+            },
             "ade_pair_targets": [self.url],
         }
-        self.registry = self.load()
-        self.client, self.headers = await signed_in_client(self, self.registry)
-        self.checks = self.client.server.app[CHECKS]
+        self.client, self.headers = await signed_in_client(
+            self, self.state.parent, config, ca=self.root / "cert.pem"
+        )
         self.code = await self.issue()
 
-    def load(self):
-        return Machines(self.config, self.state, allow_pairing=True)
+    async def view(self):
+        async with self.client.get("/api/machines", headers=self.headers) as res:
+            self.assertEqual(res.status, 200)
+            return await res.json()
 
     async def issue(self):
         result = await admin({}, self.host, {"origin": self.url})
@@ -191,7 +142,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post(
             "/api/machines",
             json={
-                "revision": self.registry.revision,
+                "revision": (await self.view())["revision"],
                 "action": action,
                 **data,
                 **fields,
@@ -206,73 +157,38 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         if status == 200:
             return await response.json()
 
-    def assert_not_paired(self):
-        self.assertEqual(list(self.registry.rows), ["studio"])
+    async def assert_not_paired(self):
+        self.assertEqual(
+            [row["id"] for row in (await self.view())["hosts"]], ["studio"]
+        )
         self.assertFalse(list((self.state.parent / "paired").glob("*")))
         grants = self.host / "gateways.json"
         self.assertFalse(grants.exists() and json.loads(grants.read_text()))
 
-    async def test_rotate_only_for_the_same_host(self):
-        row = (await self.post())["hosts"][-1]
-        h = row["id"]
-        original = Path(self.registry.ade[h].token_file)
-        self.code = await self.issue()
-        result = await self.post(id=h)
-        self.assertEqual(result["hosts"][-1], row)
-        self.assertTrue(result["revoked"])
-        self.assertFalse(original.exists())
-        self.assertNotIn("key_id", result["hosts"][-1])
-        self.assertEqual((await self.load().check({"id": h}))["revision"], 2)
-        self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
-
-        expected = self.registry.identity_path(h)
-        expected.write_text(str(uuid.uuid4()))
-        self.code = await self.issue()
-        await self.post(id=h, status=424)
-        self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
-        await self.post("check", id=h, status=502)
-
-    async def test_rotate_disabled_host_after_address_change(self):
+    async def test_rotate_disabled_host(self):
         h = (await self.post())["hosts"][-1]["id"]
         await self.post("disable", id=h)
-        self.registry.rows[h]["address"] = "https://obsolete.invalid"
         self.code = await self.issue()
         result = await self.post(id=h)
         self.assertTrue(result["revoked"])
-        self.assertFalse(result["hosts"][-1]["enabled"])
-        self.assertFalse(self.load().available(h))
-        response = await self.client.get(f"/api/{h}/sessions", headers=self.headers)
-        self.assertEqual(response.status, 404)
+        row = result["hosts"][-1]
+        self.assertEqual(row["id"], h)
+        self.assertFalse(row["enabled"] or row["available"])
+        self.assertNotIn("key_id", row)
+        self.assertFalse((self.state.parent / "paired" / f"{h}.key").exists())
+        self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
         await self.post("enable", id=h)
         self.assertEqual((await self.post("check", id=h))["count"], 0)
 
-    async def test_short_name_resolution_is_exact(self):
-        one = {"DNSName": "build.example.ts.net."}
-        with patch.object(tailnet, "status", return_value={"Peer": {"1": one}}):
-            for value in ("Build", "build.example.ts.net"):
-                self.assertEqual(
-                    await link.resolve(value, None), "https://build.example.ts.net:8443"
-                )
-            for value in ("bu", "other", "build.evil.test", "build:8443"):
-                with self.assertRaises(ValueError):
-                    await link.resolve(value, None)
-        with (
-            patch.object(
-                tailnet, "status", return_value={"Peer": {"a": one, "b": one}}
-            ),
-            self.assertRaises(ValueError),
-        ):
-            await link.resolve("build", None)
-
-    async def test_register_reload_pause_resume_and_remove(self):
+    async def test_register_pause_resume_and_remove(self):
         result = await self.post(url=self.url + "/")
         row = result["hosts"][-1]
         h = row["id"]
         self.assertTrue(row["files"] and row["available"])
         self.assertFalse(row["fixed"])
         self.assertEqual(row["runtime"], "ade")
-        self.assertEqual(self.registry.ade[h].origin, self.url)
-        path = Path(self.registry.ade[h].token_file)
+        self.assertEqual(row["address"], self.url)
+        path = self.state.parent / "paired" / f"{h}.key"
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         for folder in (path.parent, self.state.parent):
             self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
@@ -284,281 +200,102 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(self.code, text)
             self.assertNotIn(path.read_text(), text)
             self.assertNotIn(str(path), text)
-        self.assertEqual((await self.load().check({"id": h}))["count"], 0)
+        self.assertEqual((await self.post("check", id=h))["count"], 0)
         await self.post(status=409)
-        original = self.registry.ade[h]
-        await self.post("disable", id=h)
-        self.assertTrue(original.connector.closed)
-        self.assertFalse(self.registry.available(h))
-        self.assertFalse(self.load().available(h))
+        paused = await self.post("disable", id=h)
+        self.assertFalse(paused["hosts"][-1]["available"])
+        self.assertFalse(json.loads(self.state.read_text())[h]["enabled"])
         for suffix in (f"{h}/files/tree", f"{h}/sessions", f"ade/{h}/agents"):
             response = await self.client.get("/api/" + suffix, headers=self.headers)
             self.assertEqual(response.status, 404)
         await self.post("enable", id=h)
         self.assertEqual((await self.post("check", id=h))["count"], 0)
-        restored = self.registry.ade[h]
-        self.assertIsNot(restored.connector, original.connector)
         result = await self.post("remove", id=h)
-        self.assertTrue(restored.connector.closed)
         self.assertTrue(result["revoked"])
         self.assertFalse(path.exists())
-        self.assert_not_paired()
+        await self.assert_not_paired()
 
     async def test_policy_input_and_revision_before_dial(self):
-        with patch.object(link, "exchange", new_callable=AsyncMock) as exchange:
-            for bad in (
-                "http://node.test",
-                "https://other.test/path",
-                "https://1.2.3.4",
-                False,
-                {},
-                None,
-            ):
-                await self.post(status=400, url=bad)
-            await self.post(status=403, url="https://other.test")
-            await self.post(status=409, label="Studio")
-            await self.post(status=409, revision="stale")
-            await self.post(status=400, token_file="/not/a/setting")
-            await self.post(status=400, code="1234")
-            exchange.assert_not_called()
-        self.assert_not_paired()
-        self.assertFalse(Machines(self.config, self.state).view()["adePairing"])
-        self.assertFalse(
-            Machines({"ade_pair_targets": []}, self.state, allow_pairing=True).view()[
-                "adePairing"
-            ]
-        )
-
-    async def test_default_https_port_has_one_identity(self):
-        url = pairing.origin("https://build.example.com:443/")
-        self.assertEqual(url, "https://build.example.com")
-        for rule in ("https://build.example.com:443", "*.example.com:443"):
-            targets = HttpsTargets([rule])
-            await link.check_target(url, targets)
-            with self.assertRaises(web.HTTPForbidden):
-                await link.check_target(url + ":8443", targets)
-
-    async def pause_and_resume(self, h):
-        await self.post("disable", id=h)
-        await self.post("enable", id=h)
-
-    async def assert_rejected_across_pause(self, h, path, payload, status=410):
-        blocked, resume = asyncio.Event(), asyncio.Event()
-        read = web.Request.read
-
-        async def delayed(request):
-            if request.path == path:
-                blocked.set()
-                await resume.wait()
-            return await read(request)
-
-        with patch.object(web.Request, "read", delayed):
-            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-                pending = tasks.create_task(
-                    self.client.post(path, json=payload, headers=self.headers)
-                )
-                await blocked.wait()
-                try:
-                    await self.pause_and_resume(h)
-                finally:
-                    resume.set()
-        async with pending.result() as response:
-            self.assertEqual(response.status, status)
-
-    async def test_pausing_during_a_slow_save_rejects_the_original_request(self):
-        h = (await self.post())["hosts"][-1]["id"]
-        await self.assert_rejected_across_pause(h, f"/api/{h}/files/save", {})
-
-    async def test_pausing_during_a_session_request_prevents_launch(self):
-        h = (await self.post())["hosts"][-1]["id"]
-        await self.assert_rejected_across_pause(
-            h, f"/api/{h}/sessions", {"action": "create", "key": secrets.token_hex(16)}
-        )
-        snapshot = await self.registry.ade[h].request("terminals")
-        self.assertEqual(snapshot["terminals"], [])
-
-    async def test_task_launch_does_not_cross_a_pause_while_reading_the_body(self):
-        h = (await self.post())["hosts"][-1]["id"]
-        data = task(launch={"host": h, "program": "shell", "cwd": str(self.root)})
-        await self.assert_rejected_across_pause(h, "/api/tasks", data, 409)
-        self.assertNotIn(data["id"], self.checks.store.snapshot["tasks"])
-        await self.assert_terminal_count(0)
-
-    async def assert_terminal_count(self, count):
-        # The private listener remains available even while the gateway is paused.
-        local = Endpoint.from_config({"socket": self.socket})
-        self.assertEqual(len((await local.request("terminals"))["terminals"]), count)
-
-    async def check_request(self):
-        h = (await self.post())["hosts"][-1]["id"]
-        data = task(launch={"host": h, "program": "shell", "cwd": str(self.root)})
-        response = await self.client.post("/api/tasks", headers=self.headers, json=data)
-        self.assertEqual(response.status, 200)
-        entry = await response.json()
-        check = {
-            "action": "run",
-            "version": entry["version"],
-            "source": entry["targets"][0],
-            "id": str(uuid.uuid4()),
-            "name": "pause",
-            "cwd": str(self.root),
-            "command": "exec sleep 30",
-            "remember": False,
-        }
-        return h, f"/api/tasks/{entry['id']}/checks", check
-
-    def after_reservation(self, change):
-        dispatch = self.checks.dispatch
-
-        async def interrupt(request, task, endpoint, run, command):
-            self.assertEqual(
-                self.checks.store.snapshot["checks"][run["id"]]["state"], "starting"
-            )
-            await change()
-            return await dispatch(request, task, endpoint, run, command)
-
-        return patch.object(self.checks, "dispatch", interrupt)
-
-    async def interrupt_check(self, h, path, body, change):
-        # Interrupt the first host reply before the gateway can act on it.
-        send = Endpoint.request
-        original = self.registry.ade[h]
-        calls = []
-
-        async def interrupt(endpoint, route, data=None, **query):
-            result = await send(endpoint, route, data, **query)
-            if endpoint is original:
-                calls.append((route, data and data["action"]))
-                if len(calls) == 1:
-                    await change()
-            return result
-
-        with patch.object(Endpoint, "request", interrupt):
-            response = await self.client.post(path, headers=self.headers, json=body)
-        expected = "create" if body["action"] == "run" else None
-        self.assertEqual(calls, [("terminals", expected)])
-        return response
-
-    async def test_check_pause_before_and_after_reservation(self):
-        h, path, body = await self.check_request()
-        await self.assert_rejected_across_pause(h, path, body, 409)
-        self.assertNotIn(body["id"], self.checks.store.snapshot["checks"])
-        with self.after_reservation(lambda: self.pause_and_resume(h)):
-            response = await self.client.post(path, headers=self.headers, json=body)
-        self.assertEqual((await response.json())["state"], "skipped")
-        retry = await self.client.post(path, headers=self.headers, json=body)
-        self.assertEqual(retry.status, 409)
-        await self.assert_terminal_count(1)
-
-    async def test_check_sent_before_pause_stays_unknown_and_never_replays(self):
-        h, path, body = await self.check_request()
-        response = await self.interrupt_check(
-            h, path, body, lambda: self.pause_and_resume(h)
-        )
-        run = await response.json()
-        self.assertEqual(run["state"], "unknown")
-        self.assertNotIn("target", run)
-        retry = await self.client.post(path, headers=self.headers, json=body)
-        self.assertEqual(retry.status, 409)
-        await self.assert_terminal_count(2)
-
-    async def test_close_rechecks_only_the_chosen_host_before_destroy(self):
-        h, path, body = await self.check_request()
-        with self.after_reservation(
-            lambda: self.post("rename", id="studio", label="Other")
+        for bad in (
+            "http://node.test",
+            "https://other.test/path",
+            "https://1.2.3.4",
+            False,
+            {},
+            None,
         ):
-            response = await self.client.post(path, headers=self.headers, json=body)
-        self.assertEqual((await response.json())["state"], "running")
-        close = {"action": "close", "id": body["id"]}
-        await self.assert_rejected_across_pause(h, path, close, 409)
-        response = await self.interrupt_check(
-            h, path, close, lambda: self.post("disable", id=h)
-        )
-        self.assertEqual(response.status, 409)
-        self.assertNotIn("closed", self.checks.store.snapshot["checks"][body["id"]])
-        await self.assert_terminal_count(2)
-
-    async def test_check_logout_after_dispatch_keeps_receipt_without_followup(self):
-        h, path, body = await self.check_request()
-
-        async def logout():
-            self.client.server.app[server.LOGINS].sessions.clear()
-
-        response = await self.interrupt_check(h, path, body, logout)
-        self.assertEqual(response.status, 401)
-        run = self.checks.store.snapshot["checks"][body["id"]]
-        self.assertEqual(run["state"], "running")
-        self.assertEqual(run["target"]["host"], h)
+            await self.post(status=400, url=bad)
+        await self.post(status=403, url="https://other.test")
+        await self.post(status=409, label="Studio")
+        await self.post(status=409, revision="stale")
+        await self.post(status=400, token_file="/not/a/setting")
+        await self.post(status=400, code="1234")
+        await self.assert_not_paired()
+        # A rejected request must leave the original invitation usable.
+        await self.post()
 
     async def test_mismatch_no_partial_host_and_no_code_replay(self):
         wrong = ("B" if self.code[0] == "A" else "A") + self.code[1:]
         await self.post(status=400, code=wrong)
-        self.assert_not_paired()
-        with patch.object(self.registry, "save", side_effect=OSError):
-            await self.post(status=500)
-        self.assert_not_paired()
+        await self.assert_not_paired()
+        self.state.mkdir()
+        await self.post(status=500)
+        await self.assert_not_paired()
+        self.state.rmdir()
         await self.post(status=400)
 
-    async def test_changed_registry_and_expired_login_roll_back(self):
-        original = link.exchange
+    async def test_pause_rejects_requests_waiting_for_the_body(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        launch = task(launch={"host": h, "program": "shell", "cwd": str(self.root)})
 
-        async def racing(client, data=None):
-            result = await original(client, data)
-            if data:
-                await self.registry.update(
-                    {
-                        "action": "rename",
-                        "id": "studio",
-                        "label": "Home",
-                        "revision": self.registry.revision,
-                    },
-                    lambda: True,
-                )
-            return result
+        async def delayed_body(data):
+            # Expect: 100-continue means the Go handler pinned its endpoint
+            # and has started reading before aiohttp asks us for any bytes.
+            await self.post("disable", id=h)
+            await self.post("enable", id=h)
+            yield json.dumps(data).encode()
 
-        with patch.object(link, "exchange", racing):
-            await self.post(status=409)
-        self.assert_not_paired()
-        self.assertEqual(self.load().rows["studio"]["label"], "Home")
-        self.code = await self.issue()
-        with self.assertRaises(web.HTTPUnauthorized):
-            await self.registry.pair(
-                {
-                    "label": "Build",
-                    "url": self.url,
-                    "code": self.code,
-                    "action": "pair",
-                    "revision": self.registry.revision,
-                },
-                iter([True, False]).__next__,
-            )
-        self.assert_not_paired()
-
-    async def test_broken_stream_leaves_no_grant(self):
-        with patch.object(Endpoint, "stream", side_effect=ConnectionError):
-            await self.post(status=424)
-        self.assert_not_paired()
+        async with asyncio.timeout(10):
+            for path, payload, status in (
+                (f"/api/{h}/files/save", {}, 410),
+                (
+                    f"/api/{h}/sessions",
+                    {"action": "create", "key": secrets.token_hex(16)},
+                    410,
+                ),
+                ("/api/tasks", launch, 409),
+            ):
+                async with self.client.post(
+                    path,
+                    data=delayed_body(payload),
+                    expect100=True,
+                    headers={**self.headers, "Content-Type": "application/json"},
+                ) as res:
+                    self.assertEqual(res.status, status, path)
+        self.assertEqual(
+            (await HostClient(self.socket).request("terminals"))["terminals"], []
+        )
+        async with self.client.get("/api/tasks", headers=self.headers) as res:
+            self.assertNotIn(launch["id"], (await res.json())["tasks"])
 
     async def test_revoke_cuts_an_open_remote_stream_but_keeps_local_access(self):
         row = (await self.post())["hosts"][-1]
-        peer = self.registry.ade[row["id"]]
-        local = Endpoint.from_config({"socket": self.socket})
+        h = row["id"]
+        local = HostClient(self.socket)
         async with (
-            peer.stream("terminals/events") as remote_feed,
+            self.client.ws_connect(
+                f"/api/{h}/events", headers=self.headers
+            ) as remote_feed,
             local.stream("terminals/events") as local_feed,
         ):
             await asyncio.gather(remote_feed.receive_json(), local_feed.receive_json())
-            closed = asyncio.create_task(remote_feed.receive())
             await admin({}, self.host, {"revoke": True})
-            await asyncio.wait_for(closed, 3)
-            self.assertTrue(remote_feed.closed)
+            async with asyncio.timeout(5):
+                while not remote_feed.closed:
+                    await remote_feed.receive()
             self.assertFalse(local_feed.closed)
             self.assertEqual((await local.request("terminals"))["terminals"], [])
-        # The remote listener may return a text/plain 401. Never expose this
-        # as a browser login failure or treat it as a transient transport loss.
-        with self.assertRaises(CredentialsRejected):
-            await peer.request("terminals")
-        h = row["id"]
+        # A remote credential rejection must not log out the browser.
         check = await self.client.post(
             "/api/machines", headers=self.headers, json={"action": "check", "id": h}
         )
@@ -582,20 +319,4 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ws.close_code, 4403)
         result = await self.post("remove", id=row["id"])
         self.assertFalse(result["revoked"])
-        self.assert_not_paired()
-
-
-class Serve(unittest.TestCase):
-    def test_tailscale_peer_must_match_exactly(self):
-        with patch.object(
-            tailnet,
-            "status",
-            return_value={"Peer": {"a": {"DNSName": "node.example.ts.net."}}},
-        ):
-            self.assertTrue(tailnet.is_peer("https://node.example.ts.net:8443"))
-            for host in (
-                "node.example.ts.net",
-                "other.example.ts.net:8443",
-                "node.example.ts.net.invalid:8443",
-            ):
-                self.assertFalse(tailnet.is_peer("https://" + host))
+        await self.assert_not_paired()

@@ -22,16 +22,22 @@ func hostFixtureInfo(id string) host.Info {
 	return host.Info{Protocol: host.Protocol, HostID: id, Instance: uuid.NewString(), Arch: "test", Version: "1", Capabilities: []string{"files", "snapshot", "git", "local_input", "acp", "review_checks", "diagnostics"}}
 }
 
-func listenFixture(t *testing.T, path string, handler http.Handler) {
+func listenFixture(t *testing.T, path string, handler http.Handler) *atomic.Int32 {
 	t.Helper()
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
-	srv := &http.Server{Handler: handler}
+	var connections atomic.Int32
+	srv := &http.Server{Handler: handler, ConnState: func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close(); ln.Close() })
+	return &connections
 }
 
 func TestEndpointLease(t *testing.T) {
@@ -206,5 +212,48 @@ func TestEndpointWaitingRequestCancellation(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("closing endpoint failed to retire handshake")
+	}
+}
+
+func TestEndpointRebindAndLostReply(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "host.sock")
+	id := uuid.NewString()
+	ep := newEndpoint("http://localhost", sock, "", "")
+	defer ep.Close()
+	var commands atomic.Int32
+	listen := func(instance string) *atomic.Int32 {
+		info := hostFixtureInfo(id)
+		return listenFixture(t, sock, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/v1/info":
+				writeJSON(w, 200, info)
+			case r.Method == "POST":
+				commands.Add(1)
+				panic(http.ErrAbortHandler) // Commit without sending a reply.
+			default:
+				writeJSON(w, 200, object{"instance": instance})
+			}
+		}))
+	}
+	for _, instance := range []string{"first", "replacement"} {
+		connections := listen(instance)
+		for range 2 {
+			data, err := ep.Request(t.Context(), "agents", nil, nil)
+			if err != nil || data["instance"] != instance {
+				t.Fatal("stale listener", err)
+			}
+		}
+		if connections.Load() != 1 {
+			t.Fatal("no connection reuse")
+		}
+		if instance == "first" {
+			if err := os.Remove(sock); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_, err := ep.Request(t.Context(), "terminals", object{"action": "create"}, nil)
+	if err == nil || commands.Load() != 1 {
+		t.Fatal("expected a single unacknowledged command")
 	}
 }

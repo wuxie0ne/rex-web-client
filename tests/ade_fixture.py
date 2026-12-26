@@ -8,9 +8,9 @@ import tempfile
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
-from ade.endpoint import Endpoint
 from tests.gateway import workspace
 from tests.hc_fixture import isolated_hc
+from tests.host_client import HostClient
 
 
 def echo_profiles():
@@ -80,12 +80,6 @@ def studio_config(socket):
     return {"ade_hosts": {"studio": {"socket": str(socket), "label": "Studio"}}}
 
 
-def ade_registry(root, socket):
-    from machines import Machines
-
-    return Machines(studio_config(socket), root / "machines.json")
-
-
 def studio_workspace(root, socket):
     return workspace(root, studio_config(socket))
 
@@ -125,11 +119,6 @@ async def paired_ade(studio_id="studio", build_id="build"):
 
 
 async def admin(cfg, state, action):
-    endpoint = Endpoint.from_config(
-        {
-            "socket": str(state / "host.sock"),
-            "token_file": cfg.get("token_file"),
-        }
-    )
+    endpoint = HostClient(state / "host.sock", cfg.get("token_file"))
     async with asyncio.timeout(12):
         return await endpoint.request("pair/admin", action)

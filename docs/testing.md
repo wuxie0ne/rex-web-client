@@ -6,7 +6,7 @@
 
 Run `mise exec -- go -C server test ./...` for both Go services. For concurrency changes include `mise exec -- go -C server test -race ./internal/web`. Browser scenarios build the embedded gateway and launch it on a disposable port with private state and a dedicated login socket. Run `mise run web-bundle` to build both Linux architectures. Set `PORTICO_TEST_GATEWAY` to an absolute binary path to check a matching native bundle. The private HTTPS fixture builds its own test command with isolated DNS.
 
-Use `mise run test` for the Python fixtures and [reference implementation](../tests/reference/README.md). For a before-and-after comparison, run `mise exec -- python -m tests.ade_latency` after a build, then repeat with `PORTICO_TEST_GATEWAY=python`. The Python CPU column excludes a separate Go process.
+Run `mise run test` for integration tests. The [browser client](../tests/web_client.py) gets a one-use login through the isolated broker. The [host client](../tests/host_client.py) talks directly to a temporary Unix socket for setup and independent assertions. Use [the restart case](../tests/test_gateway_restart.py) to check terminal continuity and persistence across gateway restarts. Keep implementation-level checks beside their Go packages.
 
 ## Local checks
 
@@ -32,7 +32,7 @@ Run `mise run setup` and `mise run ade-setup` before running gateway tests. Rebu
 ```sh
 mise exec -- go -C server test ./internal/disk
 mise exec -- go -C server test ./...
-mise run test tests.test_files tests.test_git_evidence tests.test_ade_proxy
+mise run test tests.test_files tests.test_git_evidence tests.test_sessions
 mise run check host pairing host-return
 ```
 
@@ -53,6 +53,8 @@ Use the private ADE runtime for these measurements. Run one at a time on an othe
 
 | Command | Workload |
 | --- | --- |
+| `mise exec -- python -m tests.ade_latency` | Compare direct PTY and gateway round trips with identical echoes and bursts. Python CPU measures only the driver. |
+| `mise exec -- python -m tests.ade_upload_latency` | Upload two 10 MiB files over a private TLS fixture and verify their contents. |
 | `mise exec -- python -m tests.ade_startup` | Chromium opens a shared terminal with a cold cache and reloads the page at 2 Mbit/s. |
 | `mise exec -- python -m tests.ade_panes` | Fit a four-pane terminal tab, switch keyboard focus with a populated tab strip and return from another tab. |
 | `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. Use `--logs` for regular output or `--history` to leave a scrolled viewer attached. Add `--hold` to the default or `--logs` run to pause reattachment and verify the inert preview. |

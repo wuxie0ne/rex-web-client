@@ -1,15 +1,14 @@
 """Task references are metadata only and never claim panes or read a host."""
 
 import asyncio
+import json
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
-from machines import Machines
-from tasks import Tasks
-from tests.test_tasks import target, task
+from tests.task_fixture import target, task, task_socket
 from tests.web_client import signed_in_client
 
 FILE = {"kind": "file", "host": "studio", "path": "/work/screen.png"}
@@ -39,21 +38,31 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.path = root / "tasks.json"
-        self.registry = Machines(
+        self.remote = AsyncMock()
+        socket = await task_socket(self, root, self.remote)
+        self.client, self.headers = await signed_in_client(
+            self,
+            root,
             {
                 "ade_hosts": {
                     "build": {"socket": str(root / "unused")},
-                    "studio": {"socket": str(root / "unused.sock")},
-                },
+                    "studio": {"socket": str(socket)},
+                }
             },
-            root / "machines.json",
         )
-        self.remote = self.registry.ade["studio"] = AsyncMock()
-        self.remote.pooled = Mock(return_value=self.remote)
-        self.client, self.headers = await signed_in_client(self, self.registry)
         self.task = task()
         self.url = f"/api/tasks/{self.task['id']}/references"
         await self.post(self.task, url="/api/tasks")
+
+    async def without_hosts(self):
+        # Reopen a copy of the saved document with only an unrelated host.
+        root = self.path.parent / "other"
+        root.mkdir()
+        (root / "tasks.json").write_bytes(self.path.read_bytes())
+        self.path = root / "tasks.json"
+        self.client, self.headers = await signed_in_client(
+            self, root, {"ade_hosts": {"other": {"socket": str(root / "unused")}}}
+        )
 
     async def post(self, data, status=200, url=None):
         async with self.client.post(
@@ -98,11 +107,13 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(archived["references"], saved["references"])
         await self.post(add(7, digest="b" * 64), 409)
-        self.registry.ade.clear()
+        await self.without_hosts()
         remove = {"action": "remove", "version": 7, "id": requests[0]["id"]}
         result = await self.post(remove)
         self.assertEqual(result["references"], saved["references"][1:])
-        self.assertEqual(Tasks(self.path).snapshot["tasks"][result["id"]], result)
+        self.assertEqual(
+            json.loads(self.path.read_text())["tasks"][result["id"]], result
+        )
         await self.post(dict(remove, version=8), 409)
         self.remote.request.assert_not_called()
 
@@ -121,7 +132,7 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(edited["references"], record["references"][:1])
         self.assertEqual(
-            Tasks(self.path).snapshot["tasks"][self.task["id"]]["references"],
+            json.loads(self.path.read_text())["tasks"][self.task["id"]]["references"],
             record["references"],
         )
         self.remote.request.assert_not_called()
@@ -165,14 +176,14 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         await self.post(add(source=dict(FILE, host="missing")), 409)
         self.remote.request.assert_not_called()
         self.assertNotIn("private", self.path.read_text())
-        self.assertEqual(Tasks(self.path).snapshot["revision"], 1)
+        self.assertEqual(json.loads(self.path.read_text())["revision"], 1)
 
     async def test_unavailable_host_rejects_all_new_references(self):
         source = dict(target(), kind="terminal")
         source.pop("label")
         body = add(source=source, format="screen")
         await self.post(body)
-        self.registry.ade.clear()
+        await self.without_hosts()
         await self.post(add(2), 409)
         await self.post(add(2, source=DIFF, format="diff"), 409)
         await self.post(add(2, digest="b" * 64, source=source, format="screen"), 409)
@@ -186,7 +197,7 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
 
         statuses = await asyncio.gather(write(add()), write(add(digest="b" * 64)))
         self.assertEqual(sorted(statuses), [200, 409])
-        saved = Tasks(self.path).snapshot["tasks"][self.task["id"]]
+        saved = json.loads(self.path.read_text())["tasks"][self.task["id"]]
         (ref,) = saved["references"]
         await self.post(add(2, id=ref["id"], digest="c" * 64), 409)
         await self.post(add(2, digest=ref["digest"]), 409)
