@@ -12,9 +12,18 @@ from pathlib import Path
 from tests.hc_client import HcClient
 
 
+def core_binary():
+    local = Path(__file__).resolve().parents[1] / "dist/ade-hc"
+    if binary := os.getenv("HC_TEST_BIN"):
+        return binary
+    if os.access(local, os.X_OK):
+        return local
+    return shutil.which("ade-hc") or shutil.which("hc")
+
+
 @asynccontextmanager
 async def isolated_hc():
-    binary = os.getenv("HC_TEST_BIN") or shutil.which("ade-hc") or shutil.which("hc")
+    binary = core_binary()
     if not binary:
         raise unittest.SkipTest("set HC_TEST_BIN to a herdr-core executable")
     # Keep the paths short enough for the holder's Unix socket. A custom

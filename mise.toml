@@ -8,12 +8,21 @@ uv = "0.13.10"
 _.python.venv = { path = ".venv", create = false }
 
 [tasks.setup]
-description = "Prepare Python and browser dependencies"
+description = "Prepare the complete development environment"
+depends = ["setup-ui", "setup-tests"]
+
+[tasks.setup-ui]
+description = "Prepare browser dependencies and build assets"
 run = """
-uv venv --allow-existing --python "$(mise which python)" .venv
-uv pip sync --python .venv/bin/python requirements-dev.txt
 npm ci --ignore-scripts
 npm run build
+"""
+
+[tasks.setup-tests]
+description = "Prepare the isolated Python test clients"
+run = """
+uv venv --allow-existing --python "$(mise which python)" .venv
+uv pip sync --python .venv/bin/python tests/requirements.txt
 """
 
 [tasks.test]
@@ -53,7 +62,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist/portico ./cmd/porti
 [tasks.web-bundle]
 description = "Build standalone gateways for Linux arm64 and amd64"
 depends = ["web-build"]
-run = "sh scripts/build_web.sh"
+run = "go -C server run ./cmd/build web"
 
 [tasks.server-build]
 description = "Build the development host for isolated checks"
@@ -64,17 +73,21 @@ run = "cd server && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist
 [tasks.ade-setup]
 description = "Prepare the development server and private terminal core"
 depends = ["server-build"]
-run = "python scripts/install_hc.py"
+run = "go -C server run ./cmd/build core"
 
 [tasks.ade-bundle]
 description = "Build self-contained Linux executables for amd64 and arm64"
-run = "python scripts/build_server.py"
+run = "go -C server run ./cmd/build server"
+
+[tasks.vendor-ghostty]
+description = "Rebuild the pinned Ghostty module and WebAssembly runtime"
+run = "go -C server run ./cmd/build ghostty"
 
 [tasks.ade-host]
 description = "Serve terminals and ACP sessions on a private Unix socket"
 depends = ["server-build"]
 run = """
-export ADE_HC_BIN="$PWD/.venv/bin/ade-hc"
+export ADE_HC_BIN="$PWD/dist/ade-hc"
 if [ -f ade-host.json ]; then
   exec dist/ade-server serve --config "$PWD/ade-host.json" "$@"
 fi

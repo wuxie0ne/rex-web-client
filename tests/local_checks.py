@@ -2,9 +2,10 @@
 
 import argparse
 import asyncio
-import os
 import shutil
 import sys
+
+from tests.hc_fixture import core_binary
 
 # These modules own their fixtures. Only the listed cases may be forwarded
 # to them. Desktop and mobile run on the same two disposable daemons.
@@ -154,7 +155,7 @@ async def main():
         print(f"\nOther checks    {' '.join(STANDALONE)}")
         return
     selected = only or names
-    if not (os.getenv("HC_TEST_BIN") or shutil.which("ade-hc") or shutil.which("hc")):
+    if not core_binary():
         parser.error("install the test core or set HC_TEST_BIN first")
     if "tui" in selected and not (shutil.which("vi") and shutil.which("tmux")):
         if only:

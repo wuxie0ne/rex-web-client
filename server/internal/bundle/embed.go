@@ -37,9 +37,24 @@ func Extract(dir string) (string, error) {
 		}
 	}
 	path := filepath.Join(dest, "ade-hc")
-	gz, err := gzip.NewReader(bytes.NewReader(data))
+	files, err := Unpack(data)
 	if err != nil {
 		return "", err
+	}
+	for _, name := range []string{"LICENSE", "THIRD-PARTY-NOTICES"} {
+		if err = ensure(filepath.Join(dest, name), files[name], 0600); err != nil {
+			return "", err
+		}
+	}
+	return path, ensure(path, files["herdr-core"], 0700)
+}
+
+// Unpack reads the same verified core and license files for development
+// installs and embedded distribution builds.
+func Unpack(data []byte) (map[string][]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
 	}
 	defer gz.Close()
 	r := tar.NewReader(gz)
@@ -50,26 +65,21 @@ func Extract(dir string) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		switch h.Name {
 		case "herdr-core", "LICENSE", "THIRD-PARTY-NOTICES":
 			b, err := io.ReadAll(r)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			files[h.Name] = b
 		}
 	}
 	if len(files) != 3 {
-		return "", errors.New("incomplete embedded runtime")
+		return nil, errors.New("incomplete core archive")
 	}
-	for _, name := range []string{"LICENSE", "THIRD-PARTY-NOTICES"} {
-		if err = ensure(filepath.Join(dest, name), files[name], 0600); err != nil {
-			return "", err
-		}
-	}
-	return path, ensure(path, files["herdr-core"], 0700)
+	return files, nil
 }
 
 // A cache name alone cannot vouch for its contents. Rename replacements

@@ -33,7 +33,7 @@ func start(t *testing.T) *fixture {
 	t.Helper()
 	binary := os.Getenv("HC_TEST_BIN")
 	if binary == "" {
-		binary = "../../../.venv/bin/ade-hc"
+		binary = "../../../dist/ade-hc"
 	}
 	if _, err := os.Stat(binary); err != nil {
 		if os.Getenv("HC_TEST_BIN") != "" {

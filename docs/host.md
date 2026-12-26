@@ -6,7 +6,7 @@ Run one ADE Server as the account that owns the work on each Linux execution mac
 
 ## Install an execution host
 
-Run `mise run ade-bundle` in a [prepared checkout](setup.md#start-locally) on the build machine. The [builder](../scripts/build_server.py) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
+Run `mise run ade-bundle` in a [prepared checkout](setup.md#start-locally) on the build machine. The [builder](../server/cmd/build/main.go) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
 
 | Execution machine (`uname -m`) | File in `dist/` |
 | --- | --- |
