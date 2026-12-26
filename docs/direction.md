@@ -34,15 +34,15 @@ Closing a resource releases the view. Closing an agent pane hides the conversati
 
 ## Execution and compatibility
 
-- **Ghostty** is the terminal engine for independent hosts and the default on Rex. New terminal work targets Ghostty. The existing Rex fallback is temporary.
+- **Ghostty** is the terminal engine for ADE. New terminal work targets Ghostty.
 - **Independent execution** is the primary path. The browser uses a Web gateway. A private [ADE host](host.md) manages its own terminals through herdr-core and runs ACP clients near the checkout. The terminal runtime can change behind this boundary.
-- **Remote access** uses a [private HTTPS address](host.md#connect-a-remote-host-over-https) per execution host. The user pastes a one-use invitation into **Settings → Hosts**. Adding a machine preserves Studio and the current workspace without restarting the gateway. Closing the installation shell must leave the host reachable. SSH forwarding is limited to isolated transport experiments.
+- **Remote access** uses a [private HTTPS address](host.md#connect-a-remote-host-over-https) per execution host. The user pastes a one-use invitation into **Settings → Hosts**. Adding a machine preserves Studio and the current workspace without restarting the gateway. Closing the installation shell must leave the host reachable. Tailscale Serve is optional. Keep an authenticated Unix socket for a future SSH transport with the same API.
 - **Agents** have two paths. Run a harness directly in a terminal for its native interface, or opt into a configured [ACP profile](agents.md) for structured conversations, plans, tools and approvals. Users can request independent reviews from up to three named collaborators on one host, then choose reports for a single summary. Automatic delegation stays single-recipient. A cross-host handoff is an edited quotation in a local draft. A new agent, send, permission or retry requires a deliberate action.
-- **Rex interoperability** stays available through the [mixed gateway](setup.md#ade-preview) and official Rex Server. A [configured action](guide.md#run-a-rex-action) can run an existing, trusted, argument-free Lua action on an official server. The independent host does not implement the Rex wire protocol or load Rex plugins.
+- **Independent server migration.** Replace the Python execution host with a self-contained Go distribution for Linux arm64 and amd64. Keep the Python Web gateway and herdr-core. Remove the official Rex runtime and mixed preview from this branch. Preserve the independent gateway's origin, registration IDs, tasks and workspaces. Leave other profiles untouched. See [the migration plan](server-migration.md).
 
 ## Delivery plan
 
-Keep each increment usable on a machine without Rex, a model account or a second host. Start with the independent gateway. Check the mixed gateway as well when changing shared behavior. The [verification notes](results.md#desktop-continuity-and-review--2026-12-24) record what has already worked and the limits of those experiments.
+Keep each increment usable on a machine without Rex, a model account or a second host. Start with the independent gateway. Use disposable independent hosts for shared behavior. The [verification notes](results.md#desktop-continuity-and-review--2026-12-24) record what has already worked and the limits of those experiments.
 
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
@@ -52,7 +52,6 @@ Keep each increment usable on a machine without Rex, a model account or a second
 | Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and [follow-up reviews](agents.md#review-a-correction) with a fresh or returning reviewer | Verify that a review can finish cleanly when collaborators work at different speeds or one stops early. |
 | Recovery | Resume the page input setting after host restart or transport interruption. Unconfirmed deliveries stay in the local inbox. Historical comparisons survive losing agent processes. | Check recovery of pending decisions when the original conversation disappears. |
 | Multiple machines | Private HTTPS pairing, host-specific file lookup, model-free ARM64 review and follow-up through a broken connection, revalidation of quoted excerpts | Confirm that a new process on a returning host cannot inherit pending actions addressed to the old one. |
-| Rex interoperability | Explicitly allowed named actions on a verified official Rex block | Evaluate additional capabilities against a specific plugin and a repeatable workflow. |
 
 Keep herdr-core as the first terminal runtime. Reconsider a native PTY service using libghostty-vt if a repeatable input, restoration, isolation or throughput problem cannot be fixed at the host boundary or upstream. Compare the same workload and account for the cost of maintaining a second runtime. Existing terminals stay with the service that created them.
 
