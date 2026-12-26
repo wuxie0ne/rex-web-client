@@ -10,7 +10,7 @@ from aiohttp import ClientError, web
 
 import files
 from ade import link, pairing
-from ade.endpoint import CredentialsRejected, Endpoint
+from ade.endpoint import CredentialsRejected, Endpoint, IncompatibleHost
 from ade.settings import default_dir
 from https_endpoint import HttpsEndpoint
 from state_file import write_json
@@ -147,7 +147,7 @@ class Machines:
                 saved.get(h, {})
             ):
                 raise ValueError("invalid or conflicting ADE host id")
-            self.ade[h] = Endpoint.from_config(settings)
+            self.ade[h] = Endpoint.from_config(settings).bind(self.identity_path(h))
             self.rows[h] = {
                 "label": label(saved.get(h, {}).get("label", settings.get("label", h))),
                 "enabled": True,
@@ -165,6 +165,10 @@ class Machines:
                     "label": label(row["label"]),
                     "enabled": row["enabled"] is True,
                 }
+                if "key_id" in row:
+                    if not re.fullmatch("[a-f0-9]{24}", row["key_id"]):
+                        raise ValueError("invalid pairing key reference")
+                    self.rows[h]["key_id"] = row["key_id"]
                 if self.rows[h]["enabled"]:
                     self.ade[h] = self.paired_endpoint(h, self.rows[h]["address"])
                 continue
@@ -191,8 +195,14 @@ class Machines:
             if endpoint.socket is None:
                 self.ade[h] = endpoint.pooled()
 
-    def paired_endpoint(self, h, url):
-        return Endpoint(url, None, str(self.state.parent / "paired" / (h + ".key")))
+    def identity_path(self, h):
+        return self.state.parent / "identities" / (h + ".id")
+
+    def paired_endpoint(self, h, url, key_id=None):
+        key = key_id or self.rows.get(h, {}).get("key_id", h)
+        return Endpoint(
+            url, None, str(self.state.parent / "paired" / (key + ".key"))
+        ).bind(self.identity_path(h))
 
     def registered_origin(self, url):
         url = url.removesuffix(":443")
@@ -208,26 +218,42 @@ class Machines:
             and not self.pair_targets.rules
         ):
             raise web.HTTPForbidden(text="此网关未开放 ADE 配对")
-        if data.keys() - {"action", "revision", "url", "code", "label"}:
+        if data.keys() - {"action", "revision", "url", "code", "label", "id"}:
             raise web.HTTPBadRequest()
         if data.get("revision") != self.revision:
             raise web.HTTPConflict(text="配置已更新，请刷新后重试")
         try:
-            url = pairing.origin(data.get("url"))
+            url = await link.resolve(data.get("url"), self.pair_targets)
             code = pairing.normalize_code(data.get("code"))
         except (TypeError, ValueError):
             raise web.HTTPBadRequest(text="请输入 HTTPS 地址和完整的配对码") from None
         name = label(data.get("label"))
-        if len(self.rows) >= 17:
+        replace = data.get("id")
+        old = None
+        generation = None
+        if replace is not None:
+            if not isinstance(replace, str) or not self.rows.get(replace, {}).get(
+                "address"
+            ):
+                raise web.HTTPNotFound()
+            if not self.identity_path(replace).is_file():
+                raise web.HTTPConflict(text="请先验证原主机的身份")
+            old = self.paired_endpoint(replace, self.rows[replace]["address"])
+            generation = secrets.token_hex(12)
+        if not replace and len(self.rows) >= 17:
             raise web.HTTPBadRequest(text="已达到 16 台远程主机上限")
-        if self.registered_origin(url):
+        if self.registered_origin(url) and (not old or url != old.origin):
             raise web.HTTPConflict(text="此目标已添加")
-        if any(r["label"].casefold() == name.casefold() for r in self.rows.values()):
+        if any(
+            r["label"].casefold() == name.casefold()
+            for k, r in self.rows.items()
+            if k != replace
+        ):
             raise web.HTTPConflict(text="请使用不同的机器名称")
         if self.checks.locked():
             raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
-        h = "A" + secrets.token_hex(6)
-        endpoint = self.paired_endpoint(h, url)
+        h = replace or "A" + secrets.token_hex(6)
+        endpoint = self.paired_endpoint(h, url, generation)
         async with self.checks:
             await link.check_target(url, self.pair_targets)
             async with link.connect(endpoint, code, authorized), self.lock:
@@ -243,8 +269,36 @@ class Machines:
                     "icon": "remote",
                     "color": next_color(self.rows),
                 }
+                if old:
+                    row.update(
+                        enabled=self.rows[h]["enabled"],
+                        icon=self.rows[h]["icon"],
+                        color=self.rows[h]["color"],
+                        key_id=generation,
+                    )
+                elif any(
+                    self.identity_path(key).is_file()
+                    and self.identity_path(key).read_text().strip()
+                    == endpoint.identity.host_id
+                    for key in self.rows
+                ):
+                    raise web.HTTPConflict(text="此目标已添加")
                 self.save({**self.rows, h: row})
-                self.ade[h] = endpoint.pooled() if self.serving else endpoint
+                previous = self.ade.pop(h, None)
+                if row["enabled"]:
+                    self.ade[h] = endpoint.pooled() if self.serving else endpoint
+        if old:
+            if previous:
+                await previous.close()
+            await self.disconnect(h)
+            try:
+                # The previous address might now belong to another machine.
+                revoked = await link.revoke(
+                    Endpoint(url, None, old.token_file, identity=endpoint.identity)
+                )
+            finally:
+                link.forget(old)
+            return {**self.view(), "revoked": revoked}
         return self.view()
 
     def available(self, h):
@@ -259,7 +313,7 @@ class Machines:
             "hosts": [
                 dict(
                     id=h,
-                    **row,
+                    **{k: v for k, v in row.items() if k != "key_id"},
                     fixed="address" not in row,
                     available=self.available(h),
                     files=True,
@@ -330,6 +384,7 @@ class Machines:
                 revoked = await link.revoke(forget)
             finally:
                 link.forget(forget)
+                self.identity_path(h).unlink(missing_ok=True)
             return {**self.view(), "revoked": revoked}
         return self.view()
 
@@ -341,13 +396,27 @@ class Machines:
             async with self.checks:
                 start = time.monotonic()
                 try:
-                    snapshot = await self.ade[h].request("terminals")
+                    endpoint = self.ade[h]
+                    async with endpoint.connection(refresh=True):
+                        pass
+                    snapshot = await endpoint.request("terminals")
+                    elapsed = round((time.monotonic() - start) * 1000)
+                    metrics = await endpoint.request("diagnostics")
+                    if self.ade.get(h) is not endpoint:
+                        raise web.HTTPGone()
                     return {
+                        "metrics": metrics,
                         "version": snapshot["version"],
-                        "revision": 1,
+                        "revision": 2,
+                        "server_version": endpoint.identity.info["server_version"],
+                        "arch": endpoint.identity.info["arch"],
                         "count": len(snapshot["terminals"]),
-                        "rpcMs": round((time.monotonic() - start) * 1000),
+                        "rpcMs": elapsed,
                     }
+                except IncompatibleHost:
+                    raise web.HTTPBadGateway(
+                        text="主机身份或协议不匹配，请检查地址和 ADE Server 版本"
+                    )
                 except CredentialsRejected:
                     raise web.HTTPBadGateway(
                         text="ADE 主机拒绝了连接凭证",

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,7 +12,25 @@ import aiohttp
 from aiohttp import web
 
 from . import tailnet
-from .endpoint import Endpoint, HostError
+from .endpoint import Endpoint, HostError, IncompatibleHost
+
+
+async def resolve(value, targets):
+    if not isinstance(value, str):
+        raise TypeError
+    value = value.strip().lower().removesuffix("/")
+    if value.startswith("https://"):
+        return tailnet.origin(value)
+    if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", value) and targets is None:
+        try:
+            return await asyncio.to_thread(tailnet.resolve, value)
+        except RuntimeError:
+            raise web.HTTPBadGateway(
+                text="无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets"
+            ) from None
+    if value.endswith(".ts.net"):
+        return tailnet.origin(f"https://{value}:{tailnet.PORT}")
+    raise ValueError
 
 
 async def check_target(url, targets):
@@ -84,6 +103,8 @@ async def connect(endpoint, code, authorized):
     path = Path(endpoint.token_file)
     url = endpoint.origin
     stored = committed = False
+    binding = endpoint.identity.path if endpoint.identity else None
+    fresh = binding and not binding.exists()
     try:
         async with asyncio.timeout(20):
             async with Endpoint(url, None, None).connection() as client:
@@ -108,6 +129,10 @@ async def connect(endpoint, code, authorized):
                     or not snapshot.get("version")
                 ):
                     raise ValueError("Invalid ADE event stream")
+    except IncompatibleHost:
+        raise web.HTTPBadGateway(
+            text="主机身份或协议不匹配，请检查地址和 ADE Server 版本"
+        ) from None
     except (aiohttp.ClientError, HostError, ValueError, OSError, TypeError) as exc:
         if stored:
             raise web.HTTPBadGateway(
@@ -126,6 +151,8 @@ async def connect(endpoint, code, authorized):
     finally:
         if stored and not committed:
             try:
-                await revoke(endpoint)
+                await revoke(Endpoint(url, None, str(path)))
             finally:
                 forget(endpoint)
+                if fresh and endpoint.identity.host_id:
+                    binding.unlink(missing_ok=True)

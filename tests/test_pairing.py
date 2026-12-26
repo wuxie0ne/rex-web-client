@@ -13,7 +13,7 @@ from aiohttp import web
 
 import server
 from ade import link, pairing, tailnet
-from ade.endpoint import CredentialsRejected, Endpoint
+from ade.endpoint import CredentialsRejected, Endpoint, IncompatibleHost
 from machines import HttpsTargets, Machines
 from task_checks import CHECKS
 from tests.ade_fixture import admin, host_at
@@ -47,6 +47,23 @@ class HostInvitations(unittest.IsolatedAsyncioTestCase):
             ) as response,
         ):
             return response.status
+
+    async def test_failed_refresh_invalidates_cached_identity(self):
+        path = self.state / "pin"
+        bound = self.local.bind(path)
+        async with (
+            bound.connection() as client,
+            client.get(
+                "/v1/terminals", headers={"X-ADE-Host": str(uuid.uuid4())}
+            ) as response,
+        ):
+            self.assertEqual(response.status, 409)
+        path.write_text("")
+        with self.assertRaises(IncompatibleHost):
+            async with bound.connection(refresh=True):
+                self.fail()
+        with self.assertRaises(IncompatibleHost):
+            await bound.request("pair/admin", {"origin": self.url})
 
     async def test_one_use_and_private_admin(self):
         async with self.remote.connection() as client:
@@ -112,7 +129,6 @@ class Registration(unittest.IsolatedAsyncioTestCase):
             tls_fixture(self.root, self.host / "remote.sock")
         )
         self.config = {
-            "rex_local": False,
             "ade_hosts": {"studio": {"socket": str(self.root / "other.sock")}},
             "ade_pair_targets": [self.url],
         }
@@ -157,6 +173,58 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(list((self.state.parent / "paired").glob("*")))
         grants = self.host / "gateways.json"
         self.assertFalse(grants.exists() and json.loads(grants.read_text()))
+
+    async def test_rotate_only_for_the_same_host(self):
+        row = (await self.post())["hosts"][-1]
+        h = row["id"]
+        original = Path(self.registry.ade[h].token_file)
+        self.code = await self.issue()
+        result = await self.post(id=h)
+        self.assertEqual(result["hosts"][-1], row)
+        self.assertTrue(result["revoked"])
+        self.assertFalse(original.exists())
+        self.assertNotIn("key_id", result["hosts"][-1])
+        self.assertEqual((await self.load().check({"id": h}))["revision"], 2)
+        self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
+
+        expected = self.registry.identity_path(h)
+        expected.write_text(str(uuid.uuid4()))
+        self.code = await self.issue()
+        await self.post(id=h, status=502)
+        self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
+        await self.post("check", id=h, status=502)
+
+    async def test_rotate_disabled_host_after_address_change(self):
+        h = (await self.post())["hosts"][-1]["id"]
+        await self.post("disable", id=h)
+        self.registry.rows[h]["address"] = "https://obsolete.invalid"
+        self.code = await self.issue()
+        result = await self.post(id=h)
+        self.assertTrue(result["revoked"])
+        self.assertFalse(result["hosts"][-1]["enabled"])
+        self.assertFalse(self.load().available(h))
+        response = await self.client.get(f"/api/{h}/sessions", headers=self.headers)
+        self.assertEqual(response.status, 404)
+        await self.post("enable", id=h)
+        self.assertEqual((await self.post("check", id=h))["count"], 0)
+
+    async def test_short_name_resolution_is_exact(self):
+        one = {"DNSName": "build.example.ts.net."}
+        with patch.object(tailnet, "status", return_value={"Peer": {"1": one}}):
+            for value in ("Build", "build.example.ts.net"):
+                self.assertEqual(
+                    await link.resolve(value, None), "https://build.example.ts.net:8443"
+                )
+            for value in ("bu", "other", "build.evil.test", "build:8443"):
+                with self.assertRaises(ValueError):
+                    await link.resolve(value, None)
+        with (
+            patch.object(
+                tailnet, "status", return_value={"Peer": {"a": one, "b": one}}
+            ),
+            self.assertRaises(ValueError),
+        ):
+            await link.resolve("build", None)
 
     async def test_register_reload_pause_resume_and_remove(self):
         result = await self.post(url=self.url + "/")

@@ -1,5 +1,9 @@
 """The Web gateway's only route to an independent ADE host."""
 
+import asyncio
+import os
+import tempfile
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -16,6 +20,70 @@ class CredentialsRejected(aiohttp.ClientError):
     close_code = 4403
 
 
+class IncompatibleHost(aiohttp.ClientError):
+    """Fail closed before forwarding operations to a missing or different host."""
+
+
+class HostIdentity:
+    """One authenticated handshake per active registration, shared by all panes."""
+
+    def __init__(self, path=None):
+        self.path = path
+        self.host_id = None
+        self.lock = asyncio.Lock()
+        self.info = None
+
+    async def verify(self, client, refresh=False):
+        if not self.info or refresh:
+            async with self.lock:
+                if not self.info or refresh:
+                    self.info = None
+                    async with client.get(
+                        "/v1/info", allow_redirects=False
+                    ) as response:
+                        if response.status == 401:
+                            raise CredentialsRejected()
+                        if (
+                            response.status != 200
+                            or response.content_type != "application/json"
+                        ):
+                            raise IncompatibleHost()
+                        data = await response.json()
+                    try:
+                        if (
+                            not isinstance(data, dict)
+                            or data.get("protocol_version") != 2
+                            or not data.get("server_version")
+                        ):
+                            raise IncompatibleHost()
+                        current = str(uuid.UUID(data["host_id"]))
+                        uuid.UUID(data["instance_id"])
+                    except (TypeError, ValueError, KeyError, AttributeError):
+                        raise IncompatibleHost() from None
+                    if self.host_id and self.host_id != current:
+                        raise IncompatibleHost()
+                    if self.path:
+                        self.pin(current)
+                    self.host_id = current
+                    self.info = data
+        client.headers["X-ADE-Host"] = self.host_id
+
+    def pin(self, current):
+        path = self.path
+        if not path.exists():
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            # Publish a complete binding without replacing a concurrent winner.
+            with tempfile.NamedTemporaryFile(dir=path.parent) as f:
+                f.write(current.encode())
+                f.flush()
+                try:
+                    os.link(f.name, path)
+                except FileExistsError:
+                    pass
+        if path.read_bytes().strip() != current.encode():
+            raise IncompatibleHost()
+
+
 @dataclass(frozen=True)
 class Endpoint:
     """Never serialize connection details into the public machine registry."""
@@ -26,6 +94,11 @@ class Endpoint:
     connector: aiohttp.BaseConnector | None = field(
         default=None, compare=False, repr=False
     )
+
+    identity: HostIdentity | None = field(default=None, compare=False, repr=False)
+
+    def bind(self, path=None):
+        return replace(self, identity=HostIdentity(path))
 
     def pooled(self):
         return replace(self, connector=aiohttp.TCPConnector())
@@ -53,7 +126,7 @@ class Endpoint:
         return cls(HttpsEndpoint(row["url"]).origin, None, key)
 
     @asynccontextmanager
-    async def connection(self):
+    async def connection(self, *, refresh=False):
         trace = aiohttp.TraceConfig()
         trace.on_request_redirect.append(reject_redirect)
         # Reuse the HTTPS transport, never a previous request's credentials.
@@ -78,6 +151,8 @@ class Endpoint:
             headers=headers,
             trace_configs=[trace],
         ) as client:
+            if self.identity:
+                await self.identity.verify(client, refresh)
             yield client
 
     async def request(self, path, /, body=None, **query):
@@ -107,7 +182,7 @@ class Endpoint:
     async def stream(self, path, *, compress=False):
         try:
             async with (
-                self.connection() as client,
+                self.connection(refresh=path == "terminals/events") as client,
                 client.ws_connect(
                     "/v1/" + path,
                     heartbeat=20,

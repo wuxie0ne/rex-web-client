@@ -41,3 +41,18 @@ def is_peer(url):
         except (KeyError, ValueError, AttributeError):
             continue
     return False
+
+
+def resolve(name):
+    """Expand a short name from the peer set without exposing the inventory."""
+    matches = []
+    for peer in (status().get("Peer") or {}).values():
+        try:
+            url = address(peer)
+        except (KeyError, ValueError, AttributeError):
+            continue
+        if name == url.split("//")[1].split(".")[0]:
+            matches.append(url)
+    if len(matches) != 1:
+        raise ValueError("expected exactly one known Tailscale machine")
+    return matches[0]
