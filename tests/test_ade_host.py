@@ -540,13 +540,18 @@ os.write(1, f"input bytes {size}".encode())
     async def test_initial_write_requires_exact_target_and_complete_paint(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
         ref = {k: item[k] for k in ("session_id", "block_id")}
-        for write in (key(), ref["block_id"]):
+        for query, writable, local in (
+            ({"write": key()}, False, False),
+            ({"write": ref["block_id"]}, True, False),
+            ({"local_input": "0"}, False, False),
+            ({"local_input": "1"}, True, True),
+        ):
             async with (
                 asyncio.timeout(5),
                 self.client.ws_connect(
                     "/api/studio/terminal",
                     headers=self.headers,
-                    params=ref | {"write": write},
+                    params=ref | query,
                 ) as ws,
             ):
                 self.assertEqual((await ws.receive_json())["type"], "resize")
@@ -555,7 +560,8 @@ os.write(1, f"input bytes {size}".encode())
                     if frame.type == WSMsgType.TEXT:
                         ready = frame.json()
                         self.assertEqual(ready["type"], "ready")
-                        self.assertIs(ready["writable"], write == ref["block_id"])
+                        self.assertIs(ready["writable"], writable)
+                        self.assertIs(ready.get("local_input", False), local)
                         self.assertEqual(ready["owner"], "free")
                         break
                 else:

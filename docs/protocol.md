@@ -83,13 +83,13 @@ After rejection, retention expiry or backlog overflow (`1013`), obtain a fresh t
 
 An interruption revokes input immediately and advances the browser grant epoch. The browser might still be sending input or sizing requests before it receives the interruption notice. The adapter discards these queued requests until it sees an explicit access request for the new epoch and target. WebSocket ordering ensures that previously queued keys arrive before the new access request. A write already dispatched to Rex has an uncertain outcome. Rex Web asks the user to check the terminal and never repeats the write.
 
-Control loss also closes the bridge. For up to 30 seconds the server can reuse the opaque reconnect token with the same login, host, endpoint, session, block and browser connection ID. Only the server sees the token. After a resumed welcome it releases any retained size claim. The browser gets a fresh snapshot even if Rex preserved its client ID. The page must request input again in both recovery paths.
+Control loss also closes the bridge. For up to 30 seconds the server can reuse the opaque reconnect token with the same login, host, endpoint, session, block and browser connection ID. Only the server sees the token. After a resumed welcome it releases any retained size claim. The browser gets a fresh snapshot even if Rex preserved its client ID. Both recovery paths require local user confirmation before typing resumes.
 
 ## Input boundary
 
 Terminal data flows from server to client. The server ignores client data after `WELCOME`. Use the control connection for input through `client.key` or `com.superlogical.terminal.write`. Block methods identify the target by `session_id` and `block_id` with method parameters under `args`. Missing methods return `method_not_found`.
 
-`pane_control.py` binds a writable grant to the current connection. A data interruption advances the grant epoch. The browser includes the new epoch when the user enables input again. Separate `session.own_block` requests use `request` for ordinary fits and `take` only for an explicit takeover. The bridge observes ownership events as well as resize markers.
+`pane_control.py` binds a writable grant to the current connection. A data interruption advances the grant epoch. With `local_input=1`, a successful snapshot negotiates a writable connection in `ready`. After resumption the client sends the matching epoch as a transport barrier while keeping the pane locally read-only. Older clients request a grant when enabling input. Separate `session.own_block` requests use `request` for ordinary fits and `take` only for an explicit takeover. The bridge observes ownership events as well as resize markers.
 
 ## Optional terminal methods
 

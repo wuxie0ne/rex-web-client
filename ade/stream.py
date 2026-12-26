@@ -55,9 +55,10 @@ class Hub:
     def resume_blocker(self, viewer, instance):
         if instance != self.host_instance:
             return "host_changed"
-        # Releasing the grid leaves the other viewer able to type.
+        # A local-input viewer has a connection capability even while its
+        # page is locked. Only legacy grants count for legacy resume checks.
         if any(
-            v is not viewer and v.writable and not v.ws.closed for v in self._viewers
+            v is not viewer and not v.local_input and v.active for v in self._viewers
         ):
             return "other_writer"
         return None
@@ -131,13 +132,13 @@ class Hub:
 
     async def write(self, viewer, data, automatic=False, *, target=None):
         async with self._lock:
-            if self._stopping or not viewer.writable or viewer.ws.closed:
+            if self._stopping or not viewer.active:
                 return False
             if automatic:
                 # Only one renderer answers terminal queries, and only if
                 # hc can keep these replies distinct from human keystrokes.
                 chosen = self.owner or next(
-                    (v for v in self._viewers if v.writable), None
+                    (v for v in self._viewers if v.active), None
                 )
                 if chosen is not viewer or "automatic_input" not in self._hc.features:
                     return False
@@ -150,7 +151,7 @@ class Hub:
                 return False
             if target and await hc_images.recipient(self) != target:
                 return False
-            if viewer.writable and not viewer.ws.closed:
+            if viewer.active:
                 await self._writer.write(data, automatic=automatic)
                 return True
             return False
@@ -165,12 +166,12 @@ class Hub:
         ):
             raise ValueError("size")
         async with self._lock:
-            if self._stopping or not viewer.writable or viewer.ws.closed:
+            if self._stopping or not viewer.active:
                 return
             if self.owner in (None, viewer) or msg["type"] == "take":
                 if not self._writer:
                     await self._connect_writer()
-                if viewer.writable and not viewer.ws.closed:
+                if viewer.active:
                     self._writer_size = cols, rows
                     await self._writer.resize(cols, rows)
                     self._set_owner(viewer)
@@ -219,7 +220,11 @@ class Hub:
             await self._disconnect()
 
     async def serve(self, request):
-        viewer = Viewer(self, request.query.get("write") == self.terminal_id)
+        viewer = Viewer(
+            self,
+            initial_write=request.query.get("write") == self.terminal_id,
+            local_input=request.query.get("local_input") == self.terminal_id,
+        )
         self._viewers[viewer] = None
         self._cancel_expiry()
         ws = viewer.ws
@@ -260,15 +265,21 @@ class Hub:
 
 
 class Viewer:
-    def __init__(self, hub, initial_write):
+    def __init__(self, hub, *, initial_write, local_input):
         self.hub = hub
-        self.initial_write = initial_write
+        self.local_input = local_input
+        self.initial_write = initial_write or local_input
+        self.visible = True
         self.ws = web.WebSocketResponse(
             heartbeat=20, max_msg_size=attachments.LIMIT + 1, compress=True
         )
         self.writable = self.ready = False
         self.changed = asyncio.Event()
         self.images = hc_images.Clipboard(self)
+
+    @property
+    def active(self):
+        return self.writable and self.visible and not self.ws.closed
 
     @property
     def owner(self):
@@ -320,6 +331,7 @@ class Viewer:
                         "type": "ready",
                         "host_instance": self.hub.host_instance,
                         "writable": self.writable,
+                        **({"local_input": True} if self.local_input else {}),
                         "resizable": False,
                         "owner": self.owner,
                     }
@@ -330,7 +342,8 @@ class Viewer:
             if not self.ready:
                 raise PermissionError()
             if frame.type == web.WSMsgType.BINARY:
-                await self.images.stage(frame.data)
+                if self.visible:
+                    await self.images.stage(frame.data)
                 continue
             if frame.type != web.WSMsgType.TEXT:
                 return
@@ -341,7 +354,16 @@ class Viewer:
             if action == "ping":
                 if type(msg.get("seq")) is int and 0 <= msg["seq"] < 2**31:
                     await self.ws.send_json({"type": "pong", "seq": msg["seq"]})
-            elif action == "access":
+            elif action == "visibility" and self.local_input:
+                if type(msg.get("visible")) is not bool:
+                    raise ValueError("visibility")
+                # Parking does not revoke the grant or require an ack. It
+                # retires this renderer from sizing and terminal replies.
+                self.visible = msg["visible"]
+                if not self.visible:
+                    self.hub.release(self)
+                    self.images.cancel()
+            elif action == "access" and not self.local_input:
                 if msg.get("target") != self.hub.terminal_id or msg.get("epoch") != 0:
                     raise PermissionError()
                 self.images.cancel()
@@ -356,7 +378,11 @@ class Viewer:
                 if reason:
                     reply["reason"] = reason
                 await self.ws.send_json(reply)
-            elif action == "ports" or (action == "automatic" and not self.writable):
+            elif (
+                not self.visible
+                or action == "ports"
+                or (action == "automatic" and not self.writable)
+            ):
                 continue
             elif not self.writable:
                 raise PermissionError()

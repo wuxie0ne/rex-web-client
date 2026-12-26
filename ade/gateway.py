@@ -144,7 +144,7 @@ async def change(endpoint, data, *, argv=None):
     return {"session_id": sid}
 
 
-async def bridge(ws, endpoint, h, sid, bid, *, write=False):
+async def bridge(ws, endpoint, h, sid, bid, *, write=False, local_input=False):
     tid = terminal_id(sid, bid)
 
     async def browser_to_host(upstream):
@@ -179,7 +179,11 @@ async def bridge(ws, endpoint, h, sid, bid, *, write=False):
 
     try:
         path = f"terminals/{tid}/stream"
-        if write:
+        # Bind both modes to the canonical target. An older host ignores
+        # local_input and comes up read-only for the legacy access exchange.
+        if local_input:
+            path += f"?local_input={tid}"
+        elif write:
             path += f"?write={tid}"
         async with endpoint.stream(path, compress=True) as upstream:
             jobs = [

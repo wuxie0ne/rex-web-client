@@ -633,7 +633,7 @@ async def collect_inputs(ws, inbox, is_ready):
             await inbox.put(msg)
 
 
-async def bridge(ws, r, h, sid, bid, *, image_allowed=None):
+async def bridge(ws, r, h, sid, bid, *, image_allowed=None, local_input=False):
     try:
         ref = await attach(r, sid, bid, issue_ticket=True)
     except TerminalGone:
@@ -715,10 +715,12 @@ async def bridge(ws, r, h, sid, bid, *, image_allowed=None):
                 await ws.send_bytes((b"S" if kind == "snapshot" else b"D") + payload)
                 if kind == "snapshot":
                     control.ready = True
+                    control.writable = local_input
                     await ws.send_json(
                         {
                             "type": "ready",
-                            "writable": False,
+                            "writable": control.writable,
+                            **({"local_input": True} if local_input else {}),
                             "resizable": resizable,
                             "owner": control.owner,
                         }
@@ -908,7 +910,13 @@ async def terminal(request):
     try:
         if ade_endpoint:
             await gateway.bridge(
-                ws, ade_endpoint, h, sid, bid, write=request.query.get("write") == bid
+                ws,
+                ade_endpoint,
+                h,
+                sid,
+                bid,
+                write=request.query.get("write") == bid,
+                local_input=request.query.get("local_input") == "1",
             )
             return ws
         endpoint = await registry.path(h)
@@ -926,6 +934,7 @@ async def terminal(request):
                 h,
                 sid,
                 bid,
+                local_input=request.query.get("local_input") == "1",
                 image_allowed=lambda: (
                     (h == registry.local or isinstance(endpoint, HttpsEndpoint))
                     and request[files.AUTHORIZED]()

@@ -48,8 +48,9 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         client = await self.enterAsyncContext(TestClient(TestServer(app)))
         return hub, client
 
-    async def open(self, client, owner="free", *, size=None):
-        ws = await client.ws_connect("/stream")
+    async def open(self, client, owner="free", *, size=None, local=None):
+        params = {"local_input": local.terminal_id} if local else {}
+        ws = await client.ws_connect("/stream", params=params)
         async with asyncio.timeout(4):
             grid = await ws.receive_json()
             self.assertEqual(grid["type"], "resize")
@@ -62,7 +63,8 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
                     "type": "ready",
                     "host_instance": self.host_instance,
                     "owner": owner,
-                    "writable": False,
+                    "writable": local is not None,
+                    **({"local_input": True} if local else {}),
                     "resizable": False,
                 },
             )
@@ -102,6 +104,9 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
 
     async def test_resume_checks_host_and_writer_without_claiming_grid(self):
         hub, client = await self.start()
+        # A page-local input switch may be locked. Its persistent transport
+        # capability must not count as a legacy grant on this host.
+        local = await self.open(client, local=hub)
         first = await self.open(client)
         second = await self.open(client)
 
@@ -129,8 +134,52 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         await resume(first, self.host_instance, "other_writer")
         await self.access(second, hub, False)
         await resume(first, self.host_instance)
+        await local.close()
         await second.close()
         await self.leave(first, hub)
+
+    async def test_parking_retires_renderer_without_another_grant(self):
+        hub, client = await self.start()
+        first = await self.open(client, local=hub)
+        other = await self.open(client, local=hub)
+        self.assertIsNone(hub._writer)
+        await first.send_json({"type": "fit", "cols": 95, "rows": 28})
+        self.assertEqual((await self.until(other, "owner"))["value"], "other")
+        await first.send_json({"type": "visibility", "visible": False})
+        self.assertEqual((await self.until(other, "owner"))["value"], "free")
+        await first.send_json({"type": "take", "cols": 42, "rows": 10})
+        await first.send_json({"type": "input", "data": "hidden-key\r"})
+        await first.send_json({"type": "automatic", "data": "hidden-answer\r"})
+        await first.send_json({"type": "ping", "seq": 1})
+        await self.until(first, "pong")
+        self.assertIsNone(hub.owner)
+        # The hidden viewer still observes output. The visible peer is now
+        # the sole automatic responder, without having to claim the grid.
+        await other.send_json({"type": "automatic", "data": "shown-answer\r"})
+        await self.until(first, b"shown-answer")
+        await first.send_json({"type": "visibility", "visible": True})
+        await first.send_json({"type": "input", "data": "first-key\r"})
+        await self.until(other, b"first-key")
+        await other.send_json({"type": "input", "data": "other-key\r"})
+        await self.until(first, b"other-key")
+        self.assertIsNone(hub.owner)
+        text = (await self.hc.call("terminal.read", terminal=hub.address))["text"]
+        self.assertNotIn("hidden-", text)
+        row = await self.hc.call("terminal.get", terminal=hub.address)
+        self.assertEqual((row["cols"], row["rows"]), (95, 28))
+
+    async def test_visibility_cannot_grant_another_target(self):
+        _, client = await self.start()
+        async with client.ws_connect(
+            "/stream", params={"local_input": str(uuid.uuid4())}
+        ) as ws:
+            self.assertEqual((await ws.receive_json(timeout=4))["type"], "resize")
+            self.assertEqual((await ws.receive_bytes(timeout=4))[:1], b"V")
+            ready = await self.until(ws, "ready")
+            self.assertFalse(ready["writable"])
+            self.assertNotIn("local_input", ready)
+            await ws.send_json({"type": "visibility", "visible": True})
+            self.assertEqual((await ws.receive(timeout=4)).data, 1008)
 
     async def fitted(self, hub, client):
         ws = await self.open(client)
@@ -367,7 +416,7 @@ class HcWebStream(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({"type": "input", "data": "finish\r"})
         self.assertEqual((await self.until(ws, "exit"))["code"], 17)
 
-    async def image_tui(self):
+    async def image_tui(self, *, local=False):
         if not sys.platform.startswith("linux"):
             self.skipTest("the ADE host verifies image recipients with Linux procfs")
         # Give a disposable PTY program the comm of a supported TUI. It can
@@ -396,11 +445,23 @@ while data := os.read(0, 65536):
                 if (row.get("foreground") or {}).get("name") == "codex":
                     break
                 await asyncio.sleep(0.05)
-        ws = await self.open(client)
-        await self.access(ws, hub)
+        ws = await self.open(client, local=hub if local else None)
+        if not local:
+            await self.access(ws, hub)
         buf = io.BytesIO()
         Image.new("RGB", (3, 2)).save(buf, "PNG")
         return hub, ws, buf.getvalue()
+
+    async def test_parking_cancels_staged_image(self):
+        hub, ws, data = await self.image_tui(local=True)
+        await ws.send_bytes(data)
+        await self.until(ws, "staged")
+        await ws.send_json({"type": "visibility", "visible": False})
+        await ws.send_json({"type": "visibility", "visible": True})
+        await ws.send_json({"type": "paste"})
+        await self.until(ws, "imageError")
+        self.assertFalse((self.path.parent / "keys").exists())
+        self.assertFalse(list(hub.image_root.glob("clip-*.png")))
 
     async def test_image_staging_and_bracketed_path_without_enter(self):
         hub, ws, data = await self.image_tui()
