@@ -306,11 +306,9 @@ func (i installation) install(c host.Config) (err error) {
 	if err = idleListeners(c); err != nil {
 		return err
 	}
-	for _, name := range []string{unitName, "rex-web-ade-host.service"} {
-		fields, e := inspectUnit(name, "LoadState")
-		if e != nil || fields["LoadState"] != "not-found" {
-			return errors.New("check user systemd and existing host services before installing")
-		}
+	fields, err := inspectUnit(unitName, "LoadState")
+	if err != nil || fields["LoadState"] != "not-found" {
+		return errors.New("check user systemd and existing host service before installing")
 	}
 	for _, path := range []string{i.entry, i.service} {
 		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {

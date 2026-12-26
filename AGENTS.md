@@ -29,11 +29,11 @@ Act as the project's sole long-term maintainer. Own the outcome from understandi
 
 Check `git status --short --branch` and `git worktree list` before editing. Preserve the user's uncommitted work. Run commands from the intended worktree and use its own dependencies.
 
-- `main` is the user's daily development environment. Develop mainline changes in the `main-dev` worktree. Keep its web state, dependencies and listening port separate. Resolve paths with `git worktree list` because the development shortcut can point outside the source directory.
-- ADE means **Agentic Development Environment**. Its initial exploration lives on `feature/ade` in the `rex-web-client-ade` worktree, based on signed tag `0.1.0`. Explore architecture freely there. Keep experimental code and dependencies out of `main` until the user decides to integrate them. Record confirmed priorities and open product decisions in [docs/direction.md](docs/direction.md).
+- Develop on `dev` in the `portico-dev` worktree. Fast-forward the daily `preview` branch in `portico` after verification. Resolve paths with `git worktree list`. Keep dependencies separate and use disposable state and ports for development checks.
+- ADE means **Agentic Development Environment**. The project started from signed tag `0.1.0`. Keep changes out of `main` until the user decides to integrate them. Record confirmed priorities and open product decisions in [docs/direction.md](docs/direction.md).
 - Ghostty is the default terminal in ADE. Target Ghostty for new work. Keep xterm.js only as a temporary fallback until it can be removed.
 - The independent ADE gateway (`mise run ade-web`, port 17835) connects to Go execution servers. Keep the standalone gateway state separate from retired profiles. Multiple gateways can address the same execution account. Use disposable cores, host sockets, worktrees and ACP profiles for integration tests. Never direct a test at a running user's terminal or model account.
-- Worktrees share Git history and may share runtime state, ports and live Rex sessions. Check those boundaries before running a second instance or integration tests.
+- Worktrees share Git history and may share runtime state, ports and live terminal sessions. Check those boundaries before running a second instance or integration tests.
 - Sign every commit and release tag with the configured signing key. Use `git commit -S` and `git tag -s`, then verify with `git verify-commit` and `git verify-tag`. If signing fails, diagnose it and leave changes intact. Never bypass signing or move an existing release tag to include later work.
 
 ## Verify the result

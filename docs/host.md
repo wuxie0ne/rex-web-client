@@ -23,7 +23,7 @@ chmod 700 ade-server-linux-amd64
 ./ade-server-linux-amd64 version
 ```
 
-For a local foreground server, run `./ade-server-linux-amd64 serve`. The gateway's default Studio connection uses `~/.local/state/rex-web-ade/host/host.sock`. For remote access, choose [Tailscale](#prepare-the-remote-machine) or [your own proxy](#use-your-own-private-proxy) before starting the server.
+For a local foreground server, run `./ade-server-linux-amd64 serve`. The gateway's default Studio connection uses `~/.local/state/portico/host/host.sock`. For remote access, choose [Tailscale](#prepare-the-remote-machine) or [your own proxy](#use-your-own-private-proxy) before starting the server.
 
 ### Configure the execution account
 
@@ -32,7 +32,7 @@ The optional service configuration is `~/.config/ade-server/host.json`. Create i
 ```json
 {
   "git_bin": "/opt/git/bin/git",
-  "state_dir": "~/.local/state/rex-web-ade/host"
+  "state_dir": "~/.local/state/portico/host"
 }
 ```
 
@@ -77,7 +77,7 @@ If the browser receives a proxy error page during pairing, refresh the host list
 
 ### Use your own private proxy
 
-This route works without Tailscale. Reserve a private HTTPS origin with a certificate the gateway trusts. Route HTTP and WebSocket upgrades to the execution account's `~/.local/state/rex-web-ade/host/remote.sock`, adjusting for `state_dir`. Run the proxy with access to this private socket. Preserve paths, `Authorization` and `X-ADE-Host`. Avoid redirects, response buffering on streams and short idle timeouts. Keep `host.sock` and `hc.sock` private.
+This route works without Tailscale. Reserve a private HTTPS origin with a certificate the gateway trusts. Route HTTP and WebSocket upgrades to the execution account's `~/.local/state/portico/host/remote.sock`, adjusting for `state_dir`. Run the proxy with access to this private socket. Preserve paths, `Authorization` and `X-ADE-Host`. Avoid redirects, response buffering on streams and short idle timeouts. Keep `host.sock` and `hc.sock` private.
 
 On the gateway, merge the allowed origin into [config.json](setup.md#configuration) and restart the gateway once.
 
@@ -121,7 +121,7 @@ For a fixed local connection, configure a private Unix socket. For a fixed remot
 Set `"token_file": "~/.config/ade-server/build.key"` in the **host** configuration and start the server. This authenticates every request to `host.sock`, including local control operations. Verify anonymous access returns **401** before proxying this listener.
 
 ```sh
-curl -q --unix-socket "$HOME/.local/state/rex-web-ade/host/host.sock" \
+curl -q --unix-socket "$HOME/.local/state/portico/host/host.sock" \
   --noproxy '*' -sS -o /dev/null -w '%{http_code}\n' http://localhost/v1/info
 ```
 
@@ -134,7 +134,7 @@ Merge the following into the **gateway** configuration. The token path here refe
   "ade_hosts": {
     "studio": {
       "label": "Studio",
-      "socket": "~/.local/state/rex-web-ade/host/host.sock"
+      "socket": "~/.local/state/portico/host/host.sock"
     },
     "build": {
       "label": "Build",
@@ -169,7 +169,7 @@ To retire a host, remove the connection from each gateway and verify revocation.
 The independent gateway requires [protocol version 2](protocol.md). Upgrade the gateway and execution servers together during a maintenance window. The old Python service and the binary cannot share a live state directory.
 
 1. Record the old configuration, state path, actual core socket and private proxy target. Save drafts, work and agent transcripts. Stop the gateway and back up its [state](#lifecycle-and-recovery). Retain the previous checkout, service file and configuration for offline recovery.
-2. Check whether the old core runs independently. If you need the live PTYs and cannot confirm this, finish their work before stopping the service. For the former managed unit, inspect `systemctl --user cat rex-web-ade-host.service`. Once confirmed, run `systemctl --user disable --now rex-web-ade-host.service`, move its unit file outside the unit search path and run `systemctl --user daemon-reload`. Stop any foreground Python host separately. The installer refuses an existing legacy unit even when stopped.
+2. Check whether the old core runs independently. If you need the live PTYs and cannot confirm this, finish their work before stopping the service. For the former managed unit, inspect `systemctl --user cat rex-web-ade-host.service`. Once confirmed, run `systemctl --user disable --now rex-web-ade-host.service`, move its unit file outside the unit search path and run `systemctl --user daemon-reload`. Stop any foreground Python host separately.
 3. Back up the quiescent host state. Transfer the relevant settings from `ade-host.json` to `~/.config/ade-server/host.json`. Keep the same absolute state directory and execution account. Replace relative paths with absolute paths and remove references to the old virtual environment unless you deliberately manage those programs. To attach to a surviving separately managed core, set `hc_socket` to its existing private socket.
 4. Run `./ade-server-linux-amd64 install` and `~/.local/bin/ade-server doctor --remote`. Keep an existing private proxy if it still targets the correct paired listener. The binary reads the previous ADE launch registry and gateway grants. It creates a persistent `host.id` on first start if missing.
 5. Start the updated gateway with the same registry and keys. Check each saved host with **Test** and inspect the actual terminals before launching replacements. Verify the addresses carefully on first connection, when the gateway records each server identity. Do not add duplicate entries for the same machine.
@@ -188,7 +188,7 @@ The first binary installation has no Python release to roll back to. If migratio
 
 Back up the two private state directories separately with their writers stopped. Preserve ownership and permissions. Exclude live sockets and keep repository and working-file backups separately.
 
-- **Gateway** — `~/.local/state/rex-web-ade/standalone/` includes `machines.json`, `paired/`, `identities/`, layouts, tasks and login settings. Keep the keys and identity bindings with the machine registry.
+- **Gateway** — `~/.local/state/portico/standalone/` includes `machines.json`, `paired/`, `identities/`, layouts, tasks and login settings. Keep the keys and identity bindings with the machine registry.
 - **Execution host** — preserve `host.id`, `gateways.json`, `terminals.sqlite3` and attachments in `state_dir`. Back up configuration and fixed credentials separately. The runtime cache can be rebuilt from the binary.
 
 Restore only to the intended machine with the services stopped. Never run two hosts with cloned identities or share a state directory between active installations. If an identity check fails, verify the address and recover the matching state before reconnecting. Use a distinct registration for a replacement machine. Restoring an old grant registry can restore revoked access, so review and revoke stale grants before reopening the private proxy.

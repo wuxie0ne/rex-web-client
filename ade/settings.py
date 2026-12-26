@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def default_dir():
-    return Path.home() / ".local/state/rex-web-ade/host"
+    return Path.home() / ".local/state/portico/host"
 
 
 def read_token(path):

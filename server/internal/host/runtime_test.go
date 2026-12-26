@@ -12,6 +12,18 @@ import (
 	"time"
 )
 
+func TestDefaultState(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.State != filepath.Join(home, ".local/state/portico/host") {
+		t.Fatalf("unexpected default state path %q", c.State)
+	}
+}
+
 func TestListener(t *testing.T) {
 	dir := t.TempDir()
 	c := Config{State: filepath.Join(dir, "private"), Socket: "unused"}

@@ -1,6 +1,6 @@
 # <img src="static/portico.svg" width="32" alt=""> Portico
 
-Run a terminal, review a diff and respond to an agent from the same browser workspace. On a phone, open one pane at a time and keep the desktop layout intact. The **Agentic Development Environment** preview lives on `feature/ade`.
+Run a terminal, review a diff and respond to an agent from the same browser workspace. On a phone, open one pane at a time and keep the desktop layout intact. The **Agentic Development Environment** preview lives on `dev`.
 
 [Product direction](docs/direction.md) · [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Managed agents](docs/agents.md) · [Architecture](docs/architecture.md) · [Test results](docs/results.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 

@@ -31,7 +31,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as root,
             chdir(root),
-            patch.dict(os.environ, HOME=root, REX_WEB_STATE_DIR=root + "/daily"),
+            patch.dict(os.environ, HOME=root),
             patch.object(server.local_login, "ADDRESS", "\0daily"),
             patch("sys.argv", ["server.py", "--service"]),
             patch("builtins.print"),
@@ -45,7 +45,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             Path("config.json").write_text(json.dumps(daily))
             profile = runpy.run_path(str(script), run_name="__main__")
             registry = listen.call_args.args[0][server.REGISTRY]
-            base = Path(root) / ".local/state/rex-web-ade"
+            base = Path(root) / ".local/state/portico"
             self.assertEqual(registry.state, base / "standalone/machines.json")
             self.assertEqual(registry.ade["studio"].socket, base / "host/host.sock")
             self.assertEqual(list(registry.rows), ["studio"])
@@ -181,7 +181,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
 
     async def test_service_login(self):
         headers = {"Host": "localhost:8080", "Origin": "http://localhost:8080"}
-        address = "\0rex-web-test-" + server.secrets.token_hex(10)
+        address = "\0portico-test-" + server.secrets.token_hex(10)
         self.enterContext(patch.object(server.local_login, "ADDRESS", address))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         app = server.make_app(

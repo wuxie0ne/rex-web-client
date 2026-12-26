@@ -9,7 +9,7 @@ import socket
 import struct
 import time
 
-ADDRESS = "\0rex-web-code-" + str(os.getuid()) + "-ade-web"
+ADDRESS = "\0portico-code-" + str(os.getuid()) + "-ade-web"
 
 
 class LoginSocketBusy(Exception):
@@ -45,7 +45,7 @@ async def listen(codes):
         raise LoginSocketBusy(
             "The ADE login socket is already in use for this user. "
             "Stop the existing gateway with Ctrl+C in its terminal before restarting. "
-            "Find it with 'ss -xlpn | grep rex-web-code-"
+            "Find it with 'ss -xlpn | grep portico-code-"
             f"{os.getuid()}-ade-web'."
         ) from exc
 

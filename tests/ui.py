@@ -11,7 +11,7 @@ from playwright.async_api import expect
 
 def browser_env():
     env = os.environ.copy()
-    runtime = Path.home() / ".local/share/rex-web/playwright"
+    runtime = Path.home() / ".local/share/portico/playwright"
     if (runtime / "lib").is_dir():
         env["LD_LIBRARY_PATH"] = str(runtime / "lib")
         env["FONTCONFIG_FILE"] = str(runtime / "fonts.conf")

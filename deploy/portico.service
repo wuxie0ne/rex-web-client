@@ -3,8 +3,8 @@ Description=Portico web gateway
 
 [Service]
 Type=simple
-WorkingDirectory=%h/src/rex-web
-ExecStart=%h/src/rex-web/.venv/bin/python server.py --service
+WorkingDirectory=%h/src/portico
+ExecStart=%h/src/portico/.venv/bin/python server.py --service
 Restart=on-failure
 RestartSec=5
 UMask=0077

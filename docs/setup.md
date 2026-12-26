@@ -15,7 +15,7 @@ mise run setup
 mise run ade-setup
 ```
 
-Each Linux user has one ADE login socket across all checkouts, even when their HTTP ports differ. To load gateway changes, press Ctrl+C in the original gateway terminal and start it again from the updated checkout. Use `ss -xlpn | grep "rex-web-code-$(id -u)-ade-web"` to find the process and `ps -p PID -o tty,args` to identify its terminal. The socket disappears when the process exits.
+Each Linux user has one ADE login socket across all checkouts, even when their HTTP ports differ. To load gateway changes, press Ctrl+C in the original gateway terminal and start it again from the updated checkout. Use `ss -xlpn | grep "portico-code-$(id -u)-ade-web"` to find the process and `ps -p PID -o tty,args` to identify its terminal. The socket disappears when the process exits.
 
 Run `mise run ade-host` on the execution machine. In a separate terminal on the gateway, run `mise run ade-web`. From another terminal in the same checkout, use `mise run ade-web-login` and sign in at [127.0.0.1:17835](http://127.0.0.1:17835) within five minutes. Run `mise run ade-doctor` on the gateway to check the configured hosts.
 
@@ -48,21 +48,25 @@ Portico reads `config.json` from the working directory. If it is missing, Portic
 | `ade_pair_targets` | Optional | Allowed private HTTPS origins for new pairings. The default checks Tailscale peers on port 8443. An explicit list replaces that policy. An empty list disables new invitations. |
 | `ade_hosts` | Optional | Fixed IDs mapped to Unix sockets or private HTTPS endpoints and token files. A nonempty map replaces automatic Studio discovery. |
 
-The gateway stores state in `~/.local/state/rex-web-ade/standalone/`. Preserve `machines.json`, `paired/`, `identities/`, `workspaces.json`, `tasks.json` and `password.json` together. Keep backups private. Stop the gateway before restoring a backup. A host ID identifies targets in tasks and layouts, so preserve it when updating a connection.
+The gateway stores state in `~/.local/state/portico/standalone/`. Preserve `machines.json`, `paired/`, `identities/`, `workspaces.json`, `tasks.json` and `password.json` together. Keep backups private. Stop the gateway before restoring a backup. A host ID identifies targets in tasks and layouts, so preserve it when updating a connection.
 
 Fixed commit comparisons require Git 2.41 or later on the execution host. Older Git versions still support ordinary working-tree changes. Check the [server guide](host.md) before upgrading the server and refresh browsers after updating the gateway.
 
+## Move an existing installation to Portico
+
+The gateway and server use only `~/.local/state/portico`. Before starting either new binary, finish active terminal and agent work, stop both services and shut down the old terminal core. Move the entire previous `~/.local/state/rex-web-ade` directory to `~/.local/state/portico` on each upgraded machine. If both exist, stop and reconcile them before continuing. Never merge registries or overwrite an existing identity. Update explicit socket paths, service working directories and private proxy targets. For Tailscale Serve, replace the old mapping with `sudo tailscale serve --bg --https=8443 "unix:$HOME/.local/state/portico/host/remote.sock"` only if that route belongs to this host. Verify the server before starting the gateway. Keep the previous gateway and server stopped.
+
 ## Run as a user service
 
-The sample unit starts the Web gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [rex-web.service](../deploy/rex-web.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
+The sample unit starts the Web gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [portico.service](../deploy/portico.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
 
 ```sh
 systemctl --user daemon-reload
-systemctl --user enable --now rex-web.service
+systemctl --user enable --now portico.service
 mise run ade-web-login
 ```
 
-The service user can generate a one-time login code valid for five minutes. Restarting Portico requires a new login. Stop and disable the service with `systemctl --user disable --now rex-web.service`.
+The service user can generate a one-time login code valid for five minutes. Restarting Portico requires a new login. Stop and disable the service with `systemctl --user disable --now portico.service`.
 
 ## Sign-in and recovery
 

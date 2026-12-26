@@ -48,7 +48,7 @@ func Load(config string) (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	c.State = filepath.Join(home, ".local/state/rex-web-ade/host")
+	c.State = filepath.Join(home, ".local/state/portico/host")
 	if config != "" {
 		f, err := os.Open(Path(config))
 		if err != nil {
