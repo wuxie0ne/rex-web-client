@@ -96,7 +96,7 @@ func (f *fixture) restart() {
 		f.s.Close()
 		f.web.Close()
 	}
-	s, err := New(f.dir, f.socket)
+	s, err := New(f.dir, f.socket, uuid.NewString())
 	if err != nil {
 		f.t.Fatal(err)
 	}

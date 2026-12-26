@@ -14,6 +14,7 @@ import (
 )
 
 type Config struct {
+	Instance  string              `json:"-"`
 	State     string              `json:"state_dir"`
 	Core      string              `json:"hc_bin"`
 	Socket    string              `json:"hc_socket"`

@@ -139,7 +139,7 @@ type Service struct {
 	cancel                   context.CancelFunc
 }
 
-func New(stateDir, hcSocket string) (*Service, error) {
+func New(stateDir, hcSocket, instance string) (*Service, error) {
 	db, err := sql.Open("sqlite", filepath.Join(stateDir, "terminals.sqlite3"))
 	if err != nil {
 		return nil, err
@@ -150,7 +150,7 @@ func New(stateDir, hcSocket string) (*Service, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{socket: hcSocket, instance: uuid.NewString(), images: filepath.Join(stateDir, "attachments"), db: db, hubs: map[string]*hub{}, lifetime: ctx, cancel: cancel}, nil
+	return &Service{socket: hcSocket, instance: instance, images: filepath.Join(stateDir, "attachments"), db: db, hubs: map[string]*hub{}, lifetime: ctx, cancel: cancel}, nil
 }
 func (s *Service) Close() {
 	s.cancel()
@@ -280,7 +280,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch op {
-	case "snapshot", "capture":
+	case "snapshot":
 		// Any positive history count can scroll a live full-screen app in hc
 		// 0.1.23. Read history only after this exact terminal has exited.
 		finished := row.State == "finished"

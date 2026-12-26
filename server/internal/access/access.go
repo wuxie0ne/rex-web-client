@@ -68,6 +68,8 @@ type request struct {
 	conn   net.Conn
 }
 type Access struct {
+	stopping     bool
+	wg           sync.WaitGroup
 	mu           sync.Mutex
 	path, token  string
 	grants       map[string]bool
@@ -150,6 +152,13 @@ func (a *Access) Handler(remote bool, next http.Handler) http.Handler {
 			w.WriteHeader(401)
 			return
 		}
+		if a.stopping {
+			a.mu.Unlock()
+			w.WriteHeader(503)
+			return
+		}
+		a.wg.Add(1)
+		defer a.wg.Done()
 		a.requests[entry] = key
 		a.mu.Unlock()
 		defer func() { a.mu.Lock(); delete(a.requests, entry); a.mu.Unlock() }()
@@ -157,7 +166,9 @@ func (a *Access) Handler(remote bool, next http.Handler) http.Handler {
 	})
 }
 func (a *Access) Close() {
+	defer a.wg.Wait()
 	a.mu.Lock()
+	a.stopping = true
 	defer a.mu.Unlock()
 	for req := range a.requests {
 		req.cancel()
