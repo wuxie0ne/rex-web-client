@@ -170,7 +170,7 @@ async def settings(pg, label):
     await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
         "title", "Lock terminal input on this page"
     )
-    await expect(pg.locator("#terminalHome")).to_have_text("Terminal")
+    await expect(pg.locator("#terminalHome")).to_have_accessible_name("Return to workspace")
     await expect(pg.locator("#engine")).to_be_hidden()
     await pg.select_option("#latencyMode", "hide")
     assert await pg.evaluate(
@@ -217,9 +217,13 @@ async def dock(pg, project):
 
     async def widths():
         return await pg.evaluate(
-            """()=>['aside','#sideActions','#hosts','.paneRow'].map(s=>document.querySelector(s).getBoundingClientRect().width)"""
+            """()=>['aside','.brand','#hosts','.paneRow'].map(s=>document.querySelector(s).getBoundingClientRect().width)"""
         )
 
+    await expect(pg.locator("#sideActions")).to_have_count(0)
+    await expect(pg.locator("#inspectorActions #filesButton")).to_be_visible()
+    await expect(pg.locator("#taskNav #overviewOpen")).to_be_visible()
+    await expect(pg.locator(".brand #machineOpen")).to_be_visible()
     baseline = await widths()
     for control in ("overviewOpen", "filesButton", "machineOpen", "terminalHome"):
         await pg.click("#" + control)
@@ -544,13 +548,13 @@ async def login_settings(pg, url):
     initial, second = list(browser_logins.get().codes)[:2]
     await pg.fill("#login input", initial)
     await pg.click("#login button")
-    await expect(pg.locator("#machineOpen")).to_have_text("Settings")
+    await expect(pg.locator("#machineOpen")).to_have_accessible_name("Settings")
     await expect(pg.locator("#search")).to_have_attribute(
         "placeholder", "Search sessions"
     )
     await pg.click("#machineOpen")
     await pg.select_option("#language", "zh-CN")
-    await expect(pg.locator("#machineOpen")).to_have_text("设置")
+    await expect(pg.locator("#machineOpen")).to_have_accessible_name("设置")
     await pg.click("#machineClose")
     return second
 

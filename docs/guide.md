@@ -4,6 +4,8 @@
 
 ## Work in one tab
 
+Select **Portico** to return to your workspace. The sliders beside the name open **Settings**. Find **Overview** next to **Tasks** and **Inbox**. Right-click the sidebar or use **Refresh sessions** in the command palette to refresh. On a phone, start a terminal from the host row and create tasks from **Tasks**.
+
 In an empty workspace, choose **New terminal** or press **Enter**. Use **+** beside a host to pick another machine. A task or repository is optional.
 
 On desktop, split a running terminal to see its host and directory in the new pane. Press **Enter** to start a second terminal there, or choose the host's default directory. If the directory has changed, check the new path and choose again. You can also open a file tree, Git changes or a configured agent on that host. **Agent** lets you review the profile and directory before starting. An empty split starts nothing on its own.
@@ -45,7 +47,7 @@ If an ACP start is unconfirmed, open the task and choose **Find and link convers
 
 ### Handle an interruption
 
-The inbox, **Needs attention** sidebar, Overview badge and page title count the same unsnoozed items. Each task counts once, even when several panes and checks need attention. Each unlinked pane counts separately.
+The inbox, **Needs attention** sidebar and page title count the same unsnoozed items. Each task counts once, even when several panes and checks need attention. Each unlinked pane counts separately.
 
 Choose a sidebar row to open a waiting pane or inspect a failed check. When several items need attention in one task, the row opens its inbox details. Pending panes and checks appear before the goal, with questions and permission requests above errors. The primary pane and split layout stay the same.
 

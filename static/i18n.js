@@ -1,5 +1,6 @@
 // The existing Chinese interface strings are the source keys. Never translate host data.
 const messages = {
+  "返回工作区": "Return to workspace",
   "核对授权": "Review permission",
   "授权请求已变化或不可用，请核对原对话。":
     "The request changed or is unavailable. Check the original conversation.",

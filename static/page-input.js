@@ -16,7 +16,9 @@ const terminalInput = (() => {
     } else if (page === "panes" && active) {
       const bar = active.root.querySelector(".replyBar");
       if (button.parentElement !== bar) bar.append(button);
-    } else if (button.previousElementSibling !== $("#refresh")) $("#refresh").after(button);
+    } else if (button.nextElementSibling !== $("#newSession")) {
+      $("#newSession").before(button);
+    }
   }
   function render() {
     button.title = tr(enabled ? "锁定本页终端输入" : "开启本页终端输入");

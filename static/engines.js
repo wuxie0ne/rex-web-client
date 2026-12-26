@@ -28,7 +28,7 @@ function prepareTerminalFonts() {
   return (terminalFonts ??= Promise.all([
     document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {}),
     document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
-    document.fonts.load('15px "Rex Symbols"', "⌘").catch(() => {}),
+    document.fonts.load('15px "Portico Symbols"', "⌘").catch(() => {}),
   ]));
 }
 

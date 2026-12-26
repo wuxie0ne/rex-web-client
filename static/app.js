@@ -457,7 +457,6 @@ function drawRecent() {
       bar.insertBefore(button, bar.children[index]);
   });
 }
-$("#refresh").onclick = refresh;
 contextActions($("aside"), () => [
   [tr("新建会话"), "plus", () => createSession()],
   [tr("刷新会话"), "refresh", refresh],

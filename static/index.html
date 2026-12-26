@@ -50,15 +50,19 @@
     <main hidden>
       <aside id="sessionSidebar">
         <div class="brand">
-          <img class="mark" src="/portico.svg" alt="" />
-          <strong>Portico</strong>
-          <button id="refresh" data-icon="refresh" title="刷新会话"></button
-          ><button id="newSession" data-icon="plus" title="新建会话"></button>
+          <button id="terminalHome" title="返回工作区" aria-label="返回工作区">
+            <img class="mark" src="/portico.svg" alt="" />
+            <strong>Portico</strong>
+          </button>
+          <button id="newSession" class="desktop" data-icon="plus" title="新建会话"></button>
+          <button id="filesButton" data-icon="folder" title="文件" aria-controls="filesDialog"></button>
+          <button id="machineOpen" data-icon="settings" title="设置"></button>
         </div>
         <div id="taskNav">
+          <button id="overviewOpen" data-icon="activity" title="总览"><span>总览</span></button>
           <button id="tasksOpen" data-icon="tasks">任务</button>
           <button id="inboxOpen" data-icon="inbox" title="任务收件箱">收件箱<b hidden></b></button>
-          <button id="taskAdd" data-icon="plus" title="新建任务"></button>
+          <button id="taskAdd" class="desktop" data-icon="plus" title="新建任务"></button>
         </div>
         <div class="search" data-icon="search">
           <input
@@ -87,12 +91,6 @@
         <section id="openViews" class="mobile" aria-label="已打开的视图" hidden></section>
         <section id="agents" hidden></section>
         <div id="recent" hidden></div>
-        <div id="sideActions">
-          <button id="terminalHome" data-icon="terminal">终端</button
-          ><button id="overviewOpen" data-icon="activity">总览</button
-          ><button id="filesButton" data-icon="folder" title="文件" aria-controls="filesDialog"><span>文件</span></button
-          ><button id="machineOpen" data-icon="settings">设置</button>
-        </div>
       </aside>
       <div id="work">
         <div id="panes" class="page">
@@ -624,7 +622,7 @@
             <button id="machineClose" data-icon="x" title="返回"></button>
           </div>
           <div class="settingsBody">
-            <details id="shortcutHelp">
+            <details id="shortcutHelp" class="desktop">
               <summary>键盘快捷键</summary>
               <div id="shortcutGroups"></div>
               <p>部分快捷键可能被浏览器或系统占用。</p>

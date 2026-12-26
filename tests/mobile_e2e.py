@@ -84,9 +84,10 @@ async def keys(pg):
 async def tall_grid(browser, desktop, sid, errors):
     # A phone should find the prompt on a tall desktop grid without taking
     # size control. The PTY echoes each line and cat writes it back.
+    previous = await desktop.evaluate("term.rows")
     await desktop.set_viewport_size({"width": 1440, "height": 1200})
     await pane_action(desktop, "适应窗口")
-    await until(desktop, "term.rows>42 && active.owner==='self'")
+    await until(desktop, "rows=>term.rows>rows && active.owner==='self'", previous)
     grid = await desktop.evaluate("[term.cols,term.rows]")
     lines = "".join(f"log-{n:03d}\r" for n in range(120))
     await desktop.evaluate("s=>term.input(s)", lines)
@@ -123,7 +124,8 @@ async def tall_grid(browser, desktop, sid, errors):
     assert await phone.evaluate(position) == before
     await phone.tap("#historyBottom")
     await until(phone, latest)
-    assert await phone.evaluate("[term.cols,term.rows]") == grid
+    observed = await phone.evaluate("[term.cols,term.rows]")
+    assert observed == grid, (observed, grid, await desktop.evaluate("[term.cols,term.rows]"))
     assert await desktop.evaluate("active.owner==='self'")
     await phone.touchscreen.tap(132, 230)
     await expect(phone.locator(".terminalInput")).to_be_focused()
@@ -140,6 +142,9 @@ async def overview(pg, sid, reported):
     await expect(part(pg, "draftMobile")).to_be_visible()
     await phone_back(pg).tap()
     await expect(pg.locator("#sessionView")).to_be_hidden()
+    for control in ("#newSession", "#taskAdd"):
+        await expect(pg.locator(control)).to_be_hidden()
+    await expect(pg.locator(".brand #filesButton")).to_be_visible()
     await expect(
         pg.locator(f'#hosts [data-host=B] button[data-session="{reported}"] .activity')
     ).to_have_text("待处理")

@@ -74,7 +74,8 @@ async def exercise(pg, registry, studio, build, core):
     await received(build / "3", b"b")
 
     async with host_at(studio, core, {}):
-        await pg.click("#refresh")
+        await pg.locator("#terminalHome").click(button="right")
+        await pg.get_by_role("menuitem", name="Refresh sessions").click()
         await expect(session_button(pg, sessions[0], "studio")).to_be_visible()
         writes = []
 

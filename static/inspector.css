@@ -39,9 +39,6 @@
   margin-right: 6px;
   border-right: 1px solid var(--rule);
 }
-#inspectorActions #filesButton span {
-  display: none;
-}
 #inspectorActions #filesButton[data-tasks]::after {
   top: -2px;
   left: 56%;

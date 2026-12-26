@@ -155,14 +155,14 @@ let prefs = loadPreferences();
 let iconsReady = false;
 let iconsLoading;
 function terminalFontFamily(withIcons = iconsReady) {
-  const icons = withIcons ? '"Rex Icons", ' : "";
-  return `"Rex Symbols", ${icons}"${prefs.family}", "JetBrains Mono", "Microsoft YaHei UI", "PingFang SC", monospace`;
+  const icons = withIcons ? '"Portico Icons", ' : "";
+  return `"Portico Symbols", ${icons}"${prefs.family}", "JetBrains Mono", "Microsoft YaHei UI", "PingFang SC", monospace`;
 }
 function loadTerminalIcons() {
   // Change the stack once the icon face is ready so the first frame does
   // not wait on a large font and existing panes repaint with the new glyphs.
   iconsLoading ??= document.fonts
-    .load('15px "Rex Icons"', "\uf120")
+    .load('15px "Portico Icons"', "\uf120")
     .then((faces) => {
       if (!faces.length) return;
       iconsReady = true;
@@ -268,9 +268,9 @@ function toggleSidebar(show) {
     if (page === "taskBoard") window.ade?.leave();
     page = "home";
     terminalInput.place();
-    document
-      .querySelectorAll("#sideActions button")
-      .forEach((b) => b.classList.toggle("selected", b.id === "terminalHome"));
+    $("#machineOpen").classList.remove("selected");
+    $("#overviewOpen").classList.remove("selected");
+    window.syncInspectorActions?.();
     $("#work").hidden = true;
     document.body.dataset.page = page;
   }
@@ -307,7 +307,6 @@ function navigate(id) {
   for (const [button, view] of Object.entries({
     machineOpen: "machines",
     overviewOpen: "overview",
-    terminalHome: "panes",
   }))
     $("#" + button).classList.toggle("selected", view === id);
   window.syncFiles?.();

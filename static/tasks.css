@@ -27,9 +27,12 @@
 #taskNav button {
   padding-inline: 7px;
 }
-#taskNav button:not(:last-child) {
+#taskNav :is(#tasksOpen, #inboxOpen) {
   flex: 1;
   justify-content: start;
+}
+#overviewOpen span {
+  display: none;
 }
 #taskNav button svg,
 #contextTask svg {
@@ -637,6 +640,9 @@
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   #taskBoard {
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  #overviewOpen span {
+    display: inline;
   }
   #taskNav {
     margin: 0 16px 8px;

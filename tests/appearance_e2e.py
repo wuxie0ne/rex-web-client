@@ -161,7 +161,7 @@ async def exercise(browser, state):
         stack = await pg.locator("#sample").evaluate(
             "el=>getComputedStyle(el).fontFamily"
         )
-        assert all(name in stack for name in (family, "Rex Symbols", "Rex Icons"))
+        assert all(name in stack for name in (family, "Portico Symbols", "Portico Icons"))
     assert await pg.evaluate("Object.keys(hostColors)") == list(COLORS)
     assert await pg.evaluate("Object.keys(hostIcons)") == list(ICONS)
     local = pg.locator(".machineCard[data-host=local]")
@@ -203,18 +203,13 @@ async def exercise(browser, state):
         mobile.locator(f"#hosts [data-host={remote}] .tile")
     ).to_have_attribute("data-badge", "teal-cube")
     await mobile.click("#machineOpen")
-    await mobile.click("#shortcutHelp summary")
+    await expect(mobile.locator("#shortcutHelp")).to_be_hidden()
     await mobile.select_option("#language", "zh-CN")
-    await expect(mobile.locator("#shortcutHelp summary")).to_have_text("键盘快捷键")
-    await expect(mobile.locator("#shortcutGroups")).not_to_contain_text(
-        "切换本页终端输入"
-    )
     await expect(mobile.locator(".fontPreview")).to_contain_text("内置 Nerd Fonts")
     await expect(mobile.locator("#engineHint")).to_contain_text("重新连接")
     assert await mobile.locator(".settingsBody").evaluate(
         "el=>el.scrollWidth<=el.clientWidth+1"
     )
-    await mobile.click("#shortcutHelp summary")
     card = mobile.locator(".machineCard").last
     await card.locator(".badgeButton").click()
     await expect(card.get_by_text("保存外观")).to_be_visible()

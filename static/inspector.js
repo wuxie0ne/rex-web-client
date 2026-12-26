@@ -4,7 +4,7 @@ function inspectorLayout(panel, close) {
   const work = $("#work"), panes = $("#panes"), grid = $("#terminalPanel");
   const dock = $("#inspectorDock"), caption = $("#inspectorOrigin");
   const actions = $("#inspectorActions"), files = $("#filesButton"), git = $("#paneChanges");
-  const side = $("#sideActions"), settings = $("#machineOpen");
+  const side = $("#sessionSidebar .brand"), settings = $("#machineOpen");
   let preferred, floating = false, origin, target;
 
   // Keep one Files control and its live transfer badge. Outside the

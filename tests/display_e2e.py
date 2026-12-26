@@ -29,7 +29,7 @@ async def run(browser, sid):
 
 
 async def terminal_symbols(pg):
-    await until(pg, """term.options.fontFamily.includes('Rex Icons')""")
+    await until(pg, """term.options.fontFamily.includes('Portico Icons')""")
     # A missing icon can still measure one cell. Compare the rasterized glyphs
     # too so repeated missing-character boxes cannot pass on a minimal host.
     await pg.evaluate(r"""() => {

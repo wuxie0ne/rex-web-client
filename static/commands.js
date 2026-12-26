@@ -408,20 +408,21 @@
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       select.dispatchEvent(new Event("change"));
     });
-    add(
-      "键盘快捷键",
-      "keyboard",
-      () => {
-        $("#machineOpen").click();
-        const help = $("#shortcutHelp");
-        help.open = true;
-        help.querySelector("summary").focus();
-        help.scrollIntoView({ block: "start" });
-      },
-      tr("设置"),
-      "",
-      "帮助 help hotkeys",
-    );
+    if (!small.matches)
+      add(
+        "键盘快捷键",
+        "keyboard",
+        () => {
+          $("#machineOpen").click();
+          const help = $("#shortcutHelp");
+          help.open = true;
+          help.querySelector("summary").focus();
+          help.scrollIntoView({ block: "start" });
+        },
+        tr("设置"),
+        "",
+        "帮助 help hotkeys",
+      );
     if (fleet.adePairing)
       add("添加 ADE 主机", "remote", () => {
         $("#machineOpen").click();

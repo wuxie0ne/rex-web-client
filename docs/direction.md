@@ -4,7 +4,7 @@
 
 Portico is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent and returning to the original prompt.
 
-The current development target is **desktop browsers**. Prioritize keyboard workflows, simultaneous panes, terminal continuity and review. Keep the existing phone experience for quick progress checks, short replies and permission decisions. Full mobile editing, layout management and separate mobile workflows can wait.
+The current development target is **desktop browsers**. Prioritize keyboard workflows, simultaneous panes, terminal continuity and review. Phones support basic work on one target at a time. Keep progress checks, session switching, short replies and permission decisions easy to reach. Use shared controls where they fit. Leave precise editing, complex review and layout management to desktop. Avoid parallel mobile implementations or a requirement for feature parity.
 
 ## What takes priority
 
