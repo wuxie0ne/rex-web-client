@@ -682,7 +682,7 @@
         e.keyCode === 229 ||
         !form.hidden ||
         $("main").hidden ||
-        document.querySelector("dialog[open]:not(#quick),:popover-open") ||
+        document.querySelector("dialog[open]:not(#quick):not(.terminalDraft),:popover-open") ||
         !$("#contextActions").hidden
       )
         return;
