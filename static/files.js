@@ -236,37 +236,39 @@
       [tr("关闭标签"), "x", () => remove(t)],
     ];
   });
+  function fileTab(t) {
+    const wrap = element("div", "", $("#fileTabs"));
+    wrap.className = "fileTab";
+    const open = element("button", "", wrap);
+    icon(open, "document");
+    const caption = element("span", "", open);
+    open.onclick = () => activate(t);
+    const close = element("button", "", wrap);
+    icon(close, "x");
+    close.onclick = () => remove(t);
+    contextActions(wrap, () => [
+      ...fileActions(t),
+      null,
+      [tr("关闭标签"), "x", close.onclick],
+    ]);
+    t.label = wrap;
+    return { wrap, open, caption, close };
+  }
   function drawTabs() {
     const bar = $("#fileTabs");
-    bar.replaceChildren();
-    for (const t of tabs) {
-      const wrap = element("div", "", bar);
-      wrap.className = "fileTab";
+    for (const [index, t] of tabs.entries()) {
+      const { wrap, open, caption, close } = t.controls ??= fileTab(t);
+      if (bar.children[index] !== wrap) bar.insertBefore(wrap, bar.children[index]);
       wrap.classList.toggle("selected", t === tab);
-      const open = element("button", "", wrap);
-      icon(open, "document");
-      element(
-        "span",
-        displayHost(t.host) + " · " + t.path.split("/").pop(),
-        open,
-      );
-      open.title = displayHost(t.host) + " · " + t.path;
-      open.onclick = () => activate(t);
-      const close = element("button", "", wrap);
-      close.title = tr("关闭 ") + t.path;
-      icon(close, "x");
-      close.onclick = () => remove(t);
-      contextActions(wrap, () => [
-        ...fileActions(t),
-        null,
-        [tr("关闭标签"), "x", close.onclick],
-      ]);
-      t.label = wrap;
       wrap.classList.toggle("dirty", !!dirty(t));
+      const title = displayHost(t.host) + " · " + t.path.split("/").pop();
+      if (caption.textContent !== title) caption.textContent = title;
+      open.title = displayHost(t.host) + " · " + t.path;
+      close.title = tr("关闭 ") + t.path;
     }
-    tab?.label.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   function release(t) {
+    t.label?.remove();
     t.controller?.abort();
     if (t.imageURL) URL.revokeObjectURL(t.imageURL);
     t.cm?.destroy();
@@ -368,6 +370,8 @@
     if (!reading) full = false;
     syncFiles();
     drawTabs();
+    // Host refreshes must respect a user scrolling to a different file tab.
+    t?.label.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (!t) {
       editor.replaceChildren();
       preview.replaceChildren();

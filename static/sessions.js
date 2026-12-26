@@ -393,6 +393,7 @@ function sessionMenu(row, trigger, host, session, target) {
   bindSessionDrag(row, target);
   row.applyLabel = (label) => {
     session.label = label;
+    label ||= session.session_id;
     if (target) {
       target.label = label;
       row.querySelector("button[data-session]").dataset.label = label;

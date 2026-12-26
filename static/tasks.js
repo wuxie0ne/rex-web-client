@@ -677,36 +677,50 @@ window.ade = (() => {
       );
   }
 
-  function showRow(row, parent) {
-    const btn = element("button", "", parent);
-    btn.className = "taskRow";
-    btn.dataset.id = row.id;
+  function showRow(row, btn) {
     btn.dataset.state = row.state;
     btn.setAttribute("aria-current", String(selected === row.id));
-    const line = element("div", "", btn);
-    element("bdi", row.title, line);
+    let age;
     if (!row.alert && row.first?.waitSince) {
       const mins = Math.floor((Date.now() - row.first.waitSince) / 60000);
-      element("time", mins < 1 ? tr("刚刚") : mins + tr(" 分钟"), line);
+      age = mins < 1 ? tr("刚刚") : mins + tr(" 分钟");
     }
-    if (row.caption) element("small", row.caption, btn).title = row.caption;
-    const status = element("div", "", btn);
     const record = row.first?.records[0];
     const text =
       row.state === "blocked" || row.state === "working"
         ? row.first.progressLabel
         : row.label;
-    element("span", text, status);
     let hint;
     if (row.muted) hint = tr("已暂缓");
     else if (row.multiple && row.attention) hint = row.multiple;
     else if (row.alert) hint = row.alert.name;
     else if (row.state !== "archive")
       hint = record?.msg || record?.title || (!row.urgent.length && row.task?.goal);
-    if (hint) element("small", hint, status);
+    // Keep the hit target under the pointer even when this task changes.
+    for (const [node, value] of [
+      [btn.titleNode, row.title], [btn.age, age], [btn.caption, row.caption],
+      [btn.status, text], [btn.hint, hint],
+    ]) {
+      if (node.textContent !== (value || "")) node.textContent = value || "";
+      node.hidden = !value;
+    }
+    btn.caption.title = row.caption || "";
+  }
+
+  function taskButton(id) {
+    const btn = element("button", "", list);
+    btn.className = "taskRow";
+    btn.dataset.id = id;
+    const line = element("div", "", btn);
+    btn.titleNode = element("bdi", "", line);
+    btn.age = element("time", "", line);
+    btn.caption = element("small", "", btn);
+    const status = element("div", "", btn);
+    btn.status = element("span", "", status);
+    btn.hint = element("small", "", status);
     btn.onclick = (event) => {
       if (!btn.isConnected) return;
-      selected = row.id;
+      selected = id;
       board.classList.add("readingTask");
       refresh();
       const next = detail.querySelector(".taskPending .primary, .taskLocateCheck");
@@ -714,6 +728,7 @@ window.ade = (() => {
       if (!event.detail && next) next.focus();
       else if (!list.offsetWidth) detail.focus({ preventScroll: true });
     };
+    return btn;
   }
 
   function empty() {
@@ -849,9 +864,20 @@ window.ade = (() => {
       }
     }
     detail.hidden = !row;
-    const frag = document.createDocumentFragment();
-    for (const item of visible) showRow(item, frag);
-    list.replaceChildren(frag);
+    // Host activity can arrive between press and release. Keep each task's
+    // button attached through updates to other tasks or to its own status.
+    const remaining = new Map([...list.children].map((el) => [el.dataset.id, el]));
+    const buttons = visible.map((item) => {
+      const button = remaining.get(item.id) || taskButton(item.id);
+      remaining.delete(item.id);
+      showRow(item, button);
+      return button;
+    });
+    for (const stale of remaining.values()) stale.remove();
+    buttons.forEach((button, index) => {
+      const next = list.children[index];
+      if (next !== button) list.insertBefore(button, next);
+    });
     if (!row) empty();
     list.scrollTop = previous;
     if (focused) {

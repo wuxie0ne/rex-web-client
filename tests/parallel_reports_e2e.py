@@ -64,6 +64,12 @@ async def review(browser):
 
         # Stop just Beta, then let the third reviewer finish before the first.
         await reviewer(pg, "Beta").press("Enter")
+        # An unrelated collaborator update must leave the link back usable.
+        await pane.locator(".agentActivity .agentPeer").hover()
+        await pg.mouse.down()
+        await pg.evaluate("agentStore.hosts.get('studio').update()")
+        await pg.mouse.up()
+        await reviewer(pg, "Beta").press("Enter")
         await pane.locator(".agentStop").press("Enter")
         await expect(pane.locator("[data-kind=status]")).to_have_text("Canceled")
         await lead.click()

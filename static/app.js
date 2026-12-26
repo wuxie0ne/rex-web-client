@@ -239,6 +239,75 @@ function element(name, text, parent) {
   parent.append(n);
   return n;
 }
+function createSessionRow(box, host, session, block) {
+  const row = element("div", "", box);
+  const btn = element("button", "", row);
+  if (!block) {
+    row.className = "ended";
+    sessionMenu(row, btn, host, session);
+    return row;
+  }
+  const target = {
+    host,
+    session_id: session.session_id,
+    block_id: block.block_id,
+    label: session.label || session.session_id,
+  };
+  row.className = "paneRow";
+  row.dataset.block = block.block_id;
+  row.dataset.id = host + block.block_id;
+  btn.dataset.session = session.session_id;
+  element("i", "", btn).className = "tile";
+  element("b", "", btn);
+  element("small", "", btn);
+  element("span", "", btn).className = "activity";
+  const menu = element("button", "", row);
+  menu.dataset.msgTitle = "管理会话";
+  menu.title = tr("管理会话");
+  menu.className = "more";
+  icon(menu, "more");
+  btn.onclick = () => {
+    if (!window.ade?.openResult(target)) chooseSession(target);
+  };
+  sessionMenu(row, menu, host, session, target);
+  return row;
+}
+
+// A background title can change between pointerdown and pointerup. Keep
+// the original button attached so the browser still delivers the click.
+function syncSessionRows(box, host, sessions) {
+  const existing = new Map();
+  for (const row of box.querySelectorAll(".paneRow,.ended")) {
+    existing.set(JSON.stringify([row.dataset.sessionId, row.dataset.block]), row);
+  }
+  box.querySelector(":scope > p")?.remove();
+  if (!sessions.length) setMessage(element("p", "", box), "暂无会话");
+  const ordered = [];
+  for (const session of sessions) {
+    const multiple = session.items.length > 1;
+    for (const block of session.items.length ? session.items : [null]) {
+      const key = JSON.stringify([session.session_id, block?.block_id]);
+      const row = existing.get(key) || createSessionRow(box, host, session, block);
+      existing.delete(key);
+      ordered.push(row);
+      row.applyLabel(session.label);
+      const btn = row.querySelector("button");
+      btn.draggable = !small.matches;
+      if (!block) continue;
+      hostBadge(btn.querySelector(".tile"), machine(host));
+      btn.dataset.window = multiple ? block.window : "";
+      btn.dataset.detail =
+        (multiple ? block.window + " / " : "") + (block.label || "Shell");
+    }
+  }
+  for (const row of existing.values()) row.remove();
+  // Remove stale rows first so their surviving siblings stay in place.
+  ordered.forEach((row, index) => {
+    const next = box.children[index + 1];
+    if (next !== row) box.insertBefore(row, next);
+  });
+}
+
 async function list(host, rows) {
   const box = hostSection(host);
   if (!box || !machine(host)?.available) return;
@@ -284,62 +353,8 @@ async function list(host, rows) {
     tag.title = tr("在线");
     setMessage(tag, "在线");
     tag.className = "online";
-    box.replaceChildren(h);
-    if (!rows.length) setMessage(element("p", "", box), "暂无会话");
-    for (const s of rows) {
-      if (!s.items.length) {
-        const row = element("div", "", box);
-        row.className = "ended";
-        const end = element(
-          "button",
-          (s.label || s.session_id) + tr(" · 已结束"),
-          row,
-        );
-        end.dataset.label = s.label || s.session_id;
-        sessionMenu(row, end, host, s);
-        continue;
-      }
-      for (const b of s.items) {
-        const row = element("div", "", box);
-        row.className = "paneRow";
-        row.dataset.block = b.block_id;
-        const target = {
-          host,
-          session_id: s.session_id,
-          block_id: b.block_id,
-          label: s.label || s.session_id,
-        };
-        const btn = element("button", "", row);
-        const glyph = element("i", "", btn);
-        glyph.className = "tile";
-        hostBadge(glyph, machine(host));
-        btn.dataset.label = target.label;
-        btn.dataset.window = s.items.length > 1 ? b.window : "";
-        element("b", target.label, btn);
-        element(
-          "small",
-          (s.items.length > 1 ? b.window + " / " : "") + (b.label || "Shell"),
-          btn,
-        );
-        btn.dataset.detail = btn.querySelector("small").textContent;
-        element("span", "", btn).className = "activity";
-        btn.dataset.session = s.session_id;
-        row.dataset.id = host + b.block_id;
-        btn.title = tr("打开并启用此窗格的输入");
-        const menu = element("button", "", row);
-        menu.dataset.msgTitle = "管理会话";
-        menu.title = tr("管理会话");
-        menu.className = "more";
-        icon(menu, "more");
-
-        btn.onclick = () => {
-          if (!window.ade?.openResult(target)) chooseSession(target);
-        };
-        sessionMenu(row, menu, host, s, target);
-      }
-    }
+    syncSessionRows(box, host, rows);
     highlight();
-    filterSessions();
     window.paintActivity?.(host);
     window.syncFileSource?.(host);
   } catch {
@@ -416,13 +431,24 @@ function drawRecent() {
   const closed = recent
     .filter((t) => window.workInfo?.(t) && !tabForTarget(t, workspaceOf(t)))
     .slice(0, 3);
-  bar.replaceChildren();
   bar.hidden = !closed.length;
-  for (const t of closed) {
-    const btn = element("button", routeName(t), bar);
-    btn.title = isAgent(t) ? routeName(t) : tr("只读接回 ") + routeName(t);
-    btn.onclick = () => visitPane(t);
-  }
+  // Activity refreshes can arrive mid-click, even for closed views.
+  const buttons = [...bar.children];
+  for (const button of buttons)
+    if (!closed.some((t) => samePane(t, button.target))) button.remove();
+  closed.forEach((target, index) => {
+    let button = buttons.find((btn) => samePane(target, btn.target));
+    if (!button) {
+      button = element("button", "", bar);
+      button.onclick = () => visitPane(button.target);
+    }
+    button.target = target;
+    const name = routeName(target);
+    if (button.textContent !== name) button.textContent = name;
+    button.title = isAgent(target) ? name : tr("只读接回 ") + name;
+    if (bar.children[index] !== button)
+      bar.insertBefore(button, bar.children[index]);
+  });
 }
 $("#refresh").onclick = refresh;
 contextActions($("aside"), () => [

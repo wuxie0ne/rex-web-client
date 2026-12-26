@@ -196,8 +196,22 @@ async def desktop(browser, pg, root):
     await ready(pg, sid, False)
     await expect(pg.locator("#terminalPanel article")).to_have_count(1)
     assert not await pg.evaluate("visible().includes('RIGHT-PANE')")
-    await second.click()
+    # Another program can publish a new title while the pointer is down.
+    # Wait for the real host event before releasing on the session button.
+    go = root / "title-go"
+    await command(
+        pg,
+        f"while [ ! -f {go} ]; do sleep .02; done; printf '\\033]2;changed-title\\007'",
+    )
+    await second.hover()
+    await pg.mouse.down()
+    try:
+        go.touch()
+        await expect(first).to_have_attribute("data-detail", "changed-title")
+    finally:
+        await pg.mouse.up()
     await ready(pg, other, False)
+    await until(pg, "document.activeElement === term.textarea")
     await until(pg, "visible().includes('RIGHT-PANE')")
     await part(pg, "closePane").click()
     await pg.locator(".confirmation .danger").click()

@@ -124,6 +124,9 @@
   };
   window.supportsTerminal = (host, method) =>
     meta.get(host)?.capabilities?.includes(method) ?? true;
+  function updateText(el, value) {
+    if (el.textContent !== value) el.textContent = value;
+  }
   window.paintActivity = (host) => {
     const rows = cache.get(host);
     for (const el of hostSection(host)?.querySelectorAll(".paneRow") || []) {
@@ -131,11 +134,12 @@
       const records = item?.records || [];
       const btn = el.querySelector("button[data-session]");
       const { label, detail } = btn.dataset;
-      btn.querySelector("b").textContent = terminalName(
+      const check = window.ade?.checkFor(item);
+      const title = terminalName(
         item?.conversation || item?.work || label,
         item,
       );
-      btn.querySelector("small").textContent = item?.work
+      const subtitle = item?.work
         ? [
             item.conversation && item.work,
             label === item.work ? item.cwd : label,
@@ -144,35 +148,38 @@
             .filter(Boolean)
             .join(" / ")
         : detail;
+      updateText(btn.querySelector("b"), check ? check.name : title);
+      updateText(btn.querySelector("small"), check ? check.cwd || label : subtitle);
       btn.dataset.cwd = item?.cwd || "";
-      btn.title = [
+      const tooltip = [
         item?.conversation,
         item?.cwd,
         item?.program,
         label,
         detail,
-        tr("打开并启用此窗格的输入"),
+        tr("打开终端"),
       ]
         .filter(Boolean)
         .join(" · ");
       const activity = el.querySelector(".activity");
       const state = item?.state || "unknown";
       const progress = records[0]?.progress;
-      activity.className = "activity " + state;
-      activity.hidden = state === "unknown";
-      activity.textContent = activity.hidden
-        ? ""
-        : state === "working" && Number.isInteger(progress)
-          ? progress + "%"
-          : tr(labels[state]);
-      const check = window.ade?.checkFor(item);
       if (check) {
-        btn.querySelector("b").textContent = check.name;
-        btn.querySelector("small").textContent = check.cwd || label;
-        activity.className = "activity " + ({passed:"done",failed:"error",running:"working"}[check.state] || "unknown");
+        const status = window.ade.checkStatus(check);
+        const states = { passed: "done", failed: "error", running: "working" };
+        activity.className = "activity " + (states[check.state] || "unknown");
         activity.hidden = false;
-        activity.textContent = window.ade.checkStatus(check);
-        btn.title = [check.name,check.cwd,label,activity.textContent].join(" · ");
+        updateText(activity, status);
+        btn.title = [check.name, check.cwd, label, status].join(" · ");
+      } else {
+        activity.className = "activity " + state;
+        activity.hidden = state === "unknown";
+        updateText(activity, activity.hidden
+          ? ""
+          : state === "working" && Number.isInteger(progress)
+            ? progress + "%"
+            : tr(labels[state]));
+        btn.title = tooltip;
       }
       activity.title = [
         item?.status,
@@ -367,8 +374,7 @@
       }
     }
   }
-  function renderRecord(record, parent) {
-    const line = element("div", "", parent);
+  function renderRecord(record, parent, line = element("div", "", parent)) {
     line.className = "record";
     const state = record.state || "unknown";
     const info = activityDetail(record);
@@ -377,36 +383,44 @@
       state === "blocked" && key !== tr("待处理")
         ? tr("待处理") + " · " + key
         : key;
-    element("span", text, line).className = "state " + state;
+    const label = line.firstElementChild || element("span", "", line);
+    label.className = "state " + state;
+    updateText(label, text);
+    let detail = line.querySelector(".recordDetail");
     if (info) {
-      const detail = element("span", info, line);
-      detail.title = detail.textContent;
-      detail.className = "recordDetail";
-    }
+      if (!detail) {
+        detail = document.createElement("span");
+        detail.className = "recordDetail";
+        label.after(detail);
+      }
+      updateText(detail, info);
+      detail.title = info;
+    } else detail?.remove();
+    let meter = line.querySelector(".meter");
     if (Number.isInteger(record.progress)) {
-      const meter = element("span", "", line);
-      meter.className = "meter";
-      const progress = element("progress", "", meter);
-      progress.max = 100;
+      if (!meter) {
+        meter = document.createElement("span");
+        meter.className = "meter";
+        element("progress", "", meter).max = 100;
+        meter.append(document.createTextNode(""));
+        (info ? detail : label).after(meter);
+      }
+      const progress = meter.firstElementChild;
       progress.value = record.progress;
       progress.setAttribute("aria-label", text);
-      meter.append(record.progress + "%");
-    }
-    if (record.updated_at) {
-      const time = new Date(record.updated_at);
-      if (Number.isFinite(time.getTime())) {
-        const el = element(
-          "time",
-          time.toLocaleTimeString(document.documentElement.lang, {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          line,
-        );
-        el.dateTime = time.toISOString();
-        el.title = time.toLocaleString(document.documentElement.lang);
-      }
-    }
+      meter.lastChild.data = record.progress + "%";
+    } else meter?.remove();
+    const time = record.updated_at && new Date(record.updated_at);
+    let el = line.querySelector("time");
+    if (time && Number.isFinite(time.getTime())) {
+      el ??= element("time", "", line);
+      updateText(el, time.toLocaleTimeString(document.documentElement.lang, {
+        hour: "2-digit",
+        minute: "2-digit",
+      }));
+      el.dateTime = time.toISOString();
+      el.title = time.toLocaleString(document.documentElement.lang);
+    } else el?.remove();
   }
   function closePreview() {
     previewController?.abort();
@@ -456,7 +470,7 @@
     const writeBtn = element("button", tr("开启输入"), actions);
     writeBtn.className = "primary";
     icon(writeBtn, "terminal");
-    writeBtn.onclick = () => openPane(target, true);
+    writeBtn.onclick = () => visitPane(target, true);
     const pre = element("pre", tr("加载中…"), frag);
     pre.className = "overviewSnapshot";
     detail.replaceChildren(frag);
@@ -478,22 +492,29 @@
       if (!signal.aborted) pre.textContent = snapshotFailure(error);
     }
   }
-  function renderItemRow(item, content) {
-    const wrap = element("div", "", content);
+  function createItemRow(box) {
+    const wrap = element("div", "", box);
     wrap.className = "overviewItem";
     const button = element("button", "", wrap);
     button.className = "overviewMain";
+    button.onclick = () => openActivity(wrap.item);
+    const caption = element("div", "", button);
+    caption.className = "overviewName";
+    if (groupBy !== "host") element("i", "", caption);
+    element("b", "", caption);
+    element("small", "", button);
+    return wrap;
+  }
+  function renderItemRow(item, wrap) {
+    wrap.item = item;
+    const button = wrap.firstElementChild;
     button.dataset.session = item.session_id;
     button.dataset.block = item.block_id;
     const title =
       item.conversation || (!small.matches && item.work) || item.session;
-    const caption = element("div", "", button);
-    caption.className = "overviewName";
-    if (groupBy !== "host") {
-      const badge = element("i", "", caption);
-      hostBadge(badge, machine(item.host));
-    }
-    element("b", terminalName(title, item), caption);
+    const caption = button.firstElementChild;
+    if (groupBy !== "host") hostBadge(caption.firstElementChild, machine(item.host));
+    updateText(caption.lastElementChild, terminalName(title, item));
     const details = [
       groupBy !== "host" && displayHost(item.host),
       title !== item.session && item.session,
@@ -503,33 +524,60 @@
     const subtitle = small.matches
       ? title !== item.session && item.session
       : details.join("  /  ");
-    if (subtitle) element("small", subtitle, button);
+    caption.nextElementSibling.hidden = !subtitle;
+    updateText(caption.nextElementSibling, subtitle || "");
     button.title = [title, ...details, item.block, item.block_id.slice(-6)]
       .filter(Boolean)
       .join(" · ");
-    for (const record of item.records.length ? item.records : [{}])
-      renderRecord(record, button);
-    button.onclick = () => openActivity(item);
-    if (!small.matches && !isAgent(item)) {
-      const side = element("div", "", wrap);
-      side.className = "overviewActions";
-      const prevBtn = element("button", "", side);
-      prevBtn.className = "overviewPreview";
-      prevBtn.title = tr("预览");
-      icon(prevBtn, "eye");
-      prevBtn.onclick = (e) => {
-        e.stopPropagation();
-        openPreview(item);
-      };
-      const writeBtn = element("button", "", side);
-      writeBtn.className = "overviewWrite";
-      writeBtn.title = tr("开启输入");
-      icon(writeBtn, "terminal");
-      writeBtn.onclick = (e) => {
-        e.stopPropagation();
-        openPane(targetOf(item), true);
-      };
+    const lines = button.querySelectorAll(".record");
+    const records = item.records.length ? item.records : [{}];
+    records.forEach((record, index) => renderRecord(record, button, lines[index]));
+    for (let i = records.length; i < lines.length; i++) lines[i].remove();
+    let side = wrap.querySelector(".overviewActions");
+    if (small.matches || isAgent(item)) {
+      side?.remove();
+      return;
     }
+    if (!side) {
+      side = element("div", "", wrap);
+      side.className = "overviewActions";
+      const preview = element("button", "", side);
+      preview.className = "overviewPreview";
+      icon(preview, "eye");
+      preview.onclick = () => openPreview(wrap.item);
+      const write = element("button", "", side);
+      write.className = "overviewWrite";
+      icon(write, "terminal");
+      write.onclick = () => visitPane(targetOf(wrap.item), true);
+    }
+    side.firstElementChild.title = tr("预览");
+    side.lastElementChild.title = tr("开启输入");
+  }
+
+  // Keep both the row and its action buttons attached across status frames.
+  // A press can begin before an update and finish after it.
+  function renderRows(box, heading, items) {
+    const focused = box.contains(document.activeElement) && document.activeElement;
+    const old = new Map();
+    for (const child of [...box.children]) {
+      if (child.item) old.set(paneKey(child.item), child);
+      else child.remove();
+    }
+    const offset = heading.childElementCount;
+    box.prepend(heading);
+    const rows = items.map((item) => {
+      const key = paneKey(item);
+      const row = old.get(key) || createItemRow(box);
+      old.delete(key);
+      renderItemRow(item, row);
+      return row;
+    });
+    for (const stale of old.values()) stale.remove();
+    rows.forEach((row, index) => {
+      const next = box.children[offset + index];
+      if (next !== row) box.insertBefore(row, next);
+    });
+    if (focused?.isConnected) focused.focus({ preventScroll: true });
   }
   function renderHost(box, host, items) {
     const data = meta.get(host);
@@ -552,15 +600,7 @@
       element("small", hostVersion(host, data), heading);
       if (!items.length) element("p", tr("暂无会话"), content);
     }
-    for (const item of items) renderItemRow(item, content);
-    const focused =
-      box.contains(document.activeElement) &&
-      document.activeElement.dataset.block;
-    box.replaceChildren(content);
-    if (focused)
-      Array.from(box.querySelectorAll("button[data-block]"))
-        .find((b) => b.dataset.block === focused)
-        ?.focus({ preventScroll: true });
+    renderRows(box, content, items);
   }
   function renderGroupedCards(items) {
     const grid = $("#overviewGrid");
@@ -569,36 +609,33 @@
       .sort(
         (a, b) => priorities.indexOf(a.state) - priorities.indexOf(b.state),
       );
-    const frag = document.createDocumentFragment();
-    if (groupBy === "priority") {
-      if (filtered.length) {
-        const box = element("div", "", frag);
-        const heading = element("h3", "", box);
-        element("b", tr("按优先级"), heading);
-        element("small", String(filtered.length), heading);
-        for (const item of filtered) renderItemRow(item, box);
-      }
-    } else {
-      const buckets = new Map();
-      for (const item of filtered) {
-        const group = workspaceOf(targetOf(item));
-        if (!buckets.has(group)) buckets.set(group, []);
-        buckets.get(group).push(item);
-      }
-      const ordered = [...buckets.entries()].sort(
-        (a, b) =>
-          priorities.indexOf(a[1][0].state) - priorities.indexOf(b[1][0].state),
-      );
-      for (const [group, rows] of ordered) {
-        const box = element("div", "", frag);
-        const heading = element("h3", "", box);
-        icon(heading, "folder");
-        element("b", workspaceLabel(group), heading);
-        element("small", String(rows.length), heading);
-        for (const item of rows) renderItemRow(item, box);
-      }
+    // The first member of each group determines its priority.
+    const buckets = new Map();
+    for (const item of filtered) {
+      const group = groupBy === "priority" ? null : workspaceOf(targetOf(item));
+      if (!buckets.has(group)) buckets.set(group, []);
+      buckets.get(group).push(item);
     }
-    grid.replaceChildren(frag);
+    const old = new Map([...grid.children].map((box) => [box.group, box]));
+    const cards = [];
+    for (const [group, rows] of buckets) {
+      const key = group?.id ?? group;
+      const box = old.get(key) || element("div", "", grid);
+      box.group = key;
+      old.delete(key);
+      cards.push(box);
+      const content = document.createDocumentFragment();
+      const heading = element("h3", "", content);
+      if (group) icon(heading, "folder");
+      element("b", group ? workspaceLabel(group) : tr("按优先级"), heading);
+      element("small", String(rows.length), heading);
+      renderRows(box, content, rows);
+    }
+    for (const stale of old.values()) stale.remove();
+    cards.forEach((box, index) => {
+      const next = grid.children[index];
+      if (next !== box) grid.insertBefore(box, next);
+    });
     const empty = !filtered.length;
     grid.hidden = empty;
     $("#activityEmpty").hidden = !empty;

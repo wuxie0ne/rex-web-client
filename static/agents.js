@@ -773,13 +773,22 @@ window.agents = (() => {
         greeting.textContent = displayName(host, id);
         hint.textContent = tr("发送消息，或把任务交给同一主机上的其他 Agent。");
       }
-      if (!agentReports.activity(activity, host, agent, peer, stateLabel)) {
-        activity.replaceChildren();
-        if (agent?.from || agent?.delegated_to || agent?.grant_to) {
-          node(activity, "span", "", tr(
-            agent.from ? "任务来自" : agent.delegated_to ? "已交给" : "本轮可委派给",
-          ));
-          peer(activity, host, agent.from || agent.delegated_to || agent.grant_to);
+      if (agentReports.activity(activity, host, agent, peer, stateLabel)) {
+        activity.stamp = null;
+      } else {
+        const id = agent?.from || agent?.delegated_to || agent?.grant_to;
+        const role = id && tr(agent.from ? "任务来自" : agent.delegated_to ? "已交给" : "本轮可委派给");
+        const other = host.rows.get(id);
+        const stamp = JSON.stringify([
+          role, id, displayHost(host.id), displayName(host, id), other?.profile, other?.cwd,
+        ]);
+        if (activity.stamp !== stamp) {
+          activity.stamp = stamp;
+          activity.replaceChildren();
+          if (id) {
+            node(activity, "span", "", role);
+            peer(activity, host, id);
+          }
         }
       }
       jump.hidden = !agent?.reports && !agent?.review_issues;

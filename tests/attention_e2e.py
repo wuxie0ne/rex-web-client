@@ -93,6 +93,14 @@ async def attention(browser):
 
         await pg.keyboard.press("Alt+i")
         await expect(pg.locator(".taskRow")).to_have_count(3)
+        # The overview can refresh the inbox between press and release.
+        detached = pg.locator(".taskRow").filter(has_text="Detached")
+        await detached.hover()
+        await pg.mouse.down()
+        await pg.evaluate("ade.refresh()")
+        await pg.mouse.up()
+        await expect(detached).to_have_attribute("aria-current", "true")
+        await detached.press("Home")
         await expect(pg.locator(".taskPending")).to_contain_text("Prompt")
         await pg.click(".taskSnooze")
         await counts(pg, 2, 1)

@@ -94,7 +94,12 @@ async def browse(browser):
                 await expect(pg.locator("#diskText")).to_have_text("external")
                 await expect(editor).to_have_text("draft two")
                 await expect(pg.locator(".fileTab.dirty")).to_have_count(2)
-                await tree.get_by_text("draft.txt", exact=True).click()
+                # A host update must not swallow a click on a dirty file tab.
+                tab = pg.locator(".fileTab").filter(has_text="draft.txt")
+                await tab.locator("button").first.hover()
+                await pg.mouse.down()
+                await pg.evaluate("updateFileHosts()")
+                await pg.mouse.up()
                 await expect(editor).to_have_text("new content")
                 print(
                     "Two in-memory drafts and external conflict restored after expiry"
