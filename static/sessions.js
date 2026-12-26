@@ -458,6 +458,7 @@ function restorableView(target, missing, info = workInfo(target)) {
 function lastClosedView() {
   return closedViews.find(({ target, missing }) => restorableView(target, missing));
 }
+/* exported clearUndo */
 function clearUndo() {
   closedViews.length = 0;
   $("#undoNotices").replaceChildren();

@@ -30,6 +30,8 @@ mise run test tests.test_files tests.test_git_evidence tests.test_ade_proxy
 mise run check host pairing host-return
 ```
 
+Run `mise exec -- npm run lint` to check the browser sources. ESLint checks classic scripts together in page order, then checks each local ES module separately. It also checks literal translation calls and Chinese template labels against the English catalog. Dynamic messages still need browser coverage.
+
 Use `mise run check-local` for broad changes and release verification. The [scenario registry](../tests/local_checks.py) maps each name to its fixture. Keep scenarios independent of earlier selections and share browser interactions in [tests/ui.py](../tests/ui.py). Tests must never target a live user's socket, checkout, paired gateway or model account. Use the [disposable server fixture](../tests/ade_fixture.py) and simulated ACP programs.
 
 ### Server and gateway

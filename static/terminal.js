@@ -122,6 +122,7 @@ function terminalRecovery(panel) {
 
 // Opt-in DevTools trace for platform IMEs that CDP cannot drive. Never
 // log key values, composition text, textarea contents or terminal data.
+/* exported traceTerminalIME */
 function traceTerminalIME() {
   const term = window.term;
   if (!term?.textarea) return;

@@ -341,6 +341,7 @@ function responsive() {
 }
 small.onchange = responsive;
 let accelerated;
+/* exported hardwareWebGL */
 function hardwareWebGL() {
   if (accelerated !== undefined) return accelerated;
   accelerated = false;

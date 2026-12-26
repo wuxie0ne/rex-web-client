@@ -120,6 +120,7 @@ description = "Build and run unit, browser and terminal checks with disposable l
 depends = ["build","server-build"]
 run = """
 ruff check .
+npm run lint
 (cd server && go test ./...)
 python -m unittest
 python -m tests.local_checks
