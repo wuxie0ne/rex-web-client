@@ -248,7 +248,7 @@ class Checks:
             pass
         lookup(data["source"]["host"])
         if self.store.snapshot["tasks"].get(task["id"]) is not task:
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            raise web.HTTPConflict(text="portico.task_changed")
         return result
 
     async def inspect_record(self, run, lookup):
@@ -256,7 +256,7 @@ class Checks:
         host = run["source"]["host"]
         endpoint = lookup(host)
         if not endpoint:
-            raise web.HTTPConflict(text="无法连接 ADE 主机")
+            raise web.HTTPConflict(text="portico.host_unreachable")
         result = {"reason": "review_unavailable"}
         try:
             response = await endpoint.request(
@@ -271,7 +271,7 @@ class Checks:
             pass
         lookup(host)
         if self.store.snapshot["checks"].get(run["id"]) is not run:
-            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+            raise web.HTTPConflict(text="portico.check_changed")
         return result
 
     async def start(self, request, task, data, lookup):
@@ -289,10 +289,10 @@ class Checks:
         try:
             validate_path(cwd)
         except ValueError:
-            raise web.HTTPBadRequest(text="无法获取当前目录")
+            raise web.HTTPBadRequest(text="portico.cwd_unavailable")
         require(cwd.startswith("/") and cwd.isprintable())
         if task["version"] != data["version"] or task["archived"]:
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            raise web.HTTPConflict(text="portico.task_changed")
         require(data["source"] in task["targets"])
         source = data["source"]
         host, sid, bid = target_key(source)
@@ -325,7 +325,7 @@ class Checks:
             and other["state"] in ("starting", "running")
             for other in snapshot["checks"].values()
         ):
-            raise web.HTTPConflict(text="验证已提交，请先检查运行记录")
+            raise web.HTTPConflict(text="portico.check_submitted")
         run = {
             "id": key,
             "task_id": task["id"],
@@ -422,18 +422,18 @@ class Checks:
         # A lookup can reconnect an acknowledged process even if the original
         # ACP conversation or checkout no longer exists. It cannot create one.
         if not run.get("review") or run["state"] != "unknown" or "target" in run:
-            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+            raise web.HTTPConflict(text="portico.check_changed")
         host = run["source"]["host"]
         endpoint = lookup(host)
         if not endpoint or not permitted(request, host, endpoint):
-            raise web.HTTPConflict(text="无法连接 ADE 主机")
+            raise web.HTTPConflict(text="portico.host_unreachable")
         try:
             row = await review_terminal(endpoint, run)
         except ERRORS:
-            raise web.HTTPConflict(text="未找到匹配的验证记录，请先检查终端列表")
+            raise web.HTTPConflict(text="portico.check_missing")
         lookup(host)
         if self.store.snapshot["checks"].get(run["id"]) is not run:
-            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+            raise web.HTTPConflict(text="portico.check_changed")
         result = {**run, "target": {"host": host, **gateway.target(row)}}
         result.pop("acknowledged", None)
         if type(code := row.get("exit_code")) is int:
@@ -447,7 +447,7 @@ class Checks:
 
     async def close(self, request, run, lookup):
         if "target" not in run or run.get("closed"):
-            raise web.HTTPConflict(text="验证状态已变化，请刷新")
+            raise web.HTTPConflict(text="portico.check_changed")
         host, sid, bid = target_key(run["target"])
         registry = request.app[REGISTRY]
         endpoint = lookup(host)
@@ -462,7 +462,7 @@ class Checks:
                 or self.store.snapshot["checks"][run["id"]] is not run
                 or (run["state"] != "running" and code is None)
             ):
-                raise web.HTTPConflict(text="验证状态已变化，请刷新")
+                raise web.HTTPConflict(text="portico.check_changed")
             await gateway.change(
                 endpoint,
                 {
@@ -473,7 +473,7 @@ class Checks:
                 },
             )
         except ERRORS:
-            raise web.HTTPBadGateway(text="结果未确认，请先刷新会话列表")
+            raise web.HTTPBadGateway(text="portico.session_uncertain")
         # An observer may have seen the exit while the RPC was in flight, or
         # another device may have removed a saved command. Keep those edits.
         result = {**self.store.snapshot["checks"][run["id"]], "closed": True}

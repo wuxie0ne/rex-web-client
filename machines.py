@@ -48,7 +48,7 @@ def appearance(data, default_color, default_icon):
     color = data.get("color", default_color)
     icon = data.get("icon", default_icon)
     if color not in COLORS or icon not in ICONS:
-        raise web.HTTPBadRequest(text="请选择有效的机器颜色和图标")
+        raise web.HTTPBadRequest(text="portico.invalid_appearance")
     return {"color": color, "icon": icon}
 
 
@@ -113,7 +113,7 @@ def label(value):
         or not value.isprintable()
         or not 1 <= len(value.strip()) <= 40
     ):
-        raise web.HTTPBadRequest(text="名称应为 1–40 个可见字符")
+        raise web.HTTPBadRequest(text="portico.invalid_host_name")
     return value.strip()
 
 
@@ -216,16 +216,16 @@ class Machines:
             or self.pair_targets is not None
             and not self.pair_targets.rules
         ):
-            raise web.HTTPForbidden(text="此网关未开放 ADE 配对")
+            raise web.HTTPForbidden(text="portico.pairing_disabled")
         if data.keys() - {"action", "revision", "url", "code", "label", "id"}:
             raise web.HTTPBadRequest()
         if data.get("revision") != self.revision:
-            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+            raise web.HTTPConflict(text="portico.config_changed")
         try:
             url = await link.resolve(data.get("url"), self.pair_targets)
             code = pairing.normalize_code(data.get("code"))
         except (TypeError, ValueError):
-            raise web.HTTPBadRequest(text="请输入 HTTPS 地址和完整的配对码") from None
+            raise web.HTTPBadRequest(text="portico.invalid_pair_request") from None
         name = label(data.get("label"))
         replace = data.get("id")
         old = None
@@ -236,21 +236,21 @@ class Machines:
             ):
                 raise web.HTTPNotFound()
             if not self.identity_path(replace).is_file():
-                raise web.HTTPConflict(text="请先验证原主机的身份")
+                raise web.HTTPConflict(text="portico.verify_host_first")
             old = self.paired_endpoint(replace, self.rows[replace]["address"])
             generation = secrets.token_hex(12)
         if not replace and len(self.rows) >= 17:
-            raise web.HTTPBadRequest(text="已达到 16 台远程主机上限")
+            raise web.HTTPBadRequest(text="portico.host_limit")
         if self.registered_origin(url) and (not old or url != old.origin):
-            raise web.HTTPConflict(text="此目标已添加")
+            raise web.HTTPConflict(text="portico.target_exists")
         if any(
             r["label"].casefold() == name.casefold()
             for k, r in self.rows.items()
             if k != replace
         ):
-            raise web.HTTPConflict(text="请使用不同的机器名称")
+            raise web.HTTPConflict(text="portico.host_name_taken")
         if self.checks.locked():
-            raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
+            raise web.HTTPTooManyRequests(text="portico.probe_busy")
         h = replace or "A" + secrets.token_hex(6)
         endpoint = self.paired_endpoint(h, url, generation)
         async with self.checks:
@@ -259,7 +259,7 @@ class Machines:
                 if not authorized():
                     raise web.HTTPUnauthorized()
                 if data["revision"] != self.revision:
-                    raise web.HTTPConflict(text="配置已更新，请刷新并重新生成配对码")
+                    raise web.HTTPConflict(text="portico.pair_config_changed")
                 row = {
                     "address": url,
                     "runtime": "ade",
@@ -281,7 +281,7 @@ class Machines:
                     == endpoint.identity.host_id
                     for key in self.rows
                 ):
-                    raise web.HTTPConflict(text="此目标已添加")
+                    raise web.HTTPConflict(text="portico.target_exists")
                 self.save({**self.rows, h: row})
                 previous = self.ade.pop(h, None)
                 if row["enabled"]:
@@ -347,7 +347,7 @@ class Machines:
             if not authorized():
                 raise web.HTTPUnauthorized()
             if data.get("revision") != self.revision:
-                raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+                raise web.HTTPConflict(text="portico.config_changed")
             rows = self.rows.copy()
             h = data.get("id")
             op = data.get("action")
@@ -360,7 +360,7 @@ class Machines:
                     rows[h], **appearance(data, rows[h]["color"], rows[h]["icon"])
                 )
             elif "address" not in rows[h]:
-                raise web.HTTPForbidden(text="本机不支持此操作")
+                raise web.HTTPForbidden(text="portico.local_host_unsupported")
             elif op == "remove":
                 if "address" in rows[h]:
                     forget = self.paired_endpoint(h, rows[h]["address"])
@@ -370,7 +370,7 @@ class Machines:
             else:
                 raise web.HTTPBadRequest()
             if len({r["label"].casefold() for r in rows.values()}) != len(rows):
-                raise web.HTTPConflict(text="请使用不同的机器名称")
+                raise web.HTTPConflict(text="portico.host_name_taken")
             self.save(rows)
             if op in ("remove", "disable"):
                 endpoint = self.ade.pop(h, None)
@@ -389,7 +389,7 @@ class Machines:
 
     async def check(self, data):
         if self.checks.locked():
-            raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
+            raise web.HTTPTooManyRequests(text="portico.probe_busy")
         h = data.get("id")
         if isinstance(h, str) and h in self.ade:
             async with self.checks:
@@ -417,16 +417,14 @@ class Machines:
                         "rpcMs": elapsed,
                     }
                 except IncompatibleHost:
-                    raise web.HTTPBadGateway(
-                        text="主机身份或协议不匹配，请检查地址和 ADE Server 版本"
-                    )
+                    raise web.HTTPBadGateway(text="portico.host_incompatible")
                 except CredentialsRejected:
                     raise web.HTTPBadGateway(
-                        text="ADE 主机拒绝了连接凭证",
+                        text="portico.host_credentials",
                         headers={"X-ADE-Error": "credentials"},
                     )
                 except (OSError, RuntimeError, KeyError, ValueError, ClientError):
-                    raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+                    raise web.HTTPBadGateway(text="portico.host_unreachable")
         raise web.HTTPNotFound()
 
     async def api(self, request):
@@ -448,7 +446,7 @@ class Machines:
                 return web.json_response(await self.pair(data, request[AUTHORIZED]))
             return web.json_response(await self.update(data, request[AUTHORIZED]))
         except OSError:
-            raise web.HTTPInternalServerError(text="配置保存失败，原配置未更改")
+            raise web.HTTPInternalServerError(text="portico.config_save_failed")
 
 
 REGISTRY = web.AppKey("machines", Machines)

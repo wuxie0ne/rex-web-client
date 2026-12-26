@@ -26,4 +26,4 @@ def current(request, endpoint):
 def recheck(request, endpoint):
     require_authorized(request)
     if not current(request, endpoint):
-        raise web.HTTPGone(text="配置已更新，请刷新后重试")
+        raise web.HTTPGone(text="portico.config_changed")

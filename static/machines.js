@@ -65,9 +65,8 @@ async function machineRequest(body) {
       setHostDenied(tested.id, true);
   }
   if (!res.ok && contentType === "text/plain") {
-    const message = (await res.text()).trim();
-    if (message && message.length <= 256 && !message.includes("<"))
-      throw Error(tr(message));
+    const message = gatewayMessage((await res.text()).trim());
+    if (message) throw Error(message);
   }
   if (!res.ok || contentType !== "application/json") {
     const reason = body?.action === "pair"

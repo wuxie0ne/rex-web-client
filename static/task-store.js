@@ -109,7 +109,7 @@ const taskStore = (() => {
         const key = await response.text();
         if (response.status === 409) load();
         throw new RangeError(
-          tr(Object.hasOwn(messages, key) ? key : "请检查任务内容和目录"),
+          gatewayMessage(key) ?? tr("请检查任务内容和目录"),
         );
       }
       record = await response.json();

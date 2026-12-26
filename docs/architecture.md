@@ -6,6 +6,8 @@ The browser connects only to the Web gateway. It authenticates the user, checks 
 
 One registry entry selects the terminal, agent, Git and file endpoint together. An unknown or retired host fails closed. Never try the gateway filesystem for an unavailable remote path.
 
+Host, pairing, task, check and session errors with user-facing details carry stable `portico.*` codes in the gateway response body. Keep HTTP status and credential headers independent of the wording. The [browser catalog](../static/i18n.js) resolves known codes and recognizes the previous text responses during updates. Refresh existing tabs after updating the gateway to load new translations. The [contract check](../tests/test_gateway_messages.py) compares the code sets, and ESLint checks the English entries.
+
 ## Ownership and invalidation
 
 Each gateway application has its own [login state](../browser_session.py). An API request receives a lease on the original login. A host operation also pins the [selected registration](../ade/selection.py). Recheck both after waiting for input or a remote read and before publishing new work. Revoking a login stops its streams. A command that may have reached a host still needs a receipt or an explicit unknown result. The browser must never retry it implicitly.

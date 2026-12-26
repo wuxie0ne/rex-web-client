@@ -16,6 +16,8 @@ const translated = {
     return {
       ObjectExpression(node) {
         const parent = node.parent;
+        if (parent.id?.name === "gatewayErrors")
+          for (const { value } of node.properties) uses.push(value);
         if (parent.id?.name !== "messages" && parent.arguments?.[0]?.name !== "messages") return;
         for (const { key } of node.properties)
           if (key) translations.add(key.name ?? key.value);

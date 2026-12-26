@@ -193,7 +193,9 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         for version in range(2, 25):
             saved = await self.post(add(version, digest=f"{version:064x}"))
         self.assertEqual(len(saved["references"]), 24)
-        self.assertIn("24", await self.post(add(25, digest="c" * 64), 409))
+        self.assertEqual(
+            "portico.reference_limit", await self.post(add(25, digest="c" * 64), 409)
+        )
 
     async def test_launch_and_recovery_preserve_references(self):
         started, resume = asyncio.Event(), asyncio.Event()

@@ -43,7 +43,7 @@ def host_lookup(request):
         require_authorized(request)
         endpoint = initial.get(host)
         if registry.ade.get(host) is not endpoint:
-            raise web.HTTPConflict(text="配置已更新，请刷新后重试")
+            raise web.HTTPConflict(text="portico.config_changed")
         return endpoint
 
     return lookup
@@ -107,7 +107,7 @@ def check_reference(registry, data):
     host_id(host)
     require(kind in ("terminal", "file", "diff"))
     if not registry.available(host):
-        raise web.HTTPConflict(text="资料来源主机不可用或不支持此操作")
+        raise web.HTTPConflict(text="portico.reference_unavailable")
     if kind == "terminal":
         require(
             fmt == "screen"
@@ -161,7 +161,7 @@ async def prepare(task, options, lookup):
         try:
             argv = shlex.split(command)
         except ValueError:
-            raise web.HTTPBadRequest(text="请检查程序名和参数的引号")
+            raise web.HTTPBadRequest(text="portico.invalid_arguments")
         require(argv and argv[0] and not argv[0].startswith("-") and len(argv) <= 128)
     else:
         require(program in PROGRAMS)
@@ -170,7 +170,7 @@ async def prepare(task, options, lookup):
     try:
         validate_path(cwd)
     except ValueError:
-        raise web.HTTPBadRequest(text="无法获取当前目录")
+        raise web.HTTPBadRequest(text="portico.cwd_unavailable")
     require(cwd.startswith("/") or (program == "shell" and not cwd))
     # One task version can reserve exactly one start. Keep arguments out of
     # shared task state and give each checkout a predictable distinct label.
@@ -183,13 +183,13 @@ async def prepare(task, options, lookup):
         try:
             listing = await endpoint.request("agents")
         except (HostError, OSError, ClientError, ValueError):
-            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+            raise web.HTTPBadGateway(text="portico.host_unreachable")
         lookup(host)
         profiles = listing.get("profiles") if isinstance(listing, dict) else None
         if not isinstance(profiles, list):
-            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+            raise web.HTTPBadGateway(text="portico.host_unreachable")
         if profile not in profiles:
-            raise web.HTTPBadRequest(text="未找到所选配置")
+            raise web.HTTPBadRequest(text="portico.profile_missing")
         launch["key"] = task["id"] + "-" + str(task["version"] + 1)
     if "branch" in options:
         require(cwd)
@@ -203,14 +203,14 @@ async def prepare(task, options, lookup):
             response = await endpoint.request("worktree", {**details, "create": False})
         except HostError as exc:
             if exc.status == 409:
-                raise web.HTTPConflict(text="仓库已变化，请重新检查")
-            raise web.HTTPBadRequest(text="请检查仓库和分支名称")
+                raise web.HTTPConflict(text="portico.repository_changed")
+            raise web.HTTPBadRequest(text="portico.invalid_branch")
         except (OSError, ClientError, ValueError):
-            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+            raise web.HTTPBadGateway(text="portico.host_unreachable")
         lookup(host)
         dest = response.get("cwd") if isinstance(response, dict) else None
         if not isinstance(dest, str) or not dest.startswith("/"):
-            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+            raise web.HTTPBadGateway(text="portico.host_unreachable")
         launch.update(source=cwd, cwd=dest)
     return launch, argv, endpoint
 
@@ -354,7 +354,7 @@ class Tasks(SharedState):
             or (task["archived"] and not allow_archived)
             or any(item["state"] == "starting" for item in task.get("launches", ()))
         ):
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            raise web.HTTPConflict(text="portico.task_changed")
         return task
 
     async def references(self, request):
@@ -362,7 +362,7 @@ class Tasks(SharedState):
             data = await request.clone(client_max_size=32768).json()
             check_reference(request.app[REGISTRY], data)
         except (ValueError, RecursionError, web.HTTPBadRequest):
-            raise web.HTTPBadRequest(text="请检查资料来源和格式") from None
+            raise web.HTTPBadRequest(text="portico.invalid_reference") from None
         remove = data["action"] == "remove"
         task = self.current(
             request.match_info["task"], data["version"], allow_archived=remove
@@ -371,7 +371,7 @@ class Tasks(SharedState):
         if remove:
             kept = [ref for ref in refs if ref["id"] != data["id"]]
             if len(kept) == len(refs):
-                raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+                raise web.HTTPConflict(text="portico.task_changed")
             refs = kept
         else:
             if any(
@@ -379,9 +379,9 @@ class Tasks(SharedState):
                 or (ref["source"] == data["source"] and ref["digest"] == data["digest"])
                 for ref in refs
             ):
-                raise web.HTTPConflict(text="这份资料已关联到任务")
+                raise web.HTTPConflict(text="portico.reference_exists")
             if len(refs) >= 24:
-                raise web.HTTPConflict(text="每个任务最多关联 24 份资料")
+                raise web.HTTPConflict(text="portico.reference_limit")
             ref = {k: data[k] for k in ("id", "source", "digest", "format", "partial")}
             refs = [*refs, {**ref, "created": int(time.time() * 1000)}]
         require_authorized(request)
@@ -417,7 +417,7 @@ class Tasks(SharedState):
         host = launch["host"]
         endpoint = lookup(host)
         if not endpoint:
-            raise web.HTTPConflict(text="无法连接 ADE 主机")
+            raise web.HTTPConflict(text="portico.host_unreachable")
         try:
             reply = await endpoint.request(
                 "agents", agent_intent(launch, "lookup_start")
@@ -425,18 +425,18 @@ class Tasks(SharedState):
             target = {"host": host, **agent_target(reply)}
         except HostError as exc:
             if exc.status in (400, 404, 409):
-                raise web.HTTPConflict(text="未找到匹配的启动记录，请检查对话列表")
+                raise web.HTTPConflict(text="portico.launch_missing")
             raise web.HTTPBadGateway()
         except (OSError, ClientError, ValueError):
             raise web.HTTPBadGateway()
         # The network round trip can outlive this login, host or task version.
         lookup(host)
         if self.snapshot["tasks"].get(tid) is not task:
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            raise web.HTTPConflict(text="portico.task_changed")
         if launch.get("target", target) != target:
-            raise web.HTTPConflict(text="未找到匹配的启动记录，请检查对话列表")
+            raise web.HTTPConflict(text="portico.launch_missing")
         if self.occupied([target], task):
-            raise web.HTTPConflict(text="此对话已关联其他任务")
+            raise web.HTTPConflict(text="portico.conversation_linked")
         targets = task["targets"].copy()
         if not any(target_key(t) == target_key(target) for t in targets):
             require(len(targets) < 32)
@@ -478,9 +478,9 @@ class Tasks(SharedState):
             or any(item["state"] == "starting" for item in previous.get("launches", ()))
             or (launching and data["targets"] != previous.get("targets", []))
         ):
-            raise web.HTTPConflict(text="任务已更新，请核对最新内容")
+            raise web.HTTPConflict(text="portico.task_changed")
         if not data["archived"] and self.occupied(data["targets"], previous):
-            raise web.HTTPConflict(text="终端已关联其他任务")
+            raise web.HTTPConflict(text="portico.terminal_linked")
         require_authorized(request)
         if "references" in previous:
             data["references"] = previous["references"]

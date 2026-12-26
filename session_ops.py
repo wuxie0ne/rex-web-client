@@ -13,7 +13,7 @@ def name(value):
         or not value.isprintable()
         or not 1 <= len(value.strip()) <= 128
     ):
-        raise web.HTTPBadRequest(text="请输入 1 至 128 个可见字符")
+        raise web.HTTPBadRequest(text="portico.invalid_session_name")
     return value.strip()
 
 
@@ -29,11 +29,11 @@ async def manage(request):
         return web.json_response(await gateway.change(endpoint, data))
     except HostError as exc:
         if exc.status == 404:
-            raise web.HTTPNotFound(text="会话已不存在，请刷新列表")
+            raise web.HTTPNotFound(text="portico.session_missing")
         if exc.status == 400:
-            raise web.HTTPBadRequest(text="请检查终端名称和目录")
+            raise web.HTTPBadRequest(text="portico.invalid_terminal")
         if exc.error == "changed_label":
-            raise web.HTTPConflict(text="会话名称已变化，请刷新后再操作")
-        raise web.HTTPConflict(text="结果未确认，请先刷新会话列表")
+            raise web.HTTPConflict(text="portico.session_changed")
+        raise web.HTTPConflict(text="portico.session_uncertain")
     except (OSError, KeyError, ValueError, IndexError, ClientError):
-        raise web.HTTPBadGateway(text="结果未确认，请先刷新会话列表")
+        raise web.HTTPBadGateway(text="portico.session_uncertain")

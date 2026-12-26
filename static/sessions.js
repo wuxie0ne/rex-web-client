@@ -38,7 +38,7 @@ async function sessionRequest(host, data) {
     login();
     throw Error(tr("请重新登录"));
   }
-  if (!res.ok) throw Error(tr(await res.text()));
+  if (!res.ok) throw Error(gatewayMessage(await res.text()) ?? tr("结果未确认，请先刷新会话列表"));
   return res.json();
 }
 let lastHost,

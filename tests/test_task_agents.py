@@ -148,7 +148,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
             await self.save(task(launch={**options, **change}), 400)
         self.remote.request.assert_not_awaited()
         error = await self.save(task(launch=dict(options, profile="Other")), 400)
-        self.assertEqual(error, "未找到所选配置")
+        self.assertEqual(error, "portico.profile_missing")
         self.remote.request.assert_awaited_once_with("agents")
         self.assertFalse(self.path.exists())
         self.assertEqual((await self.host.request("agents"))["agents"], [])
@@ -248,7 +248,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_lookup_without_receipt_never_assumes_same_cwd_is_same_agent(self):
         await self.save(task(launch=self.launch))
         saved = await self.missed(self.launch, accepted=False)
-        self.assertIn("未找到匹配", await self.recover(saved, 409))
+        self.assertEqual("portico.launch_missing", await self.recover(saved, 409))
         self.assertEqual(Tasks(self.path).snapshot["tasks"][saved["id"]], saved)
         self.assertEqual(len((await self.host.request("agents"))["agents"]), 1)
 
@@ -342,7 +342,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         records = Tasks(self.path).snapshot["tasks"]
         self.assertEqual(records[other["id"]]["targets"], other["targets"])
         self.remote.request.side_effect = None
-        self.assertIn("已关联其他任务", await self.recover(saved, 409))
+        self.assertEqual("portico.conversation_linked", await self.recover(saved, 409))
         await self.save(dict(other, version=1, archived=True))
         recovered = await self.recover(saved)
         self.assertEqual(recovered["targets"], other["targets"])

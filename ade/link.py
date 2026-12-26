@@ -25,9 +25,7 @@ async def resolve(value, targets):
         try:
             return await asyncio.to_thread(tailnet.resolve, value)
         except RuntimeError:
-            raise web.HTTPFailedDependency(
-                text="无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets"
-            ) from None
+            raise web.HTTPFailedDependency(text="portico.peers_unavailable") from None
     if value.endswith(".ts.net"):
         return tailnet.origin(f"https://{value}:{tailnet.PORT}")
     raise ValueError
@@ -40,18 +38,14 @@ async def check_target(url, targets):
         # Pairing canonicalizes the default HTTPS port. Allow operators to
         # write it explicitly in either a literal rule or a hostname pattern.
         if url not in targets and url + ":443" not in targets:
-            raise web.HTTPForbidden(text="此地址不在 ADE 配对允许名单中")
+            raise web.HTTPForbidden(text="portico.pair_target_denied")
         return
     try:
         trusted = await asyncio.to_thread(tailnet.is_peer, url)
     except RuntimeError:
-        raise web.HTTPFailedDependency(
-            text="无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets"
-        ) from None
+        raise web.HTTPFailedDependency(text="portico.peers_unavailable") from None
     if not trusted:
-        raise web.HTTPForbidden(
-            text="请使用已知 Tailscale 设备的 8443 端口，或配置 ade_pair_targets"
-        )
+        raise web.HTTPForbidden(text="portico.pair_port_denied")
 
 
 async def exchange(client, data=None):
@@ -62,7 +56,7 @@ async def exchange(client, data=None):
         allow_redirects=False,
     ) as response:
         if response.status in (401, 410):
-            raise web.HTTPBadRequest(text="配对码无效或已过期，请在远端重新生成")
+            raise web.HTTPBadRequest(text="portico.invalid_pair_code")
         if response.status != 200 or response.content_type != "application/json":
             raise ValueError("Not an ADE pairing endpoint")
         body = bytearray()
@@ -112,7 +106,7 @@ async def connect(endpoint, code, authorized):
             async with Endpoint(url, None, None).connection() as client:
                 invitation = await exchange(client)
                 if invitation != {"service": "ade", "ticket": code[:4], "origin": url}:
-                    raise web.HTTPBadRequest(text="地址和配对码不匹配，请核对远端输出")
+                    raise web.HTTPBadRequest(text="portico.pair_target_mismatch")
                 if not authorized():
                     raise web.HTTPUnauthorized()
                 # Stage a fresh per-gateway token before the one-use operation.
@@ -132,25 +126,17 @@ async def connect(endpoint, code, authorized):
                 ):
                     raise ValueError("Invalid ADE event stream")
     except IncompatibleHost:
-        raise web.HTTPFailedDependency(
-            text="主机身份或协议不匹配，请检查地址和 ADE Server 版本"
-        ) from None
+        raise web.HTTPFailedDependency(text="portico.host_incompatible") from None
     except (aiohttp.ClientError, HostError, ValueError, OSError, TypeError) as exc:
         if stored:
-            raise web.HTTPFailedDependency(
-                text="配对未完成，请检查远端服务和 WebSocket 代理，重新生成配对码"
-            ) from exc
+            raise web.HTTPFailedDependency(text="portico.pair_incomplete") from exc
         if isinstance(exc, aiohttp.ClientConnectorDNSError):
-            raise web.HTTPFailedDependency(
-                text="网关无法解析主机名，请检查 DNS 和 Tailscale 设备列表"
-            ) from exc
+            raise web.HTTPFailedDependency(text="portico.dns_failed") from exc
         if isinstance(exc, OSError) and not isinstance(
             exc, (aiohttp.ClientError, TimeoutError, ConnectionError)
         ):
             raise
-        raise web.HTTPFailedDependency(
-            text="无法验证 ADE 主机，请检查 HTTPS 地址、证书和远端服务"
-        ) from exc
+        raise web.HTTPFailedDependency(text="portico.host_unverified") from exc
     else:
         yield
         committed = True

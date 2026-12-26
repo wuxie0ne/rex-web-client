@@ -913,6 +913,61 @@ const messages = {
   退格: "Backspace",
 };
 
+// The gateway sends stable codes. Localize only recognized API errors,
+// independently of the operating system language and any host output.
+const gatewayErrors = {
+  "portico.host_credentials": "ADE 主机拒绝了连接凭证",
+  "portico.host_incompatible": "主机身份或协议不匹配，请检查地址和 ADE Server 版本",
+  "portico.repository_changed": "仓库已变化，请重新检查",
+  "portico.task_changed": "任务已更新，请核对最新内容",
+  "portico.session_changed": "会话名称已变化，请刷新后再操作",
+  "portico.session_missing": "会话已不存在，请刷新列表",
+  "portico.invalid_host_name": "名称应为 1–40 个可见字符",
+  "portico.pair_target_mismatch": "地址和配对码不匹配，请核对远端输出",
+  "portico.host_limit": "已达到 16 台远程主机上限",
+  "portico.cwd_unavailable": "无法获取当前目录",
+  "portico.peers_unavailable": "无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets",
+  "portico.host_unreachable": "无法连接 ADE 主机",
+  "portico.host_unverified": "无法验证 ADE 主机，请检查 HTTPS 地址、证书和远端服务",
+  "portico.launch_missing": "未找到匹配的启动记录，请检查对话列表",
+  "portico.check_missing": "未找到匹配的验证记录，请先检查终端列表",
+  "portico.profile_missing": "未找到所选配置",
+  "portico.local_host_unsupported": "本机不支持此操作",
+  "portico.probe_busy": "检测繁忙，请稍后重试",
+  "portico.pair_target_denied": "此地址不在 ADE 配对允许名单中",
+  "portico.conversation_linked": "此对话已关联其他任务",
+  "portico.target_exists": "此目标已添加",
+  "portico.pairing_disabled": "此网关未开放 ADE 配对",
+  "portico.reference_limit": "每个任务最多关联 24 份资料",
+  "portico.terminal_linked": "终端已关联其他任务",
+  "portico.session_uncertain": "结果未确认，请先刷新会话列表",
+  "portico.dns_failed": "网关无法解析主机名，请检查 DNS 和 Tailscale 设备列表",
+  "portico.host_name_taken": "请使用不同的机器名称",
+  "portico.pair_port_denied": "请使用已知 Tailscale 设备的 8443 端口，或配置 ade_pair_targets",
+  "portico.verify_host_first": "请先验证原主机的身份",
+  "portico.invalid_branch": "请检查仓库和分支名称",
+  "portico.invalid_arguments": "请检查程序名和参数的引号",
+  "portico.invalid_terminal": "请检查终端名称和目录",
+  "portico.invalid_reference": "请检查资料来源和格式",
+  "portico.invalid_session_name": "请输入 1 至 128 个可见字符",
+  "portico.invalid_pair_request": "请输入 HTTPS 地址和完整的配对码",
+  "portico.invalid_appearance": "请选择有效的机器颜色和图标",
+  "portico.reference_unavailable": "资料来源主机不可用或不支持此操作",
+  "portico.reference_exists": "这份资料已关联到任务",
+  "portico.pair_incomplete": "配对未完成，请检查远端服务和 WebSocket 代理，重新生成配对码",
+  "portico.invalid_pair_code": "配对码无效或已过期，请在远端重新生成",
+  "portico.config_save_failed": "配置保存失败，原配置未更改",
+  "portico.config_changed": "配置已更新，请刷新后重试",
+  "portico.pair_config_changed": "配置已更新，请刷新并重新生成配对码",
+  "portico.check_submitted": "验证已提交，请先检查运行记录",
+  "portico.check_changed": "验证状态已变化，请刷新",
+};
+function gatewayMessage(code) {
+  if (Object.hasOwn(gatewayErrors, code)) return tr(gatewayErrors[code]);
+  // Responses from a gateway running the previous release.
+  if (Object.hasOwn(messages, code)) return tr(code);
+}
+
 const languageKey = "rexLanguage";
 function tr(key) {
   return document.documentElement.lang === "en" && Object.hasOwn(messages, key)
