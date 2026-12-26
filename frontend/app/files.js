@@ -1,6 +1,6 @@
 import { joinPath, parentPath, resolveFilePath } from "../files/paths.ts";
 import { form, login, porticoSigningOut } from "./auth.js";
-import { refreshChanges, reviewLocation, syncReviewTarget } from "./changes.js";
+import { inspectFileChanges, refreshChanges, reviewLocation, syncReviewTarget } from "./changes.js";
 import { $, element, icon, renderNotice } from "./dom.js";
 import { acceptsDraft, addToDraft, requireDraft } from "./draft-target.js";
 import { countLabel, setMessage, tr } from "./i18n.js";
@@ -28,6 +28,7 @@ import {
   small,
 } from "./workspace.js";
 
+let editorCommands;
 let hasFileWork;
 let quoteFileToDraftApi;
 let openFilePaths;
@@ -165,13 +166,37 @@ export function initFiles() {
   quoteFileToDraftApi = quoteFileToDraft;
   openFilePaths = (hostId) =>
     tabs.filter(t => t.host === hostId && t.path.startsWith("/")).map(t => t.path);
-  function currentSelectionRange(t) {
+  function currentSelectionRange(t, includeCursor = false) {
     if (!t?.cm || t.rendered) return [];
     const { from, to } = t.cm.view.state.selection.main;
-    if (from === to) return [];
+    if (from === to && !includeCursor) return [];
     const doc = t.cm.view.state.doc;
     return [doc.lineAt(from).number, doc.lineAt(Math.max(from, to - 1)).number];
   }
+  editorCommands = (includeQuote = true) => {
+    const t = tab;
+    const target = currentTarget();
+    if (small.matches || panel.hidden || activeInspector !== "files" || !reading ||
+        !t?.cm || t.rendered || t.host !== target?.host || target.view?.head) return [];
+    const { doc } = t.cm.view.state;
+    const [start, end] = currentSelectionRange(t, true);
+    const detail = t.path + ":" + start + (end === start ? "" : "-" + end);
+    const run = (action) => () => {
+      if (t !== tab || t.cm?.view.state.doc !== doc || target !== currentTarget()) return;
+      if (dirty(t) || t.saving || t.conflict || t.truncated)
+        return notifyFile(tr("请先保存或重新加载完整文件"));
+      action();
+    };
+    const actions = [
+      ["查看所选行的工作树差异", "branch", run(() => inspectFileChanges(target, {
+        host: t.host, path: t.path, start, end, text: doc.toString(),
+      })), detail],
+    ];
+    if (includeQuote && acceptsDraft(focusedPane))
+      actions.push(["引用所选行到草稿", "pencil",
+        run(() => quoteFileToDraft(t.host, t.path, start, end)), detail]);
+    return actions;
+  };
   function fileActions(t) {
     return [
       [tr("复制路径"), "copy", () => copyText(t.path)],
@@ -241,6 +266,7 @@ export function initFiles() {
           () => tab === t && $("#edit").click(),
         ],
       editable && [tr("保存文件"), "document", () => tab === t && saveFile(t)],
+      ...editorCommands(false).map(([key, glyph, run]) => [tr(key), glyph, run]),
       ...fileActions(t),
       null,
       [tr("关闭标签"), "x", () => remove(t)],
@@ -1538,6 +1564,7 @@ export function initFiles() {
 }
 
 export {
+  editorCommands,
   hasFileWork,
   quoteFileToDraftApi as quoteFileToDraft,
   openFilePaths,

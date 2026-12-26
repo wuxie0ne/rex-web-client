@@ -49,7 +49,7 @@ Keep each increment usable on a machine without a model account or a second host
 | Workstream | Working today | Next evidence to collect |
 | --- | --- | --- |
 | Terminal continuity | Ghostty prompt jumps, passive previews and local history copy. Newer cores can [preserve wraps on reconnect](results.md#copy-after-reconnect). | Verify a released build on both CPU architectures before upgrading the pinned core. Its current repaint still loses soft wraps. |
-| Pane navigation | Terminal-first launch, same-directory splits, back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Preserve a passage when moving between a search result, a working diff and a review. |
+| Pane navigation | Terminal-first launch, same-directory splits, back and forward history, tab previews, path and line lookup, Quick Look and Git reading positions | Check passage recovery when the file changes during review. |
 | Attention and review | A waiting target counts once. Inspect a check or answer permission requests without leaving a patch or losing the comment selection. | Inspect pending work across tabs while keeping multiple relevant panes visible. |
 | Collaboration | Parallel ACP reviews, [checks on the reviewed revision](agents.md#verify-a-reviewed-commit), selective summaries and [follow-up reviews](agents.md#review-a-correction) with a fresh or returning reviewer | Verify that a review can finish cleanly when collaborators work at different speeds or one stops early. |
 | Recovery | Resume the page input setting after host restart or transport interruption. Unconfirmed deliveries stay in the local inbox. Historical comparisons survive losing agent processes. | Check recovery of pending decisions when the original conversation disappears. |
@@ -59,14 +59,15 @@ Keep herdr-core as the first terminal runtime. Reconsider a native PTY service u
 
 Record a change in priorities here when there is a product decision. Keep implementation constraints in [architecture](architecture.md), reproducible checks in [testing](testing.md), and measurements in [results](results.md). The signed commit history identifies completed increments.
 
-## Next desktop workflow
+## Desktop workflows to preserve
 
-Start with two terminals and a change several screens into a file. Use the file finder to jump to a line, select three lines and locate that selection in the working diff. Today the user has to find the file and lines again. The inspector and Git panes now share [line coordinates](../frontend/files/patch.ts) and the [passage check](../tests/review_passage_e2e.py) covers navigation from a diff back to the working file.
-
-The next step is the reverse direction. Check that the host, repository, saved text and new-side rows still match. Keep the selection in Files if they do not. A matching passage should be ready for a range comment or an explicit draft quotation. Returning should preserve the selection, comment and both terminal grids. Switching hosts during the lookup must cancel the jump.
+- With one terminal running a full-screen program, locate a passage in a second pane, inspect the [working diff](../tests/review_passage_e2e.py), quote the range and return. Recheck the host, working copy and new-side coordinates. A stale snapshot must never produce a plausible but incorrect line reference.
+- Use a local template to recreate a multi-tab workspace. Offer a separate route back to the exact previous launch. Never infer which existing session to reuse from a matching label or directory.
+- Keep the focused terminal responsive when a host is busy. Compare echo and recovery during simultaneous file copies and log bursts. A stalled upload can indicate pressure even when output is arriving.
+- Keep precision controls on desktop. Focus mode and an installed window use the same online workspace, authentication and input rules as the ordinary browser page.
 
 ## What remains open
 
-A future OpenSSH connector could forward the authenticated remote socket without Tailscale. Decide how to verify host keys, handle prompts and reconnect before adding it. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
+The [OpenSSH connector](ssh.md) uses an existing trusted SSH alias, noninteractive authentication and a user service for reconnection. Interactive host-key prompts and credential storage remain outside the gateway. A persistent ADE transcript store and autonomous delegation across hosts each need a decision about retention, permissions and recovery. None of these is a prerequisite for working in a terminal.
 
 When evaluating a change, start with a real workflow. Split a shell running a TUI, inspect a diff, move focus while output continues, answer a pending request and reconnect. Check where the next keystroke goes, what remains visible and which processes are still running. Use [isolated scenarios](testing.md#local-checks) to pin down any regressions.

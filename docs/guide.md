@@ -6,6 +6,10 @@
 
 Select **Portico** to return to your workspace. The sliders beside the name open **Settings**. Find **Overview** next to **Tasks** and **Inbox**. Right-click the sidebar or use **Refresh sessions** in the command palette to refresh. On a phone, start a terminal from the host row and create tasks from **Tasks**.
 
+To give a desktop workspace more room, choose **Enter focus mode** at the right of the tab bar or in the command palette. The sidebar and secondary controls disappear. Tabs, input lock and pending work stay accessible. Choose **More layout actions** for splits, pane history and zoom, including when a narrow window leaves little room. **Alt+Z** maximizes one pane independently. **Exit focus mode** restores the toolbar and your previous sidebar visibility. Reloading clears focus mode.
+
+On a secure connection, use **Install Portico** in the browser menu when available, or **Add to Home Screen** on a phone. The installed app opens the same gateway in its own window. It still needs a network connection. Sign in if prompted.
+
 In an empty workspace, choose **New terminal** or press **Enter**. Use **+** beside a host to pick another machine. A task or repository is optional.
 
 On desktop, split a running terminal to see its host and directory in the new pane. Press **Enter** to start a second terminal there, or choose the host's default directory. If the directory has changed, check the new path and choose again. You can also open a file tree, Git changes or a configured agent on that host. **Agent** lets you review the profile and directory before starting. An empty split starts nothing on its own.
@@ -96,6 +100,7 @@ Choose **Open in a separate pane** while viewing **Task base** to keep that comp
 From a task comparison or a fixed two-commit comparison, choose **Open working tree changes in pane** in the pane menu or command palette. This opens or focuses a separate view of uncommitted changes in that checkout. **Previous pane** returns to the original comparison and its selected file.
 
 - Click either line number on an unchanged line to open its current location in Files. Deleted lines have only a previous location. You can comment on them, but the editor cannot open them in the working file.
+- In the desktop Files editor, select a range or place the cursor on a line. Right-click or open the command palette and choose **Show selected lines in working tree diff**. Portico checks the current pane’s repository and the saved file contents. When every selected line appears on the working side, **Quote** uses the highlighted range. Otherwise the diff opens without a line reference. The palette also offers **Quote selected lines into draft** directly from the editor.
 - Mark a file **Viewed**. Refresh after another edit. An amber dot indicates a newer version. **Compare with last review** compares the current file with the text you marked. **Show full diff** returns to the selected Git base. A tab remembers the latest 32 viewed UTF-8 text files up to 128 KiB each, in memory until reload or sign-out. A refresh of the page retains only the markers. Diffs stop at 256 KiB.
 - Click **+** on a line, enter a comment and press Enter. From the keyboard, Tab to a line's **+** button and use Up, Down, Home or End to move between lines. Enter opens the comment field and Esc cancels it. Click the comment count to see the queue, including comments outside the current hunk. A deletion uses the previous version’s line numbers. The queue stays with the original task, host, terminal block and repository in this browser tab.
 - You can switch to Files, another patch or a different pane while writing. Return to the same pane and review scope to resume. The page remembers recent reading positions and restores an unfinished comment on the same file version and comparison base. After a rewrite, commit or deletion, expand **Unfinished comments** to copy the text and choose a new line. Press Enter to save a comment to the queue before reloading the page or signing out. Finish editing a queued comment before collecting the review.
@@ -145,6 +150,7 @@ Click the shortcut at the right end of the session search field. To open the com
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Shift+K | Find a session by name, workspace, tab name, host, conversation title, folder or program |
+| Ctrl+Shift+K then % | Search recent Ghostty prompt lines on desktop |
 | Ctrl+Shift+K then # | [Find a file](#find-a-file-by-name) in the active pane's Git repository |
 | Alt+N / Alt+Shift+N | Jump to the next or previous waiting pane |
 | Alt+Shift+Arrows / Alt+1–4 | Move focus between split panes in the current tab |
@@ -287,6 +293,7 @@ Use **Settings → Preferences → Scrollback lines** to request 5,000 (default)
 - **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
 - **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Portico pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
 - **Find text** in the active buffer with Ctrl+Shift+F (Command+Shift+F on macOS), the search icon or the pane menu. Ghostty shows the position and number of matches from top to bottom. Use Enter or F3 for the next match, Shift+Enter or Shift+F3 for the previous one, and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
+- **Search command history** from the desktop command palette or use Ctrl+Shift+K then %. Type part of a prompt or command and press Enter to scroll to it. This searches up to 64 prompt lines in the current Ghostty scrollback. A multiline prompt can put the command on a different line. The browser never reads shell history files or executes a result. For unmarked terminals or arbitrary output, use **Search terminal**.
 - **Jump between prompts** with ↑ or ↓ in an empty search field or choose **Previous prompt** or **Next prompt** from the command palette. Ghostty offers these controls in normal scrollback after receiving an OSC 133 prompt marker. They work read-only. The host does not inject shell hooks, and a reconnect can lose earlier markers.
 - **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Portico also restores the underlying shell history when available in the snapshot. For an inline Codex session, start `codex --no-alt-screen`.
 

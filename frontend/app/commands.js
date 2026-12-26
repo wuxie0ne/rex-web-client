@@ -6,6 +6,9 @@ import { form } from "./auth.js";
 import { inspectPaneChanges } from "./changes.js";
 import { $, element, icon } from "./dom.js";
 import { canTypeInTerminal } from "./draft-target.js";
+import { editorCommands } from "./files.js";
+import { canSearchPrompts, promptSearch } from "./history.js";
+import { isImmersive, toggleImmersive } from "./immersion.js";
 import { fileFinder } from "./file-finder.js";
 import { countLabel, tr } from "./i18n.js";
 import { activeHosts, displayHost, fleet, hostBadge, hostSection, machine } from "./machines.js";
@@ -96,6 +99,7 @@ export function initCommands() {
           ["查看会话或执行命令", "Enter"],
           ["在窗格中打开文件", "Shift+Enter"],
           ["查找仓库文件", keyHint, "#"],
+          ["命令历史", keyHint, "%"],
         ],
       ],
       [
@@ -290,6 +294,12 @@ export function initCommands() {
         previousHint,
         "上一个会话 Previous session",
       );
+      if (!small.matches && page === "panes") {
+        add(isImmersive() ? "退出沉浸模式" : "进入沉浸模式", "focusMode", toggleImmersive);
+        for (const [label, glyph, run, detail] of editorCommands()) add(label, glyph, run, detail);
+        if (canSearchPrompts())
+          add("搜索命令历史", "search", () => showQuick("%"), routeName(target), keyHint + " %");
+      }
       if (!small.matches)
         for (const { label, glyph, run, detail } of paneHistory.actions())
           add(label, glyph, run, detail);
@@ -472,7 +482,9 @@ export function initCommands() {
       add("设置", "settings", () => $("#machineOpen").click());
       return items;
     }
+    let prompts;
     function mode() {
+      if (input.value.startsWith("%") && (prompts || canSearchPrompts())) return "%";
       if (input.value.startsWith("#") && (fileFinder.active || fileFinder.available())) return "#";
       return /^[>@!]/.test(input.value) ? input.value[0] : "";
     }
@@ -512,11 +524,16 @@ export function initCommands() {
       const apps = prefix === "@";
       const attention = prefix === "!";
       const files = prefix === "#";
+      const history = prefix === "%";
+      if (!history) prompts = null;
+      else prompts ??= promptSearch();
+      modes.querySelector('[data-mode="%"]').hidden = !history && !canSearchPrompts();
       if (!files) fileFinder.close();
       modes.querySelector('[data-mode="#"]').hidden = !files && !fileFinder.available();
       const selected = retain && rows[selection];
       const query = input.value.slice(prefix.length);
       input.placeholder = tr({
+        "%": "搜索提示符行，回车定位",
         "#": "输入文件名或路径，可加 :行号",
         ">": "搜索命令…",
         "@": "搜索前台程序或应用…",
@@ -529,7 +546,7 @@ export function initCommands() {
         el.setAttribute("aria-pressed", String(el.dataset.mode === prefix));
       const matches = files ? fileFinder.search(query) : null;
       const terms = !files && searchable(query).trim().split(/\s+/);
-      rows = matches?.rows ?? (actions ? commands() : sessions()).filter((row) => {
+      rows = matches?.rows ?? (history ? prompts() : actions ? commands() : sessions()).filter((row) => {
         if (apps && !row.programs.length) return false;
         if (attention && !["blocked", "error"].includes(row.state)) return false;
         const value = searchable((apps ? row.programs : row.text).join(" "));
@@ -575,6 +592,7 @@ export function initCommands() {
       const index = selected
         ? rows.findIndex(
             (r) =>
+              (history && r === selected) ||
               (files && r.path === selected.path) ||
               samePane(r.target, selected.target) ||
               (actions &&
@@ -630,6 +648,7 @@ export function initCommands() {
     dialog.onclose = () => {
       if (dialog.open) return;
       fileFinder.close();
+      prompts = null;
       rows = [];
       results.replaceChildren();
       input.value = "";
@@ -736,6 +755,7 @@ export function initCommands() {
         if (
           !composer &&
           !chatNavigation &&
+          !(mod && (key === "p" || key === "k") && e.target.closest?.("#editor .cm-content")) &&
           !dialog.open &&
           e.target.closest?.(
             "input, select, textarea:not(.terminalInput), [contenteditable=true]:not(.terminalSurface)",

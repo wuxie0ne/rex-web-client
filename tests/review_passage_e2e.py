@@ -9,7 +9,7 @@ from tests.git_fixture import git, repository
 from tests.host_client import HostClient
 from tests.inspector_e2e import activity
 from tests.terminal_journey_e2e import launch, split_grid
-from tests.ui import browser_env, select_session, sign_in
+from tests.ui import browser_env, draft, palette, select_session, sign_in
 
 
 def setup(repo):
@@ -52,6 +52,12 @@ async def line_links(pg):
     row = lines.locator(".diffLine").filter(has_text="value_117 =")
     await row.locator(".diffNum").first.click()
     await expect(pg.locator("#editor .cm-activeLine")).to_have_text("value_117 = 117")
+    await pg.keyboard.press("Shift+ArrowDown")
+    await palette(pg, ">show selected lines")
+    await expect(lines.locator("[data-referenced]")).to_have_attribute(
+        "data-after", "125"
+    )
+    await expect(lines.locator(".del[data-referenced]")).to_have_count(0)
 
 
 async def exercise(pg, root):
@@ -70,7 +76,8 @@ async def exercise(pg, root):
     await split_grid(pg, paths)
     before = activity(paths)
     await line_links(pg)
-    await pg.click("#inspectorClose")
+    await pg.click("#diffQuoteFile")
+    await expect(draft(pg).locator("textarea")).to_have_value("@../src/catalog.py#L125 ")
     assert activity(paths) == before
 
 

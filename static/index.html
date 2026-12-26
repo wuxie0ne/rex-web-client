@@ -5,6 +5,9 @@
     content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
   />
   <title>Portico · 工作台</title>
+  <meta name="theme-color" content="#345bdb" />
+  <link rel="manifest" href="/portico.webmanifest" />
+  <link rel="apple-touch-icon" href="/portico-192.png" />
   <link rel="icon" type="image/svg+xml" sizes="any" href="/portico.svg" />
   <link
     rel="preload"
@@ -112,6 +115,8 @@
               <button id="splitX" data-icon="split" title="左右分屏"></button>
               <button id="splitY" data-icon="rows" title="上下分屏"></button>
               <button id="zoom" data-icon="zoom" title="最大化窗格"></button>
+              <button id="layoutMore" data-icon="more" title="更多布局操作"></button>
+              <button id="immersion" data-icon="focusMode" title="进入沉浸模式"></button>
             </div>
           </div>
           <div id="tabPreview" role="group" hidden></div>
@@ -936,6 +941,7 @@
           <button data-mode="!"><kbd>!</kbd>待处理</button>
           <button data-mode="@"><kbd>@</kbd>程序</button>
           <button data-mode="#" hidden><kbd>#</kbd>文件</button>
+          <button data-mode="%" hidden><kbd>%</kbd>命令历史</button>
           <button data-mode=">"><kbd>&gt;</kbd>命令</button>
           <small role="status"></small>
         </div>

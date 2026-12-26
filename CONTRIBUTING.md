@@ -37,7 +37,7 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `task_checks.go`, `frontend/app/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |
 | `frontend/app/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
 | `layout.go`, `frontend/app/layout-sync.js` | Shared layout persistence, migration and synchronization |
-| `frontend/app/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
+| `frontend/app/tabs.js`, `workspaces.js`, `layout-presets.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
 | `frontend/app/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
 | `frontend/app/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
 | `frontend/app/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
@@ -47,7 +47,7 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `tests/local_checks.py`, `tests/gateway.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable ADE fixtures |
 | `tests/hc_fixture.py`, `ade_fixture.py`, `fake_acp.py`, `fake_acp_history.py`, `fake_acp_provider.py` | Disposable independent hosts, model-free agents and adapter probes |
 | `tests/*_e2e.py`, `tests/tab_checks.py`, `tests/draft_checks.py` | Browser scenarios and integration checks |
-| `deploy/` | Example systemd user services |
+| `deploy/`, `scripts/portico-ssh` | Example systemd user services and [OpenSSH connection helper](docs/ssh.md) |
 | `docs/` | [Architecture](docs/architecture.md), [protocol notes](docs/protocol.md) and [test results](docs/results.md) |
 
 ## Before submitting a change

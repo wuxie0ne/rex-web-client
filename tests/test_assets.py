@@ -2,6 +2,7 @@
 
 import gzip
 import re
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,23 @@ class Assets(unittest.IsolatedAsyncioTestCase):
         image = await self.get(icon)
         self.assertEqual(image.content_type, "image/svg+xml")
         self.assertEqual(await image.read(), Path("static/portico.svg").read_bytes())
+
+        manifest = await self.get(
+            re.search(r'<link rel="manifest" href="([^"]+)"', html)[1]
+        )
+        self.assertEqual(manifest.content_type, "application/manifest+json")
+        app = await manifest.json()
+        self.assertEqual(app["start_url"], "/")
+        self.assertEqual(app["display"], "standalone")
+        self.assertEqual(
+            {icon["sizes"] for icon in app["icons"]}, {"192x192", "512x512"}
+        )
+        for icon in app["icons"]:
+            response = await self.get(icon["src"])
+            self.assertEqual(response.content_type, "image/png")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            width, height = struct.unpack(">II", (await response.read())[16:24])
+            self.assertEqual(icon["sizes"], f"{width}x{height}")
 
         self.assertEqual(html.count("<script"), 1)
         self.assertRegex(

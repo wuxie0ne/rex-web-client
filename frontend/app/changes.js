@@ -1,3 +1,4 @@
+import { workingFile, workingRange } from "../files/location.ts";
 import { reviewPatch } from "../files/patch.ts";
 import { joinPath, referenceRange } from "../files/paths.ts";
 import { isResource, isTerminal, paneKey, samePane } from "../workspace/target.ts";
@@ -34,6 +35,7 @@ let refreshChanges;
 let notifyWorkChanged;
 let reviewingPane;
 let inspectPaneChanges;
+let inspectFileChanges;
 let reviewTaskChanges;
 let stopReview;
 let syncReviewTarget;
@@ -544,7 +546,23 @@ export function initChanges() {
     renderReviewBar();
   }
 
-  async function openDiff(item, hostId, rootDir, comparing = false) {
+  function revealSelection(location, patch) {
+    const rows = new Map([...diffLines.querySelectorAll(".diffLine[data-after]")]
+      .map(row => [Number(row.dataset.after), row]));
+    const range = workingRange(location, patch.snapshot, rows);
+    if (!range) {
+      changesNotice.textContent = tr("未在当前差异中核对到所选行，仅显示文件差异");
+      changesNotice.hidden = false;
+      return;
+    }
+    for (let line = range.start; line <= range.end; line++)
+      rows.get(line).dataset.referenced = "";
+    rows.get(range.start).scrollIntoView({ block: "center" });
+    patch.reference = range;
+    diffFile.textContent += referenceRange(range.start, range.end);
+  }
+
+  async function openDiff(item, hostId, rootDir, comparing = false, location) {
     rememberPosition();
     const previous = selectedHost === hostId && selectedRoot === rootDir &&
       selectedFile === item.path && opened?.comparing === comparing ? opened : null;
@@ -571,7 +589,8 @@ export function initChanges() {
     $("#diffOpenFile").onclick = () =>
       openFileAt?.(hostId, joinPath(rootDir, item.path));
     $("#diffQuoteFile").onclick = () =>
-      quoteFileToDraft?.(hostId, joinPath(rootDir, item.path));
+      quoteFileToDraft?.(hostId, joinPath(rootDir, item.path),
+        opened?.reference?.start, opened?.reference?.end);
     try {
       const params = new URLSearchParams({ path: rootDir, file: item.path });
       if (base) params.set("base", base);
@@ -592,13 +611,20 @@ export function initChanges() {
       syncDiffActions();
       // A file stamp alone does not tell us whether HEAD moved. Keep the
       // exact DOM (including the caret and scroll) only for the same patch.
-      if (previous && previous.stamp === data.stamp && previous.base === data.base &&
-          previous.diff === data.diff && previous.truncated === data.truncated) return;
+      if (previous && !location && previous.stamp === data.stamp && previous.base === data.base &&
+          previous.diff === data.diff && previous.truncated === data.truncated) {
+        opened.reference = previous.reference;
+        if (opened.reference)
+          diffFile.textContent += referenceRange(opened.reference.start, opened.reference.end);
+        return;
+      }
       renderDiff(data.diff || "", hostId, rootDir, item.path);
       if (data.truncated)
         element("p", tr("差异过长，已截断显示"), diffLines).className =
           "diffEmpty";
       diffLines.scrollTo(position.left, position.top);
+      if (location && inspectorTab() === "changes" && !$("#filesDialog").hidden)
+        revealSelection(location, opened);
     } catch {
       if (!signal.aborted) showDiffFailure(tr("读取失败，请重试"));
     }
@@ -664,7 +690,7 @@ export function initChanges() {
     }
   }
 
-  function renderStatusList(targetHost, data) {
+  function renderStatusList(targetHost, data, location) {
     const top = changesList.scrollTop;
     changesList.replaceChildren();
     changesNotice.hidden = true;
@@ -699,7 +725,15 @@ export function initChanges() {
       changesNotice.hidden = false;
     }
     changesList.scrollTop = top;
-    if (!restoreFile(targetHost, data)) clearDiff();
+    if (location) {
+      const item = workingFile(location, targetHost, data.root, data.items);
+      clearDiff();
+      if (item) openDiff(item, targetHost, data.root, false, location);
+      else {
+        changesNotice.textContent = tr("当前工作树的变更列表中没有此文件");
+        changesNotice.hidden = false;
+      }
+    } else if (!restoreFile(targetHost, data)) clearDiff();
     renderReviewBar();
   }
 
@@ -778,7 +812,7 @@ export function initChanges() {
     renderReviewBar();
   }
 
-  refreshChanges = async (quiet = false) => {
+  refreshChanges = async (quiet = false, location) => {
     const { next, launch, commit, key } = reviewTarget();
     changesController?.abort();
     diffController?.abort();
@@ -830,12 +864,14 @@ export function initChanges() {
     const { signal } = changesController;
     if (!quiet) changesBranch.textContent = tr("读取中…");
     try {
-      const directory = commit ? launch.cwd : cwd || (currentTarget() && await terminalDirectory(currentTarget(),signal));
+      const directory = commit ? launch.cwd : (!location && cwd) ||
+        (currentTarget() && await terminalDirectory(currentTarget(), signal));
       if (!directory) throw Error();
       const data = await gitStatus.read(targetHost, directory, signal, commit);
       if (!data || signal.aborted || owner !== identity(currentTarget())) return;
       if (commit && data.root !== directory) throw Error();
-      renderStatusList(targetHost, data);
+      if (location && (inspectorTab() !== "changes" || $("#filesDialog").hidden)) return;
+      renderStatusList(targetHost, data, location);
     } catch {
       if (!signal.aborted) {
         changesState = null;
@@ -878,6 +914,15 @@ export function initChanges() {
     }, 400);
   };
 
+  let pendingLocation;
+  inspectFileChanges = (target, location) => {
+    if (target !== currentTarget() || target.view?.head || target.host !== location.host ||
+        !machine(target.host)?.files || !form.hidden || page !== "panes" || active?.missing) return;
+    scope = "pane";
+    pendingLocation = location;
+    openInspector("changes");
+    pendingLocation = null;
+  };
   reviewingPane = () => scope === "pane" && owner === identity(currentTarget());
   inspectPaneChanges = (target) => {
     if (!samePane(currentTarget(), target) || !machine(target.host)?.files ||
@@ -937,7 +982,7 @@ export function initChanges() {
   syncReviewTarget = (entering = false) => {
     if (!$("#filesDialog").hidden && !$("#changesPane").hidden &&
         (entering || reviewTarget().key !== reviewKey))
-      refreshChanges(true);
+      refreshChanges(!pendingLocation, pendingLocation);
   };
   $("#changesRefresh").onclick = () => refreshChanges(false);
   reviewClear.onclick = async () => {
@@ -956,6 +1001,7 @@ export {
   notifyWorkChanged,
   reviewingPane,
   inspectPaneChanges,
+  inspectFileChanges,
   reviewTaskChanges,
   stopReview,
   syncReviewTarget,

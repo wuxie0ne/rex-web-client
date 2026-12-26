@@ -57,6 +57,8 @@ export const icons = {
   split: "M3 4h18v16H3zM12 4v16",
   rows: "M3 4h18v16H3zM3 12h18",
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  focusMode: "M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5M8 12h8",
+  leaveFocus: "M3 9h5V4m8 0v5h5m0 6h-5v5M8 20v-5H3",
   zoom: "M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6",
   copy: "M8 8h12v12H8zM4 16V4h12",
   host: "M3 4h18v12H3zM8 20h8m-4-4v4",

@@ -1,5 +1,31 @@
+import { promptRows } from "../terminal/prompts.ts";
 import { setMessage, tr } from "./i18n.js";
-import { page, small } from "./workspace.js";
+import { undoNotice } from "./sessions.js";
+import { active, page, small } from "./workspace.js";
+
+export function canSearchPrompts() {
+  return !small.matches && page === "panes" && !!active?.term?.canJumpToPrompt;
+}
+
+// One snapshot per explicit palette visit. Never retain terminal output in
+// storage or treat text from the process as a command to run.
+export function promptSearch() {
+  const pane = active;
+  const { term, generation, target } = pane;
+  const valid = () => canSearchPrompts() && active === pane && pane.term === term &&
+    pane.generation === generation && pane.target === target;
+  const rows = promptRows(term).map(({ row, text }) => ({
+    title: text,
+    glyph: "terminal",
+    text: [text],
+    run() {
+      if (!valid() || term.buffer.active.getLine(row)?.translateToString(true) !== text)
+        return undoNotice(tr("终端内容已变化，请重新查找"), null, 3000);
+      term.scrollLines(row - term.buffer.active.viewportY);
+    },
+  }));
+  return () => valid() ? rows : [];
+}
 
 // All navigation stays in the browser buffer. Never synthesize PTY keys.
 export function terminalHistory(term, root) {

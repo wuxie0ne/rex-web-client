@@ -11,6 +11,7 @@ const html = readFileSync("static/index.html", "utf8");
 // may replace this public name, but never extend the embedded file list.
 for (const [, name] of html.matchAll(/href="\/([a-z0-9.-]+\.(?:svg|css))"/g)) copy(name);
 for (const name of [
+  "portico.webmanifest", "portico-192.png", "portico-512.png",
   "index.html", "app.bundle.js", "xterm-engine.js", "paint.js", "ghostty-engine.js",
   "ghostty-web.js", "ghostty.wasm", "ghostty.LICENSE", "ghostty-web.LICENSE",
   "nerd.LICENSE", "nerd.woff2", "symbols.woff2",

@@ -158,3 +158,57 @@
     }
   }
 }
+
+/* Desktop navigation shares the same controls across sidebar placements. */
+@media (width > 760px) and ((width > 960px) or (not (pointer: coarse))) {
+  body:is([data-placement="left"], [data-placement="right"]) #sessionSidebar {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  #sessionSidebar #taskNav button:not(.selected, :hover) svg {
+    color: var(--sub);
+  }
+  #sessionSidebar .search {
+    background: var(--card);
+    border: 1px solid var(--rule);
+  }
+  #sessionSidebar #sessionView {
+    border-radius: 0;
+    background: none;
+    border-bottom: 1px solid var(--rule);
+    padding: 0;
+    gap: 0;
+  }
+  #sessionView [aria-pressed="true"] {
+    color: var(--accent);
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  .paneRow.active, .workspaceSession.active {
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  #terminalTabs > div.selected {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 17%, transparent);
+  }
+  #tabBar .layoutActions > button:not(#terminalInputToggle) {
+    width: 31px;
+    padding-inline: 4px;
+  }
+  /* Keep the current tab, target, input lock and attention controls visible.
+     Only hide navigation on the pane page. Other pages need the sidebar. */
+  main.immersive:has(#panes:not([hidden])) {
+    padding: 0;
+  }
+  main.immersive:has(#panes:not([hidden])) #sessionSidebar,
+  .immersive :is(#sidebar, #paneHistory, #workspacePicker, #addTab, #splitX, #splitY, #zoom) {
+    display: none;
+  }
+  .immersive #layoutMore {
+    display: inline-flex;
+  }
+  .immersive #tabBar {
+    border-radius: 0;
+    box-shadow: 0 1px var(--rule);
+  }
+}

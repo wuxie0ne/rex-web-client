@@ -2124,6 +2124,9 @@ summary {
 .diffLine.del {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
+.diffLine[data-referenced] {
+  box-shadow: inset 3px 0 var(--accent), inset 0 0 0 100vmax var(--tint);
+}
 #changesScope {
   display: flex;
   align-items: center;
@@ -3619,8 +3622,19 @@ nav [data-part="historyBottom"] {
 #paneHistory button:enabled:hover {
   color: var(--fg);
 }
+#layoutMore {
+  display: none;
+}
 @container tab-bar (width < 650px) {
-  #paneHistory {
+  #paneHistory, #splitX, #splitY, #zoom {
+    display: none;
+  }
+  #layoutMore {
+    display: inline-flex;
+  }
+}
+@container tab-bar (width < 425px) {
+  #paneChanges:not([aria-pressed="true"]) {
     display: none;
   }
 }

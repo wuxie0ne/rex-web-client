@@ -17,14 +17,15 @@ import (
 )
 
 var dependencies = map[string][]string{
-	"app.bundle.js":     {"ghostty-engine.js", "ghostty.wasm", "xterm-engine.js", "xterm.css", "editor.bundle.js"},
-	"ghostty-engine.js": {"ghostty-web.js"},
-	"xterm-engine.js":   {"paint.js", "xterm.mjs", "addon-fit.mjs", "addon-search.mjs", "addon-webgl.mjs"},
-	"style.css":         {"mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"},
+	"portico.webmanifest": {"portico-192.png", "portico-512.png"},
+	"app.bundle.js":       {"ghostty-engine.js", "ghostty.wasm", "xterm-engine.js", "xterm.css", "editor.bundle.js"},
+	"ghostty-engine.js":   {"ghostty-web.js"},
+	"xterm-engine.js":     {"paint.js", "xterm.mjs", "addon-fit.mjs", "addon-search.mjs", "addon-webgl.mjs"},
+	"style.css":           {"mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"},
 }
 var (
 	groups     = regexp.MustCompile(`(?s)<!-- bundle -->(.*?)<!-- /bundle -->`)
-	references = regexp.MustCompile(`(?:src|href)="/([a-z0-9.-]+\.(?:js|css|woff2|svg))"`)
+	references = regexp.MustCompile(`(?:src|href)="/([a-z0-9.-]+\.(?:js|css|woff2|svg|png|webmanifest))"`)
 )
 
 type file struct {
@@ -184,6 +185,10 @@ func (a *assets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 	case ".css":
 		h.Set("Content-Type", "text/css; charset=utf-8")
+	case ".webmanifest":
+		h.Set("Content-Type", "application/manifest+json")
+	case ".png":
+		h.Set("Content-Type", "image/png")
 	case ".svg":
 		h.Set("Content-Type", "image/svg+xml")
 	case ".woff2":

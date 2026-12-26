@@ -1,5 +1,10 @@
 // Only UI labels are translated. Keep host data out of this dictionary.
 export const messages = Object.freeze({
+  // Desktop workspace
+  "进入沉浸模式": "Enter focus mode",
+  "退出沉浸模式": "Exit focus mode",
+  "更多布局操作": "More layout actions",
+
   // Terminal network diagnostics
   "网络诊断": "Network diagnostics",
   "往返时间": "Round trip",
@@ -21,6 +26,16 @@ export const messages = Object.freeze({
   "仅重试当前终端，已创建的终端会保留。": "Retry this terminal only. Already created terminals stay open.",
   "启动已停止，已创建的终端可在主机列表中查看。": "Launch stopped. Check Hosts for any terminals already created.",
 
+  // Editor navigation and terminal prompt search
+  "查看所选行的工作树差异": "Show selected lines in working tree diff",
+  "引用所选行到草稿": "Quote selected lines into draft",
+  "请先保存或重新加载完整文件": "Save or reload the complete file first",
+  "未在当前差异中核对到所选行，仅显示文件差异": "Could not verify the selected lines. Showing the file diff only.",
+  "当前工作树的变更列表中没有此文件": "This file is absent from the current working tree changes",
+  "命令历史": "Command history",
+  "搜索命令历史": "Search command history",
+  "搜索提示符行，回车定位": "Search prompt lines, Enter to jump",
+  "终端内容已变化，请重新查找": "Terminal contents changed. Search again.",
   // Shared controls
   "返回工作区": "Return to workspace",
   "核对授权": "Review permission",
