@@ -4,9 +4,22 @@
 
 ## Gateway and host
 
-Run `mise exec -- go -C server test ./...` for both Go services. For concurrency changes include `mise exec -- go -C server test -race ./internal/web`. Browser scenarios build the embedded gateway and launch it on a disposable port with private state and a dedicated login socket. Run `mise run web-bundle` to build both Linux architectures. Set `PORTICO_TEST_GATEWAY` to an absolute binary path to check a matching native bundle. The private HTTPS fixture builds its own test command with isolated DNS.
+Run `mise exec -- go -C server test ./...` for both Go services. For concurrency changes include `mise exec -- go -C server test -race ./internal/web`. Browser scenarios build the embedded gateway and launch it on a disposable port with private state and a dedicated login socket. Run `mise run web-bundle` to build both Linux architectures. Set `PORTICO_TEST_GATEWAY` to an absolute binary path to check a matching native bundle. The private HTTPS fixture builds its DNS-enabled test command once per Python process. Each test still owns its gateway process, certificate, credentials, ports and state.
 
 Run `mise run test` for integration tests. The [browser client](../tests/web_client.py) gets a one-use login through the isolated broker. The [host client](../tests/host_client.py) talks directly to a temporary Unix socket for setup and independent assertions. Use [the restart case](../tests/test_gateway_restart.py) to check terminal continuity and persistence across gateway restarts. Keep implementation-level checks beside their Go packages.
+
+## Choosing a test layer
+
+Identify the failure a change could cause and which component can observe it. If a shared function enforces the rule, exercise its edge cases there. Add a higher-level case when crossing that boundary introduces a distinct risk.
+
+| Question | Where to check |
+| --- | --- |
+| Is a resource path valid? Can a pinned comparison mix commit lengths? | Table cases in [Go layout tests](../server/internal/web/layout_test.go). |
+| Can two writers both commit the same revision? | Concurrent Go tests with the race detector. Verify the public conflict response and revision notification through the [HTTP client](../tests/test_workspaces.py). |
+| Will a deployed page load its assets? | Follow the embedded HTML, check load order and fetch the referenced files. Bundle counts and generated comments can change. |
+| Does a phone reply reach the original terminal after switching hosts? | Run the `reply` browser scenario with disposable terminals. |
+
+Before adding a scenario, check the [registry](../tests/local_checks.py) for a workflow that already reaches the same state. Extend it if the new assertion belongs to the same user action. Keep separate tests for independently reproducible failures, especially cancellation, lost replies and authorization changes.
 
 ## Local checks
 

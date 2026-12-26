@@ -1,12 +1,15 @@
 """Exercise the gateway as a separate executable with private state and sockets."""
 
 import asyncio
+import atexit
 import json
 import os
 import re
+import subprocess
 import tempfile
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +32,21 @@ async def login_code():
             await writer.wait_closed()
 
 
+@cache
+def tls_gateway():
+    # Compile the test-only DNS resolver once per runner. The CA, sockets,
+    # process and state directory still belong to a single test.
+    directory = tempfile.TemporaryDirectory(prefix="gateway-tls-")
+    atexit.register(directory.cleanup)
+    binary = Path(directory.name) / "portico"
+    subprocess.run(
+        ["go", "test", "-c", "-o", binary, "./cmd/portico"],
+        cwd=ROOT / "server",
+        check=True,
+    )
+    return binary
+
+
 @asynccontextmanager
 async def executable(state, config, broker, *, ca=None):
     # Never fall back to discovering the user's default host or tailnet.
@@ -38,20 +56,7 @@ async def executable(state, config, broker, *, ca=None):
     binary = Path(BINARY).resolve()
     env = {**os.environ, "HOME": str(broker.parent)}
     if ca is not None:
-        # Use the same command with a test-only resolver for rex.lab.test.
-        # No hosts-file changes, upstream DNS or global CA installation.
-        binary = broker.parent / "tls-gateway"
-        build = await asyncio.create_subprocess_exec(
-            "go",
-            "test",
-            "-c",
-            "-o",
-            str(binary),
-            "./cmd/portico",
-            cwd=ROOT / "server",
-        )
-        if await build.wait():
-            raise RuntimeError("failed to compile the TLS gateway fixture")
+        binary = await asyncio.to_thread(tls_gateway)
         env["SSL_CERT_FILE"] = str(ca)
     proc = await asyncio.create_subprocess_exec(
         str(binary),

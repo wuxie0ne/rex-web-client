@@ -125,6 +125,62 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             404,
         )
 
+    @unittest.skipUnless(shutil.which("openssl"), "requires local TLS fixture")
+    async def test_https_host_token_rotation_and_event_stream(self):
+        from tests.https_e2e import tls_fixture
+
+        hc = await self.enterAsyncContext(isolated_hc())
+        folder = self.root / "remote"
+        credentials = self.root / "token"
+        credentials.write_text("x" * 32)
+        credentials.chmod(0o600)
+        socket = await self.enterAsyncContext(
+            host_at(folder, hc, token="Bearer " + "x" * 32)
+        )
+        url, peers = await self.enterAsyncContext(tls_fixture(self.root, socket))
+        config = {"ade_hosts": {"remote": {"url": url, "token_file": str(credentials)}}}
+        client, headers = await signed_in_client(
+            self, folder / "web", config, ca=self.root / "cert.pem"
+        )
+
+        agents = "/api/ade/remote/agents"
+        async with client.get(agents, headers=headers) as response:
+            self.assertEqual((await response.json())["profiles"], ["Echo"])
+        (connection,) = peers
+        async with client.get("/api/remote/sessions", headers=headers) as response:
+            self.assertEqual(await response.json(), [])
+        self.assertEqual(peers, {connection})
+        credentials.write_text("y" * 32)
+        async with client.get(agents, headers=headers) as denied:
+            self.assertEqual(denied.status, 502)
+            self.assertEqual(denied.headers.get("X-ADE-Error"), "credentials")
+        credentials.write_text("x" * 32)
+        async with (
+            asyncio.timeout(6),
+            client.ws_connect("/api/remote/events", headers=headers) as events,
+        ):
+            self.assertEqual((await events.receive_json())["tree"], [])
+            async with client.post(
+                "/api/remote/sessions",
+                headers=headers,
+                json={"action": "create", "key": key()},
+            ) as res:
+                shell = await res.json()
+            while not (changed := (await events.receive_json())["tree"]):
+                pass
+            self.assertEqual(changed[0]["session_id"], shell["session_id"])
+        params = {k: shell[k] for k in ("session_id", "block_id")}
+        async with client.ws_connect(
+            "/api/remote/terminal", headers=headers, params=params
+        ) as terminal:
+            self.assertEqual((await terminal.receive_json())["type"], "resize")
+        credentials.write_text("y" * 32)
+        async with client.ws_connect(
+            "/api/remote/terminal", headers=headers, params=params
+        ) as terminal:
+            self.assertEqual((await terminal.receive()).type, WSMsgType.CLOSE)
+            self.assertEqual(terminal.close_code, 4403)
+
 
 class HostIntegration(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -227,61 +283,6 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                 if res.content_type == "application/json":
                     return await res.json()
                 return await res.read()
-
-    @unittest.skipUnless(shutil.which("openssl"), "requires local TLS fixture")
-    async def test_https_host_token_rotation_and_event_stream(self):
-        from tests.https_e2e import tls_fixture
-
-        folder = self.root / "remote"
-        credentials = self.root / "token"
-        credentials.write_text("x" * 32)
-        credentials.chmod(0o600)
-        socket = await self.enterAsyncContext(
-            host_at(folder, self.hc, token="Bearer " + "x" * 32)
-        )
-        url, peers = await self.enterAsyncContext(tls_fixture(self.root, socket))
-        config = {"ade_hosts": {"remote": {"url": url, "token_file": str(credentials)}}}
-        client, headers = await signed_in_client(
-            self, folder / "web", config, ca=self.root / "cert.pem"
-        )
-
-        agents = "/api/ade/remote/agents"
-        async with client.get(agents, headers=headers) as response:
-            self.assertEqual((await response.json())["profiles"], ["Echo"])
-        (connection,) = peers
-        async with client.get("/api/remote/sessions", headers=headers) as response:
-            self.assertEqual(await response.json(), [])
-        self.assertEqual(peers, {connection})
-        credentials.write_text("y" * 32)
-        async with client.get(agents, headers=headers) as denied:
-            self.assertEqual(denied.status, 502)
-            self.assertEqual(denied.headers.get("X-ADE-Error"), "credentials")
-        credentials.write_text("x" * 32)
-        async with (
-            asyncio.timeout(6),
-            client.ws_connect("/api/remote/events", headers=headers) as events,
-        ):
-            self.assertEqual((await events.receive_json())["tree"], [])
-            async with client.post(
-                "/api/remote/sessions",
-                headers=headers,
-                json={"action": "create", "key": key()},
-            ) as res:
-                shell = await res.json()
-            while not (changed := (await events.receive_json())["tree"]):
-                pass
-            self.assertEqual(changed[0]["session_id"], shell["session_id"])
-        params = {k: shell[k] for k in ("session_id", "block_id")}
-        async with client.ws_connect(
-            "/api/remote/terminal", headers=headers, params=params
-        ) as terminal:
-            self.assertEqual((await terminal.receive_json())["type"], "resize")
-        credentials.write_text("y" * 32)
-        async with client.ws_connect(
-            "/api/remote/terminal", headers=headers, params=params
-        ) as terminal:
-            self.assertEqual((await terminal.receive()).type, WSMsgType.CLOSE)
-            self.assertEqual(terminal.close_code, 4403)
 
     async def test_identity_keys_order_and_delete(self):
         async with HcClient(self.hc) as raw:

@@ -4,6 +4,22 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Gateway test setup · 2026-12-26
+
+On Linux ARM64, run the following from a built checkout. These are single runs with the Go build cache populated. The comparison keeps all 40 original cases at `bc79201` and changes only the HTTPS fixture. Times cover the selected Python suite. CPU includes child processes.
+
+```sh
+mise exec -- python -m unittest --durations 12 tests.test_assets tests.test_workspaces tests.test_probe tests.test_machines tests.test_pairing tests.test_ade_host
+```
+
+| Test setup | Suite time | User + system CPU |
+| --- | --- | --- |
+| Compile the DNS fixture for each TLS case | 13.69 s | 14.58 s |
+| Reuse the binary within the runner | 10.58 s | 9.17 s |
+| Also issue a fresh P-256 certificate per test in place of RSA-2048 | 6.54 s | 5.12 s |
+
+After moving validation cases to Go and consolidating overlapping HTTP checks, this selection contains 34 cases. Compare future changes on matching selections. The numbers above exclude browser scenarios and say nothing about production TLS performance.
+
 ## Gateway migration · 2026-12-26
 
 The migration regression at commit `7933fd4` kept a disposable execution server and terminal core running on Linux ARM64. The Python gateway created a terminal, layout and task. The Go gateway reconnected to the same session and working directory and updated both documents. Python read back both revisions after rollback. The current [restart regression](../tests/test_gateway_restart.py) repeats the continuity checks across Go processes.

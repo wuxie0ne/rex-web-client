@@ -120,3 +120,38 @@ func TestSlowRevisionSubscriber(t *testing.T) {
 	default:
 	}
 }
+
+func TestResourceViewValidation(t *testing.T) {
+	sha1 := strings.Repeat("a", 40)
+	sha256 := strings.Repeat("f", 64)
+	for _, bad := range []any{
+		nil,
+		object{"kind": "preview", "path": "https://example.invalid"},
+		object{"kind": "preview", "path": "/work/../private"},
+		object{"kind": "files", "path": "/", "body": "private"},
+		object{"kind": "files", "path": "/", "base": sha1},
+		object{"kind": "terminal", "path": "/"},
+		object{"kind": "changes", "path": "/", "base": nil},
+		object{"kind": "changes", "path": "/", "base": "HEAD"},
+		object{"kind": "changes", "path": "/", "base": sha1 + "a"},
+		object{"kind": "changes", "path": "/", "head": sha1},
+		object{"kind": "changes", "path": "/", "base": sha1, "head": nil},
+		object{"kind": "changes", "path": "/", "base": sha1, "head": "HEAD"},
+		object{"kind": "changes", "path": "/", "base": sha1, "head": sha256},
+	} {
+		if new(layoutSnapshot).validView(bad) {
+			t.Errorf("accepted invalid view %v", bad)
+		}
+	}
+	for _, hash := range []string{sha1, sha256} {
+		view := object{"kind": "changes", "path": "/work", "base": hash}
+		var snapshot layoutSnapshot
+		if !snapshot.validView(view) || snapshot.pinned {
+			t.Fatal("working diff classified incorrectly")
+		}
+		view["head"] = hash
+		if !snapshot.validView(view) || !snapshot.pinned {
+			t.Fatal("commit comparison classified incorrectly")
+		}
+	}
+}

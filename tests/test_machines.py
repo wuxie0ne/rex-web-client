@@ -1,6 +1,5 @@
 """Exercise authenticated machine edits against the standalone gateway."""
 
-import asyncio
 import json
 import tempfile
 import unittest
@@ -34,19 +33,11 @@ class Management(unittest.IsolatedAsyncioTestCase):
             json={"action": op, **fields},
             headers=self.headers,
         ) as response:
-            if status is not None:
-                self.assertEqual(response.status, status, op)
-            return response.status
-
-    async def test_events_require_login_and_same_origin(self):
-        for field, status in (("Cookie", 401), ("Origin", 403)):
-            async with self.client.get(
-                "/api/local/events", headers={**self.headers, field: "invalid"}
-            ) as response:
-                self.assertEqual(response.status, status)
+            self.assertEqual(response.status, status, op)
 
     async def test_fixed_hosts(self):
-        self.assertFalse((await self.view())["adePairing"])
+        initial = await self.view()
+        self.assertFalse(initial["adePairing"])
         await self.post("pair", status=403)
         for op in ("remove", "disable"):
             await self.post(op, id="build", status=403)
@@ -58,6 +49,13 @@ class Management(unittest.IsolatedAsyncioTestCase):
                 color="rose",
                 url="https://ignored.test",
             )
+        await self.post(
+            "rename",
+            id="local",
+            label="stale",
+            revision=initial["revision"],
+            status=409,
+        )
         saved = json.loads(self.state.read_text())
         self.assertEqual(list(saved), ["local", "build"])
         for row in saved.values():
@@ -71,21 +69,9 @@ class Management(unittest.IsolatedAsyncioTestCase):
             {"icon": None},
         ):
             await self.post("appearance", id="build", **invalid, status=400)
-        self.assertEqual(await self.view(), before)
-
-    async def test_concurrent_edits(self):
-        rev = (await self.view())["revision"]
-        statuses = await asyncio.gather(
-            *(
-                self.post("rename", revision=rev, id="local", label=name, status=None)
-                for name in ("one", "two")
-            )
-        )
-        self.assertEqual(sorted(statuses), [200, 409])
-        view = await self.view()
-        winner = json.loads(self.state.read_text())["local"]["label"]
-        self.assertEqual(view["hosts"][0]["label"], winner)
+        # Check the public error mapping once. The registry Go tests exercise
+        # competing writers and the in-memory state after a failed replacement.
         self.state.unlink()
         self.state.mkdir()
         await self.post("rename", id="local", label="lost", status=500)
-        self.assertEqual(await self.view(), view)
+        self.assertEqual(await self.view(), before)
