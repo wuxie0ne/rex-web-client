@@ -1,58 +1,36 @@
 # <img src="static/portico.svg" width="32" alt=""> Portico
 
-Run a terminal, review a diff and respond to an agent from the same browser workspace. On a phone, open one pane at a time and keep the desktop layout intact. The **Agentic Development Environment** preview lives on `dev`.
+Portico is a lightweight development environment for working across machines from a browser. Start a build on one host, watch logs on another and check progress from your phone. The terminals stay on their hosts when you close the browser. Come back to the same workspace from another device.
 
-[Product direction](docs/direction.md) · [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Managed agents](docs/agents.md) · [Architecture](docs/architecture.md) · [Test results](docs/results.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[Documentation](docs/README.md) · [Product direction](docs/direction.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-![Ghostty shell running tests, a pending approval and independent Git and file tree panes on one ADE host](docs/assets/ade-host.png)
+![Two workspaces with a server and its logs side by side](docs/assets/workspaces.png)
 
-*The session above uses a disposable repository and the [Echo test agent](docs/agents.md#try-without-a-model). The terminal and Git views show real command output. The approval is simulated.*
+## How it works
+
+One **gateway** serves the UI, signs you in and stores the shared workspace. An **execution host** on each machine runs terminals and handles local files and Git. Start with both on one machine. Adding a second host keeps the same browser address.
+
+- **At a desk**, organize sessions into tabs and split panes. Inspect files and diffs beside a terminal. Keep using your preferred editor and development tools on the host.
+- **On a phone**, check progress, switch targets, reply or approve a request. Terminal input starts locked. The desktop keeps its layout.
+- **With AI tools**, run a CLI in a terminal or configure [managed agent conversations](docs/agents.md). A model account, project and task are all optional.
+
+Portico is for **one trusted user**. A signed-in browser can run commands and change files with the connected accounts' permissions. Keep the gateway on loopback or behind a private HTTPS endpoint. Use an online browser with WebAssembly support.
 
 ## Quick start
 
-Portico ships as two standalone Linux executables for ARM64 and x86-64. Run both on one machine or connect the gateway to multiple hosts over private HTTPS or [OpenSSH](docs/ssh.md). A gateway restart leaves the execution hosts and their terminals running.
+| Your goal | Start here |
+| --- | --- |
+| Try Portico from source | [Start the local host and gateway](docs/setup.md#start-locally) |
+| Install standalone services | [Install the execution host](docs/host.md) and [install the gateway](docs/gateway.md) |
+| Open the same workspace on a phone or laptop | [Give the gateway a private HTTPS address](docs/setup.md#private-https-for-ade-web) |
+| Run commands on another machine | [Pair a remote host](docs/host.md#connect-a-remote-host-over-https) or [forward its socket with OpenSSH](docs/ssh.md) |
 
-| Component | Install | Build from source |
-| --- | --- | --- |
-| Browser UI, authentication, workspaces and tasks | [`portico` gateway](docs/gateway.md) | `mise run web-bundle` |
-| Terminals, files, Git and agent processes | [`ade-server` execution host](docs/host.md) | `mise run ade-bundle` |
+The two standalone Linux executables support x86-64 and ARM64. Installed services need no checkout or language toolchain. The development branch is `dev`.
 
-Both executables include their runtime assets. The installed services run without a checkout or language toolchain.
+## Try one round trip
 
-### Run from a checkout
+1. Sign in and open **New terminal** on **Studio**, the default local host. Run a command and split the tab to open another shell.
+2. Hide a terminal with **−**. Find it in **Quick switch** using **Ctrl+Shift+.** on Windows or Linux, or **Control+Command+K** on macOS. Type `>` to find commands.
+3. Close the browser tab and reconnect. The execution host keeps the process running. To end a terminal, use **×** and confirm.
 
-For a source build, use Linux x86-64 or ARM64 with [mise](https://mise.jdx.dev/), Git and curl. Review [mise.toml](mise.toml), then run the following in the checkout.
-
-```sh
-mise trust ./mise.toml
-mise install
-mise run setup
-mise run ade-setup
-mise run ade-host
-```
-
-Keep the host running. In a second terminal, start `mise run ade-web`. In a third, get a one-use code with `mise run ade-web-login`. Sign in at [http://127.0.0.1:17835](http://127.0.0.1:17835) within five minutes. For access from a phone or another computer, [configure a private HTTPS address](docs/setup.md#private-https-for-ade-web).
-
-1. In an empty workspace, press **Enter** on **New terminal** or use **+** next to **Studio**. Change into a repository. Split the pane and press **Enter** to open another shell in the same directory.
-2. From the pane menu, choose **Open Git changes in pane** or **Open file tree in pane**. Select a file for a separate preview. [Arrange panes](docs/guide.md#arrange-tabs-and-panes) by dragging their title bars. Open [Quick switch](docs/guide.md#switch-sessions-and-run-commands) with **Ctrl+Shift+.** (Windows/Linux) or **Control+Command+K** (macOS). Type a view name or start with `>` to search commands.
-3. Use **−** to hide a running terminal. **×** asks before ending that terminal. Closing a browser tab leaves the host running.
-4. [Configure an ACP program](docs/agents.md) on the host to start conversations, approve tool requests and delegate a review. Profiles start empty. Interactive CLIs also work directly in Ghostty.
-5. [Link panes to a task](docs/guide.md#manage-development-tasks), [run checks](docs/guide.md#verify-a-task-on-one-or-more-hosts) on one or more hosts, and review the results before adding them to a draft. Open **Inbox** in the sidebar to see outstanding requests.
-
-The independent host uses [herdr-core](https://github.com/herdrdev/herdr-core) for PTYs. The [host guide](docs/host.md#lifecycle-and-recovery) explains which state survives a restart.
-
-**For a single trusted account.** Signed-in browsers can execute commands, approve tools and permanently delete files on connected hosts. Keep the Web service on loopback and the execution sockets private.
-
-## Add a remote ADE host
-
-Run `mise run ade-bundle` on the build machine. Transfer the executable and matching `.sha256` file from `dist/` to the execution machine through a trusted channel. Choose `ade-server-linux-amd64` for x86-64 or `ade-server-linux-arm64` for ARM64. Each executable includes its terminal runtime. The remote machine needs no checkout, Python or Go toolchain.
-
-For example, on an x86-64 machine with a systemd user manager and a configured private Tailscale network, run the following as the account that should own the terminals.
-
-```sh
-sha256sum -c ade-server-linux-amd64.sha256
-chmod +x ade-server-linux-amd64
-./ade-server-linux-amd64 install --tailscale
-```
-
-Paste the invitation into **Settings → Hosts → Add ADE host**. The gateway checks the private endpoint and live stream before adding the host. No gateway restart is required. See [server deployment](docs/host.md) for private proxies, credentials, updates and recovery.
+Continue with the [workspace guide](docs/guide.md), [terminal controls](docs/terminal.md) or [architecture overview](docs/architecture.md).

@@ -5,7 +5,8 @@ node = "24.22.3"
 uv = "0.13.10"
 
 [env]
-_.python.venv = { path = ".venv", create = false }
+# Only setup-tests creates this directory. UI and Go builds do not need a venv.
+_.path = [".venv/bin"]
 
 [tasks.setup]
 description = "Prepare the complete development environment"
@@ -25,28 +26,11 @@ uv venv --allow-existing --python "$(mise which python)" .venv
 uv pip sync --python .venv/bin/python tests/requirements.txt
 """
 
-[tasks.test]
-depends = ["server-build", "web-build"]
-run = "python -m unittest -v"
-
-[tasks.browser-build]
-description = "Build the disposable browser probe separately from the embedded UI"
-depends = ["server-build", "web-build"]
-sources = ["frontend/**/*.ts", "frontend/*.json", "scripts/app-options.ts", "scripts/build-app.ts", "tests/browser-probe.ts", "package.json", "package-lock.json"]
-outputs = ["dist/probe/app.bundle.js", "dist/probe/terminal-input.js", "dist/probe/engines.js"]
-run = "npm run build:probe"
-
-[tasks.e2e]
-depends = ["browser-build"]
-run = "python -m tests.local_checks --only sequence host-return"
-
-[tasks.latency]
-depends = ["browser-build"]
-run = "python -m tests.latency"
-
-[tasks.serve]
-depends = ["web-build"]
-run = "dist/portico serve --assets static"
+[tasks.build]
+description = "Check production types and build browser assets"
+sources = ["scripts/*.ts", "frontend/**/*.ts", "tsconfig.json", "editor.ts", "markdown.ts", "static/ghostty-engine.ts", "static/ghostty-web.d.ts", "tsconfig.ui.json", "scripts/tsconfig.json", "package.json", "package-lock.json"]
+outputs = ["static/ghostty-engine.js", "static/editor.bundle.js", "static/app.bundle.js"]
+run = "npm run build"
 
 [tasks.web-build]
 description = "Embed browser assets in the independent Go gateway"
@@ -59,29 +43,23 @@ cd server
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist/portico ./cmd/portico
 """
 
-[tasks.web-bundle]
-description = "Build standalone gateways for Linux arm64 and amd64"
-depends = ["web-build"]
-run = "go -C server run ./cmd/build web"
-
 [tasks.server-build]
 description = "Build the development host for isolated checks"
-sources = ["server/**/*.go", "server/go.mod", "server/go.sum"]
+sources = ["server/**/*.go", "server/go.mod", "server/go.sum", "server/internal/bundle/core.payload"]
 outputs = ["dist/ade-server"]
 run = "cd server && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist/ade-server ./cmd/ade-server"
+
+[tasks.browser-build]
+description = "Build the disposable browser probe separately from the embedded UI"
+depends = ["server-build", "web-build"]
+sources = ["frontend/**/*.ts", "scripts/app-options.ts", "scripts/build-app.ts", "tests/browser-probe.ts", "package.json", "package-lock.json"]
+outputs = ["dist/probe/app.bundle.js", "dist/probe/terminal-input.js", "dist/probe/engines.js"]
+run = "npm run build:probe"
 
 [tasks.ade-setup]
 description = "Prepare the development server and private terminal core"
 depends = ["server-build"]
 run = "go -C server run ./cmd/build core"
-
-[tasks.ade-bundle]
-description = "Build self-contained Linux executables for amd64 and arm64"
-run = "go -C server run ./cmd/build server"
-
-[tasks.vendor-ghostty]
-description = "Rebuild the pinned Ghostty module and WebAssembly runtime"
-run = "go -C server run ./cmd/build ghostty"
 
 [tasks.ade-host]
 description = "Serve terminals and ACP sessions on a private Unix socket"
@@ -100,50 +78,36 @@ depends = ["web-build"]
 run = "dist/portico serve"
 
 [tasks.ade-web-login]
+description = "Request a one-time code from the running gateway"
 run = "dist/portico login"
 
 [tasks.ade-doctor]
+description = "Check the local gateway configuration"
 depends = ["web-build"]
 run = "dist/portico doctor"
 
-[tasks.files-test]
-depends = ["browser-build"]
-run = "python -m tests.file_e2e"
+[tasks.serve]
+description = "Start the gateway with live assets from static/"
+depends = ["web-build"]
+run = "dist/portico serve --assets static"
 
-[tasks.write-test]
-depends = ["browser-build"]
-run = "python -m tests.write_e2e"
+[tasks.web-bundle]
+description = "Build standalone gateways for Linux arm64 and amd64"
+depends = ["web-build"]
+run = "go -C server run ./cmd/build web"
 
-[tasks.input-test]
-depends = ["browser-build"]
-run = "python -m tests.terminal_input_e2e"
+[tasks.ade-bundle]
+description = "Build self-contained Linux executables for amd64 and arm64"
+run = "go -C server run ./cmd/build server"
 
-[tasks.mobile-test]
-depends = ["browser-build"]
-run = "python -m tests.local_checks --only mobile"
+[tasks.vendor-ghostty]
+description = "Rebuild the pinned Ghostty module and WebAssembly runtime"
+run = "go -C server run ./cmd/build ghostty"
 
-[tasks.machines-test]
-depends = ["browser-build"]
-run = "python -m tests.local_checks --only appearance pairing"
-
-[tasks.render-test]
-depends = ["browser-build"]
-run = "python -m tests.rendering_e2e"
-
-[tasks.tools-test]
-depends = ["browser-build"]
-description = "Exercise terminal tools on a private ADE server"
-run = "python -m tests.tools_e2e"
-
-[tasks.arrange-test]
-depends = ["browser-build"]
-description = "Exercise pane and tab moves on a private ADE server"
-run = "python -m tests.arrange_e2e"
-
-[tasks.workspace-local]
-depends = ["browser-build"]
-description = "Exercise desktop and mobile with two private ADE servers"
-run = "python -m tests.isolated"
+[tasks.test]
+description = "Run Python unittest discovery or a selected test"
+depends = ["server-build", "web-build"]
+run = "python -m unittest -v"
 
 [tasks.check]
 depends = ["browser-build"]
@@ -153,6 +117,10 @@ run = """
 set -f
 python -m tests.local_checks --only $usage_checks
 """
+
+[tasks.check-docs]
+description = "Check documentation links and commands"
+run = "node scripts/check-docs.ts"
 
 [tasks.check-ui]
 description = "Check frontend contracts, translations and models without a gateway or browser"
@@ -169,6 +137,7 @@ git --attr-source=HEAD --version >/dev/null 2>&1 || {
   echo "Full review checks need Git 2.41+ on PATH. Use mise run check-ui for frontend models." >&2
   exit 1
 }
+node scripts/check-docs.ts
 ruff check .
 npm run lint
 npm test
@@ -177,35 +146,7 @@ python -m unittest
 python -m tests.local_checks
 """
 
-[tasks.workspace-test]
+[tasks.latency]
+description = "Measure key-to-render latency in Chromium"
 depends = ["browser-build"]
-run = "python -m tests.local_checks --only desktop"
-
-[tasks.image-test]
-depends = ["browser-build"]
-run = "python -m tests.image_e2e"
-
-[tasks.build]
-sources = ["scripts/app-options.ts", "scripts/build-app.ts", "frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.ts", "markdown.ts", "static/ghostty-engine.ts", "static/ghostty-web.d.ts", "tsconfig.ui.json", "scripts/tsconfig.json", "tests/browser-probe.ts", "package.json", "package-lock.json"]
-outputs = ["static/ghostty-engine.js", "static/editor.bundle.js", "static/app.bundle.js"]
-run = "npm run build"
-
-[tasks.motion-test]
-depends = ["browser-build"]
-run = "python -m tests.motion_e2e"
-
-[tasks.appearance-test]
-depends = ["browser-build"]
-run = "python -m tests.appearance_e2e"
-
-[tasks.password-test]
-depends = ["browser-build"]
-run = "python -m tests.password_e2e"
-
-[tasks.tui-test]
-depends = ["browser-build"]
-run = "python -m tests.tui_e2e"
-
-[tasks.display-test]
-depends = ["browser-build"]
-run = "python -m tests.display_e2e"
+run = "python -m tests.latency"

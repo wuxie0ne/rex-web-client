@@ -1,149 +1,53 @@
-# Using Portico
+# Daily work in Portico
 
-[Home](../README.md) · [Setup](setup.md) · [Workspaces](#organize-sessions-in-workspaces) · [Phone](#check-progress-and-reply-on-a-phone) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
+[Documentation](README.md) · [Terminal](terminal.md) · [Files and Git](files.md) · [Tasks](tasks.md) · [Phone](#check-progress-and-reply-on-a-phone)
 
-## Work in one tab
-
-Select **Portico** to return to your workspace. The sliders beside the name open **Settings**. With the sidebar hidden, find **Settings** in the tab bar. Find **Overview** next to **Tasks** and **Inbox**. Right-click the sidebar or use **Refresh sessions** in the command palette to refresh. On a phone, start a terminal from the host row and create tasks from **Tasks**.
-
-To give a desktop workspace more room, choose **Enter focus mode** at the right of the tab bar or in the command palette. The sidebar and secondary controls disappear. Tabs, input lock and pending work stay accessible. Choose **More layout actions** for splits, pane history and zoom, including when a narrow window leaves little room. Choose **Maximize pane** to enlarge just the focused pane. **Exit focus mode** restores the toolbar and your previous sidebar visibility. Reloading clears focus mode.
-
-On a secure connection, use **Install Portico** in the browser menu when available, or **Add to Home Screen** on a phone. The installed app opens the same gateway in its own window. It still needs a network connection. Sign in if prompted.
-
-In an empty workspace, choose **New terminal** or press **Enter**. Use **+** beside a host to pick another machine. A task or repository is optional.
-
-On desktop, split a running terminal to see its host and directory in the new pane. Press **Enter** to start a second terminal there, or choose the host's default directory. If the directory has changed, check the new path and choose again. You can also open a file tree, Git changes or a configured agent on that host. **Agent** lets you review the profile and directory before starting. An empty split starts nothing on its own.
-
-Enter a repository and use the pane's **…** menu to add a companion view.
-
-- Choose **Open file tree in pane**. Use the arrow keys to browse and Enter to expand a folder or open a preview. Markdown, text and images stay read-only. **Open in editor** takes you to Files for editing. You can also open a clean file from the inspector in its own pane.
-- To read several files next to a running terminal, turn on **Preview** in that tree. Click a file or move with the arrow keys to reuse the preview. Double-click, press **Enter** or choose **Open in pane** to keep one separately. **Esc** in the tree closes its preview. With Preview off, clicking a file opens its own pane as usual.
-- To skim files without changing the split, focus a file in the tree and press **Space** or choose **Quick Look**. **↑** and **↓** move through the files already visible in the tree. Press **Space** or **Esc** to return to the current file, or **Enter** to keep it in a pane. Quick Look shows plain source text and images.
-- Choose **Open Git changes in pane**. Select a file to see its diff. **Refresh** reads the latest changes. Press **Space** on a working file to skim its current contents while keeping the diff in place. **Preview in pane** opens the working file alongside the diff. Comparisons between two commits keep both endpoints fixed and omit the working file actions. Use [task review](#review-a-task) for comments and checkpoints.
-- Start an [agent conversation](agents.md#run-and-review) on an independent host. Review the host, directory and proposed change before approving a tool. Use **Delegate** to send work to another agent or **Allow one delegation** to let the lead assign one task this turn.
-
-A new view uses an empty pane, splits the current pane when space permits, or opens a tab. Each view stays on its original host and path when you switch terminals or change directories. Drag the title to move or swap panes. Use [Quick switch](#switch-sessions-and-run-commands) to find open views. On a phone, use the sidebar to switch views without changing the desktop split.
-
-When you switch tabs, the browser remembers expanded folders, the selected diff, preview settings and reading positions for up to 32 recently hidden resource panes. It reads the current files when you return. These positions stay in the current page and clear on reload or sign-out.
-
-### Inspect without rearranging the tab
-
-On desktop the folder and Git buttons sit beside the split controls, even with the sidebar closed. Click the active button again to return to the pane. The Git button and **Inspect Git changes for current pane** in the command palette always show the working tree for that pane, even after a workspace or task review. To keep changes against a task's starting commit, use [Review changes](#review-a-task) on the task.
-
-With multiple panes or limited space, the inspector floats over the workspace. Its heading identifies the source pane. In a narrow inspector, use **File tree** to return from the reader. Use Left and Right on the inspector tabs to switch between Files, Changes and Details.
-
-Press **Esc** inside the floating inspector to return to the source. Changing panes also dismisses the overlay. The editor keeps its unsaved text. To keep both panes accessible, use the pin button to **Dock beside panes**. Choose **Float over panes** to restore the terminal space. This choice lasts for the current page. **Open in a separate pane** keeps a resource in the workspace on its own host and path.
-
-## Manage development tasks
-
-Open **Tasks** in the sidebar or use the command palette. A task has a goal, an optional primary terminal or ACP conversation and any additional linked panes. They can span hosts. Use **New task** to plan, link existing panes or start a shell, CLI or [ACP conversation](agents.md). You can also choose **Link to a new task** from the terminal menu. Use **Add pane** on an existing task to start a collaborator while keeping the original primary pane.
-
-1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Portico does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
-2. To isolate work on the execution host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
-3. Choose **Create and start**. An **ACP** profile requires an absolute directory. Check the host and profile before starting. The program can access the host account's files and contact paid services. When the new conversation opens, the goal appears in an unsent draft on this page. A launch can succeed even if the program later fails to initialize. Check the conversation for its status. Closing the dialog does not cancel a submitted launch.
-4. **Open terminal** follows the page input setting. **Reply** opens a draft in the selected terminal. When locked, **Unlock and reply** enables page input first. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
-5. Open [Inbox](#handle-an-interruption) in the sidebar. It includes questions, permissions and errors even from unlinked terminals and conversations, plus failed or uncertain checks and tasks ready for review.
-6. Use **For review** to flag work or let a completion signal from the primary terminal bring it to your attention. Only you mark a task **Completed**. **Archive** hides it and releases its terminal associations. It keeps every session, branch and file. Restore it under **Archived**. To remove a worktree later, first check the path with `git worktree list`, review its changes and stop its programs. Use `git worktree remove <path>` from another checkout.
-
-Tasks and goals are stored on this Portico instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
-
-If an ACP start is unconfirmed, open the task and choose **Find and link conversation**. This checks the original host's receipt and restores the link and checkout baseline. It leaves drafts alone and sends no message. If another task holds the conversation, check that task first. The host can lose receipts after a restart or enough other actions. If the receipt is unavailable, check the directory and session list, then use **Edit** to link the correct pane manually. Starting again can create a second process.
-
-### Handle an interruption
-
-The inbox, **Needs attention** sidebar and page title count the same unsnoozed items. Each task counts once, even when several panes and checks need attention. Each unlinked pane counts separately.
-
-Choose a sidebar row to open a waiting pane or inspect a failed check. When several items need attention in one task, the row opens its inbox details. Pending panes and checks appear before the goal, with questions and permission requests above errors. The primary pane and split layout stay the same.
-
-Use Up and Down to select a row. Press Enter to focus the first action, then Enter again to follow it. **Open conversation** leaves approval to you. **Preview** reads a terminal snapshot without enabling input. **View check result** jumps to the failed or uncertain run.
-
-After you choose **Collect report only** in an [agent conversation](agents.md#delegate-a-review), the lead appears in the inbox when a report arrives. **Review report** opens the first pending report, even after the lead has ended. Opening it leaves the reminder in place. **Mark reviewed** clears that report on every device. Permission requests and errors take priority over reports.
-
-**Snooze 15 min** hides a row in this browser tab for 15 minutes or until the interruption changes. If an agent exits unexpectedly, **Mark as read in this tab** clears its alert here, including after reload. The error remains in Overview and the conversation. Ending an agent yourself leaves the task stage unchanged.
-
-### Work across terminals
-
-A planned task can start a program later. Open the task and choose **Start a terminal or agent**. Use **Add terminal** or **Add pane** to launch another program. Use **Edit → Link more panes** to attach an existing terminal or ACP conversation. Each additional start keeps the earlier terminals and any worktree review bases. When changing the primary terminal, uncheck the previous one to detach it.
-
-- Above the terminal, open **Linked terminals and task actions**. The number counts linked terminals and conversations. Choose a host and session to switch to that block in its own workspace. On a phone this also works across desktop splits. All blocks follow the page input setting.
-- On desktop, **Open together** puts two to four linked panes from one workspace in a shared tab. Confirm the move if any are already open. Other panes, processes and drafts stay in place. Switching between different workspaces does not move sessions. To arrange those terminals together, first [move their sessions to one workspace](#organize-sessions-in-workspaces).
-- After running checks, use **Add check results to draft** from the same menu in a writable terminal or an editable ACP conversation. It inserts the latest names, destinations and statuses. Review the text before sending. The commands and logs stay out of this summary.
-
-### Keep references with a task
-
-In the pane menu or command palette, choose **Add reference to task…** from a terminal, a selected file in the tree, a preview or an open Git diff. Check the host, path or terminal and the preview. Pick a task and choose **Add reference**. A terminal already linked to a task preselects it. A resource always asks which task to use.
-
-Open **References** in task details and pick an entry to read the original location again. The preview reports whether it still matches. A working diff uses its original base even if HEAD has advanced. A comparison of two commits keeps both endpoints and ignores subsequent edits. A terminal compares at most the last 60 lines of captured output, up to 128 KiB. A running independent terminal supplies only a screen excerpt, which can be shorter or change after a resize. A truncated file or diff compares only the portion shown. If the source disappears, the reference stays available for removal. Removing it leaves the original intact.
-
-Each task can hold 24 references. Signed-in users share the source addresses, comparison bases and fingerprints. The task stores no copy and sends nothing to an agent. Use HTTPS or localhost. If a Git host cannot report the comparison base, update the host first.
-
-### Verify a task on one or more hosts
-
-On desktop, a red **Checks** button opens the recorded failure or uncertain result over your current split. You can also choose a single failed check under **Needs attention**. Read the source host, path and time above the output. Use **Add summary to draft** to append the check name, origin and status to the named terminal or agent. It preserves existing text and leaves out the command and log. The target must already be editable and linked to this task. Esc returns to the pane without resizing the terminal or requesting input.
-
-1. Link a terminal or conversation on each host to the task. Choose **Run check** in the task or in **Linked terminals and task actions** above a linked pane. **Checks** also opens the form when there is no outstanding failure. Enter a short name and the command you want to run. For example, use `mise run test` if the project defines that task and mise is on the server's PATH.
-2. Select the destinations and inspect each absolute directory. The initial path comes from the linked terminal's current process. You can change it without moving that terminal. Each checked row runs once with the target account's permissions, in a separate non-login `/bin/sh`. This can modify files in the selected checkout. No files or environment variables are copied between hosts.
-3. Choose **Run check**. Portico creates a separate terminal per destination and records the exit code on completion. Zero means the command passed. A program that prints success and exits nonzero still fails. An invalid working directory prevents the command from running. Closing the dialog or browser leaves the checks running. Reopen the task to pick up results after a disconnect.
-4. **View output** shows up to 60 recent lines. You can refresh or download the available output. A running independent terminal offers a screen excerpt. After exit you can also retrieve the retained history. **Open terminal** follows a running check. **Stop check** terminates its terminal and discards that output. After completion, **Close output** removes the retained terminal while preserving the result. These actions ask for confirmation and leave sibling blocks alone.
-5. The latest run for each name, host and directory appears first. Expand **History** for earlier runs. Failed and uncertain checks enter the inbox. Choose **Mark as read** to acknowledge one, or fix the issue and open **Run again…** for that destination. For an unconfirmed launch, inspect the named session before retrying. A new request can execute the command again.
-
-[Checks on a reviewed commit](agents.md#verify-a-reviewed-commit) also group runs by requesting conversation and commit range. Use **Find terminal** on an unconfirmed launch to look up its receipt. **Open requester** takes you back to the conversation where you can select reports and check the same revision again.
-
-Keep secrets out of commands and output. Commands may be visible to other processes. By default Portico stores the name, directory, destination, times and result. To reuse a command across devices, explicitly save it on submission. **Rerun…** opens an editable form. **Forget command** removes that run's saved command from the shared record. The host retains its own output until you close the check terminal. Results describe past runs, with no guarantee that files have remained unchanged.
-
-### Review a task
-
-Select **Review changes** on a task's terminal or ACP conversation. **Current pane** shows uncommitted work against HEAD. **Current workspace** lists repositories with local changes. For a worktree created from a task, **Task base** includes changes already committed by the agent since the starting commit. Select a path to read its combined diff. A rename appears as deletion and addition.
-
-Choose **Open in a separate pane** while viewing **Task base** to keep that comparison beside the terminal. The pane shows **Since** and the starting commit. You can keep a second Git pane for uncommitted work in the same directory. Refresh either pane to read the current checkout. A collaborator's **View changes** also uses the recorded base when its directory matches a linked task worktree. It cannot establish who made a change.
-
-From a task comparison or a fixed two-commit comparison, choose **Open working tree changes in pane** in the pane menu or command palette. This opens or focuses a separate view of uncommitted changes in that checkout. **Previous pane** returns to the original comparison and its selected file.
-
-- Click either line number on an unchanged line to open its current location in Files. Deleted lines have only a previous location. You can comment on them, but the editor cannot open them in the working file.
-- In the desktop Files editor, select a range or place the cursor on a line. Right-click or open the command palette and choose **Show selected lines in working tree diff**. Portico checks the current pane’s repository and the saved file contents. When every selected line appears on the working side, **Quote** uses the highlighted range. Otherwise the diff opens without a line reference. The palette also offers **Quote selected lines into draft** directly from the editor.
-- Mark a file **Viewed**. Refresh after another edit. An amber dot indicates a newer version. **Compare with last review** compares the current file with the text you marked. **Show full diff** returns to the selected Git base. A tab remembers the latest 32 viewed UTF-8 text files up to 128 KiB each, in memory until reload or sign-out. A refresh of the page retains only the markers. Diffs stop at 256 KiB.
-- Click **+** on a line, enter a comment and press Enter. From the keyboard, Tab to a line's **+** button and use Up, Down, Home or End to move between lines. Enter opens the comment field and Esc cancels it. Click the comment count to see the queue, including comments outside the current hunk. A deletion uses the previous version’s line numbers. The queue stays with the original task, host, terminal block and repository in this browser tab.
-- You can switch to Files, another patch or a different pane while writing. Return to the same pane and review scope to resume. The page remembers recent reading positions and restores an unfinished comment on the same file version and comparison base. After a rewrite, commit or deletion, expand **Unfinished comments** to copy the text and choose a new line. Press Enter to save a comment to the queue before reloading the page or signing out. Finish editing a queued comment before collecting the review.
-- Enable page input, focus the intended terminal and choose **Send review to draft**. Review the draft before submitting it. If the terminal has moved to a different directory, return to the repository first. No comment is submitted automatically.
+After signing in, select a running session in the sidebar or choose **New terminal**. The shell runs on the execution host. You can leave the browser, come back later and pick up the same session.
 
 ## Open a terminal
+
+1. In an empty workspace, press **Enter** on **New terminal**. To pick a particular machine, choose **+** beside its name. The global **+** and **New terminal** use the last focused host or the first available host.
+2. Check the host and folder in the pane header. Run `pwd` to confirm the working directory. In a split, click the intended pane before typing.
+3. To keep a second shell beside the first, choose **Split left and right**. Check the proposed directory and press **Enter**. If it changed, Portico shows the new path and asks you to choose again. You can also use the host’s default directory, open a file tree or Git changes, or pick a configured agent. The empty split starts nothing by itself.
+
+The sidebar lists sessions on each host. A **pane** shows one terminal or another view. Each **tab** holds up to four panes. A **workspace** groups related tabs and sessions across hosts. You can use **Unassigned** indefinitely.
+
+| What you want | What to do |
+| --- | --- |
+| Leave a build running | Choose **−** or **Hide and keep running**. Reopen the terminal from its host or workspace. |
+| End the shell | Choose **×** on the terminal and confirm **End terminal**. This ends the process and cannot be undone. |
+| Close a whole tab | Closing a split tab keeps programs running. Closing a single terminal tab asks before ending its process. |
+| See the working diff or read a file | Use [Files or Git](files.md) in the tab bar. The pane’s **…** menu also offers persistent file and Git views. |
+| See what needs a response | Open **Overview** for live status or [Inbox](tasks.md#handle-an-interruption) for pending items. |
+| Return from another page | Select **Portico**. Find **Settings** beside it, or in the tab bar when the sidebar is hidden. |
+
+### Control where typing goes
 
 **Input on** and **Input locked** control terminal typing across all hosts, workspaces, tabs and splits on this page. Desktop pages start with input on. Phones start locked. Use the switch in the desktop tab bar. On phones it moves from the session list to the bottom of the active terminal. Refreshing retains the page setting. Other pages and devices can change their own settings independently. The switch leaves file editing and agent conversations alone.
 
 Select a terminal from the sidebar, tab strip or quick switcher. Only the focused terminal receives your keys. New, reopened and reconnected terminals all follow the same page switch. To watch without typing, select **Input on** to lock the page. Locking keeps drafts and cancels pending sends. Keys pressed while locked are discarded.
 
-Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interruption or host restart**, typing resumes automatically once connected if page input is on. Check the last command before retrying. Portico never replays uncertain input.
-
-On an independent host the pane keeps the last screen while reconnecting. **View draft** lets you copy unsent text or save attached files without enabling input, even after a process exits. If the host no longer lists that terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell. A process that exited normally can still show its last output and exit code.
-
-- **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the first available host. Portico uses the first unused number across listed hosts, such as **Terminal 1**, and saves that name on the host. The pane header shows the host and working directory. It omits the session name when the active tab already shows it.
-- **Reorder sessions** on desktop by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. The host stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
-- **Find** a session by its saved name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and saved name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
-- **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
-- **Terminals** have two actions. **×** asks to **End terminal** and removes the PTY after confirmation. Check the target first. There is no undo. Choose **−** or **Hide and keep running** to remove just the view. Reopen the terminal from the host or workspace. Closing the browser leaves it running.
+Two clients can type into the same terminal. Their keystrokes can interleave. [Control of the terminal size](terminal.md#terminal-details-and-history) is separate from input access. For long text or a slow connection, [draft locally](terminal.md#compose-terminal-input) and check the destination before sending.
 
 ### Recognize the focused pane
 
-In a split, a terminal shows its host and saved name first. A shared directory can appear after that name when space permits. If a single pane’s tab already shows its name, the header can use that space for the folder and program. Click a terminal title to rename that session. Drag any pane title to move the view.
+Portico saves a name such as **Terminal 1** on the host using the first unused number across listed hosts. In a split, the pane header shows the host and saved name first, then the directory if space permits. A single pane can show the folder and program when its tab already shows the name. Drag a pane title to move it.
 
-When two ACP conversations on a host have the same name, a short ID distinguishes them in the sidebar, pane, quick switcher and recipient list. You can search by that ID. Switching to a file or agent never requests terminal input.
+Click the terminal or the empty part of its title bar to type there. Dragging a divider keeps keyboard focus. Only the focused writable Ghostty terminal shows a cursor. An application can still hide it or choose a steady cursor. Opening search, drafting a message or leaving the browser hides the terminal cursor until focus returns.
 
-### Automatic locking
+When two [managed conversations](agents.md) on a host have the same name, a short ID distinguishes them in the sidebar, pane, quick switcher and recipient list. You can search by that ID. Switching to a file or agent never requests terminal input.
 
-Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. The input timer tracks this page. The screen timer uses activity across all pages sharing the login.
+### Find and organize sessions
 
-| Default idle time | Effect | How to resume |
-| --- | --- | --- |
-| 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Input locked**. |
-| 60 minutes | Portico hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
+- **Reorder sessions** on desktop by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. The host stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
+- **Find** a session by its saved name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and saved name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
+- **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
 
-Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
+Right-click the sidebar or use **Refresh sessions** in the command palette to update the list.
 
-Leave the page open to recover unsent drafts after sign-in. Remote programs keep running. A transfer can stop during locking, so check the destination before retrying. If you use one-time codes, make sure you can obtain another one or [set a password](setup.md#sign-in-and-recovery) before leaving the device.
+## Switch sessions and run commands
 
-### Switch sessions and run commands
-
-Open **Quick switch** with **Ctrl+Shift+.** (the period key on Windows and Linux) or **Control+Command+K** (⌃⌘K on macOS). You can also click the button beside the sidebar search field. When the sidebar is hidden, look in the tab bar. On a phone, tap **… → Command palette** in a terminal.
+Open **Quick switch** with **Ctrl+Shift+.** (the period key on Windows and Linux) or **Control+Command+K** (⌃⌘K on macOS). You can also click the button beside the sidebar search field. When the sidebar is hidden, look in the tab bar. Use these buttons while typing in an editor, draft or search field. These fields keep their own editing keys. On a phone, tap **… → Command palette** in a terminal.
 
 Type several words to narrow the results. Choose a search mode or start the query with its prefix **inside Quick switch**. For example, type `>focus tab` and press Enter to move to the tab bar.
 
@@ -153,12 +57,12 @@ Type several words to narrow the results. Choose a search mode or start the quer
 | Commands | `>` | Actions available for the current pane, including **Keyboard shortcuts** |
 | Blocked | `!` | Sessions waiting for a response or reporting an error |
 | Programs | `@` | Foreground programs |
-| Files | `#` | [Files in the current Git repository](#find-a-file-by-name) on desktop |
+| Files | `#` | [Files in the current Git repository](files.md#find-a-file-by-name) on desktop |
 | Command history | `%` | Recent prompt lines in desktop Ghostty scrollback when available |
 
 With an empty search, the previous pane appears first when available. Press Enter to return to it. Use ↑ and ↓ to select another result or Esc to cancel. If a selected result disappears during an update, choose again before pressing Enter. Opening a terminal keeps the page input setting.
 
-#### Customize keyboard shortcuts
+### Customize keyboard shortcuts
 
 **Quick switch** is the only workspace action with a default shortcut. In **Settings → Keyboard shortcuts**, filter by action, select a binding, choose **Modifier keys** and **Key**, then **Save**. You can assign direct shortcuts for frequent actions such as switching tabs, focusing a split, visiting the previous pane, searching a terminal or opening a draft. Labels follow physical US keyboard positions. The printed character on your keyboard may differ.
 
@@ -166,13 +70,57 @@ Choose **Disable** to remove a binding or **Restore default** for one action. **
 
 If Vim, tmux or another program uses the same combination, select **Disable workspace shortcuts when the terminal has focus**. Portico then skips workspace actions in the terminal. The browser or operating system can still handle the key, and the terminal program might never receive it. The page input switch and local controls such as copy, paste and draft submission keep their own behavior.
 
-**Upgrading from earlier shortcuts.** Ctrl+Shift+. used to insert a remote path. Choose **Insert remote path** in the pane menu instead. Open **Quick switch** and type `>` for commands in place of Ctrl+Shift+P. The former Ctrl+Shift+K (Command+Shift+K on Mac) no longer opens the switcher by default. Portico also disables the editor's delete-line action on that combination to protect unsaved work.
+If you previously used Ctrl+Shift+P, open **Quick switch** and type `>` for commands. For paths, use **Insert remote path** in the pane menu. The former path shortcut, Ctrl+Shift+Period, opens Quick switch on Windows and Linux. Ctrl+Shift+K (Command+Shift+K on Mac) is unassigned by default. The editor also disables its delete-line action on that combination to protect unsaved work.
 
 ![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
 
 ## Organize sessions in workspaces
 
-A workspace groups related sessions and views across directories and hosts. Its tabs show the views you have open. Each tab can split into up to four panes. For example, keep a web server and its logs side by side in **Development** and a test runner in a second tab. Switch projects and return to the same tab and pane.
+Put a web server and its logs side by side in a **Development** workspace and keep a test runner in a second tab. Switch projects and return to the same tab and pane.
+
+### Arrange tabs and panes
+
+A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view.
+
+To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
+
+| On desktop | Result |
+| --- | --- |
+| Drag a session to an edge | Move the terminal into a new split on that side |
+| Drag a session to the center | Fill an empty pane or replace its view. Two panes already in the tab swap places |
+| Drag a pane title to another pane | Swap at the center or split at an edge |
+| Drag a session or pane title onto a tab | Fill an empty pane or split beside that tab's focused pane |
+| Drag a pane title to **+** or empty space on the tab bar | Give the pane its own tab |
+| Drag a different tab onto a pane | Merge the tab with its existing splits intact |
+| Drag a tab along the tab bar | Reorder tabs |
+
+You can also choose **Move into current tab…** in a session menu, **Move pane…** or **Move to new tab** in a pane menu, or **Merge into current tab…** from a different tab's context menu. Pick a destination pane and direction. Esc cancels the operation. When a move crosses workspaces, confirm the transfer of the session. An empty source tab closes automatically.
+
+To give a desktop workspace more room, choose **Enter focus mode** at the right of the tab bar or in the command palette. The sidebar and secondary controls disappear. Tabs, input lock and pending work stay accessible. Choose **More layout actions** for splits, pane history and zoom, including when a narrow window leaves little room. Choose **Maximize pane** to enlarge just the focused pane. **Exit focus mode** restores the toolbar and your previous sidebar visibility. Reloading clears focus mode.
+
+The controls at the right end of the tab bar split or maximize the focused pane. Drag a divider to resize or double-click it for equal sizes. A number on the tab shows its pane count and a colored dot summarizes activity. See [a terminal, agent, diff and tree in one tab](assets/ade-host.png).
+
+Each terminal pane has a **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
+
+- **Open a new shell** with **+** on the tab bar. Run **New terminal here**, **Split right here** or **Split below here** to use the foreground program's directory. A folder's context menu offers **Open terminal here**. If the host reports a different starting directory, check it before enabling input.
+- **Switch** by clicking a tab or pressing Left or Right while the tab bar has focus. If the tabs overflow, use the mouse wheel over the tab bar to browse them. A connected terminal follows the page switch immediately. Wait for synchronization before typing in a newly attached terminal.
+
+#### Return to a previous view
+
+- **Retrace your steps** with the two arrows beside the sidebar toggle. For example, leave a Git comparison to edit an agent reply, then check a terminal on another host. Go back twice to return to the comparison. Go forward to finish the reply. The commands **Go back to pane** and **Go forward to pane** show the destination and work even when the bar is too narrow for the arrows. Choose **Previous pane** in the command palette to switch between the two most recent panes.
+- **History** follows open panes across tabs and workspaces in this browser page. Closing or hiding a view removes it from history. A new visit after going back starts a new path. The arrows leave the browser's own navigation and terminal key bindings alone.
+
+#### Work from the tab bar
+
+- **Name a tab** by double-clicking its title. Right-click to restore its automatic title. A split tab uses its first pane for the automatic title, so moving focus leaves the name stable.
+- **Preview a tab** by hovering over its title. The numbered layout shows which pane was focused. Each row identifies a host, program or view, and the last known directory or file when available. Click a row or its number to jump straight to that pane. Browsing the card leaves the foreground terminal in control of the keyboard.
+- **Use the keyboard** by choosing **Focus tab bar** from [Quick switch → Commands](#switch-sessions-and-run-commands). Hold Ctrl (Command on macOS) with Left or Right to preview other tabs without switching. Press Down to enter the pane list. Use Up and Down, then Enter, or press a number from 1 to 4. Esc returns to the tab.
+- **Manage tabs** with Left and Right to switch, Home and End to jump to the first or last, Shift+Left and Shift+Right to reorder, F2 to rename and Delete to close. Enter focuses the selected pane.
+- **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
+
+Use **×** or Delete to close a tab. Ending a managed agent takes a separate action. See [what happens to hidden panes](terminal.md#return-to-a-hidden-terminal) if a terminal needs to sync when you return.
+
+### Group sessions by project
 
 ![Portico with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
 
@@ -198,44 +146,28 @@ On desktop, choose **Layout presets…** from a named workspace menu or search t
 
 Templates stay in this browser. The workspace they create syncs like other workspaces. Deleting a template leaves its workspaces and sessions intact.
 
-### Arrange tabs and panes
+Clearing site data resets browser preferences and signs you out. The shared layout returns after sign-in.
 
-A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view.
+## Recover after a disconnection
 
-To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
+The pane keeps its last screen. Wait for the connection and input indicator before typing. With page input enabled, typing resumes automatically after the terminal reconnects. Portico never replays uncertain input. **Check the last command and its effects before trying it again.**
 
-| On desktop | Result |
-| --- | --- |
-| Drag a session to an edge | Move the terminal into a new split on that side |
-| Drag a session to the center | Fill an empty pane or replace its view. Two panes already in the tab swap places |
-| Drag a pane title to another pane | Swap at the center or split at an edge |
-| Drag a session or pane title onto a tab | Fill an empty pane or split beside that tab's focused pane |
-| Drag a pane title to **+** or empty space on the tab bar | Give the pane its own tab |
-| Drag a different tab onto a pane | Merge the tab with its existing splits intact |
-| Drag a tab along the tab bar | Reorder tabs |
+- **View draft** lets you copy unsent text or save attached files without enabling input, even after the process exits.
+- If the host no longer lists the terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell.
+- If a process exited normally, its last output and exit code may still be available. For connection timing and output limits, see [Terminal details](terminal.md#terminal-details-and-history).
 
-You can also choose **Move into current tab…** in a session menu, **Move pane…** or **Move to new tab** in a pane menu, or **Merge into current tab…** from a different tab's context menu. Pick a destination pane and direction. Esc cancels the operation. When a move crosses workspaces, confirm the transfer of the session. An empty source tab closes automatically.
+### Automatic locking
 
-The controls at the right end of the tab bar split or maximize the focused pane. Drag a divider to resize or double-click it for equal sizes. A number on the tab shows its pane count and a colored dot summarizes activity. See [a terminal, agent, diff and tree in one tab](assets/ade-host.png).
+Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. The input timer tracks this page. The screen timer uses activity across all pages sharing the login.
 
-Click the terminal or the empty part of its title bar to type there. Dragging a divider keeps keyboard focus. Only the focused writable Ghostty terminal shows a cursor. An application can still hide it or choose a steady cursor. Opening search, drafting a message or leaving the browser hides the terminal cursor until focus returns.
+| Default idle time | Effect | How to resume |
+| --- | --- | --- |
+| 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Input locked**. |
+| 60 minutes | Portico hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
 
-Each terminal pane has a **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
+Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
 
-- **Open a new shell** with **+** on the tab bar. Run **New terminal here**, **Split right here** or **Split below here** to use the foreground program's directory. A folder's context menu offers **Open terminal here**. If the host reports a different starting directory, check it before enabling input.
-- **Switch** by clicking a tab or pressing Left or Right while the tab bar has focus. If the tabs overflow, use the mouse wheel over the tab bar to browse them. A connected terminal follows the page switch immediately. Wait for synchronization before typing in a newly attached terminal.
-- **Retrace your steps** with the two arrows beside the sidebar toggle. For example, leave a Git comparison to edit an agent reply, then check a terminal on another host. Go back twice to return to the comparison. Go forward to finish the reply. The commands **Go back to pane** and **Go forward to pane** show the destination and work even when the bar is too narrow for the arrows. Choose **Previous pane** in the command palette to switch between the two most recent panes.
-- **History** follows open panes across tabs and workspaces in this browser page. Closing or hiding a view removes it from history. A new visit after going back starts a new path. The arrows leave the browser's own navigation and terminal key bindings alone.
-- **Name a tab** by double-clicking its title. Right-click to restore its automatic title. A split tab uses its first pane for the automatic title, so moving focus leaves the name stable.
-- **Preview a tab** by hovering over its title. The numbered layout shows which pane was focused. Each row identifies a host, program or view, and the last known directory or file when available. Click a row or its number to jump straight to that pane. Browsing the card leaves the foreground terminal in control of the keyboard.
-- **Use the keyboard** by choosing **Focus tab bar** from [Quick switch → Commands](#switch-sessions-and-run-commands). Hold Ctrl (Command on macOS) with Left or Right to preview other tabs without switching. Press Down to enter the pane list. Use Up and Down, then Enter, or press a number from 1 to 4. Esc returns to the tab.
-- **Manage tabs** with Left and Right to switch, Home and End to jump to the first or last, Shift+Left and Shift+Right to reorder, F2 to rename and Delete to close. Enter focuses the selected pane.
-- **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
-- **Close a tab** with **×** or Delete in the tab bar. A single independent terminal asks before ending the process. Closing a split tab releases its views and keeps the programs running. Ending an agent is a separate action.
-
-Portico remembers tabs, names and split ratios. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
-
-If you return soon after a traffic or capacity eviction, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
+Leave the page open to recover unsent drafts after sign-in. Remote programs keep running. A transfer can stop during locking, so check the destination before retrying. If you use one-time codes, make sure you can obtain another one or [set a password](setup.md#sign-in-and-recovery) before leaving the device.
 
 ## Check progress and reply on a phone
 
@@ -255,160 +187,6 @@ The keyboard icon reveals terminal keys, arrows, Esc, Ctrl combinations, **Inser
 
 Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. Choose **Workspaces** in the session list to browse groups created on another device. Opening a different pane in an existing split leaves the desktop selection alone.
 
-## Terminal input and display
+To start a terminal on a phone, use the host row. Create tasks from **Tasks**. For a managed conversation, check the host, directory and requested action before [answering an approval](agents.md#run-and-review).
 
-### Compose terminal input
-
-With input enabled, click the pencil in the terminal toolbar on desktop or tap **Write a message** on a phone. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
-
-Type `@` after a space or at the start of a line to find files from the terminal's host. For example, type `@src/` to browse a subdirectory. Use Up and Down to highlight a path. Tab continues into a directory without spaces. Enter or a tap replaces the lookup with a shell-quoted path. Shift+Enter adds a line while suggestions are visible. Esc dismisses suggestions first. If the directory changes during selection, pick the file again. A file reference from the inspector includes the `@` prefix and any selected line range.
-
-Drafts stay in this browser tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The browser tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
-
-When you switch desktop tabs in the middle of an edit, returning to the same pane reopens the input box at your selection once input is available. Clicking the terminal itself before switching makes the next visit focus the program. A disconnection or input lock clears this focus preference. After reconnecting, choose **Continue editing draft**.
-
-In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break when supported. Otherwise they send an extended Shift+Enter sequence that the foreground program must recognize.
-
-### Insert files and paths
-
-- **Remote paths** — Choose the folder icon inside the text box or **Insert remote path** from the pane menu. Check multiple files and folders. If the list is clipped, type part of a filename to search the full directory. Click a folder name to enter it, or use **This folder**. Choose **Relative** or **Absolute**, then **Insert**. Ctrl/Cmd+Enter also inserts the selection. If the shell changed directory, select again or use absolute paths.
-- **From Files** — Drag a remote entry to a writable terminal on the same machine to paste its absolute path. Drop it on the pencil or hold Shift to put it in a draft. The context menu offers both actions. Paths are quoted for a POSIX shell. Inserting a path does not press Enter.
-- **Local files** — Use the paperclip, paste files into the text box or drag them from your desktop to the pane. Remove unwanted items before confirming. **Insert only** and **Send with Enter** upload to randomly named files in the target host's `/tmp`, then append the paths in selection order. You can cancel while uploading. If a transfer fails, no paths are inserted. Files already uploaded remain on the host and can be reused by the draft. Check **Files** for transfer results and delete temporary files when finished.
-
-If the pane disconnects during upload, check the destination and review the draft before trying again. A tab that lost focus during upload asks you to confirm when you return.
-
-### Preferences
-
-Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
-
-Portico uses Ghostty for all terminals. The browser loads its WebAssembly runtime on demand and draws text on Canvas. Your font determines row height. Changing the font or theme leaves the remote program running.
-
-If a pane shows **Cannot start terminal** or **Cannot decode terminal**, choose **Retry** to reconnect that pane. It accepts no input while unavailable. Check the restored output before repeating a command. If startup keeps failing, copy any unsent drafts before reloading the page.
-
-In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
-
-On a slow link, choose the pencil button to draft locally. Press **Ctrl+Enter** or **⌘+Enter** to submit. With the latency indicator enabled, two samples of at least 120 ms highlight the pencil button. Wide panes also show **Edit locally**. A brief underline on the pencil button means the browser has sent input. Check the program output for confirmation.
-
-The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures a round trip through the gateway to the ADE host, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling. If the connection falls silent after typing, the pane checks more frequently and can start a reconnect in about 13 seconds. Check the last input before trying it again.
-
-### Scrollback and full-screen apps
-
-Use **Settings → Preferences → Scrollback lines** to request 5,000 (default), 10,000 or 50,000 lines per pane in the browser. The exact number retained by Ghostty depends on how lines fit into memory pages. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
-
-- **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
-- **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Portico pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
-- **Find text** in the active buffer with the search icon or **Search terminal** in the pane menu. Ghostty shows the position and number of matches from top to bottom. Use Enter or F3 for the next match, Shift+Enter or Shift+F3 for the previous one, and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
-- **Search command history** from the desktop command palette or type `%` in Quick switch. Type part of a prompt or command and press Enter to scroll to it. This searches up to 64 prompt lines in the current Ghostty scrollback. A multiline prompt can put the command on a different line. The browser never reads shell history files or executes a result. For unmarked terminals or arbitrary output, use **Search terminal**.
-- **Jump between prompts** with ↑ or ↓ in an empty search field or choose **Previous prompt** or **Next prompt** from the command palette. Ghostty offers these controls in normal scrollback after receiving an OSC 133 prompt marker. They work read-only. The host does not inject shell hooks, and a reconnect can lose earlier markers.
-- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Portico also restores the underlying shell history when available in the snapshot. For an inline Codex session, start `codex --no-alt-screen`.
-
-### Overview and sizing
-
-**Overview** groups panes by host and puts blocked work first. Select a status to filter, then choose a pane or use **Next waiting pane**. **Awaiting reply** and **Next waiting pane** cycle through blocked panes, including snoozed ones. They skip reports, errors and failed checks. Session order in the sidebar stays as you arranged it.
-
-![Activity by host with blocked work first and progress for running tasks](assets/activity.png)
-
-Terminal programs can send [program status reports](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501). A single terminal can report work in progress, a child waiting for a decision and a failed check. The inbox counts that terminal once. Expand its task or open Overview to see the named entries. A new request or error wakes a snoozed terminal. Progress and the removal of individual entries leave the other known issues snoozed.
-
-Answer a terminal's authorization, question or sign-in prompt in the original program. Its status text cannot grant permission. Only an ACP conversation can display an actionable agent permission request. Missing reports appear as unknown. A terminal bell briefly highlights its row.
-
-The bell in Overview enables background notifications for this browser. Allow notifications when prompted. While the browser tab is hidden, newly blocked, completed and failed tasks can trigger generic alerts. Terminal notification events also produce a generic alert. No terminal text, host label, path or task title appears in the notification. Click the alert to locate the pane. Browser and operating system settings affect delivery.
-
-Visible pages and hidden pages with notifications enabled share one status control connection per host. Updates are batched for about 180 ms. After 45 seconds without relevant events, the service checks a snapshot. Host configuration is checked about every 20 seconds. If the subscription fails, the browser uses HTTP while retrying. The last subscriber leaving closes the connection. These subscriptions cannot send terminal input.
-
-Locked terminals retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Portico keeps the existing dimensions and leaves the queue. Use **Terminal details → Release control** to give up sizing control. Other clients can still type independently.
-
-### Terminal details and history
-
-Open **Terminal details → Network diagnostics** for round-trip time, incoming and outgoing message bytes, queued sends, pending and peak rendering bytes, successful reconnects and the last recovery duration. Totals are uncompressed application bytes on this connection. Recovery statistics follow this terminal in the current pane. The panel refreshes every second while expanded and records no terminal text.
-
-On desktop, **Details** follows the focused terminal and shows its host. Moving to a conversation or file clears the previous terminal's actions. Return to the terminal to copy its screen or adjust its size.
-
-Choose **Terminal details** in the pane menu or command palette. The size row shows who controls the terminal. Use **Take control** to resize it to this pane or **Release control** to let another client manage it.
-
-**Copy screen** uses the visible browser viewport. Clipboard access requires browser permission.
-
-For a live independent terminal, **Copy history** and TXT use the active screen and up to 2,000 scrollback rows loaded in this pane (4 MiB limit). A new connection requests 1,000 recent rows. A full-screen program may offer only its current screen. The result tells you which portion was available. If output changes during a long copy, wait for a pause and try again. After exit you can still retrieve the output retained by the host.
-
-When copying a long command after reconnecting, check the line breaks before running it. The current independent core can turn a soft wrap into a newline on restore.
-
-## Keyboard, mouse and clipboard
-
-For a reliable copy, drag to select and check that **Copy** is enabled in the pane’s **…** menu. Use it or press Ctrl+Insert. In a mouse-driven app, hold Shift while dragging in Ghostty, including on macOS. The pane’s **Terminal details → How to copy and paste** provides a quick reminder.
-
-| Task | What to do |
-| --- | --- |
-| Select terminal text | Drag over text. Portico only copies when you ask. If the app handles mouse input, use Shift + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
-| Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
-| Use Ctrl+V | In the terminal, Ctrl+V goes to the foreground program. In Vim normal mode it starts Visual Block selection. |
-| Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
-| Right-click | With a Web selection or ordinary shell, open the Portico menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
-| Paste into a writable terminal | Press Ctrl+Shift+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
-| Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for available scrollback. Read-only panes allow copying. |
-| Paste on a phone | Use **Write a message**, long-press in the text box and choose the system paste action. Review before inserting or sending. The terminal key bar’s **Paste** button goes directly to the terminal. Its Ctrl+C and Ctrl+V buttons send control characters to the program. |
-| Copy or paste in a draft or editor | Use the usual text field shortcuts. A draft holds pasted files until you confirm. Vim and tmux use their own registers or buffers for internal copy and paste. |
-
-Browser permissions can block menu clipboard access. Use the system paste shortcut if reading the clipboard is denied. Text from the active, focused, writable terminal can also reach the clipboard through OSC 52, for example from a configured editor, a shell tool or Pi. Portico ignores OSC 52 read requests. Inspect clipboard contents before pasting into a shell.
-
-## Paste screenshots
-
-With input enabled on a local or HTTPS host, paste a PNG directly into the terminal with Shift+Insert, ⌘V or **Paste**. Keep the destination pane focused and the same foreground process active. For an ordinary shell or another program, paste the file into **Write a message** to review it and insert a file path instead.
-
-- **Codex** — Wait for its input field. Portico checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
-- **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
-- **agy** — Confirm insertion and check for the media attachment indicator.
-
-Pasting an image never starts or restarts these tools. Portico does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Independent hosts store pastes under `attachments/` in their private state directory. A subsequent paste removes files older than 24 hours. Programs may retain their own copies.
-
-### Inline images
-
-Pi can send [Kitty graphics commands](https://sw.kovidgoyal.net/kitty/graphics-protocol/) for direct, chunked PNGs, replay by ID and deletion. Reconnection restores static images positioned by row and column when present in the [pinned Ghostty snapshot format](https://github.com/ghostty-org/ghostty/blob/18a63623ef8699cfe2c98e1c001935613c9d362d/src/terminal/snapshot/snapshot.ksy). The browser never opens paths from terminal output to recover an image.
-
-Each pane caches up to 24 images and 32 million pixels total. An additional index holds up to 8 MiB of Base64 text per pane to reuse identical PNGs when an application retransmits them during scrolling. This saves decoding work in the browser. The full data still travels over the connection. Live PNGs are limited to 12 MiB each. Animation, relative or virtual placement, complex cropping, multiple placements per image and complete image scrollback are unsupported.
-
-## File transfers
-
-On desktop, open **File tree** panes on two different hosts side by side. Drag one regular file onto a directory in the other pane, or onto blank tree space for its root. Check both host IDs and paths before choosing **Copy**. Files in the inspector can also be dragged to a tree pane. The destination receives only the file contents under the same name. Existing entries are never overwritten. Directories, symlinks, permissions and timestamps are excluded. Avoid changing the source during transfer. The gateway checks the listed size but a same-size edit can go undetected.
-
-In a desktop pane’s **…** menu, choose **Upload to working directory** to select local files. **Download from working directory** asks for a single filename in that directory. The host supplies the directory from the foreground process or its child shell. If neither is available, the shortcut stops. Use **Files** on a phone or to specify a path.
-
-**Files → Transfers** collects tasks across hosts and panes in this browser tab. The badge counts pending tasks and flags failures. Check the current stage and average speed, cancel a task with **×**, or clear finished entries. The list retains up to 40 records. Three tasks can run at once. Others wait in the queue.
-
-Targets stay fixed when you change sessions, close panes or hide Files. Refreshing, closing the browser tab or signing out interrupts transfers and clears the list. The final commit cannot be canceled. Terminal input locks do not restrict file operations. Downloads over 64 MiB (16 MiB on narrow screens) go directly to the browser download manager. The same applies if buffering another file would exceed 128 MiB (32 MiB on narrow screens) across active downloads and recent Blob URLs in this tab. Monitor or cancel these downloads in the browser. These thresholds govern file payloads, not total browser memory.
-
-## Find a file by name
-
-On desktop, focus the terminal, conversation or working file pane and open [Quick switch](#switch-sessions-and-run-commands). Choose **Files** or type `#`. Check the host and repository above the results. The search uses the active pane's working directory even if the inspector was last browsing a different machine.
-
-Type `#auth/token:42` to find a path such as `src/auth/handlers/token.py` and jump to line 42. Spaces can also separate fragments. A literal filename ending in `:42` takes precedence. Use ↑ and ↓ to choose a result.
-
-- **Enter** opens the file in the inspector, reusing any unsaved copy there. Press **Esc** to leave a floating inspector.
-- **Shift+Enter** opens a read-only file pane. An existing pane for this path and host is reused. You can also keep a clean file from the inspector with **Open in pane**. This carries the visible source line across. Markdown line jumps use the source view.
-
-Search covers tracked paths and new files Git does not ignore. The switcher displays up to 50 matches. Narrow your query for more. When the list is incomplete or a host lacks search support, use **Files** to browse. A listed file may have moved or been deleted. For a fixed commit comparison use its file list to stay on the recorded revision.
-
-## Browse and edit files
-
-**Files** starts in the pane's working directory or falls back to the account's home. Enter an absolute or relative path, filename or `~` and press Enter. You can switch hosts independently of the terminal.
-
-On independent ADE hosts, the same file operations are available over private local and remote connections. Confirm the displayed host and full path before a save, rename, transfer or deletion. A disconnect during a write can leave its outcome uncertain. Refresh before retrying.
-
-- **Layout** — On desktop, **Files**, **Changes** and **Details** share one resizable panel. Switching tabs keeps the panel width, expanded view and current folder. Opening a file makes room for the editor alongside the tree. Drag either divider to resize and double-click to reset. On a phone, the tree and file contents appear separately.
-- **Navigation** — Folders load on demand in pages of 80. Search filters the current directory. Open up to ten tabs. Older non-editing tabs are reused first. Each tab keeps its host and path when you switch the tree to another host.
-- **Editing** — Click the pencil for CodeMirror syntax highlighting, line numbers, undo, indentation, wrapping and search. Use Ctrl/Cmd+F to find and Ctrl/Cmd+S to save. A dot marks unsaved edits. Drafts survive tab switches within Files and layout changes. Refreshing or closing the page discards them.
-- **Preview** — Markdown opens rendered. Switch to source or preview the draft. Relative links stay on the file's host. External HTTP(S) links open on click. Raw HTML and automatic image requests are disabled. Downloads use the saved version.
-- **Images** — PNG, JPEG, GIF and WebP files up to 12 MiB are identified by signature. Click to toggle original size and fit. Download larger images. SVG is never executed as a web image.
-
-### File operations and limits
-
-Right-click a folder to create a subfolder. Right-click a file to open it, copy its absolute path or download it. The blank tree area targets the current directory. Rename uses `renameat2` with `RENAME_NOREPLACE`. Clean tabs follow the new path. Pending edits or saves block conflicting operations.
-
-**Permanent deletion cannot be undone.** Verify the host and full path before confirming. Directory removal deletes contents recursively without following symlinks or crossing mount points. Errors or interruptions can leave a partially deleted tree. Refresh to check. Identity checks cannot rule out simultaneous external renames.
-
-For uploads, verify the destination first. Progress advances after each 256 KiB chunk is acknowledged. The target filesystem must support `O_TMPFILE`. The anonymous temporary file gets its name only at commit, without replacing an existing entry. If you disconnect during commit, refresh to check the result.
-
-Editing requires a writable UTF-8 regular file owned by the account, with one hard link and a maximum size of 128 KiB. Uniform CRLF endings are preserved. Mixed endings become LF. A version conflict keeps the draft and shows the on-disk content for manual merging.
-
-Saving prepares a complete file in the same directory, preserves ordinary permission bits, rechecks the version and replaces the file atomically. An external writer can still race the final check. ACLs and extended attributes are not copied.
-
-These operations require Linux `openat2` and `/proc/self/fd`. The path bar resolves real paths. Writes do not follow symbolic links. Special files, `/proc`, `/sys`, `/dev` and filenames containing backslashes are excluded.
+On a secure connection, use **Install Portico** in the browser menu when available, or **Add to Home Screen** on a phone. The installed app opens the same gateway in its own window. It still needs a network connection. Sign in if prompted.

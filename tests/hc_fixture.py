@@ -3,7 +3,6 @@
 import asyncio
 import os
 import secrets
-import shutil
 import tempfile
 import unittest
 from contextlib import asynccontextmanager, suppress
@@ -16,16 +15,14 @@ def core_binary():
     local = Path(__file__).resolve().parents[1] / "dist/ade-hc"
     if binary := os.getenv("HC_TEST_BIN"):
         return binary
-    if os.access(local, os.X_OK):
-        return local
-    return shutil.which("ade-hc") or shutil.which("hc")
+    return local if os.access(local, os.X_OK) else None
 
 
 @asynccontextmanager
 async def isolated_hc():
     binary = core_binary()
     if not binary:
-        raise unittest.SkipTest("set HC_TEST_BIN to a herdr-core executable")
+        raise unittest.SkipTest("run mise run ade-setup or set HC_TEST_BIN")
     # Keep the paths short enough for the holder's Unix socket. A custom
     # XDG_RUNTIME_DIR also keeps the daemon out of the systemd user manager.
     with tempfile.TemporaryDirectory(prefix="ade-hc-", dir="/tmp") as root:

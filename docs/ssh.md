@@ -1,6 +1,8 @@
 # Connect a host through OpenSSH
 
-Use this when the Linux gateway already has an SSH alias for a Linux execution account. Install and start [ADE Server](host.md) on that account first. The connector forwards one private Unix socket. Terminals, agents, files and Git still use the same ADE Server. The browser connects only to the gateway.
+[Documentation](README.md) · [Gateway configuration](setup.md#configuration) · [Execution hosts](host.md)
+
+Use this when the Linux gateway already has an SSH alias for a Linux execution account. [Install and start ADE Server](host.md#start-a-local-or-ssh-host) on the execution machine first. No pairing invitation is needed. The connector forwards one private Unix socket. Terminals, agents, files and Git still use the same ADE Server. The browser connects only to the gateway.
 
 The forwarded socket grants the gateway user the execution account's ADE privileges. Use a trusted SSH configuration and a private gateway account. No network listener, separate SSH key store or public HTTPS endpoint is required.
 
@@ -12,7 +14,11 @@ Run these commands **on the gateway** as the user running Portico. Replace `buil
 - The remote SSH server must allow local Unix socket forwarding (`AllowStreamLocalForwarding local` or `yes`). Check the server's state directory for `host.sock`. The default is `~/.local/state/portico/host/host.sock` on the execution machine. Expand the remote home directory yourself.
 - Use short paths. Linux socket paths must fit in 107 bytes. The connector rejects colons, dollar signs and percent signs in socket paths.
 
-For a one-off check from the project root, run the connector in the foreground. Use a separate runtime directory so this check cannot collide with a managed instance.
+### Test the forwarded socket
+
+On the gateway, use [the connector](../scripts/portico-ssh) and [the user service template](../deploy/portico-ssh@.service) from the checkout. A standalone gateway needs only these two project files for the SSH connection. Keep their `scripts/` and `deploy/` paths for the examples below. The helper uses Bash and the system OpenSSH client.
+
+For a one-off check, run the connector in the foreground. Use a separate runtime directory so this check cannot collide with a managed instance.
 
 ```sh
 runtime=$(mktemp -d)
@@ -31,7 +37,7 @@ Expect **200**, or **401** if the host requires a fixed token. An established SS
 
 ## Run persistently
 
-From the project root, install the helper and template once. The service instance name is the SSH alias. Use letters, digits, dots, underscores and hyphens, starting with a letter or digit.
+On the gateway, install the helper and template once. The service instance name is the SSH alias. Use letters, digits, dots, underscores and hyphens, starting with a letter or digit.
 
 ```sh
 install -Dm755 scripts/portico-ssh "$HOME/.local/bin/portico-ssh"
@@ -46,7 +52,9 @@ printf '%s\n' "$XDG_RUNTIME_DIR/portico-ssh-build/host.sock"
 
 The service runs in the user manager's environment. If authentication relies on an SSH agent, make its socket available to that manager. For unattended operation the manager and credentials must remain available after logout. The connector disables connection sharing and agent forwarding, checks known host keys, and uses SSH keepalives. systemd recreates the private runtime directory and restarts the tunnel after disconnects.
 
-Merge the following into the [gateway configuration](setup.md). Replace `/run/user/1000` with the literal path prefix printed above. An explicit `ade_hosts` map replaces automatic Studio discovery. Keep existing host IDs and entries. The gateway ID may differ from the SSH alias.
+## Register the forwarded host
+
+Merge the following into the [gateway configuration](setup.md#configuration). Replace `/run/user/1000` with the literal path prefix printed above. An explicit `ade_hosts` map replaces automatic Studio discovery. Keep existing host IDs and entries. The gateway ID may differ from the SSH alias.
 
 ```json
 {
@@ -63,10 +71,10 @@ Merge the following into the [gateway configuration](setup.md). Replace `/run/us
 }
 ```
 
-If the server requires a [fixed token](host.md#operator-managed-connections), add `token_file` to the gateway entry with its private local copy. Restart the gateway after changing its configuration. For a checkout run `mise run ade-doctor`. For a [managed gateway](gateway.md) run `~/.local/bin/portico doctor --config "$HOME/.config/portico/config.json"`. Check the intended host before launching work. A reconnect replaces the local socket and the gateway rechecks the host identity. Keep the same host ID bound to the same execution account.
+If the server requires a [fixed token](host.md#operator-managed-connections), add `token_file` to the gateway entry with its private local copy. Restart the gateway after changing its configuration. [Check the connection from the gateway](host.md#check-the-connection-from-the-gateway) before launching work. A reconnect replaces the local socket and the gateway rechecks the host identity. Keep the same host ID bound to the same execution account.
 
 ## Recovery and removal
 
 - Inspect `systemctl --user status portico-ssh@build.service` and the local journal. Keep host details private. Check the host key, alias, service credentials, forwarding permission and remote socket path. A missing remote socket can recover without an SSH restart once ADE Server starts.
 - After changing the alias or its environment file, run `systemctl --user restart portico-ssh@build.service`. The service owns its runtime directory exclusively. The helper refuses to replace any existing listener.
-- To remove the connection, run `systemctl --user disable --now portico-ssh@build.service`, remove the gateway entry and restart the gateway. This disconnects viewers. Execution processes and remote files remain on the host.
+- To remove the connection, run `systemctl --user disable --now portico-ssh@build.service`, remove the gateway entry and restart the gateway. This disconnects viewers. Running terminals and remote files remain on the execution host.

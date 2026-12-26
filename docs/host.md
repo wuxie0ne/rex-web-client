@@ -1,12 +1,20 @@
-# Independent ADE host
+# Install and connect an execution host
 
-[Gateway setup](setup.md) · [Managed agents](agents.md) · [Protocol](protocol.md)
+[Documentation](README.md) · [Gateway setup](setup.md) · [Managed agents](agents.md) · [Protocol](protocol.md)
 
-Run one ADE Server as the account that owns the work on each Linux execution machine. The Web gateway connects to the server over a local Unix socket, an [OpenSSH socket forward](ssh.md) or private HTTPS and WSS. The browser stays on the [gateway address](setup.md#private-https-for-ade-web). A connected gateway can run commands, approve agent actions and delete files with that account's privileges.
+Run one ADE Server as the account that owns the work on each Linux execution machine. A connected gateway can run commands, approve agent actions and delete files with that account's privileges. The browser continues to use the [gateway address](setup.md#private-https-for-ade-web) regardless of the connection you choose.
+
+| Connection from gateway to host | After verifying the executable |
+| --- | --- |
+| Same account on the same machine | [Use the local socket](#start-a-local-or-ssh-host) |
+| Existing OpenSSH alias | [Start the host](#start-a-local-or-ssh-host), then [forward its socket](ssh.md) |
+| Tailscale | [Install and pair on private HTTPS](#prepare-the-remote-machine) |
+| Your own private HTTPS proxy | [Configure a pairing origin](#use-your-own-private-proxy) |
+| Fixed bearer token | [Provision credentials](#operator-managed-connections) |
 
 ## Install an execution host
 
-Run `mise run ade-bundle` in a [prepared checkout](setup.md#start-locally) on the build machine. The [builder](../server/cmd/build/main.go) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
+On the build machine, use Git, curl and the Go toolchain pinned in [mise.toml](../mise.toml). Run `mise run ade-bundle` from the [checkout](setup.md#prepare-the-checkout). Building the host alone skips the UI dependencies. The [builder](../server/cmd/build/main.go) verifies and embeds the matching herdr-core archive. Transfer the executable and its `.sha256` file together over a trusted channel. The execution machine needs no checkout, Go or Python for ADE Server itself.
 
 | Execution machine (`uname -m`) | File in `dist/` |
 | --- | --- |
@@ -21,7 +29,7 @@ chmod 700 ade-server-linux-amd64
 ./ade-server-linux-amd64 version
 ```
 
-For a local foreground server, run `./ade-server-linux-amd64 serve`. The gateway's default Studio connection uses `~/.local/state/portico/host/host.sock`. For remote access, choose [Tailscale](#prepare-the-remote-machine) or [your own proxy](#use-your-own-private-proxy) before starting the server.
+Use the architecture-specific binary for deployment. The checkout's plain `dist/ade-server` expects a separately supplied core. Stop any foreground server using the same state before installing a service. Review [what stops with it](#lifecycle-and-recovery) first.
 
 ### Configure the execution account
 
@@ -45,6 +53,19 @@ The optional service configuration is `~/.config/ade-server/host.json`. Create i
 
 The service reads settings at startup. For another supervisor, use `serve --config /path/to/host.json` and pass the same `--config` to administration commands such as `pair` and `doctor`. Relative state, core and token paths resolve from the configuration file's directory. The checkout task `mise run ade-host` explicitly selects the checkout's `ade-host.json` if present. Managed install, update, rollback and uninstall always use the standard configuration location.
 
+### Start a local or SSH host
+
+For a foreground run, start `./ade-server-linux-amd64 serve`. To keep the host running under a systemd user manager instead, use the following commands as the execution account.
+
+```sh
+./ade-server-linux-amd64 install
+~/.local/bin/ade-server doctor
+```
+
+The installer stages a versioned executable under `~/.local/share/ade-server/`, links `~/.local/bin/ade-server` and enables `ade-server.service` under `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/`. Check the linger warning if the service must survive logout. Where permitted, `loginctl enable-linger` enables this for the current account.
+
+The local **Studio** connection uses `~/.local/state/portico/host/host.sock`. Start the [gateway](gateway.md) under the same account or [forward this socket over SSH](ssh.md) to another gateway. A managed host also creates a private, authenticated `remote.sock`. Installing without a proxy leaves both sockets local and issues no invitation.
+
 ## Connect a remote host over HTTPS
 
 ### Prepare the remote machine
@@ -56,7 +77,7 @@ For automatic setup, use a systemd user manager and sign in to Tailscale on both
 ~/.local/bin/ade-server doctor --remote
 ```
 
-The installer stages a versioned executable under `~/.local/share/ade-server/`, links `~/.local/bin/ade-server` and enables `ade-server.service` in the user manager. It places the unit under `$XDG_CONFIG_HOME/systemd/user/` or `~/.config/systemd/user/`. Keep the account's home and service environment consistent. Check the linger warning if the service must survive logout. Where permitted, `loginctl enable-linger` enables this for the current account.
+This installs the [same user service](#start-a-local-or-ssh-host) and sets up a private HTTPS route for the gateway. Use the invitation printed by the installer to [add the host](#add-the-host-in-the-browser).
 
 The server starts two private sockets. Pairing verifies that the account owns both listeners, that one process serves them and that anonymous requests to `remote.sock` return **401**. Initial [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) setup requests sudo for the Unix socket mapping. Run ADE itself as the execution account. The helper reuses an exact private mapping and refuses conflicting Serve or Funnel configurations on 8443. Leave existing mappings alone and use a separate private origin if necessary.
 
@@ -67,7 +88,7 @@ If installation succeeded but proxy setup failed, fix the proxy and run `~/.loca
 1. In **Settings → Hosts → Add ADE host**, paste the entire invitation line into either field. It contains the HTTPS origin and a one-use code. Keep it private. A new code replaces the previous one and expires in five minutes.
 2. Alternatively, enter the address and code separately. With the default gateway policy, a short name such as `build` must match exactly one Tailscale peer. A bare name ending in `.ts.net` also expands to HTTPS on 8443. Verify the intended machine before submitting.
 3. Choose **Verify and add**. The gateway checks the target, exchanges the code, verifies the server identity and receives a live WSS terminal snapshot before saving. The host appears without restarting the gateway.
-4. After closing the installation shell, choose **Test** on the host card or run `mise run ade-doctor` on the gateway. If the browser lost the reply, refresh the host list before issuing another invitation.
+4. After closing the installation shell, choose **Test** on the host card or run the [gateway connection check](#check-the-connection-from-the-gateway). If the browser lost the reply, refresh the host list before issuing another invitation.
 
 The gateway resolves the execution host independently of the browser and its access proxy. If system DNS cannot resolve a `.ts.net` name, the gateway looks for one exact DNS name in the local Tailscale peer list and uses its Tailscale addresses. HTTPS and WSS still verify the original hostname. This also applies when reconnecting. The gateway does not change system DNS or retry a pairing submission.
 
@@ -95,9 +116,21 @@ On the execution machine, install the service and issue the invitation.
 
 For an existing managed installation use `~/.local/bin/ade-server pair --url https://build.example.com`. Without systemd, supervise `./ade-server-linux-amd64 serve --remote` yourself and run `./ade-server-linux-amd64 pair --url https://build.example.com` from another shell. The URL option only sets the invitation origin. Configure and test the proxy separately, then [add the host](#add-the-host-in-the-browser).
 
-### Service operations
+## Service operations
 
-Use the installed command to inspect the running service and paired device IDs.
+### Check the connection from the gateway
+
+Choose **Test** on the host card in **Settings → Hosts**. To check all enabled hosts, run the command for your gateway as its Linux user.
+
+| Gateway deployment | Check |
+| --- | --- |
+| Checkout | `mise run ade-doctor` in the project root |
+| Managed service | `~/.local/bin/portico doctor --config "$HOME/.config/portico/config.json"` |
+| Foreground binary with a custom configuration | Run the same executable with `doctor --config /path/to/config.json` |
+
+### Check the execution host
+
+Use the installed command on the execution machine to inspect the running service and paired device IDs. For a foreground server started without `--remote`, use `doctor` without `--remote`.
 
 ```sh
 ~/.local/bin/ade-server status
@@ -108,13 +141,15 @@ systemctl --user status ade-server.service
 
 The remote check exercises the two Unix listeners. Use **Test** from the gateway to check the network path. If pairing fails after the code exchange, check WebSocket upgrades and generate a fresh code. If Tailscale setup fails, inspect `tailscale serve status` before making changes.
 
+### Revoke or replace a connection
+
 To withdraw one gateway's access, run `~/.local/bin/ade-server revoke ID` with its device ID. Use `revoke all` if you cannot identify the lost credential. This disconnects all paired gateways and invalidates the outstanding invitation. Fixed tokens are managed separately.
 
 **Disable** pauses a paired connection while retaining its credentials. **Pair again** on a previously verified host rotates credentials or changes the address while preserving its workspace ID. The new endpoint must prove the same host identity. **Remove** forgets the connection and attempts revocation. If revocation cannot be confirmed, check `devices` on the execution machine and revoke outstanding access there.
 
 ## Operator-managed connections
 
-For a fixed local connection, configure a private Unix socket. For a fixed remote connection, provision a distinct high-entropy bearer token on both machines. Use a secret manager to generate at least 32 random bytes encoded as unpadded URL-safe Base64. Each token file must belong to its service account with mode `0600`. Transfer secrets privately and keep them out of configuration files, command history and Git.
+For a fixed local connection, configure a private Unix socket on the gateway. For a fixed remote connection, provision a distinct high-entropy bearer token on both machines. Use a secret manager to generate at least 32 random bytes encoded as unpadded URL-safe Base64. Each token file must belong to its service account with mode `0600`. Transfer secrets privately and keep them out of configuration files, command history and Git.
 
 Set `"token_file": "~/.config/ade-server/build.key"` in the **host** configuration and start the server. This authenticates every request to `host.sock`, including local control operations. Verify anonymous access returns **401** before proxying this listener.
 
@@ -143,7 +178,7 @@ Merge the following into the **gateway** configuration. The token path here refe
 }
 ```
 
-A nonempty `ade_hosts` map replaces automatic Studio discovery. Include a `token_file` on a local entry too if its listener requires one. Keep each ID stable for tasks and layouts. Restart the gateway and run `mise run ade-doctor`. For token rotation, close connections, replace both private copies and schedule a host restart.
+A nonempty `ade_hosts` map replaces automatic Studio discovery. Include a `token_file` on a local entry too if its listener requires one. Use exactly one of `socket` or `url` per entry. Socket paths must be absolute after `~/` expansion. An ID must start with a letter and contain up to 40 ASCII letters, digits, underscores or hyphens. Choose IDs distinct from paired hosts and keep them stable for tasks and layouts. Restart the gateway and [check the connection](#check-the-connection-from-the-gateway). For token rotation, close connections, replace both private copies and schedule a host restart.
 
 ## Upgrade, roll back or uninstall
 
@@ -174,7 +209,7 @@ To retire a host, remove the connection from each gateway and verify revocation.
 
 Back up the two private state directories separately with their writers stopped. Preserve ownership and permissions. Exclude live sockets and keep repository and working-file backups separately.
 
-- **Gateway** — `~/.local/state/portico/standalone/` includes `machines.json`, `paired/`, `identities/`, layouts, tasks and login settings. Keep the keys and identity bindings with the machine registry.
+- **Gateway** — `~/.local/state/portico/standalone/` includes `machines.json`, `paired/`, `identities/`, `workspaces.json`, `tasks.json` and `password.json`. Keep the keys and identity bindings with the machine registry.
 - **Execution host** — preserve `host.id`, `gateways.json`, `terminals.sqlite3` and attachments in `state_dir`. Back up configuration and fixed credentials separately. The runtime cache can be rebuilt from the binary.
 
 Restore only to the intended machine with the services stopped. Never run two hosts with cloned identities or share a state directory between active installations. If an identity check fails, verify the address and recover the matching state before reconnecting. Use a distinct registration for a replacement machine. Restoring an old grant registry can restore revoked access, so review and revoke stale grants before reopening the private proxy.

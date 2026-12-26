@@ -35,13 +35,14 @@
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:app && npm run build:engine && npm run build:editor",
-    "lint": "npm run typecheck && node scripts/lint.ts",
+    "lint": "npm run typecheck:base && tsc -p tests && node scripts/lint.ts",
     "build:app": "node scripts/build-app.ts",
     "watch:app": "node scripts/build-app.ts --watch",
     "build:probe": "node scripts/build-app.ts --probe",
     "build:engine": "esbuild static/ghostty-engine.ts --format=esm --outfile=static/ghostty-engine.js",
     "build:editor": "esbuild editor.ts --bundle --format=esm --minify --splitting --outdir=static --entry-names=editor.bundle --chunk-names=editor-chunk-[hash]",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json && tsc -p scripts",
+    "typecheck:base": "tsc -p tsconfig.json && tsc -p scripts",
+    "typecheck": "npm run typecheck:base && tsc -p tsconfig.ui.json",
     "test": "tsc -p frontend/tsconfig.tests.json && node --test \"frontend/**/*.test.ts\""
   }
 }

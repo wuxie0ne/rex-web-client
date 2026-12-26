@@ -156,7 +156,7 @@ async def main():
         return
     selected = only or names
     if not core_binary():
-        parser.error("install the test core or set HC_TEST_BIN first")
+        parser.error("run mise run ade-setup or set HC_TEST_BIN")
     if "tui" in selected and not (shutil.which("vi") and shutil.which("tmux")):
         if only:
             parser.error("tui requires vi and tmux")
