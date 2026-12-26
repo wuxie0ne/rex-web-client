@@ -41,7 +41,7 @@ async def exercise(pg, root):
         ws.on("framesent", lambda data: events.append(json.loads(data)["type"]))
 
     pg.on("websocket", watch)
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, readonly, host="studio")
     await pg.click("#splitX")
     await select_session(pg, writer, host="studio")
@@ -109,7 +109,7 @@ async def exercise(pg, root):
     await tabs.last.hover()
     await expect(rows.last).to_contain_text("/smoke")
     await expect(preview.locator(".tabPaneMap")).to_have_css("flex-direction", "column")
-    await pg.keyboard.press("Control+Shift+k")
+    await pg.keyboard.press("Control+Shift+Period")
     await expect(pg.locator("#quickQuery")).to_be_focused()
     await expect(preview).to_be_hidden()
     await pg.keyboard.press("Escape")
@@ -181,7 +181,7 @@ async def exercise(pg, root):
 
 
 async def resources(browser):
-    async with environment(browser) as (pg, root):
+    async with environment(browser, direct_keys=True) as (pg, root):
         base, head = await asyncio.to_thread(commits, root)
         await start(pg, "Reviewer", root)
         await chat(pg).locator("textarea").fill("unsent review")

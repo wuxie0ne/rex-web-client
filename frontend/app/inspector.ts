@@ -1,5 +1,5 @@
 import { reviewingPane } from "./changes.ts";
-import { $ } from "./dom.ts";
+import { $, localKey } from "./dom.ts";
 import { syncFiles } from "./files.ts";
 import { tr } from "./i18n.ts";
 import { displayHost, machine } from "./machines.ts";
@@ -114,8 +114,7 @@ export function inspectorLayout(panel, close) {
   observer.observe(grid);
   new MutationObserver(fit).observe(panes, { attributes: true, attributeFilter: ["class"] });
   panel.addEventListener("keydown", (event) => {
-    if (!origin || event.key !== "Escape" || event.defaultPrevented ||
-        event.isComposing || event.keyCode === 229 || event.target.matches("select") ||
+    if (!origin || event.key !== "Escape" || !localKey(event) || event.target.matches("select") ||
         document.querySelector(":popover-open, dialog[open]:not(.terminalDraft)")) return;
     event.preventDefault();
     event.stopPropagation();

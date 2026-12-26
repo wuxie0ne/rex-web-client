@@ -18,7 +18,7 @@ async def run(browser, sid):
     pg.set_default_timeout(8000)
     errors = []
     pg.on("pageerror", errors.append)
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sid)
     await terminal_symbols(pg)
     await draft_input(pg)

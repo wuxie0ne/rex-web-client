@@ -324,7 +324,7 @@ async def collaboration(browser, sockets, root):
         await pg.click("#contextTargets")
         await pg.get_by_role("menuitem", name="Studio / " + first["label"]).click()
         await ready(pg, first["session_id"], False)
-        await pg.keyboard.press("Control+Shift+m")
+        await pg.locator("article.focused [data-part=draftOpen]").click()
         await expect(draft(pg).locator("textarea")).to_have_value(data["goal"])
         await pg.reload()
         await ready(pg, first["session_id"], False)

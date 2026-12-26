@@ -4,13 +4,14 @@ import { joinPath } from "../files/paths.ts";
 import { isResource, paneKey, samePane, validResource } from "../workspace/target.ts";
 import { agents } from "./agents.ts";
 import { form, login } from "./auth.ts";
-import { element, icon } from "./dom.ts";
+import { element, icon, localKey } from "./dom.ts";
 import { bindFileCopy } from "./file-copy.ts";
 import { openFileAt } from "./files.ts";
 import { setMessage, tr } from "./i18n.ts";
 import { deniedHosts, displayHost, machine } from "./machines.ts";
 import { draggablePath } from "./paths.ts";
 import { reportLocations } from "./report-locations.ts";
+import { mac } from "./shortcuts.ts";
 import { sourcePreview } from "./source-preview.ts";
 import { openResource, resourceRevision } from "./views.ts";
 import { active, currentTarget, page, panels, small } from "./workspace.ts";
@@ -134,7 +135,7 @@ export function initResources() {
     bindFileCopy({ area, host, path, signal, refresh });
     area.setAttribute("aria-label", tr("文件树"));
     area.dataset.msgAriaLabel = "文件树";
-    const togglePreview = action(controls, "treeToggle", "树内预览（Alt+P）", "split", toggle);
+    const togglePreview = action(controls, "treeToggle", mac ? "树内预览（⌃⌘P）" : "树内预览（Alt+P）", "split", toggle);
     togglePreview.ariaPressed = String(!!state.inline);
     setMessage(node(togglePreview, "span", ""), "预览");
     const peek = action(controls, "resourceQuick", "快速预览（空格）", "eye", quick);
@@ -192,9 +193,10 @@ export function initResources() {
     if (state.inline) reserve();
     signal.addEventListener("abort", () => local?.remove(), { once: true });
     area.parentElement.addEventListener("keydown", (event) => {
-      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
-          event.shiftKey || small.matches) return;
-      if (event.altKey ? event.code !== "KeyP" : event.key !== "Escape" || !local) return;
+      if (small.matches || event.target.closest(".cm-editor, input, select, textarea, [contenteditable]")) return;
+      const previewKey = area.contains(event.target) && event.code === "KeyP" &&
+        localKey(event, mac ? "Ctrl+Meta" : "Alt");
+      if (!previewKey && !(local && event.key === "Escape" && localKey(event))) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) toggle();
@@ -303,13 +305,13 @@ export function initResources() {
     }
 
     area.onkeydown = (event) => {
+      if (!localKey(event)) return;
       const row = event.target.closest(".resourceEntry");
       if (event.target === area && event.key === "ArrowDown") {
         event.preventDefault();
         return selected?.focus();
       }
-      if (!row || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
-        return;
+      if (!row) return;
       const key = event.key;
       if (key === " " && row.dataset.kind === "file") {
         event.preventDefault();
@@ -586,7 +588,7 @@ export function initResources() {
       };
       jump();
       area.addEventListener("keydown", (event) => {
-        if (event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+        if (!localKey(event)) return;
         const current = event.target;
         const first = current === area && event.key === "ArrowDown";
         if (!first && !list.contains(current)) return;

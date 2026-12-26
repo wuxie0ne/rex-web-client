@@ -217,9 +217,9 @@ async def split_and_reload(pg, root):
     await expect(chat(pg).locator(".agentTranscript")).not_to_contain_text(
         "second pane"
     )
-    await pg.keyboard.press("Alt+Backquote")
+    await palette(pg, ">Previous pane")
     await expect(chat(pg).locator(".agentTranscript")).to_contain_text("second pane")
-    await pg.keyboard.press("Alt+Backquote")
+    await palette(pg, ">Previous pane")
     await expect(chat(pg).locator(".agentTranscript")).not_to_contain_text(
         "second pane"
     )
@@ -320,7 +320,7 @@ async def conversations(browser):
         for page in (pg, phone):
             page.on("pageerror", errors.append)
             page.set_default_timeout(7500)
-        await sign_in(pg, "en")
+        await sign_in(pg, "en", direct_keys=True)
         await pg.locator("#byWorkspace").click()
         await create_workspace(pg, "Design")
         await pg.locator("#byHost").click()
@@ -333,7 +333,9 @@ async def conversations(browser):
         await field.press("Shift+Enter")
         await expect(field).to_have_value(text + "\n")
         await expect(pane.locator("[data-kind=user]")).to_have_count(0)
-        await field.press("Control+Shift+k")
+        await field.press("Control+Shift+Period")
+        await expect(pg.locator("#quick")).to_be_hidden()
+        await pg.click("#quickOpen")
         await expect(pg.locator("#quick")).to_be_visible()
         await pg.keyboard.press("Escape")
         await expect(field).to_have_value(text + "\n")
@@ -346,6 +348,8 @@ async def conversations(browser):
         await pg.keyboard.press("Alt+1")
         await expect(field).to_be_focused()
         await field.press("Alt+2")
+        await expect(field).to_be_focused()
+        await palette(pg, ">Previous pane")
         await expect(pg.locator("article.focused .resourceArea")).to_be_focused()
         await pg.keyboard.press("Enter")
         await part(pg, "closePane").click()
@@ -520,7 +524,7 @@ async def inbox(browser):
         await send(peer, "permission")
         await expect(pg.locator(".attentionRow")).to_contain_text("Reviewer")
         await expect(draft).to_be_focused()
-        await pg.keyboard.press("Alt+i")
+        await pg.click("#inboxOpen")
         row = pg.locator(".taskRow")
         await expect(row).to_contain_text(f"Studio · Reviewer · {root}")
         await expect(row).not_to_contain_text("Smoke")
@@ -603,7 +607,7 @@ async def report_inbox(browser):
             await expect(reports).to_have_count(count)
         await expect(peer.locator(".attentionRow")).to_contain_text("报告待审 · 2")
         await expect(draft).to_be_focused()
-        await peer.keyboard.press("Alt+i")
+        await peer.click("#inboxOpen")
         row = peer.locator(".taskRow")
         await expect(row).to_contain_text("Lead")
         await expect(row).to_contain_text("报告待审 · 2")
@@ -614,7 +618,7 @@ async def report_inbox(browser):
         await expect(first).to_be_focused()
         await expect(first).to_contain_text("Echo: first pass")
         await peer.locator(".agentRow").filter(has_text="Analyst").click()
-        await peer.keyboard.press("Alt+i")
+        await peer.click("#inboxOpen")
 
         # A fresh permission takes precedence without losing either report.
         await send(pg, "permission")

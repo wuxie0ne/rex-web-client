@@ -28,6 +28,8 @@ Keep local navigation and drafting responsive when a live link slows down. Prior
 
 The sidebar helps find hosts, workspaces and pending work. The center belongs to the current tab. Keep titles short, show enough host and directory context to prevent a mistake, and reserve space for output. Make common actions available by keyboard as well as by pointer. See the [four-pane example](assets/ade-host.png) and the [phone approval example](assets/ade-agent-phone.png).
 
+Keep [Quick switch](guide.md#switch-sessions-and-run-commands) reachable with the sidebar hidden. Give it the only default workspace shortcut. Let people assign other actions in their own browser and turn off workspace shortcuts while a terminal has focus. Keep editing, clipboard and navigation keys local to the focused control. Every essential action needs a visible route when the system, browser or foreground program uses the same key.
+
 ## Closing, hiding and returning
 
 On an independent host, **×** on a terminal asks to end it and release its output. **−** hides it and keeps it running. This makes short-lived shells cheap to discard and long-running work easy to recover. A single-terminal tab follows the same rule. Closing a split tab removes the views together and keeps the processes running. Closing the browser also leaves the processes running.

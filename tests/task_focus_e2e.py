@@ -165,7 +165,7 @@ async def main():
         pg.on("pageerror", errors.append)
         pg.on("websocket", observe)
         pg.set_default_timeout(6500)
-        await sign_in(pg, "en")
+        await sign_in(pg, "en", direct_keys=True)
         await select_session(pg, sid, host="studio")
         await expect(pg.locator("#taskContext")).to_be_hidden()
         await pane_action(pg, "Link to a new task")

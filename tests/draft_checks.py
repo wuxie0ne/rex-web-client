@@ -127,7 +127,7 @@ async def filter_while_loading(pg, base):
     pattern = "**/terminal/tree?**"
     await pg.route(pattern, delayed, times=1)
     try:
-        await pg.keyboard.press("Control+Shift+Period")
+        await pg.keyboard.press("Alt+j")
         await asyncio.wait_for(started.wait(), 3)
         await pg.fill("#pathQuery", "HELLO")
         release.set()
@@ -237,7 +237,7 @@ async def path_input(pg, base):
     await text.fill("")
     await pg.keyboard.press("Escape")
     await pg.click("#inspectorClose")
-    await pg.keyboard.press("Control+Shift+Period")
+    await pg.keyboard.press("Alt+j")
     await pg.select_option("#pathStyle", "absolute")
     await pg.click("#pickFolder")
     await pg.click("#pickApply")

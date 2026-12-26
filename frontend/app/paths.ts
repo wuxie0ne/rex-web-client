@@ -1,12 +1,13 @@
 import { draftReference, joinPath, parentPath, relativePath, shellPath } from "../files/paths.ts";
 import { isAgent } from "../workspace/target.ts";
 import { login } from "./auth.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { acceptsDraft, canTypeInTerminal } from "./draft-target.ts";
 import { quoteFileToDraft, revealTerminal } from "./files.ts";
 import { tr } from "./i18n.ts";
 import { displayHost, hostBadge, machine } from "./machines.ts";
 import { terminalDirectory, terminalURL } from "./sessions.ts";
+import { mac } from "./shortcuts.ts";
 import { active, focusPane, navigate, page, small } from "./workspace.ts";
 
 let cancelPathPick;
@@ -331,13 +332,15 @@ export function initPaths() {
       } else if (!list.hasAttribute("aria-busy")) draw();
     };
     dialog.onkeydown = (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      if (e.key === "Enter" && localKey(e, mac ? "Meta" : "Ctrl")) {
         e.preventDefault();
         if (!e.repeat) apply.click();
-      } else if (e.key === "Enter" && e.target === input) {
+        return;
+      }
+      if (!localKey(e)) return;
+      if (e.key === "Enter" && e.target === input) {
         e.preventDefault();
-        list.querySelector("div button:last-child")?.click();
+        if (!e.repeat) list.querySelector("div button:last-child")?.click();
       } else if (
         (e.key === "ArrowDown" || e.key === "ArrowUp") &&
         e.target !== format

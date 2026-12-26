@@ -4217,13 +4217,80 @@ aside:has(#workspaceList:not([hidden])) #recent {
 #shortcutHelp summary {
   padding-block: 15px;
 }
+#shortcutHelp > h3 {
+  margin-top: 24px;
+}
+#shortcutBindings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+  gap: 16px 28px;
+}
+#shortcutBindings h3 {
+  margin-bottom: 6px;
+}
+#shortcutBindings [data-shortcut] {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  min-height: 38px;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+}
+#shortcutBindings [aria-expanded="true"] {
+  background: var(--tint);
+}
+#shortcutBindings small {
+  color: var(--accent);
+}
+#shortcutBindings kbd {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--sub);
+  font-size: 12px;
+}
+.shortcutTools,
+.shortcutCheck,
+#shortcutEditor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.shortcutTools,
+#shortcutEditor {
+  flex-wrap: wrap;
+}
+#shortcutFilter {
+  flex: 1;
+  min-width: min(100%, 180px);
+}
+#shortcutEditor {
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 0 0 8px 8px;
+}
+#shortcutEditor strong,
+#shortcutEditor p {
+  flex-basis: 100%;
+}
+#shortcutHelp #shortcutStatus {
+  position: sticky;
+  top: 0;
+  min-height: 1.6em;
+  color: var(--accent);
+  background: var(--card);
+}
+#shortcutBindings :is(button, select) {
+  scroll-margin-top: 32px;
+}
 #shortcutGroups {
   padding-top: 8px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 18px 36px;
 }
-#shortcutGroups h3 {
+#shortcutHelp h3 {
   font-size: 14px;
   color: var(--accent);
 }

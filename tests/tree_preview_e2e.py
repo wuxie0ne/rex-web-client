@@ -30,7 +30,7 @@ async def exercise(pg, work):
     host = HostClient(work / "host.sock")
     sid = await launch(host, tui)
     (tui / "go").touch()
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sid, host="studio")
     await pg.click("#splitX")
     await start(pg, "Reviewer", root)

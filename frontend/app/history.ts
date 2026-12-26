@@ -134,26 +134,6 @@ export function terminalHistory(term, root) {
     close();
     if (!small.matches && !term.options.disableStdin) term.focus();
   }
-  function key(e) {
-    if (e.isComposing || e.keyCode === 229 || e.target.closest?.(".terminalDraft"))
-      return;
-    if (
-      e.shiftKey &&
-      (e.ctrlKey || e.metaKey) &&
-      !e.altKey &&
-      e.key.toLowerCase() === "f" &&
-      (root.contains(e.target) ||
-        (e.target === document.body &&
-          root.classList.contains("focused") &&
-          page === "panes" &&
-          root.isConnected))
-    ) {
-      e.preventDefault();
-      e.stopPropagation();
-      open();
-    }
-  }
-  document.addEventListener("keydown", key, true);
   openButton.hidden = false;
   locked.onclick = openButton.onclick = open;
   input.oninput = () => {
@@ -254,7 +234,6 @@ export function terminalHistory(term, root) {
       change.dispose();
       resize.dispose();
       touch.dispose();
-      document.removeEventListener("keydown", key, true);
       bottom.hidden = openButton.hidden = true;
       locked.onclick =
         bar.onclick =

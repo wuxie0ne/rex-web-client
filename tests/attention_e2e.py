@@ -57,7 +57,7 @@ async def attention(browser):
     async with web_ade() as (root, _), await browser.new_page() as pg:
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(7500)
-        await sign_in(pg, "en")
+        await sign_in(pg, "en", direct_keys=True)
         await pg.locator("#newSession:enabled").wait_for()
         question = await terminal(pg, root, "Prompt")
         await status(

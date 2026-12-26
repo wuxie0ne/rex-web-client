@@ -13,7 +13,7 @@ from tests.ui import browser_env, delayed, part, ready, sign_in, until
 async def exercise(pg, root):
     repo = root / "catalog"
     await asyncio.to_thread(repository, repo)
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await expect(part(pg, "start")).to_be_focused()
     await expect(part(pg, "choose")).to_be_hidden()
     await expect(pg.locator(".welcomeAgent")).to_be_visible()

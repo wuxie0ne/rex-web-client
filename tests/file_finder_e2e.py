@@ -46,7 +46,7 @@ async def exercise(pg, root):
         host = HostClient(root / folder / "host.sock")
         sessions.append(await launch(host, path, folder))
         (path / "go").touch()
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sessions[0], host="studio")
     await pg.click("#splitX")
     await select_session(pg, sessions[1], host="build")
@@ -64,7 +64,7 @@ async def exercise(pg, root):
     query = pg.locator("#quickQuery")
     items = pg.locator("#quickResults [role=option]")
     folder = pg.locator("#quickFolder")
-    await pg.keyboard.press("Control+Shift+K")
+    await pg.keyboard.press("Control+Shift+Period")
     await pg.locator('#quickModes [data-mode="#"]').click()
     await expect(folder).to_contain_text("Build")
     await expect(folder).to_contain_text(str(repo))
@@ -98,7 +98,7 @@ async def exercise(pg, root):
     await pg.keyboard.press("Alt+1")
     await ready(pg, sessions[0], False)
     calls.clear()
-    await pg.keyboard.press("Control+Shift+P")
+    await pg.keyboard.press("Control+Shift+Period")
     await query.fill(">find file by name")
     await query.press("Enter")
     await expect(query).to_have_value("#")
@@ -115,7 +115,7 @@ async def exercise(pg, root):
     # A delayed reply cannot replace another mode after dismissal.
     calls.clear()
     async with delayed(pg, "**/files/git-files?*") as held:
-        await pg.keyboard.press("Control+Shift+K")
+        await pg.keyboard.press("Control+Shift+Period")
         await query.fill("#auth token")
         await asyncio.wait_for(held.wait(), 5)
         await query.fill(">Find file by name")
@@ -131,7 +131,7 @@ async def exercise(pg, root):
     # second machine, even if the repository has exactly the same name.
     calls.clear()
     async with delayed(pg, "**/files/git-files?*") as held:
-        await pg.keyboard.press("Control+Shift+K")
+        await pg.keyboard.press("Control+Shift+Period")
         await query.fill("#token")
         await asyncio.wait_for(held.wait(), 5)
         await pg.evaluate("focusPane([...panels].find(p => p.target.host === 'build'))")

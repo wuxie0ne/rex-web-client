@@ -41,7 +41,8 @@ import {
   showTerminalDetails,
   syncTerminalDetails,
 } from "./terminal-tools.ts";
-import { appleClipboard, terminalDraft, terminalRecovery } from "./terminal.ts";
+import { mac as appleClipboard } from "./shortcuts.ts";
+import { terminalDraft, terminalRecovery } from "./terminal.ts";
 import { paneTransfers } from "./transfers.ts";
 import { nextWaitingPane } from "./triage.ts";
 import { directoryCommands } from "./views.ts";

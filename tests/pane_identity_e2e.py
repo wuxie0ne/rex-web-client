@@ -105,7 +105,7 @@ async def conversations(pg, cwd):
     await pane_action(pg, "Open file tree in pane")
     await expect(pg.locator("article.focused .resourceArea")).to_be_visible()
     await expect(part(pg, "route")).not_to_have_attribute("role", "button")
-    await pg.keyboard.press("Control+Shift+k")
+    await pg.keyboard.press("Control+Shift+Period")
     # Switching sessions never offers to change input mode.
     await query.fill("Studio")
     await expect(results).to_have_count(5)

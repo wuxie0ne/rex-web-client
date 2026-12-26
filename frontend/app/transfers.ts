@@ -2,7 +2,7 @@ import { terminalNetwork } from "../terminal/network.ts";
 import { fitsDownload } from "../transport/download.ts";
 import { nextTransfers, uploadFile } from "../transport/upload.ts";
 import { login } from "./auth.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { tr } from "./i18n.ts";
 import { displayHost, machine } from "./machines.ts";
 import { terminalDirectory } from "./sessions.ts";
@@ -93,10 +93,10 @@ export function paneTransfers(panel) {
     }
   }
   input.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) {
+    if (e.key === "Enter" && localKey(e)) {
       e.preventDefault();
       e.stopPropagation();
-      submit.click();
+      if (!e.repeat) submit.click();
     }
   };
   return {

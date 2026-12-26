@@ -118,7 +118,7 @@ read end"""
         await pg.click("#nextWaiting")
         await ready(pg, sid, False)
         await expect(pg.locator("#triageWaiting")).to_be_visible()
-        await pg.keyboard.press("Control+Shift+k")
+        await pg.keyboard.press("Control+Shift+Period")
         await pg.fill("#quickQuery", "!")
         await expect(pg.locator("#quickResults [role=option]")).to_have_count(1)
         await pg.keyboard.press("Escape")
@@ -153,7 +153,7 @@ async def run(case, browser, root, path):
     if case == "ghostty":
         first = await create("native", "/usr/bin/python3", "-c", ghostty_checks.PROGRAM)
         second = await create("other", "cat")
-        async with terminal_page(browser) as pg:
+        async with terminal_page(browser, direct_keys=True) as pg:
             return await ghostty_checks.exercise(pg, first, second, base)
     if case == "links":
         first = await create(
@@ -175,7 +175,8 @@ async def run(case, browser, root, path):
         first = await create("fixture-a", "cat")
     if case in ("workspaces", "idle", "tabs", "navigation", "drafts"):
         second = await create("fixture-b", "sh", "-c", "read line")
-    async with terminal_page(browser) as pg:
+    direct_keys = case in ("tabs", "navigation", "paths", "notifications", "sessions")
+    async with terminal_page(browser, direct_keys=direct_keys) as pg:
         if case == "sync":
             return await tab_checks.sync(browser, pg, first)
         await select_session(pg, first)

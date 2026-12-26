@@ -155,11 +155,11 @@ async def exercise(pg, root):
         },
     )
     sid = "term:" + row["id"]
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sid, host="studio")
     await pg.click("#splitX")
     await reviewer(pg, "build", root / "review")
-    await pg.keyboard.press("Alt+1")
+    await pg.locator("article:not(.focused) .paneHost").click()
     await ready(pg, sid, False)
     await palette(pg, ">Terminal details")
     facts = pg.locator("#detailsPane #terminalFacts")
@@ -195,7 +195,7 @@ async def exercise(pg, root):
         )
     ).to_have_count(0)
 
-    await pg.keyboard.press("Alt+1")
+    await pg.locator("article:not(.focused) .paneHost").click()
     await ready(pg, sid, False)
     await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)

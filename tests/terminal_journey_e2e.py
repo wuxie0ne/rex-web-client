@@ -167,7 +167,7 @@ async def exercise(pg, work):
         "websocket",
         lambda ws: ws.on("framesent", sent) if "/terminal?" in ws.url else None,
     )
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
     await select_session(pg, first, host="studio")
     await pg.click("#splitX")

@@ -11,8 +11,13 @@ nav .paneGlyph:hover {
   color: var(--accent);
   background: var(--card);
 }
-#quickOpen svg {
+#quickOpen svg,
+#quickOpen kbd:empty,
+[data-part="choose"] kbd:empty {
   display: none;
+}
+#quickOpen:has(kbd:empty) svg {
+  display: block;
 }
 nav .paneGlyph {
   padding: 0;
@@ -163,6 +168,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 #quickFolder,
+#quickLost,
 #quickFileNote {
   flex: none;
   padding: 7px 18px;
@@ -1413,4 +1419,8 @@ article.dropPath {
   margin: 0;
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+
+main:not(.immersive) #sessionSidebar:not([hidden]) + #work #quickBar {
+  display: none;
 }

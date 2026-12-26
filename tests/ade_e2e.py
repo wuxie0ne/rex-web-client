@@ -227,7 +227,7 @@ async def run(case, browser, root, path):
     base = root / "demo & 中文"
     base.mkdir()
     first = await launch_terminal(path, "fixture", "cat", cwd=base)
-    async with terminal_page(browser) as pg:
+    async with terminal_page(browser, direct_keys=case == "tasks") as pg:
         await select_session(pg, first)
         await until(pg, "() => !!workInfo(current)")
         if case == "tasks":

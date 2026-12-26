@@ -10,9 +10,6 @@ import { routeName } from "./session-list.ts";
 import { transfers } from "./transfers.ts";
 import { askConfirm, closePane, small } from "./workspace.ts";
 
-let appleClipboard;
-let commandModifier;
-
 // A lost connection and a host that has lost the PTY both leave the
 // original view in place. Neither can receive input through this surface.
 export function terminalRecovery(panel) {
@@ -473,9 +470,4 @@ export function terminalDraft(pane, writableTerminal) {
   };
 }
 
-export function initTerminal() {
-  appleClipboard = /Mac|iPad|iPhone/.test(navigator.platform);
-  commandModifier = appleClipboard ? "⌘⇧" : "Ctrl+Shift+";
-}
-
-export { appleClipboard, commandModifier, detachedDrafts };
+export { detachedDrafts };

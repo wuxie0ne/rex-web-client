@@ -128,7 +128,7 @@ async def desktop(browser, pg, root):
         a.getLine(a.baseY+i)?.translateToString(true)).join("\n")
     };
     """)
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await expect(pg.locator("#hosts > [data-host=studio] h3 .online")).to_be_visible()
     await pg.click("#machineOpen")
     await expect(pg.locator("#addMachine")).to_be_hidden()

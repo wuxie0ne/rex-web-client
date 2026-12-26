@@ -166,7 +166,7 @@ async def working_alongside_review(browser):
         await file.click()
         await expect(patch).to_contain_text("-value = 2")
         await expect(patch).to_contain_text("+value = 9")
-        await pg.keyboard.press("Alt+Backquote")
+        await palette(pg, ">Previous pane")
         await until(pg, "id => current.block_id === id", pinned)
         await expect(patch).to_contain_text("-value = 1")
         await expect(patch).not_to_contain_text("value = 9")

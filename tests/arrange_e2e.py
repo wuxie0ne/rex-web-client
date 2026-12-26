@@ -237,9 +237,9 @@ async def phone_layout(pg, ids):
 
 async def menu_actions(pg, ids):
     async def focus_tab_bar():
-        await pg.keyboard.press("Control+Shift+p")
+        await pg.keyboard.press("Control+Shift+Period")
         await expect(pg.locator("#quickQuery")).to_be_focused()
-        await pg.keyboard.type("focus tab bar")
+        await pg.keyboard.type(">focus tab bar")
         await expect(pg.locator("#quickQuery")).to_have_value(">focus tab bar")
         await pg.keyboard.press("Enter")
         await expect(tabs.last).to_be_focused()
@@ -488,7 +488,11 @@ async def run(case, browser, _root, sock):
         "move": move_to_tab,
         "overflow": overflowing_tabs,
     }
-    async with terminal_page(browser, width=1920 if case == "overflow" else 1340) as pg:
+    async with terminal_page(
+        browser,
+        width=1920 if case == "overflow" else 1340,
+        direct_keys=case == "overflow",
+    ) as pg:
         await checks[case](pg, ids)
 
 

@@ -45,7 +45,7 @@ def samples(root):
 
 
 @asynccontextmanager
-async def environment(browser, *, touch=False):
+async def environment(browser, *, touch=False, direct_keys=False):
     errors, streams = [], []
     async with (
         web_ade() as (work, _),
@@ -63,7 +63,7 @@ async def environment(browser, *, touch=False):
             "websocket",
             lambda ws: streams.append(ws.url) if "/terminal?" in ws.url else None,
         )
-        await sign_in(pg, "zh-CN" if touch else "en")
+        await sign_in(pg, "zh-CN" if touch else "en", direct_keys=direct_keys)
         await pg.wait_for_function("() => window.activePane && layoutReady")
         yield pg, root
     assert not errors, errors
@@ -165,7 +165,7 @@ async def files_and_reload(browser):
 
 
 async def file_lines(browser):
-    async with environment(browser) as (pg, root):
+    async with environment(browser, direct_keys=True) as (pg, root):
         path = root / "guide.md"
         path.write_text("\n".join(f"Section {i}" for i in range(1, 201)))
         await open_pane(pg, "files", root)

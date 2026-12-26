@@ -2,7 +2,7 @@ import type { makePane } from "./pane.ts";
 import { mapLayout } from "../workspace/layout.ts";
 import { isAgent, samePane } from "../workspace/target.ts";
 import { fillEmptySplit } from "./arrange.ts";
-import { $, element, icon, icons, storedJSON } from "./dom.ts";
+import { $, element, icon, icons, localKey, storedJSON } from "./dom.ts";
 import { followFiles, revealTerminal, syncFiles } from "./files.ts";
 import { localizeTemplate, tr } from "./i18n.ts";
 import { syncInspectorActions } from "./inspector.ts";
@@ -753,9 +753,12 @@ export function initWorkspace() {
       menu.focus({ preventScroll: true });
     }
     menu.onkeydown = (e) => {
+      // Let the browser continue tabbing from the restored trigger.
+      if (e.key === "Tab" && (localKey(e) || localKey(e, "Shift"))) return dismiss(true);
+      if (!localKey(e)) return;
       const items = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")];
       const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (["Escape", "Tab"].includes(e.key)) dismiss(true);
+      if (e.key === "Escape") dismiss(true);
       else if (!items.length) return;
       else if (e.key === "Home") items[0].focus();
       else if (e.key === "End" || (index === -1 && e.key === "ArrowUp"))

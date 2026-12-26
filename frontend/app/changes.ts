@@ -3,7 +3,7 @@ import { reviewPatch } from "../files/patch.ts";
 import { joinPath, referenceRange } from "../files/paths.ts";
 import { isResource, isTerminal, paneKey, samePane } from "../workspace/target.ts";
 import { form, login } from "./auth.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { acceptsDraft, addToDraft } from "./draft-target.ts";
 import {
   checkExternalChanges,
@@ -121,8 +121,7 @@ export function initChanges() {
     button.tabIndex = 0;
   };
   diffLines.onkeydown = (event) => {
-    if (!event.target.matches(".diffCommentBtn") || event.isComposing ||
-        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+    if (!event.target.matches(".diffCommentBtn") || !localKey(event) ||
         !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     const buttons = [...diffLines.querySelectorAll(".diffCommentBtn")];
     const index = buttons.indexOf(event.target);
@@ -422,10 +421,10 @@ export function initChanges() {
     save.onclick = commit;
     cancel.onclick = close;
     input.onkeydown = (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (!localKey(e)) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        commit();
+        if (!e.repeat) commit();
       } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();

@@ -31,7 +31,7 @@ async def open_split(pg, endpoints, studio, build):
     second = await launch(endpoints["build"], monitor)
     for path in (editor, monitor):
         (path / "go").touch()
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, first, host="studio")
     await pg.click("#splitX")
     await select_session(pg, second, host="build")

@@ -1,3 +1,4 @@
+import { mac } from "./shortcuts.ts";
 import { joinPath, parentPath, resolveFilePath } from "../files/paths.ts";
 import { form, login, porticoSigningOut } from "./auth.ts";
 import { inspectFileChanges, refreshChanges, reviewLocation, syncReviewTarget } from "./changes.ts";
@@ -747,7 +748,8 @@ export function initFiles() {
   panel.addEventListener("keydown", (e) => {
     if (
       activeInspector === "files" && reading && tab?.editing &&
-      (e.ctrlKey || e.metaKey) &&
+      !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && !e.altKey && !e.shiftKey &&
+      e.metaKey === mac && e.ctrlKey !== mac &&
       e.key.toLowerCase() === "s"
     ) {
       e.preventDefault();

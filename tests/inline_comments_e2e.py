@@ -27,7 +27,7 @@ async def exercise(pg, root):
     patch.write_text(
         "".join(f"row_{n} = {long if n == 0 else n}\n" for n in range(150))
     )
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sessions[0], host="studio")
     await pg.click("#splitX")
     await select_session(pg, sessions[1], host="studio")

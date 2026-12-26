@@ -190,6 +190,8 @@ async def workspace_tabs(pg, first, second):
     await ready(pg, first, False)
     await expect(pg.locator("article:visible")).to_have_count(2)
     await tabs.last.focus()
+    await pg.keyboard.press("Shift+Delete")
+    await expect(tabs).to_have_count(2)
     await pg.keyboard.press("Delete")
     await ready(pg, third, False)
     await expect(tabs).to_have_count(1)
@@ -198,7 +200,7 @@ async def workspace_tabs(pg, first, second):
 
 
 async def navigation(pg, first, second):
-    await pg.keyboard.press("Control+Shift+k")
+    await pg.keyboard.press("Control+Shift+Period")
     await expect(pg.locator("#quickQuery")).to_be_focused()
     await pg.fill("#quickQuery", "@cat")
     await expect(pg.get_by_role("option")).to_have_count(1)
@@ -220,15 +222,25 @@ async def navigation(pg, first, second):
     await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
     await pg.click("#terminalInputToggle")
     await ready(pg, second, True)
-    await pg.keyboard.press("Alt+Backquote")
+    await pg.keyboard.press("Control+Shift+Period")
+    await expect(pg.locator("#quickResults [aria-selected=true]")).to_contain_text(
+        "Previous pane"
+    )
+    await pg.keyboard.press("Enter")
     await ready(pg, first, True)
     await pg.keyboard.press("Alt+Backquote")
     await ready(pg, second, True)
-    await palette(pg, "fixture-a", shift=True)
+    await pg.keyboard.press("Control+Shift+Period")
+    query = pg.locator("#quickQuery")
+    await query.fill("fixture-a")
+    await query.press("Shift+Enter")
+    await expect(query).to_be_focused()
+    await query.press("Enter")
     await ready(pg, first, True)
     await pg.click("#terminalInputToggle")
     await ready(pg, first, False)
-    await pg.keyboard.press("Control+Shift+p")
+    await pg.keyboard.press("Control+Shift+Period")
+    await pg.locator("#quickQuery").fill(">")
     await expect(pg.locator("#quickQuery")).to_have_value(">")
     await pg.keyboard.press("ArrowDown")
     await expect(pg.locator("#quickQuery")).to_have_attribute(

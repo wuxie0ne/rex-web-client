@@ -50,6 +50,15 @@ async def browse(browser):
         await editor.click()
         await pg.keyboard.press("Control+a")
         await pg.keyboard.insert_text("new content")
+        # Neither the retired switcher (CodeMirror deleteLine) nor the new
+        # workspace binding should steal focus or discard unsaved edits.
+        await editor.press("Control+Shift+k")
+        await editor.press("Control+Shift+Period")
+        await expect(editor).to_be_focused()
+        await expect(editor).to_have_text("new content")
+        await pg.click("#quickOpen")
+        await pg.keyboard.press("Escape")
+        await expect(editor).to_be_focused()
         # Revoking file access must lock any already open draft.
         await pg.evaluate("machine('studio').files=false; updateFileHosts()")
         await expect(pg.locator("#save")).to_be_disabled()

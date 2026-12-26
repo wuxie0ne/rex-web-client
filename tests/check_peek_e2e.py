@@ -30,7 +30,7 @@ async def exercise(pg, root):
         "terminals", {"action": "create", "key": str(uuid.uuid4()), "cwd": str(repo)}
     )
     sid = "term:" + result["id"]
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sid, host="studio")
     await pg.click("#splitX")
     build = root / "build"

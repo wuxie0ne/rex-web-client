@@ -5,7 +5,7 @@ import { agents } from "./agents.ts";
 import { form } from "./auth.ts";
 import { reviewTaskChanges } from "./changes.ts";
 import { checkPeek } from "./check-peek.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { addToDraft, requireDraft } from "./draft-target.ts";
 import { countLabel, tr } from "./i18n.ts";
 import { displayHost, hostBadge, machine } from "./machines.ts";
@@ -1005,7 +1005,7 @@ export function initTasks() {
     refresh();
   };
   list.onkeydown = (e) => {
-    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    if (!localKey(e) || !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
     const buttons = [...list.querySelectorAll(".taskRow")];
     if (!buttons.length) return;
     const i = buttons.indexOf(e.target);
@@ -1023,7 +1023,7 @@ export function initTasks() {
     refresh();
   };
   board.onkeydown = (e) => {
-    if (e.key !== "Escape" || e.isComposing || e.target.matches("select"))
+    if (e.key !== "Escape" || !localKey(e) || e.target.matches("select"))
       return;
     if (e.target === search && search.value) return;
     e.preventDefault();

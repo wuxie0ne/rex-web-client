@@ -2,7 +2,7 @@ import { mapLayout, tabLeaves, type Leaf, type Tab } from "../workspace/layout.t
 import { createWorkspaceModel, ensureSelection, reorderTab } from "../workspace/model.ts";
 import { isHostTerminal, paneKey, samePane, type Target } from "../workspace/target.ts";
 import { arrangeView } from "./arrange.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { fitFiles, revealTerminal } from "./files.ts";
 import { countLabel, tr } from "./i18n.ts";
 import { layoutSync } from "./layout-sync.ts";
@@ -13,6 +13,7 @@ import { makePane } from "./pane.ts";
 import { resources } from "./resources.ts";
 import { drawRecent } from "./session-list.ts";
 import { createSession, endTerminal, rememberClosedView } from "./sessions.ts";
+import { mac } from "./shortcuts.ts";
 import { tabPreview } from "./tab-preview.ts";
 import { terminalCache } from "./terminal-cache.ts";
 import { localizeResources } from "./views.ts";
@@ -378,33 +379,40 @@ function buildTab(tab) {
   };
   button.ondblclick = () => renameTab(tab);
   button.onkeydown = (e) => {
-    if (e.key === "ArrowDown" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    const plain = localKey(e);
+    if (e.key === "ArrowDown" && plain) {
       e.preventDefault();
       return tabPreview.enter(tab);
     }
     // Some browsers deliver Shift+F10 without a contextmenu event.
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    if ((plain && e.key === "ContextMenu") || (e.key === "F10" && localKey(e, "Shift"))) {
       e.preventDefault();
-      return showMenu();
+      if (!e.repeat) showMenu();
+      return;
     }
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (step) {
       // Focus a background tab's menu without changing the merge destination.
-      if (e.ctrlKey || e.metaKey) {
+      if (localKey(e, mac ? "Meta" : "Ctrl")) {
         e.preventDefault();
         return adjacentTab(tab, step).button.focus();
       }
-      if (e.shiftKey) {
+      if (localKey(e, "Shift")) {
         e.preventDefault();
         moveTab(tab, terminalTabs.indexOf(tab) + step);
         return button.focus();
       }
+      if (!plain) return;
       selectTab(adjacentTab(tab, step));
-    } else if (e.key === "Home") selectTab(terminalTabs[0]);
+    } else if (!plain) return;
+    else if (e.key === "Home") selectTab(terminalTabs[0]);
     else if (e.key === "End") selectTab(terminalTabs.at(-1));
-    else if (e.key === "Delete") requestTabClose(tab);
-    else if (e.key === "F2") return renameTab(tab);
-    else return;
+    else if (e.key === "Delete" || e.key === "F2") {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.key === "F2") return renameTab(tab);
+      requestTabClose(tab);
+    } else return;
     e.preventDefault();
     selectedTab.button.focus();
   };

@@ -97,8 +97,30 @@ async def pause_uploads(pg, *, after_first=True):
     )
 
 
-async def sign_in(pg, lang):
+# Explicit bindings for scenarios exercising optional workspace actions.
+DIRECT_KEYS = {
+    "find": "Ctrl+Shift+KeyF",
+    "composer": "Ctrl+Shift+KeyM",
+    "paths": "Alt+KeyJ",
+    "back": "Alt+Backquote",
+    "next": "Alt+KeyN",
+    "inbox": "Alt+KeyI",
+    "zoom": "Alt+KeyZ",
+    "prevTab": "Alt+PageUp",
+    "nextTab": "Alt+PageDown",
+    "left": "Alt+Shift+ArrowLeft",
+    **{f"pane{i}": f"Alt+Digit{i}" for i in range(1, 5)},
+}
+
+
+async def sign_in(pg, lang, *, direct_keys=False):
     await pg.goto(origin())
+    # The authenticated reload reads the chosen profile before dispatch starts.
+    if direct_keys:
+        await pg.evaluate(
+            "keys => localStorage.setItem('portico.shortcuts.pc', JSON.stringify({keys}))",
+            DIRECT_KEYS,
+        )
     await pg.select_option("#loginLanguage", lang)
     code = await login_code()
     await pg.fill("#login input", code)
@@ -108,12 +130,12 @@ async def sign_in(pg, lang):
 
 
 @asynccontextmanager
-async def terminal_page(browser, width=1340, lang="en"):
+async def terminal_page(browser, width=1340, lang="en", *, direct_keys=False):
     errors = []
     async with await browser.new_page(viewport={"width": width, "height": 840}) as pg:
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(7500)
-        await sign_in(pg, lang)
+        await sign_in(pg, lang, direct_keys=direct_keys)
         await pg.wait_for_selector(
             "#hosts [data-host=studio] .paneRow", state="attached"
         )
@@ -122,7 +144,7 @@ async def terminal_page(browser, width=1340, lang="en"):
 
 
 async def palette(pg, query, shift=False):
-    await pg.keyboard.press("Control+Shift+k")
+    await pg.locator("#quickOpen:visible, #quickBar:visible").click()
     await expect(pg.locator("#quickQuery")).to_be_focused()
     await pg.fill("#quickQuery", query)
     await expect(pg.locator("#quick [aria-selected=true]")).to_have_count(1)

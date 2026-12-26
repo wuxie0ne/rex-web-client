@@ -1,7 +1,7 @@
 import { tabLeaves } from "../workspace/layout.ts";
 import { isAgent } from "../workspace/target.ts";
 import { form } from "./auth.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { countLabel, tr } from "./i18n.ts";
 import { displayHost } from "./machines.ts";
 import { workInfo } from "./overview.ts";
@@ -161,7 +161,7 @@ export function initTabPreview() {
       path.dir = "ltr";
       button.onclick = () => open(state, index);
       button.onkeydown = (e) => {
-        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+        if (!localKey(e)) return;
         const { rows } = state;
         const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
         if (step) rows[(index + step + rows.length) % rows.length].button.focus();
@@ -214,7 +214,7 @@ export function initTabPreview() {
     if (shown && e.target !== shown.tab.button && !box.contains(e.target)) hide();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.isComposing) return;
+    if (e.key !== "Escape" || !localKey(e)) return;
     if (shown && box.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();

@@ -1,4 +1,4 @@
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { tr } from "./i18n.ts";
 import { undoNotice } from "./sessions.ts";
 
@@ -126,10 +126,10 @@ export function inlineComments(changed, save, discard) {
     saveBtn.className = "primary";
     saveBtn.onclick = () => finish(true);
     input.onkeydown = (e) => {
-      if (e.isComposing || e.keyCode === 229 || !["Enter", "Escape"].includes(e.key)) return;
+      if (!localKey(e) || !["Enter", "Escape"].includes(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
-      finish(e.key === "Enter");
+      if (!e.repeat) finish(e.key === "Enter");
     };
     if (focus) {
       input.focus();

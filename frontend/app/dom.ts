@@ -1,4 +1,14 @@
 export const $ = (s) => document.querySelector(s);
+
+// A modified keystroke must not fall through to a widget's plain-key action.
+export function localKey(e: KeyboardEvent, modifier?: "Shift" | "Ctrl" | "Meta" | "Alt" | "Ctrl+Meta") {
+  return !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 &&
+    !e.getModifierState("AltGraph") && e.key !== "Dead" && e.key !== "Process" &&
+    e.shiftKey === (modifier === "Shift") && e.altKey === (modifier === "Alt") &&
+    e.ctrlKey === (modifier === "Ctrl" || modifier === "Ctrl+Meta") &&
+    e.metaKey === (modifier === "Meta" || modifier === "Ctrl+Meta");
+}
+
 export const icons = {
   tasks: "M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3M2 12l1.5 1.5L6 10M2 19h4",
   inbox: "M3 12l3-8h12l3 8v7H3zM3 12h5l2 3h4l2-3h5",

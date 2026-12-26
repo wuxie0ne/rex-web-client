@@ -27,7 +27,7 @@ async def exercise(pg, cwd):
         return target["session_id"]
 
     await asyncio.to_thread(repository, cwd)
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     server = await shell("server")
     await command(pg, "role=server")
     tests = await shell("tests", "horizontal")

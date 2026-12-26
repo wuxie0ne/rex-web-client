@@ -51,7 +51,7 @@ async def main(split):
         before = time.process_time()
         await send(pg, "stream probe")
         if split:
-            await pg.keyboard.press("Alt+Backquote")
+            await pg.locator("article:not(.focused) .agentInput").click()
             await send(pg, "stream probe")
         count = 2 if split else 1
         replies = pg.locator(".agentChat [data-kind=agent]")

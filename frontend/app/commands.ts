@@ -1,10 +1,11 @@
+import { actions as actionTitles, ids, type Action } from "../keyboard/bindings.ts";
 import { messages } from "../i18n/messages.ts";
 import { isResource, isTerminal, paneKey, samePane } from "../workspace/target.ts";
 import { agents } from "./agents.ts";
 import { arrangeView, detachPane, paneSource } from "./arrange.ts";
 import { form } from "./auth.ts";
 import { inspectPaneChanges } from "./changes.ts";
-import { $, element, icon } from "./dom.ts";
+import { $, element, icon, localKey } from "./dom.ts";
 import { canTypeInTerminal } from "./draft-target.ts";
 import { editorCommands } from "./files.ts";
 import { canSearchPrompts, promptSearch } from "./history.ts";
@@ -16,13 +17,13 @@ import { waitingPanes, workInfo } from "./overview.ts";
 import { paneHistory } from "./pane-history.ts";
 import { pickPaths } from "./paths.ts";
 import { paneLabel, previousTarget, recent, refresh, routeName } from "./session-list.ts";
-import { createHere, createSession, lastClosedView } from "./sessions.ts";
+import { createHere, createSession, lastClosedView, undoNotice } from "./sessions.ts";
 import { cycleTab, locatePane, openPaneLabels, selectedTab, terminalTabs, workspaceOf } from "./tabs.ts";
 import { taskForm } from "./task-form.ts";
 import { taskReferences } from "./task-references.ts";
 import { ade } from "./tasks.ts";
 import { captureTerminal, showTerminalDetails } from "./terminal-tools.ts";
-import { appleClipboard, commandModifier } from "./terminal.ts";
+import { hint, initShortcuts, mac as appleClipboard, shortcut } from "./shortcuts.ts";
 import { nextWaitingPane } from "./triage.ts";
 import { directoryCommands, openResources } from "./views.ts";
 import {
@@ -51,24 +52,10 @@ export function initCommands() {
       trigger = $("#quickOpen"),
       openInPane = $("#quickOpenInPane");
     const modKey = appleClipboard ? "⌘" : "Ctrl+";
-    const altKey = appleClipboard ? "⌥" : "Alt+";
-    const keyHint = commandModifier + "K";
-    const previousHint = altKey + "\u0060";
-    const shortcuts = [
+    const shortcutGroups = [
       [
         "终端",
         [
-          ["命令面板", commandModifier + "P"],
-          ["查找会话", keyHint],
-          ["下一个待处理", altKey + "N"],
-          ["任务收件箱", altKey + "I"],
-          ["上一个窗格", previousHint],
-          ["切换标签页", altKey + "PageUp", altKey + "PageDown"],
-          ["切换分屏焦点", altKey + "Shift+←↑↓→", altKey + "1–4"],
-          ["最大化或还原窗格", altKey + "Z"],
-          ["搜索终端", commandModifier + "F"],
-          ["打开或收起输入框", commandModifier + "M"],
-          ["插入远程路径", commandModifier + "."],
           ["插入换行", "Shift+Enter", "Ctrl+Enter"],
           [
             "复制选区",
@@ -98,8 +85,11 @@ export function initCommands() {
           ["选择结果", "↑", "↓"],
           ["查看会话或执行命令", "Enter"],
           ["在窗格中打开文件", "Shift+Enter"],
-          ["查找仓库文件", keyHint, "#"],
-          ["命令历史", keyHint, "%"],
+          ["命令面板", ">"],
+          ["待处理", "!"],
+          ["程序", "@"],
+          ["查找仓库文件", "#"],
+          ["命令历史", "%"],
         ],
       ],
       [
@@ -124,6 +114,7 @@ export function initCommands() {
           ["保存文件", modKey + "S"],
           ["在路径列表中移动", "↑", "↓"],
           ["插入所选路径", modKey + "Enter"],
+          ["预览", appleClipboard ? "⌃⌘P" : "Alt+P"],
         ],
       ],
     ];
@@ -131,7 +122,7 @@ export function initCommands() {
     function renderShortcuts() {
       const groups = $("#shortcutGroups");
       groups.replaceChildren();
-      for (const [title, entries] of shortcuts) {
+      for (const [title, entries] of shortcutGroups) {
         const group = element("div", "", groups);
         element("h3", tr(title), group);
         if (title === "标签栏获得焦点时")
@@ -140,7 +131,7 @@ export function initCommands() {
         for (const [action, ...keys] of entries) {
           element("dt", tr(action), list);
           const value = element("dd", "", list);
-          for (const key of keys) element("kbd", key, value);
+          for (const key of keys) if (key) element("kbd", key, value);
         }
       }
     }
@@ -248,9 +239,8 @@ export function initCommands() {
       }
       return all.sort((a, b) => a.rank - b.rank);
     }
-    function previous() {
-      const rows = sessions();
-      if (currentTarget() && (isResource(previousTarget) || isResource(currentTarget()))) {
+    function previous(rows = sessions()) {
+      if (previousTarget && !samePane(previousTarget, currentTarget())) {
         const row = rows.find((r) => samePane(r.target, previousTarget));
         if (row) return row;
       }
@@ -258,22 +248,70 @@ export function initCommands() {
         .filter((r) => r.recentIndex >= 0)
         .sort((a, b) => a.recentIndex - b.recentIndex)[0];
     }
-    function visitPrevious(row = previous()) {
+    function visitPrevious(row) {
       // A peer may have closed a resource while the palette was open.
       if (!row || (isResource(row.target) && !locatePane(row.target))) return;
       visitPane(row.target);
     }
+    // Bindings and palette rows use the same actions and availability rules.
+    // A direct shortcut must not enumerate every session on every key press.
+    function workspaceCommands(request?: Action) {
+      const pane = active, target = pane?.target;
+      const inside = page === "panes" && !!$("#panes").offsetWidth;
+      const desktop = inside && !small.matches;
+      const split = desktop && panels.size > 1;
+      const tabs = desktop && terminalTabs.length > 1;
+      const writable = inside && canTypeInTerminal(pane);
+      const last = !request || request === "back" ? previous() : null;
+      const waiting = (!request || request === "next" || request === "previous") && waitingPanes().length;
+      const click = (selector: string) => () => $(selector).click();
+      const focus = (direction: string) => () => focusPaneDirection(direction);
+      const zoomed = $("#panes").classList.contains("zoomed");
+      const entry = (glyph: string, run: false | (() => void), title?: string, detail = "", aliases = "") =>
+        ({ glyph, run, title, detail, aliases });
+      return {
+        switcher: entry("search", () => showQuick()),
+        palette: entry("command", () => showQuick(">")),
+        back: entry("previous", !!last && (() => visitPrevious(last)), undefined, last?.title, "上一个会话 Previous session"),
+        next: entry("next", !!waiting && (() => nextWaitingPane(1))),
+        previous: entry("previous", !!waiting && (() => nextWaitingPane(-1))),
+        inbox: entry("inbox", () => ade.open("inbox")),
+        prevTab: entry("back", tabs && (() => cycleTab(-1))),
+        nextTab: entry("right", tabs && (() => cycleTab(1))),
+        left: entry("back", split && focus("left")),
+        right: entry("right", split && focus("right")),
+        up: entry("up", split && focus("up")),
+        down: entry("down", split && focus("down")),
+        pane1: entry("split", split && (() => focusPaneIndex(0))),
+        pane2: entry("split", split && (() => focusPaneIndex(1))),
+        pane3: entry("split", split && panels.size >= 3 && (() => focusPaneIndex(2))),
+        pane4: entry("split", split && panels.size >= 4 && (() => focusPaneIndex(3))),
+        newTab: entry("plus", desktop && click("#addTab")),
+        splitX: entry("split", desktop && panels.size < 4 && click("#splitX")),
+        splitY: entry("rows", desktop && panels.size < 4 && click("#splitY")),
+        zoom: entry("zoom", split && click("#zoom"), zoomed ? "还原窗格" : "最大化窗格"),
+        composer: entry("pencil", writable && (() => pane.draft.toggle()), "打开输入框"),
+        paths: entry("folder", writable && (() => pickPaths(pane)), undefined, writable ? workInfo(target)?.cwd : ""),
+        find: entry("search", inside && !!pane?.term && (() => pane.root.querySelector('[data-part="historyOpen"]').click())),
+        files: entry("folder", click("#filesButton")),
+        fileFinder: entry("search", fileFinder.available() && (() => showQuick("#")), undefined,
+          target && routeName(target), "quick open 快速打开文件"),
+        git: entry("branch", desktop && !!target && !pane.missing && !!machine(target.host)?.files && (() => {
+          if (active === pane && pane.target === target) inspectPaneChanges(target);
+        }), "查看当前窗格的 Git 变更", target && routeName(target), "diff inspector"),
+        sidebar: entry("sidebar", desktop && !isImmersive() && click("#sidebar")),
+        immersion: entry("focusMode", desktop && toggleImmersive, isImmersive() ? "退出沉浸模式" : "进入沉浸模式"),
+        settings: entry("settings", click("#machineOpen")),
+      } satisfies Record<Action, ReturnType<typeof entry>>;
+    }
     function commands() {
-      const pane = active,
-        target = pane.target;
-      const part = (name) =>
-        pane.root.querySelector('[data-part="' + name + '"]');
+      const keyHint = hint("switcher");
+      const pane = active, target = pane.target;
       const connected = target && pane.socket?.readyState === 1 && pane.term;
       const writable = connected && !pane.term.options.disableStdin;
       const inside = page === "panes" && !!$("#panes").offsetWidth;
       const canSplit = !small.matches && panels.size < 4;
       const cwd = target && workInfo(target)?.cwd;
-      const last = previous();
       const items = [];
       function add(key, glyph, run, detail = "", hint = "", aliases = "") {
         if (!run) return;
@@ -286,25 +324,22 @@ export function initCommands() {
           text: [key, messages[key], detail, aliases],
         });
       }
-      add(
-        "上一个窗格",
-        "previous",
-        last && (() => visitPrevious(last)),
-        last?.title,
-        previousHint,
-        "上一个会话 Previous session",
-      );
+      const bindings = workspaceCommands();
+      for (const id of ids) {
+        if (id === "palette") continue;
+        const { title, glyph, run, detail, aliases } = bindings[id];
+        const shortcutHint = hint(id) || (id === "fileFinder" && keyHint ? keyHint + " #" : "");
+        add(title || actionTitles[id], glyph, run, detail, shortcutHint, aliases);
+      }
       if (!small.matches && page === "panes") {
-        add(isImmersive() ? "退出沉浸模式" : "进入沉浸模式", "focusMode", toggleImmersive);
         for (const [label, glyph, run, detail] of editorCommands()) add(label, glyph, run, detail);
         if (canSearchPrompts())
-          add("搜索命令历史", "search", () => showQuick("%"), routeName(target), keyHint + " %");
+          add("搜索命令历史", "search", () => showQuick("%"), routeName(target), keyHint && keyHint + " %");
       }
       if (!small.matches)
         for (const { label, glyph, run, detail } of paneHistory.actions())
           add(label, glyph, run, detail);
       add("任务", "tasks", () => ade.open());
-      add("任务收件箱", "inbox", () => ade.open("inbox"), "", altKey + "I");
       add("新建任务", "plus", () => taskForm.open());
       if (activeHosts().length)
         add("新建 Agent", "chip", () => agents.create(), "", "", "ACP");
@@ -319,13 +354,6 @@ export function initCommands() {
         "previous",
         reopen && (() => reopen.restore()),
         reopen?.target.label,
-      );
-      add(
-        "下一个待处理",
-        "next",
-        waitingPanes().length && (() => nextWaitingPane(1)),
-        "",
-        altKey + "N",
       );
       // Tab belongs to the foreground program while the terminal has focus.
       if (inside && !small.matches)
@@ -354,20 +382,6 @@ export function initCommands() {
         }
         if (inside) {
           add(
-            "打开输入框",
-            "pencil",
-            writable && (() => part("draftOpen").click()),
-            "",
-            commandModifier + "M",
-          );
-          add(
-            "插入远程路径",
-            "folder",
-            writable && (() => pickPaths(pane)),
-            cwd,
-            commandModifier + ".",
-          );
-          add(
             "终端详情",
             "info",
             connected && (() => showTerminalDetails(pane)),
@@ -390,13 +404,6 @@ export function initCommands() {
             "download",
             connected && (() => showTerminalDetails(pane, true)),
             "TXT",
-          );
-          add(
-            "搜索终端",
-            "search",
-            connected && (() => part("historyOpen").click()),
-            "",
-            commandModifier + "F",
           );
           if (connected?.canJumpToPrompt) {
             for (const [title, glyph, step] of [
@@ -422,13 +429,6 @@ export function initCommands() {
             add("移动窗格…", "split", () => arrangeView(paneSource(pane)));
             if (panels.size > 1) {
               add("移至新标签页", "external", () => detachPane(pane));
-              add(
-                $("#panes").classList.contains("zoomed")
-                  ? "还原窗格"
-                  : "最大化窗格",
-                "zoom",
-                () => $("#zoom").click(),
-              );
             }
           }
           add(
@@ -441,14 +441,6 @@ export function initCommands() {
       }
       for (const h of activeHosts())
         add("新建会话", "plus", () => createSession(h.id), h.label);
-      add("项目文件", "folder", () => $("#filesButton").click());
-      if (fileFinder.available())
-        add("按名称查找文件", "search", () => showQuick("#"), routeName(target),
-          keyHint + " #", "quick open 快速打开文件");
-      if (inside && !small.matches && target && !pane.missing && machine(target.host)?.files)
-        add("查看当前窗格的 Git 变更", "branch", () => {
-          if (active === pane && pane.target === target) inspectPaneChanges(target);
-        }, routeName(target), "", "diff inspector");
       if (!small.matches)
         add("工作区布局预设", "split", () => openPresetDialog?.());
       add("活动总览", "activity", () => $("#overviewOpen").click());
@@ -479,7 +471,6 @@ export function initCommands() {
           $("#machineOpen").click();
           $("#pairOpen").click();
         }, tr("设置"), "", "pair tailscale 配对");
-      add("设置", "settings", () => $("#machineOpen").click());
       return items;
     }
     let prompts;
@@ -498,9 +489,13 @@ export function initCommands() {
       input.value = value + input.value.slice(mode().length).trimStart();
       focusQuery();
     }
+    let lostSelection = false;
     function select(index, scroll = true) {
       results.children[selection]?.setAttribute("aria-selected", "false");
-      if (!rows.length) {
+      lostSelection = index === null;
+      $("#quickLost").hidden = !lostSelection;
+      if (!rows.length || lostSelection) {
+        selection = -1;
         openInPane.hidden = true;
         input.removeAttribute("aria-activedescendant");
         return;
@@ -552,6 +547,13 @@ export function initCommands() {
         const value = searchable((apps ? row.programs : row.text).join(" "));
         return terms.every((term) => value.includes(term));
       });
+      if (!input.value) {
+        const last = previous(rows);
+        if (last) {
+          rows.splice(rows.indexOf(last), 1);
+          rows.unshift({ ...last, hint: tr("上一个窗格"), run: () => visitPrevious(last) });
+        }
+      }
       const fragment = document.createDocumentFragment();
       rows.forEach((row, i) => {
         const option = element("div", "", fragment);
@@ -604,7 +606,9 @@ export function initCommands() {
       // option into view used to force layout of every result on each input.
       if (index < 0) results.scrollTop = 0;
       results.replaceChildren(fragment);
-      select(Math.max(0, index), false);
+      // An asynchronous refresh must never redirect Enter to a different row.
+      const missing = retain && (lostSelection || (selected && index < 0));
+      select(missing ? null : Math.max(0, index), false);
     }
     updateQuick = () => {
       if (dialog.open) render(true);
@@ -618,18 +622,30 @@ export function initCommands() {
     };
     function localize() {
       renderShortcuts();
-      trigger.title = tr("快速切换") + " · " + keyHint;
+      const keyHint = hint("switcher");
+      trigger.title = [tr("快速切换"), keyHint].filter(Boolean).join(" · ");
+      for (const panel of panels) {
+        const badge = panel.root.querySelector('[data-part="choose"] kbd');
+        if (badge) badge.textContent = keyHint;
+      }
       trigger.setAttribute("aria-label", trigger.title);
+      $("#quickBar").title = trigger.title;
+      $("#quickBar").setAttribute("aria-label", trigger.title);
       trigger.querySelector("kbd").textContent = keyHint;
       updateQuick();
     }
+    initShortcuts(localize);
     localize();
     window.addEventListener("portico-language", localize);
+    // Keep the previous editor or terminal as the dialog's return focus.
+    for (const button of [trigger, $("#quickBar")])
+      button.onmousedown = e => { if (e.button === 0) e.preventDefault(); };
+    $("#quickBar").onclick = () => showQuick();
     trigger.onclick = () => showQuick($("#search").value);
     $("#search").onkeydown = (e) => {
-      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+      if (e.key === "Enter" && localKey(e)) {
         e.preventDefault();
-        trigger.click();
+        if (!e.repeat) trigger.click();
       }
     };
     openInPane.onclick = () => accept(true);
@@ -657,139 +673,46 @@ export function initCommands() {
       el.onclick = () => choose(el.dataset.mode);
     input.oninput = () => render();
     input.onkeydown = (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "ArrowDown") select(selection + 1);
-      else if (e.key === "ArrowUp") select(selection - 1);
-      else if (e.key === "Enter") {
+      if (!localKey(e) && !localKey(e, "Shift")) return;
+      if (e.key === "ArrowDown" && !e.shiftKey) select(selection + 1);
+      else if (e.key === "ArrowUp" && !e.shiftKey) select(selection < 0 ? -1 : selection - 1);
+      else if (e.key === "Enter" && (!e.shiftKey || rows[selection]?.path)) {
         if (!e.repeat) accept(e.shiftKey);
       } else return;
       e.preventDefault();
     };
-    window.addEventListener(
-      "keydown",
-      (e) => {
-        // Keep ordinary terminal input off the global DOM lookup path.
-        const mod = (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey;
-        const back =
-          e.code === "Backquote" &&
-          e.altKey &&
-          !e.shiftKey &&
-          !e.metaKey &&
-          !e.ctrlKey;
-        const cycle =
-          e.altKey &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          ["PageUp", "PageDown"].includes(e.key);
-        const inbox = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === "KeyI";
-        const nextWait =
-          e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN";
-        const zoomKey =
-          e.altKey &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          e.code === "KeyZ";
-        const paneDigit =
-          e.altKey &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          /^Digit[1-4]$/.test(e.code);
-        const paneArrow =
-          e.altKey &&
-          e.shiftKey &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key);
-        if (
-          !cycle &&
-          !back &&
-          !nextWait &&
-          !inbox &&
-          !zoomKey &&
-          !paneDigit &&
-          !paneArrow &&
-          !mod
-        )
-          return;
-        const key = e.key.toLowerCase();
-        const paths = mod && e.code === "Period";
-        const composer = mod && key === "m";
-        if (
-          !cycle &&
-          !back &&
-          !nextWait &&
-          !inbox &&
-          !zoomKey &&
-          !paneDigit &&
-          !paneArrow &&
-          !paths &&
-          !composer &&
-          !["p", "k"].includes(key)
-        )
-          return;
-        if (
-          e.defaultPrevented ||
-          e.isComposing ||
-          e.keyCode === 229 ||
-          !form.hidden ||
-          $("main").hidden ||
-          document.querySelector("dialog[open]:not(#quick):not(.terminalDraft),:popover-open") ||
-          !$("#contextActions").hidden
-        )
-          return;
-        if (
-          (composer || paths) &&
-          (dialog.open || page !== "panes" || !canTypeInTerminal(active))
-        )
-          return;
-        // A conversation is focused like a terminal. Reserve explicit workspace
-        // navigation but leave composition, word selection and Option text alone.
-        const eventTarget = e.target instanceof Element ? e.target : null;
-        const chatNavigation =
-          eventTarget?.matches(".agentInput") &&
-          ((mod && ["k", "p"].includes(key)) ||
-            cycle ||
-            (!appleClipboard && (back || nextWait || inbox || zoomKey || paneDigit)));
-        if (
-          !composer &&
-          !chatNavigation &&
-          !(mod && (key === "p" || key === "k") && eventTarget?.closest("#editor .cm-content")) &&
-          !dialog.open &&
-          eventTarget?.closest(
-            "input, select, textarea:not(.terminalInput), [contenteditable=true]:not(.terminalSurface)",
-          )
-        )
-          return;
+
+    // A held key can outlive a focus change. Consume its repeats until release,
+    // even if a new pane, dialog or terminal now receives keyboard events.
+    const held = new Set<string>();
+    window.addEventListener("keyup", e => held.delete(e.code), true);
+    window.addEventListener("blur", () => held.clear());
+    window.addEventListener("keydown", e => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.repeat && held.has(e.code)) {
         e.preventDefault();
         e.stopPropagation();
-        if (e.repeat) return;
-        if (composer) {
-          active.draft.toggle();
-        } else if (inbox) {
-          if (!dialog.open) ade.open("inbox");
-        } else if (nextWait) {
-          if (!dialog.open) nextWaitingPane(e.shiftKey ? -1 : 1);
-        } else if (zoomKey) {
-          if (!dialog.open && page === "panes" && !small.matches && panels.size >= 2)
-            $("#zoom").click();
-        } else if (paneDigit) {
-          if (!dialog.open) focusPaneIndex(Number(e.code[5]) - 1);
-        } else if (paneArrow) {
-          if (!dialog.open)
-            focusPaneDirection(e.key.replace("Arrow", "").toLowerCase());
-        } else if (cycle) {
-          if (!dialog.open && page === "panes")
-            cycleTab(key === "pageup" ? -1 : 1);
-        } else if (back) {
-          if (!dialog.open) visitPrevious();
-        } else if (paths) pickPaths(active);
-        else showQuick(key === "p" ? ">" : "");
-      },
-      true,
-    );
+        return;
+      }
+      if (!e.repeat) held.delete(e.code);
+      const action = shortcut(e);
+      if (!action || !form.hidden || $("main").hidden ||
+          document.querySelector("dialog[open]:not(.terminalDraft),:popover-open") ||
+          !$("#contextActions").hidden) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const local = target?.closest(".cm-editor, input, select, textarea:not(.terminalInput), [contenteditable]:not(.terminalSurface)");
+      if (local && !(action === "composer" && target.closest(".terminalDraft")) &&
+          !(action === "find" && target.closest(".terminalFind"))) return;
+      // A binding belongs to the workspace even when its target is temporarily
+      // unavailable. Never leak it to a running program as a fallback.
+      held.add(e.code);
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const command = workspaceCommands(action)[action];
+      if (command.run) command.run();
+      else undoNotice(tr("当前无法执行此操作"), null, 2200);
+    }, true);
   })();
 }
 

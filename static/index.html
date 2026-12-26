@@ -99,6 +99,7 @@
         <div id="panes" class="page">
           <div id="tabBar" class="desktop">
             <button id="sidebar" data-icon="sidebar" aria-controls="sessionSidebar" title="切换侧栏"></button>
+            <button id="quickBar" data-icon="command" title="快速切换" aria-haspopup="dialog"></button>
             <div id="paneHistory">
               <button id="paneBack" data-icon="back" disabled></button>
               <button id="paneForward" data-icon="right" disabled></button>
@@ -629,8 +630,32 @@
           <div class="settingsBody">
             <details id="shortcutHelp" class="desktop">
               <summary>键盘快捷键</summary>
+              <p>点击操作可更改快捷键。键位按美式键盘的位置显示，仅保存在此浏览器。</p>
+              <label class="shortcutCheck">
+                <input type="checkbox" id="shortcutPass" aria-describedby="shortcutRule" />
+                <span>终端获得焦点时停用工作台快捷键</span>
+              </label>
+              <p id="shortcutRule">此选项只关闭下列工作台快捷键。系统或浏览器仍可能处理按键，终端程序不一定能收到。</p>
+              <div class="shortcutTools">
+                <input type="search" id="shortcutFilter" placeholder="筛选快捷键" aria-label="筛选快捷键" />
+                <label class="shortcutCheck"><input type="checkbox" id="shortcutChanged" /><span>仅显示已修改</span></label>
+                <button id="shortcutReset">恢复默认</button>
+              </div>
+              <p id="shortcutStatus" role="status"></p>
+              <div id="shortcutBindings"></div>
+              <p id="shortcutEmpty" hidden>没有匹配的快捷键</p>
+              <div id="shortcutEditor" role="group" aria-labelledby="shortcutEditing" hidden>
+                <strong id="shortcutEditing"></strong>
+                <select id="shortcutModifier" aria-label="修饰键"></select>
+                <select id="shortcutKey" aria-label="按键"></select>
+                <button class="primary" id="shortcutSave">保存</button>
+                <button id="shortcutCancel">取消</button>
+                <button id="shortcutClear">停用</button>
+                <button id="shortcutRestore">恢复此项默认值</button>
+                <p id="shortcutWarning" role="status"></p>
+              </div>
+              <h3>焦点内按键参考</h3>
               <div id="shortcutGroups"></div>
-              <p>部分快捷键可能被浏览器或系统占用。</p>
             </details>
             <details id="securitySettings" hidden>
               <summary>安全</summary>
@@ -925,6 +950,7 @@
         </div>
         <div id="quickFolder" hidden><bdi></bdi><bdi dir="ltr"></bdi></div>
         <div id="quickFileNote" role="status" hidden></div>
+        <div id="quickLost" role="status" hidden>目标已变化，请重新选择</div>
         <div id="quickResults" role="listbox" aria-label="搜索结果"></div>
         <div id="quickEmpty" hidden data-icon="search">
           <b>没有匹配项</b>

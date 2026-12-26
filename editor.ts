@@ -117,6 +117,9 @@ function create(
       locale.of(localized()),
       Prec.highest(
         keymap.of([
+          // The former session switcher must never fall through to
+          // basicSetup's deleteLine when workspace shortcuts are disabled.
+          { key: "Shift-Mod-k", run: () => true },
           {
             key: "Mod-s",
             run() {

@@ -56,7 +56,7 @@ async def exercise(pg, root):
         },
     )
     sid, keys = "term:" + row["id"], root / "keys"
-    await sign_in(pg, "en")
+    await sign_in(pg, "en", direct_keys=True)
     await select_session(pg, sid, host="studio")
     await until(pg, 'active.owner === "self"')
     await pg.evaluate("""() => {
@@ -72,6 +72,8 @@ async def exercise(pg, root):
     bar = pg.locator("article.focused .terminalFind")
     query, status = bar.locator("input"), bar.locator("output")
     press = pg.keyboard.press
+    # No split exists. A bound but unavailable action must not leak to the PTY.
+    await press("Alt+z")
     await press("s")
     await until(pg, "inView('SPLIT')")
     await press("Control+Shift+f")
@@ -82,7 +84,7 @@ async def exercise(pg, root):
     await until(pg, "term.canJumpToPrompt && term.buffer.active.baseY > 150")
     await press("m")
     await until(pg, "inView('FINISHED')")
-    await press("Control+Shift+p")
+    await press("Control+Shift+Period")
     await pg.fill("#quickQuery", ">Search command history")
     await press("Enter")
     await expect(pg.locator("#quickQuery")).to_have_value("%")
@@ -151,6 +153,19 @@ async def exercise(pg, root):
     await press("q")
     await until(pg, "term.buffer.active.type==='normal'")
     expected = b"spma\x06\x16\x1bOAq"
+    assert keys.read_bytes() == expected
+
+    await pg.click("#machineOpen")
+    await pg.click("#shortcutHelp summary")
+    await pg.check("#shortcutPass")
+    await pg.click("#machineClose")
+    await expect(pg.locator(".terminalInput")).to_be_focused()
+    await press("Alt+z")
+    await press("a")
+    await until(pg, "term.buffer.active.type==='alternate'")
+    await press("q")
+    await until(pg, "term.buffer.active.type==='normal'")
+    expected += b"\x1bzaq"
     assert keys.read_bytes() == expected
 
     await pg.click("#terminalInputToggle")

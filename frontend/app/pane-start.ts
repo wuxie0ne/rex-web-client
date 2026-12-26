@@ -9,7 +9,7 @@ import { workInfo } from "./overview.ts";
 import { routeName } from "./session-list.ts";
 import { createSession, lastHost, terminalDirectory } from "./sessions.ts";
 import { taskForm } from "./task-form.ts";
-import { commandModifier } from "./terminal.ts";
+import { hint } from "./shortcuts.ts";
 import { openResource, openResources } from "./views.ts";
 import { active, page, panels } from "./workspace.ts";
 
@@ -54,6 +54,7 @@ export function initPaneStart() {
       localAgent.hidden = !canLaunch;
       agent.title = tr("新建 Agent") + " · " + name;
       choose.hidden = !searchable;
+      choose.querySelector("kbd").textContent = hint("switcher");
       start.classList.toggle("primary", !source);
       const label = source ? "在默认目录新建终端" : host ? "新建终端" : "添加机器";
       setMessage(start.querySelector("span"), label);
@@ -124,7 +125,6 @@ export function initPaneStart() {
       pending?.abort();
       showQuick();
     };
-    choose.querySelector("kbd").textContent = commandModifier + "K";
     agent.onclick = () => agents.create(host);
     el.querySelector(".welcomeTask").onclick = () => taskForm.open();
     views.set(panel, { render, focus: () => (context.hidden ? start : here).focus() });
