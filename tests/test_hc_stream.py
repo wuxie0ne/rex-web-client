@@ -11,8 +11,8 @@ from aiohttp import WSMsgType, WSServerHandshakeError
 from PIL import Image
 
 from ade.endpoint import Endpoint
-from ade.hc import HcClient
 from tests.ade_fixture import host_at
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 
 

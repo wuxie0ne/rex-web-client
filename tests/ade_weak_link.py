@@ -11,9 +11,9 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import server
-from ade.hc import HcClient
 from tests.ade_fixture import ade_registry, host_at
 from tests.ade_latency import relayed, wait_ready
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 from tests.isolated import workspace
 
@@ -75,7 +75,7 @@ async def measure(link, url, tid, compress):
                 assert len(data) == 273582
                 print(
                     f"deflate={compress} idle={statistics.median(idle):.2f} ms "
-                    f"busy={elapsed:.2f} ms bytes={link.received - before} CPU={cost:.2f} ms"
+                    f"busy={elapsed:.2f} ms bytes={link.received - before} Python CPU={cost:.2f} ms"
                 )
             elif i:
                 assert data == b"Z"
@@ -102,15 +102,13 @@ async def compare(root, path, endpoint, url):
                 async with HcClient(path) as hc:
                     await wait_ready(hc, tid)
                 if compress:
-                    for write in (False, True, True, False):
+                    for _ in range(4):
                         start = time.perf_counter()
                         before = link.received
-                        async with relayed(
-                            origin, tid, compress=compress, initial_write=write
-                        ):
+                        async with relayed(origin, tid, compress=compress):
                             ms = (time.perf_counter() - start) * 1000
                             print(
-                                f"initial_write={write} through fit={ms:.1f} ms bytes={link.received - before}"
+                                f"deflate={compress} through fit={ms:.1f} ms bytes={link.received - before}"
                             )
                 await measure(link, origin, tid, compress)
                 label = terminal["label"]

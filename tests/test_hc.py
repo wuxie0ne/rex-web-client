@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ade.hc import HcClient, HcError
+from tests.hc_client import HcClient, HcError
 from tests.hc_fixture import isolated_hc
 
 

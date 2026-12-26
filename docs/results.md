@@ -2,7 +2,23 @@
 
 [Home](../README.md) · [Reproduce the checks](testing.md) · [Protocol notes](protocol.md)
 
-These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
+These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
+
+## Go execution server · 2026-12-26
+
+On Linux arm64, the [relay probe](../tests/ade_latency.py) alternated nine direct and nine relayed trials per run with herdr-core 0.1.23. Each path measured 1,800 single-byte PTY echoes after warm-up and verified nine 1,048,564-byte bursts. Both implementations used local input on attachment. The gateway now selects this mode itself. Run `mise run ade-setup` and `mise exec -- python -m tests.ade_latency` to repeat the current implementation.
+
+| Run | Direct p50 / p95 (ms) | Relay p50 / p95 (ms) | Direct / relay burst (MiB/s) | Relay Python CPU per burst (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Python host | 0.150 / 0.227 | 0.474 / 0.623 | 46.58 / 38.83 | 20.93 |
+| Go host, initial port | 0.160 / 0.310 | 0.471 / 1.105 | 44.09 / 35.51 | 13.66 |
+| Go host, gateway integration | 0.159 / 0.267 | 0.402 / 0.602 | 43.28 / 38.06 | 13.68 |
+
+The initial port had higher tail latency. The integration run returned close to the Python p95 and burst rate. The direct control also varied, so these spot measurements do not establish a speedup. CPU covers the Python client and gateway, plus the host only in the baseline. The Go subprocess, core and PTY child are excluded. The CPU column cannot establish a reduction in total CPU.
+
+With the [limited link probe](../tests/ade_weak_link.py) at 120 ms simulated round trip and 2 Mbit/s downstream, the Go integration reached grid ownership in 248–250 ms across eight compressed attaches. Idle echo took 121–123 ms. Behind 4,096 colored log lines it took 1,217–1,218 ms plain and 239–244 ms compressed. Reproduce with `mise exec -- python -m tests.ade_weak_link`. These probes omit browser rendering, real network jitter and TLS.
+
+The Linux binaries built during integration measured 15,204,512 bytes on arm64 and 16,195,744 bytes on amd64, each including its compressed core. Only arm64 ran here. Across three starts of the arm64 distribution with both private listeners, a temporary home, a private state directory, no profiles and a running disposable core selected via `hc_socket`, the first successful local terminal listing took 5.6–31.1 ms from launch. After one second of settling, each three-second idle interval recorded zero additional user or system ticks in `/proc/PID/stat` and 11.66–11.69 MiB RSS in `smaps_rollup`. This measures the server process alone. It excludes installation, unpacking, service management, core startup and active workloads.
 
 ## Local input switching · 2026-12-26
 
@@ -117,7 +133,7 @@ In the corresponding [1280 × 800 desktop scenario](../tests/review_checks_e2e.p
 
 ### Configured actions on official Rex
 
-The [action scenario](../tests/rex_actions_e2e.py) used a private Linux Rex 1.0.1 server negotiating API 31. A named Lua action increased one session from one terminal to two. The sibling session kept one terminal and the original Web stream stayed connected. A script that threw after opening another window left three terminals. Losing a subsequent browser response left four, with exactly one run request. Both uncertain results blocked resubmission from that chooser. Separate [gateway checks](../tests/test_rex_actions.py) exercised changed definitions, repeated tickets, expiration, login revocation and client commands. This checks configured actions over a local Unix socket. Remote Rex origins were covered by registry and routing tests.
+The action scenario (`tests/rex_actions_e2e.py`) used a private Linux Rex 1.0.1 server negotiating API 31. A named Lua action increased one session from one terminal to two. The sibling session kept one terminal and the original Web stream stayed connected. A script that threw after opening another window left three terminals. Losing a subsequent browser response left four, with exactly one run request. Both uncertain results blocked resubmission from that chooser. Separate gateway checks (`tests/test_rex_actions.py`) exercised changed definitions, repeated tickets, expiration, login revocation and client commands. This checks configured actions over a local Unix socket. Remote Rex origins were covered by registry and routing tests.
 
 ### Structured work without a model account
 
@@ -168,13 +184,13 @@ This measures the gateway, host and real core on loopback. It does not include b
 
 ## Remote ADE pairing · 2026-12-24
 
-The [pairing scenario](testing.md#independent-execution) ran with an English desktop and a 360-pixel Chinese touch viewport in Chromium. A single paste filled the address and code. An incorrect invitation failed before registration. A successful pairing opened a shell, wrote a marker once and restored it read-only after reload. Disabling the host from the phone detached the desktop. Enabling it brought back the same terminal. Removing it revoked the gateway credential. Separate checks covered concurrent redemption, replacement, expiry, save failure, login expiry and revocation with an open stream.
+The [pairing scenario](testing.md#local-checks) ran with an English desktop and a 360-pixel Chinese touch viewport in Chromium. A single paste filled the address and code. An incorrect invitation failed before registration. A successful pairing opened a shell, wrote a marker once and restored it read-only after reload. Disabling the host from the phone detached the desktop. Enabling it brought back the same terminal. Removing it revoked the gateway credential. Separate checks covered concurrent redemption, replacement, expiry, save failure, login expiry and revocation with an open stream.
 
 A second gateway connected directly to a disposable Linux ARM64 machine on the tailnet. The machine ran the packaged host sources with herdr-core 0.1.23 under a temporary user service. Setup SSH connections closed before the browser paired. HTTPS and WSS ran through a temporary mutually authenticated TLS proxy bound to the private network. The gateway recognized the peer, opened a Ghostty shell, wrote and read a test file, listed the Echo profile, reloaded read-only and found the same shell after reloading the registry. Revocation and cleanup succeeded. This exercise left the actual Tailscale Serve configuration and permanent user units untouched.
 
 ## Independent ADE host · 2026-12-23
 
-The [independent checks](testing.md#independent-execution) exercised herdr-core 0.1.23 on Linux x86-64 and Ghostty in desktop and touch Chromium. A Vim Ctrl+V block selection removed the expected first column despite text on the clipboard. A phone could type without resizing the desktop grid. Reconnecting the desktop left it read-only and the prior write occurred once. Hiding a terminal preserved its process. Confirming the close removed only the chosen terminal. In a separate mixed split, both the Rex and independent shells restored read-only. Ending one left the other shell's environment intact.
+The [independent checks](testing.md#local-checks) exercised herdr-core 0.1.23 on Linux x86-64 and Ghostty in desktop and touch Chromium. A Vim Ctrl+V block selection removed the expected first column despite text on the clipboard. A phone could type without resizing the desktop grid. Reconnecting the desktop left it read-only and the prior write occurred once. Hiding a terminal preserved its process. Confirming the close removed only the chosen terminal. In a separate mixed split, both the Rex and independent shells restored read-only. Ending one left the other shell's environment intact.
 
 Two browsers changed one shared layout while a user selected text in an agent draft. Selection direction and caret position survived adding and removing another pane. Another pair of hosts had repositories at the same absolute path. Review markers, change lists and draft replies stayed with the selected host. Read-only file views restored in the viewer's language. Applying a layout preset recreated the directories and split geometry without starting any agents.
 
@@ -251,7 +267,7 @@ Vim saved the expected block edit after Ctrl+V and a Chinese paste. tmux accepte
 
 ### Split focus and Chinese input
 
-With two idle shells in a 1400 × 860 Chromium window, both Ghostty renderers originally scheduled blinks. Counting renderer calls that produced a paint over 2.4 seconds gave four per pane. The same probe with [focus handling](architecture.md#ghostty-in-both-profiles) enabled gave four on the focused side and zero on the other. Opening search or dispatching a window blur produced zero paints on either side during the next sample. This measures idle cursor work only. A raw PTY requesting focus reports received one notification per transition and only the keystrokes addressed to it.
+With two idle shells in a 1400 × 860 Chromium window, both Ghostty renderers originally scheduled blinks. Counting renderer calls that produced a paint over 2.4 seconds gave four per pane. The same probe with [focus handling](architecture.md#ghostty-rendering-and-input) enabled gave four on the focused side and zero on the other. Opening search or dispatching a window blur produced zero paints on either side during the next sample. This measures idle cursor work only. A raw PTY requesting focus reports received one notification per transition and only the keystrokes addressed to it.
 
 The [split scenario](../tests/ade_host_e2e.py) also passed in Linux Firefox and WebKit, including title and margin clicks, resizing, typing, search and input locking. Both engines tracked horizontal cursor moves with the hardware cursor hidden.
 
@@ -259,7 +275,7 @@ In disposable offline Pi and Codex TUIs, the input textarea originally stayed at
 
 ### Typing and redraws
 
-[The rendering check](testing.md#comparing-terminal-engines) used a disposable Rex terminal in headless Chromium, a 1440 × 900 viewport and the same 123 × 32 PTY grid. It printed 10,000 mixed-language lines, redrew 20 rows 180 times at a target of 60 Hz and timed 16 keys at idle and 12 during a second continuous redraw. Timings include capture of the PTY-generated pixel pattern. Each cell in the last two columns gives p50 / p95 in milliseconds.
+[The rendering check](testing.md#local-checks) used a disposable Rex terminal in headless Chromium, a 1440 × 900 viewport and the same 123 × 32 PTY grid. It printed 10,000 mixed-language lines, redrew 20 rows 180 times at a target of 60 Hz and timed 16 keys at idle and 12 during a second continuous redraw. Timings include capture of the PTY-generated pixel pattern. Each cell in the last two columns gives p50 / p95 in milliseconds.
 
 | Build | Log (s) | 180 redraws (s) | Idle key (ms) | Loaded key (ms) |
 | --- | ---: | ---: | ---: | ---: |
@@ -274,7 +290,7 @@ The final two runs used 4.37 and 4.58 MiB of JS heap after collection and 1.22 M
 
 ## Terminal engine comparison
 
-On 2026-12-23, a disposable Rex session wrote `✅C`, moved to column three with `CSI 3 G` and wrote `X`. Its restored snapshot showed `✅X`. The [isolated browser probe](testing.md#comparing-terminal-engines) produced these results in Chromium. The replies are raw renderer events before Rex Web filters input.
+On 2026-12-23, a disposable Rex session wrote `✅C`, moved to column three with `CSI 3 G` and wrote `X`. Its restored snapshot showed `✅X`. The [isolated browser probe](testing.md#local-checks) produced these results in Chromium. The replies are raw renderer events before Rex Web filters input.
 
 | Probe | xterm.js 6.0.0 | With Unicode Graphemes 0.4.0 | ghostty-web 0.4.0 |
 | --- | --- | --- | --- |

@@ -9,21 +9,6 @@ def default_dir():
     return Path.home() / ".local/state/rex-web-ade/host"
 
 
-def child_environment():
-    """Keep a project's shells and agent tools out of this service's venv."""
-    env = os.environ.copy()
-    venv = Path(__file__).resolve().parents[1] / ".venv"
-    if env.get("VIRTUAL_ENV") and Path(env["VIRTUAL_ENV"]).resolve() == venv:
-        del env["VIRTUAL_ENV"]
-        if "PATH" in env:
-            env["PATH"] = os.pathsep.join(
-                item
-                for item in env["PATH"].split(os.pathsep)
-                if Path(item).resolve() != venv / "bin"
-            )
-    return env
-
-
 def read_token(path):
     if not path:
         return None

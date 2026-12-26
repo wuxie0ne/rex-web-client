@@ -7,8 +7,8 @@ import uuid
 from playwright.async_api import async_playwright
 
 from ade.endpoint import Endpoint
-from ade.hc import HcClient
 from tests.ade_fixture import ade_registry, host_at
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 from tests.isolated import workspace
 from tests.ui import browser_env, ready, select_session, sign_in, until

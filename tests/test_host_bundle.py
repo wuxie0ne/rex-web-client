@@ -14,7 +14,7 @@ from pathlib import Path
 from aiohttp import ClientConnectionError
 
 from ade.endpoint import Endpoint
-from ade.hc import HcClient
+from tests.hc_client import HcClient
 
 
 class HostBundle(unittest.IsolatedAsyncioTestCase):

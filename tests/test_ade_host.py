@@ -23,11 +23,11 @@ from aiohttp import (
 import doctor
 import server
 from ade.endpoint import Endpoint, HostError
-from ade.hc import HcClient
 from ade.settings import read_token
 from machines import Machines
 from tests.ade_fixture import ade_registry, host_at
 from tests.git_fixture import repository
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 from tests.test_tasks import task
 from tests.web_client import signed_in_client

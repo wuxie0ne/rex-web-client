@@ -11,9 +11,9 @@ from pathlib import Path
 
 from aiohttp import WSMsgType
 
-from ade.hc import HcClient
 from tests.ade_fixture import ade_registry, host_at
 from tests.ade_latency import BURST, PROGRAM, wait_ready
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 from tests.web_client import signed_in_client
 

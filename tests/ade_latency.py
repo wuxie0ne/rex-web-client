@@ -12,8 +12,8 @@ from pathlib import Path
 from aiohttp import ClientSession, WSMsgType
 
 import server
-from ade.hc import PAINT_END, HcClient
 from tests.ade_fixture import ade_registry, host_at
+from tests.hc_client import PAINT_END, HcClient
 from tests.hc_fixture import isolated_hc
 from tests.isolated import workspace
 
@@ -55,11 +55,8 @@ async def direct(hc, address):
 
 
 @asynccontextmanager
-async def relayed(url, tid, *, compress=0, initial_write=False):
-    target = {"host": "studio", "session_id": "term:" + tid, "block_id": tid}
-    params = {"session_id": target["session_id"], "block_id": tid}
-    if initial_write:
-        params["write"] = tid
+async def relayed(url, tid, *, compress=0):
+    params = {"session_id": "term:" + tid, "block_id": tid}
     async with (
         ClientSession() as client,
         client.ws_connect(
@@ -86,12 +83,7 @@ async def relayed(url, tid, *, compress=0, initial_write=False):
                     return frame.data[1:]
             raise ConnectionError("closed before echo")
 
-        assert (await wait("ready"))["writable"] is initial_write
-        if not initial_write:
-            await ws.send_json(
-                {"type": "access", "enabled": True, "epoch": 0, "target": target}
-            )
-            assert (await wait("access"))["writable"]
+        assert (await wait("ready"))["writable"]
         await ws.send_json({"type": "fit", "cols": 100, "rows": 30})
         assert (await wait("owner"))["value"] == "self"
         yield send, read

@@ -9,7 +9,7 @@ import unittest
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from ade.hc import HcClient
+from tests.hc_client import HcClient
 
 
 @asynccontextmanager

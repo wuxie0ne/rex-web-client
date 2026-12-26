@@ -7,8 +7,8 @@ import uuid
 
 from ade.endpoint import Endpoint
 from ade.gateway import snapshot
-from ade.hc import HcClient
 from tests.ade_fixture import host_at
+from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
 
 
