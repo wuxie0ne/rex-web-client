@@ -1203,6 +1203,8 @@ summary {
   padding: 3px 4px 3px 12px;
 }
 .pairCommand code {
+  min-width: 0;
+  overflow-wrap: anywhere;
   user-select: text;
   font-family: ui-monospace, monospace;
   font-size: 13px;

@@ -783,9 +783,9 @@
           <button type="button" class="closeTool" data-icon="x" title="关闭"></button>
         </header>
         <form id="pairForm" class="toolBody" method="dialog" autocomplete="off">
-          <p>在远端运行安装命令，5 分钟内粘贴最后一行。已安装的主机可运行 ade-server pair --tailscale。</p>
+          <p>在远端运行对应架构的安装包（下例为 x86-64）。5 分钟内粘贴最后一行。</p>
           <div class="pairCommand">
-            <code>ade-server install --tailscale</code>
+            <code>./ade-server-linux-amd64 install --tailscale</code>
             <button id="pairCopy" type="button" data-icon="copy" title="复制命令"></button>
           </div>
           <label>主机名或 HTTPS 地址<input id="pairUrl" type="text" required

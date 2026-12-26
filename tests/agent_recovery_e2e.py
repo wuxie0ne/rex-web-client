@@ -37,6 +37,7 @@ async def desktop(pg, root):
     await dialog.get_by_role("button", name="From history").press("Enter")
     await expect(cwd).to_be_focused()
     await expect(find).to_be_disabled()
+    await profile.select_option("Saved")
     await cwd.fill(str(root))
     await expect(dialog).to_contain_text("other clients")
     assert not (root / "calls").exists()
@@ -114,6 +115,7 @@ async def secondary(peer, root):
     await peer.locator(".agentAdd").click()
     dialog = peer.locator(".agentDialog")
     await dialog.get_by_role("button", name="从程序找回").click()
+    await dialog.get_by_label("配置").select_option("Saved")
     await dialog.get_by_label("工作目录").fill(str(root))
     await dialog.get_by_role("button", name="查找对话").click()
     existing = dialog.get_by_role("radio", name="Saved review")
@@ -139,9 +141,11 @@ async def secondary(peer, root):
 async def delayed_start(pg, root):
     """The user can switch focus while a fresh pane awaits its first snapshot."""
     release = asyncio.Event()
+    held = asyncio.Event()
 
     async def delay(route):
         if route.request.method == "GET":
+            held.set()
             await release.wait()
         await route.continue_()
 
@@ -149,10 +153,15 @@ async def delayed_start(pg, root):
     dialog = pg.locator(".agentDialog")
     await dialog.get_by_label("Profile").select_option("Empty")
     await dialog.get_by_label("Working directory").fill(str(root))
-    await pg.route(AGENTS, delay)
+    # The detail GET carries ?id=... and an existing list poll could deliver
+    # the new row before the create response opens the conversation.
+    pattern = AGENTS + "*"
+    await pg.route(pattern, delay)
+    await pg.evaluate("agentStore.hosts.get('studio').poll?.abort()")
     try:
         await dialog.get_by_role("button", name="Start agent").press("Enter")
         await expect(dialog).to_have_count(0)
+        await asyncio.wait_for(held.wait(), 5)
         composer = chat(pg).locator("textarea")
         await expect(composer).to_be_focused()
         await expect(composer).not_to_be_editable()
@@ -163,7 +172,7 @@ async def delayed_start(pg, root):
         await expect(search).to_be_focused()
     finally:
         release.set()
-        await pg.unroute(AGENTS, delay)
+        await pg.unroute(pattern, delay)
 
 
 async def main():

@@ -1,6 +1,7 @@
 """The Web gateway's only route to an independent ADE host."""
 
 import asyncio
+import json
 import os
 import tempfile
 import uuid
@@ -48,12 +49,29 @@ class HostIdentity:
                             or response.content_type != "application/json"
                         ):
                             raise IncompatibleHost()
-                        data = await response.json()
+                        body = bytearray()
+                        async for part in response.content.iter_chunked(4096):
+                            if len(body) + len(part) > 16384:
+                                raise IncompatibleHost()
+                            body.extend(part)
                     try:
+                        data = json.loads(body)
                         if (
                             not isinstance(data, dict)
                             or data.get("protocol_version") != 2
-                            or not data.get("server_version")
+                            or not all(
+                                isinstance(data.get(k), str) and data[k]
+                                for k in ("server_version", "arch")
+                            )
+                            or not isinstance(data.get("capabilities"), list)
+                            or not {
+                                "local_input",
+                                "snapshot",
+                                "files",
+                                "git",
+                                "acp",
+                                "review_checks",
+                            }.issubset(data["capabilities"])
                         ):
                             raise IncompatibleHost()
                         current = str(uuid.UUID(data["host_id"]))

@@ -153,7 +153,7 @@ async function change(body) {
     renderManager();
     if (body.action !== "remove") report(tr("配置已保存"));
     else if (data.revoked) report(tr("已移除主机并撤销此网关的访问权限，远端进程继续运行"));
-    else report(tr("已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。") + " ade-server revoke all", true);
+    else report(tr("已移除本地连接，无法确认远端撤销结果。请在远端检查授权设备。") + " ~/.local/bin/ade-server devices", true);
     return true;
   } catch (e) {
     report(e.message, true);
@@ -479,6 +479,10 @@ let openPairing;
     if (!fleet.adePairing || start.disabled) return;
     form.reset();
     replacing = host;
+    setMessage(form.querySelector("p"), host ? "在原主机上生成新配对码，5 分钟内粘贴最后一行。若地址变更，请使用新地址。" : "在远端运行对应架构的安装包（下例为 x86-64）。5 分钟内粘贴最后一行。");
+    form.querySelector("code").textContent = host
+      ? "~/.local/bin/ade-server pair --url " + host.address
+      : "./ade-server-linux-amd64 install --tailscale";
     setMessage($("#pairTitle"), host ? "重新配对" : "添加 ADE 主机");
     if (host) {
       url.value = host.address;
@@ -487,7 +491,7 @@ let openPairing;
     update();
     // The command palette can open this dialog without a click in Settings.
     // Give Escape a visible control to return to when the dialog closes.
-    start.focus();
+    if (!host) start.focus();
     dialog.showModal();
   };
   cancel.onclick = dialog.querySelector(".closeTool").onclick = () => dialog.close();
@@ -531,7 +535,7 @@ let openPairing;
         if (host && page === "machines") {
           const card = machineCard(host.id);
           card?.scrollIntoView({ block: "nearest" });
-          card?.querySelector(".machineControls button")?.focus();
+          card?.querySelector(".machineControls button:not(:disabled)")?.focus();
         }
       }
     } catch (error) {

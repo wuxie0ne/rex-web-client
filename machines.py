@@ -398,18 +398,22 @@ class Machines:
                 try:
                     endpoint = self.ade[h]
                     async with endpoint.connection(refresh=True):
-                        pass
+                        info = endpoint.identity.info
                     snapshot = await endpoint.request("terminals")
                     elapsed = round((time.monotonic() - start) * 1000)
-                    metrics = await endpoint.request("diagnostics")
+                    metrics = (
+                        await endpoint.request("diagnostics")
+                        if "diagnostics" in info["capabilities"]
+                        else None
+                    )
                     if self.ade.get(h) is not endpoint:
                         raise web.HTTPGone()
                     return {
                         "metrics": metrics,
                         "version": snapshot["version"],
-                        "revision": 2,
-                        "server_version": endpoint.identity.info["server_version"],
-                        "arch": endpoint.identity.info["arch"],
+                        "revision": info["protocol_version"],
+                        "server_version": info["server_version"],
+                        "arch": info["arch"],
                         "count": len(snapshot["terminals"]),
                         "rpcMs": elapsed,
                     }

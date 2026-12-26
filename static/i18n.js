@@ -505,6 +505,7 @@ const messages = {
   无法获取当前目录: "Working directory unavailable",
   未找到文件: "File not found",
   已下载: "Downloaded",
+  发送中: "Sending",
   上传中: "Uploading",
   下载中: "Downloading",
 
@@ -663,8 +664,9 @@ const messages = {
   "ADE 主机使用 Ghostty。关闭网页后，终端和 Agent 继续在各自主机上运行。":
     "ADE hosts use Ghostty. Terminals and agents keep running on their hosts when you close this page.",
   "添加 ADE 主机": "Add ADE host",
-  "在远端运行安装命令，5 分钟内粘贴最后一行。已安装的主机可运行 ade-server pair --tailscale。":
-    "Run the installer remotely and paste the last line within 5 minutes. For an existing installation, run ade-server pair --tailscale.",
+  "在远端运行对应架构的安装包（下例为 x86-64）。5 分钟内粘贴最后一行。":
+    "Run the matching installer on the remote host (x86-64 shown). Paste the last line within 5 minutes.",
+  "在原主机上生成新配对码，5 分钟内粘贴最后一行。若地址变更，请使用新地址。": "Generate a new code on the original host and paste the last line within 5 minutes. If the address changed, use the new address.",
   "复制命令": "Copy command",
   "内存": "Memory",
   "磁盘": "Disk",
@@ -700,8 +702,8 @@ const messages = {
     "Remove this gateway’s access and leave remote processes running. Choose Disable to keep the pairing.",
   "已移除主机并撤销此网关的访问权限，远端进程继续运行":
     "Host removed and access revoked. Remote processes keep running.",
-  "已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。":
-    "Connection removed locally. Revocation could not be confirmed. To revoke all pairings, run this on the remote host.",
+  "已移除本地连接，无法确认远端撤销结果。请在远端检查授权设备。":
+    "Connection removed locally. Revocation is unconfirmed. Check authorized devices on the remote host.",
   添加机器: "Add host",
   下载: "Download",
   "请输入绝对路径或 ~/ 路径，不支持通配符":
