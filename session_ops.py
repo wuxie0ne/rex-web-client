@@ -2,10 +2,9 @@
 
 from aiohttp import ClientError, web
 
-import files
 from ade import gateway
 from ade.endpoint import HostError
-from machines import REGISTRY
+from ade.selection import recheck, selected
 
 
 def name(value):
@@ -19,21 +18,13 @@ def name(value):
 
 
 async def manage(request):
-    h = request.match_info["host"]
-    registry = request.app[REGISTRY]
-    if not (endpoint := registry.ade.get(h)):
-        raise web.HTTPNotFound()
+    endpoint = selected(request)
     try:
         # An absolute cwd may fill PATH_MAX before JSON escaping.
         data = await request.clone(client_max_size=32768).json()
     except ValueError:
         raise web.HTTPBadRequest()
-    if not request[files.AUTHORIZED]():
-        raise web.HTTPUnauthorized()
-    # A paired host can be disabled and re-enabled while the body arrives.
-    # Even the same address and host ID then belong to a new connection.
-    if registry.ade.get(h) is not endpoint:
-        raise web.HTTPGone(text="配置已更新，请刷新后重试")
+    recheck(request, endpoint)
     try:
         return web.json_response(await gateway.change(endpoint, data))
     except HostError as exc:

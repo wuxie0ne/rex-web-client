@@ -1,40 +1,16 @@
 """Route browser file and Git operations to an authenticated ADE host."""
 
 import asyncio
-import re
 
 from aiohttp import web
 
-COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-AUTHORIZED = web.RequestKey("authorized")
-STREAM = web.RequestKey("stream", web.WebSocketResponse)
+from ade.proxy import forward, write
+from ade.selection import current, selected
+from browser_session import AUTHORIZED, STREAM
+from machines import REGISTRY
+from resource_paths import COMMIT, validate_path
+
 slots = asyncio.Semaphore(4)
-ERRORS = {400, 403, 404, 409, 412, 422, 507, 503}
-
-
-def validate(path):
-    """Check browser paths and task references without accessing gateway disk."""
-    if (
-        not isinstance(path, str)
-        or "\0" in path
-        or "\\" in path
-        or len(path.encode()) > 4095
-    ):
-        raise ValueError
-    relative = path.removeprefix("/")
-    if relative and any(part in ("", ".", "..") for part in relative.split("/")):
-        raise ValueError
-
-
-def remote(request):
-    from machines import REGISTRY
-
-    return request.app[REGISTRY].ade.get(request.match_info["host"])
-
-
-def require_authorized(request):
-    if not request[AUTHORIZED]():
-        raise web.HTTPUnauthorized()
 
 
 def check_query(request, action):
@@ -58,20 +34,16 @@ def check_query(request, action):
         or not query["path"].startswith("/")
     ):
         raise ValueError
-    validate(query["path"])
+    validate_path(query["path"])
     if "file" in query:
         rel = query["file"]
-        validate(rel)
+        validate_path(rel)
         if not rel or rel.startswith("/") or rel.partition("/")[0] == ".git":
             raise ValueError
 
 
 async def file_request(request):
-    from ade.proxy import forward
-
-    endpoint = remote(request)
-    if endpoint is None:
-        raise web.HTTPNotFound()
+    endpoint = selected(request)
     action = request.match_info["action"]
     try:
         check_query(request, action)
@@ -81,12 +53,7 @@ async def file_request(request):
 
 
 async def upload(request):
-    from ade.proxy import write
-    from machines import REGISTRY
-
-    endpoint = remote(request)
-    if endpoint is None:
-        raise web.HTTPNotFound()
+    endpoint = selected(request)
     if slots.locked():
         raise web.HTTPTooManyRequests()
     ws = web.WebSocketResponse(max_msg_size=262145, compress=False)
@@ -101,7 +68,7 @@ async def upload(request):
             not ws.closed
             and request[AUTHORIZED]()
             and registry.clients.get(host) is clients
-            and remote(request) is endpoint
+            and current(request, endpoint)
         )
 
     try:

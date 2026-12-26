@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web
 
@@ -33,6 +33,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.host = self.registry.ade["studio"]
         self.remote = AsyncMock(wraps=self.host)
         self.registry.ade["studio"] = self.remote
+        self.remote.pooled = Mock(return_value=self.remote)
         self.client, self.headers = await signed_in_client(self, self.registry)
         self.path = self.root / "tasks.json"
         self.launch = {

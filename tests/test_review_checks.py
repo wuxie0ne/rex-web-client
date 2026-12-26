@@ -124,7 +124,7 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(5):
             while run["state"] == "running":
                 rows = gateway.snapshot(await self.host.request("terminals"))
-                await self.checks.observe([run], rows["blocks"], full=True)
+                self.checks.observe([run], rows["blocks"], full=True)
                 run = self.checks.store.snapshot["checks"][run["id"]]
                 await asyncio.sleep(0.02)
         return run

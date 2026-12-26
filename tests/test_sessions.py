@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 from aiohttp import web
 
-import files
 from ade import gateway
 from ade.endpoint import HostError
+from browser_session import AUTHORIZED
 from machines import REGISTRY
 from session_ops import manage
 
@@ -56,7 +56,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
     async def test_rename_conflict_and_endpoint_replacement(self):
         registry = AsyncMock(ade={"studio": self.endpoint})
         request = AsyncMock(match_info={"host": "studio"}, app={REGISTRY: registry})
-        request.__getitem__.side_effect = {files.AUTHORIZED: lambda: True}.__getitem__
+        request.__getitem__.side_effect = {AUTHORIZED: lambda: True}.__getitem__
         body = AsyncMock()
         request.clone = lambda **kwargs: body
         data = {

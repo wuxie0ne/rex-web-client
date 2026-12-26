@@ -11,6 +11,8 @@ from tests.ui import browser_env, sign_in, until
 
 async def measure(browser, url, sid):
     async with await browser.new_page() as pg:
+        # Keep the read-only workload used for the historical baseline.
+        await pg.add_init_script("sessionStorage.rexTerminalInput = 'false'")
         pg.set_default_timeout(45000)
         await pg.context.add_cookies([{"name": "rwp", "value": "startup", "url": url}])
         cdp = await pg.context.new_cdp_session(pg)

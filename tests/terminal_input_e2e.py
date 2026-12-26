@@ -6,7 +6,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright
 
-from server import assets
+from browser_assets import assets
 from tests.ui import browser_env
 
 

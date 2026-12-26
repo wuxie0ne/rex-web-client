@@ -10,9 +10,9 @@ from unittest.mock import patch
 from aiohttp import ClientPayloadError, web
 from aiohttp.test_utils import TestClient, TestServer
 
-import files
-from ade import proxy
+from ade import proxy, selection
 from ade.endpoint import Endpoint
+from browser_session import AUTHORIZED
 
 
 class ProxyTests(unittest.IsolatedAsyncioTestCase):
@@ -43,7 +43,7 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         await web.UnixSite(runner, str(socket)).start()
         endpoint = Endpoint.from_config({"socket": str(socket)})
         self.remote = self.enterContext(
-            patch.object(files, "remote", return_value=endpoint)
+            patch.object(selection, "_lookup", return_value=endpoint)
         )
 
         def authorized():
@@ -52,7 +52,7 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             return self.allowed
 
         async def forward(request):
-            request[files.AUTHORIZED] = authorized
+            request[AUTHORIZED] = authorized
             return await proxy.forward(request, endpoint, request.match_info["action"])
 
         async def upload(request):

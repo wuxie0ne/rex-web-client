@@ -10,8 +10,8 @@ from urllib.parse import parse_qsl, urlsplit
 from aiohttp import web
 from playwright.async_api import async_playwright, expect
 
+from browser_assets import assets
 from machines import COLORS, ICONS, Machines
-from server import assets
 from tests.ui import browser_env
 
 
@@ -32,7 +32,9 @@ async def exercise(browser, state):
         path = url.path
         if path == "/api/machines":
             if request.request.method == "POST":
-                data = await registry.update(request.request.post_data_json)
+                data = await registry.update(
+                    request.request.post_data_json, lambda: True
+                )
             else:
                 data = registry.view()
             await request.fulfill(json=data)
@@ -53,8 +55,9 @@ async def exercise(browser, state):
             response = await assets(
                 SimpleNamespace(
                     match_info={"name": name},
+                    method="GET",
                     query=dict(parse_qsl(url.query)),
-                    headers=request.request.headers,
+                    headers={},
                     if_none_match=None,
                 )
             )

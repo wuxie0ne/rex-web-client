@@ -1,6 +1,7 @@
 """Fingerprint the initial styles and classic scripts without a client rebuild."""
 
 import asyncio
+import gzip
 import hashlib
 import re
 from functools import lru_cache
@@ -126,6 +127,12 @@ def index():
     return data, hashlib.sha256(data).hexdigest()[:24]
 
 
+@lru_cache(maxsize=12)
+def compressed(data):
+    """Only public, fingerprinted build output is shared between logins."""
+    return gzip.compress(data, compresslevel=6, mtime=0)
+
+
 async def initial_asset(request, name):
     expected = None
     if name == "index.html":
@@ -149,10 +156,17 @@ async def initial_asset(request, name):
     if any(t.value in ("*", version) for t in request.if_none_match or ()):
         response = web.Response(status=304)
     else:
+        suffix = Path(name).suffix
+        encoded = (
+            request.method == "GET"
+            and suffix in (".html", ".js", ".css", ".wasm")
+            and "Range" not in request.headers
+            and accepts_gzip(request)
+        )
         response = web.Response(
-            body=data,
-            content_type=CONTENT_TYPES[Path(name).suffix],
-            zlib_executor_size=8192,
+            body=await asyncio.to_thread(compressed, data) if encoded else data,
+            headers={"Content-Encoding": "gzip"} if encoded else None,
+            content_type=CONTENT_TYPES[suffix],
         )
     response.etag = version
     if expected == version:
@@ -175,5 +189,42 @@ def prepare_asset(request, response):
         h.lower().startswith("if-") for h in request.headers
     ):
         return
-    if accepts_gzip(request):
+    if "Content-Encoding" not in response.headers and accepts_gzip(request):
         response.enable_compression(force=web.ContentCoding.gzip)
+
+
+# The entry document owns the public script and stylesheet list. Never serve
+# arbitrary files from the checkout, including unreferenced development files.
+PUBLIC_ASSETS = {
+    "index.html",
+    "editor.bundle.js",
+    "xterm-engine.js",
+    "ghostty.LICENSE",
+    "ghostty-web.LICENSE",
+    "nerd.LICENSE",
+    *(
+        name.decode()
+        for name in REFERENCE.findall((STATIC / "index.html").read_bytes())
+    ),
+    *(name for children in DEPENDENCIES.values() for name in children),
+}
+
+
+async def assets(request):
+    name = request.match_info.get("name", "index.html")
+    if name in PUBLIC_ASSETS:
+        return await initial_asset(request, name)
+    if name in (
+        "xterm.mjs",
+        "addon-webgl.mjs",
+        "addon-search.mjs",
+        "addon-fit.mjs",
+    ):
+        return web.FileResponse(
+            Path("node_modules/@xterm") / Path(name).stem / "lib" / name
+        )
+    if name == "font-license.txt":
+        return web.FileResponse(Path("node_modules/@fontsource/jetbrains-mono/LICENSE"))
+    if name == "xterm.css":
+        return web.FileResponse(Path("node_modules/@xterm/xterm/css/xterm.css"))
+    raise web.HTTPNotFound()

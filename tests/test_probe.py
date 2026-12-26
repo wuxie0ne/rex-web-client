@@ -13,6 +13,7 @@ from aiohttp import WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
+import terminal_routes
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
@@ -272,8 +273,8 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 await second.close()
 
     async def test_stream_failure_is_sanitized(self):
-        with self.assertLogs("server") as logs:
-            server.log_stream_error(
+        with self.assertLogs("terminal_routes") as logs:
+            terminal_routes.log_stream_error(
                 "testhost", "output", AssertionError("private output")
             )
         self.assertIn("testhost output internal AssertionError", logs.output[0])

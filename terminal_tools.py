@@ -5,16 +5,16 @@ import posixpath
 
 from aiohttp import ClientError, web
 
-import files
 from ade import gateway
+from ade.proxy import forward
+from ade.selection import recheck, selected
+from resource_paths import validate_path
 
 SLOTS = asyncio.Semaphore(4)
 
 
 async def handle(request):
-    endpoint = files.remote(request)
-    if endpoint is None:
-        raise web.HTTPNotFound()
+    endpoint = selected(request)
     sid = request.query.get("session_id", "")
     bid = request.query.get("block_id", "")
     action = request.match_info["action"]
@@ -25,6 +25,7 @@ async def handle(request):
         async with SLOTS:
             if action == "capture" and request.query.get("format", "text") == "text":
                 data = await gateway.capture(endpoint, tid)
+                recheck(request, endpoint)
                 return web.Response(
                     body=data["text"].encode(),
                     content_type="application/octet-stream",
@@ -36,14 +37,12 @@ async def handle(request):
                     },
                 )
             if action in ("tree", "preview", "download"):
-                from ade.proxy import forward
-
-                terminal = await gateway.describe(endpoint, sid, bid)
                 path = request.query.get("path", "")
                 try:
-                    files.validate(path)
+                    validate_path(path)
                 except ValueError:
                     raise web.HTTPBadRequest() from None
+                terminal = await gateway.describe(endpoint, sid, bid)
                 if path != "~" and not path.startswith(("/", "~/")):
                     cwd = terminal.get("cwd")
                     if not cwd or not posixpath.isabs(cwd):

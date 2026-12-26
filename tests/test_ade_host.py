@@ -22,6 +22,7 @@ from aiohttp import (
 
 import doctor
 import server
+import terminal_routes
 from ade.endpoint import Endpoint, HostError
 from ade.settings import read_token
 from machines import Machines
@@ -163,8 +164,8 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         self.hc = await self.enterAsyncContext(isolated_hc())
         self.sock = await self.enterAsyncContext(host_at(self.root, self.hc))
         self.registry = ade_registry(self.root, self.sock)
-        self.endpoint = self.registry.ade["studio"]
         self.client, self.headers = await signed_in_client(self, self.registry)
+        self.endpoint = self.registry.ade["studio"]
 
     async def test_agent_poll_skips_only_the_known_transcript(self):
         path = "ade/studio/agents"
@@ -601,7 +602,9 @@ os.write(1, f"input bytes {size}".encode())
                     await old
             self.assertEqual(result["state"], "running")
             checks = self.client.server.app[server.task_checks.CHECKS]
-            await server.ade_snapshot(checks, "studio", self.endpoint, payload)
+            await terminal_routes.ade_snapshot(
+                checks, "studio", self.endpoint, payload, registry=self.registry
+            )
             self.assertEqual(
                 (await self.request("tasks"))["checks"][body["id"]]["state"], "running"
             )

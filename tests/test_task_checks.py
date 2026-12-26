@@ -3,7 +3,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from ade.endpoint import HostError
 from machines import Machines
@@ -21,6 +21,7 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
             self.root / "machines.json",
         )
         self.host = registry.ade["build"] = AsyncMock()
+        self.host.pooled = Mock(return_value=self.host)
         self.client, self.headers = await signed_in_client(self, registry)
         self.checks = self.client.server.app[CHECKS]
         self.source = target()
@@ -120,7 +121,7 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.checks.tracked("other"))
         active = self.checks.tracked("build")
         self.assertEqual(active, [run])
-        await self.checks.observe(active, [{**self.source, "exit_code": 0}], full=False)
+        self.checks.observe(active, [{**self.source, "exit_code": 0}], full=False)
         self.assertEqual(self.checks.tracked("build"), active)
         edit = dict(self.task, title="Edited")
         del edit["updated"]
@@ -130,12 +131,8 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
             ).status,
             200,
         )
-        await self.checks.observe(
-            active, [{**run["target"], "exit_code": 17}], full=True
-        )
-        await self.checks.observe(
-            active, [{**run["target"], "exit_code": 0}], full=True
-        )
+        self.checks.observe(active, [{**run["target"], "exit_code": 17}], full=True)
+        self.checks.observe(active, [{**run["target"], "exit_code": 0}], full=True)
         self.assertFalse(self.checks.tracked("build"))
         snapshot = Tasks(self.root / "tasks.json").snapshot
         result = snapshot["checks"][run["id"]]
@@ -146,16 +143,16 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
     async def test_lost_block_is_unknown_only_after_complete_snapshot(self):
         run = await self.running()
         active = self.checks.tracked("build")
-        await self.checks.observe(active, [], full=False)
+        self.checks.observe(active, [], full=False)
         self.assertEqual(self.checks.tracked("build"), [run])
-        await self.checks.observe(active, [], full=True)
+        self.checks.observe(active, [], full=True)
         result = self.checks.store.snapshot["checks"][run["id"]]
         self.assertEqual(result["state"], "unknown")
         self.assertNotIn("exit_code", result)
 
     async def test_close_cannot_restore_a_forgotten_command(self):
         run = await self.running()
-        await self.checks.observe(
+        self.checks.observe(
             self.checks.tracked("build"), [{**run["target"], "exit_code": 0}], full=True
         )
 
@@ -196,8 +193,6 @@ class CheckTests(unittest.IsolatedAsyncioTestCase):
                 "confirm": run["label"],
             },
         )
-        await self.checks.observe(
-            active, [{**run["target"], "exit_code": 0}], full=True
-        )
+        self.checks.observe(active, [{**run["target"], "exit_code": 0}], full=True)
         self.assertEqual(self.checks.store.snapshot["checks"][run["id"]], result)
         self.assertEqual((await self.close()).status, 409)

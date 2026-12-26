@@ -370,14 +370,16 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         return h, f"/api/tasks/{entry['id']}/checks", check
 
     def after_reservation(self, change):
-        save = self.checks.save
+        dispatch = self.checks.dispatch
 
-        async def interrupt(*runs):
-            await save(*runs)
-            if runs[0]["state"] == "starting":
-                await change()
+        async def interrupt(request, task, endpoint, run, command):
+            self.assertEqual(
+                self.checks.store.snapshot["checks"][run["id"]]["state"], "starting"
+            )
+            await change()
+            return await dispatch(request, task, endpoint, run, command)
 
-        return patch.object(self.checks, "save", interrupt)
+        return patch.object(self.checks, "dispatch", interrupt)
 
     async def interrupt_check(self, h, path, body, change):
         # Interrupt the first host reply before the gateway can act on it.
@@ -471,7 +473,8 @@ class Registration(unittest.IsolatedAsyncioTestCase):
                         "id": "studio",
                         "label": "Home",
                         "revision": self.registry.revision,
-                    }
+                    },
+                    lambda: True,
                 )
             return result
 

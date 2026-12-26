@@ -102,6 +102,37 @@ class HostIdentity:
             raise IncompatibleHost()
 
 
+def _connector(socket):
+    return aiohttp.UnixConnector(path=socket) if socket else aiohttp.TCPConnector()
+
+
+class _Pool:
+    """Own transports for one active registration, never its credentials."""
+
+    def __init__(self, socket):
+        self.connector = _connector(socket)
+        self.key = None
+
+    async def acquire(self, socket, identity):
+        if self.connector.closed:
+            raise aiohttp.ClientConnectionError("ADE host disconnected")
+        if socket:
+            # A new listener can take over this address while a gateway is
+            # running. Never send a fresh command through the retired socket.
+            stat = socket.stat()
+            key = stat.st_dev, stat.st_ino, stat.st_ctime_ns
+            if self.key is None:
+                self.key = key
+            elif key != self.key:
+                previous = self.connector
+                self.connector = _connector(socket)
+                self.key = key
+                if identity:
+                    identity.info = None
+                await previous.close()
+        return self.connector
+
+
 @dataclass(frozen=True)
 class Endpoint:
     """Never serialize connection details into the public machine registry."""
@@ -109,9 +140,7 @@ class Endpoint:
     origin: str
     socket: Path | None
     token_file: str | None
-    connector: aiohttp.BaseConnector | None = field(
-        default=None, compare=False, repr=False
-    )
+    _pool: _Pool | None = field(default=None, compare=False, repr=False)
 
     identity: HostIdentity | None = field(default=None, compare=False, repr=False)
 
@@ -119,7 +148,11 @@ class Endpoint:
         return replace(self, identity=HostIdentity(path))
 
     def pooled(self):
-        return replace(self, connector=aiohttp.TCPConnector())
+        return replace(self, _pool=_Pool(self.socket))
+
+    @property
+    def connector(self):
+        return self._pool.connector if self._pool else None
 
     async def close(self):
         if self.connector is not None:
@@ -147,22 +180,16 @@ class Endpoint:
     async def connection(self, *, refresh=False):
         trace = aiohttp.TraceConfig()
         trace.on_request_redirect.append(reject_redirect)
-        # Reuse the HTTPS transport, never a previous request's credentials.
-        connector = self.connector
-        if connector is not None and connector.closed:
-            raise aiohttp.ClientConnectionError("ADE host disconnected")
+        connector = (
+            await self._pool.acquire(self.socket, self.identity) if self._pool else None
+        )
         token = read_token(self.token_file)
         headers = {"Authorization": token} if token else {}
         if self.socket:
             headers["Accept-Encoding"] = "identity"
         async with aiohttp.ClientSession(
             base_url=self.origin,
-            connector=connector
-            or (
-                aiohttp.UnixConnector(path=self.socket)
-                if self.socket
-                else aiohttp.TCPConnector()
-            ),
+            connector=connector or _connector(self.socket),
             connector_owner=connector is None,
             cookie_jar=aiohttp.DummyCookieJar(),
             timeout=aiohttp.ClientTimeout(total=30, sock_connect=5),

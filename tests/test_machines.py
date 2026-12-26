@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import web
+
 from https_endpoint import HttpsEndpoint
 from machines import HttpsTargets, Machines
 from tests.web_client import signed_in_client
@@ -82,6 +84,34 @@ class Management(unittest.IsolatedAsyncioTestCase):
             "https://a.example.test:443",
         ):
             self.assertNotIn(url, targets)
+
+    async def test_queued_update_rechecks_original_login(self):
+        valid = True
+        action = {
+            "action": "rename",
+            "id": "local",
+            "label": "Changed",
+            "revision": self.m.revision,
+        }
+        async with self.m.lock:
+            waiting = asyncio.create_task(self.m.update(action, lambda: valid))
+            await asyncio.sleep(0)
+            valid = False
+        with self.assertRaises(web.HTTPUnauthorized):
+            await waiting
+        self.assertFalse(self.state.exists())
+
+    async def test_disconnect_releases_only_the_old_registration(self):
+        old, new = AsyncMock(), AsyncMock()
+        self.m.clients["local"] = {old}
+
+        async def connect_again():
+            self.m.clients.setdefault("local", set()).add(new)
+
+        await self.m.disconnect("local", AsyncMock(close=connect_again))
+        old.close.assert_awaited_once()
+        new.close.assert_not_called()
+        self.m.clients.clear()
 
     async def test_fixed_hosts(self):
         local, h = "local", "build"

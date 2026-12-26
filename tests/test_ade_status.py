@@ -6,7 +6,7 @@ import unittest
 import uuid
 
 from ade.endpoint import Endpoint
-from ade.gateway import snapshot
+from ade.gateway import snapshot, tree
 from tests.ade_fixture import host_at
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
@@ -137,6 +137,19 @@ class StatusProjection(unittest.TestCase):
             "exit_code": None,
             **fields,
         }
+
+    def test_independent_tree_and_overview_match_combined_event(self):
+        rows = [self.row(), self.row(title="editor", status={"state": "working"})]
+        payload = {"version": "test", "terminals": rows}
+        event = snapshot(payload)
+        expected_tree = event.pop("tree")
+        self.assertEqual(snapshot(payload, include_tree=False), event)
+        # The sidebar is independent of status records and runtime fields.
+        labels = [
+            {key: row[key] for key in ("id", "label", "title", "program")}
+            for row in rows
+        ]
+        self.assertEqual(tree({"terminals": labels}), expected_tree)
 
     def test_root_status(self):
         root = {"app": "demo", "state": "working", "progress": 0}

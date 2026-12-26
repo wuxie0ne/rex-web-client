@@ -8,10 +8,10 @@ import time
 
 from aiohttp import ClientError, web
 
-import files
 from ade import link, pairing
 from ade.endpoint import CredentialsRejected, Endpoint, IncompatibleHost
 from ade.settings import default_dir
+from browser_session import AUTHORIZED, require_authorized
 from https_endpoint import HttpsEndpoint
 from state_file import write_json
 
@@ -192,8 +192,7 @@ class Machines:
         # Diagnostics and pairing probes have no gateway cleanup lifecycle.
         self.serving = True
         for h, endpoint in self.ade.items():
-            if endpoint.socket is None:
-                self.ade[h] = endpoint.pooled()
+            self.ade[h] = endpoint.pooled()
 
     def identity_path(self, h):
         return self.state.parent / "identities" / (h + ".id")
@@ -288,9 +287,7 @@ class Machines:
                 if row["enabled"]:
                     self.ade[h] = endpoint.pooled() if self.serving else endpoint
         if old:
-            if previous:
-                await previous.close()
-            await self.disconnect(h)
+            await self.disconnect(h, previous)
             try:
                 # The previous address might now belong to another machine.
                 revoked = await link.revoke(
@@ -329,8 +326,12 @@ class Machines:
         self.rows = rows
         self.revision = secrets.token_hex(8)
 
-    async def disconnect(self, h):
+    async def disconnect(self, h, endpoint=None):
+        # Detach the old generation before yielding. New listeners may arrive
+        # while the previous transport drains after credential rotation.
         sockets = self.clients.pop(h, set())
+        if endpoint is not None:
+            await endpoint.close()
         await asyncio.gather(
             *(ws.close(code=4004) for ws in sockets), return_exceptions=True
         )
@@ -338,13 +339,13 @@ class Machines:
     async def cleanup(self, app):
         self.serving = False
         await asyncio.gather(*(self.disconnect(h) for h in list(self.clients)))
-        await asyncio.gather(
-            *(ep.close() for ep in self.ade.values() if ep.socket is None)
-        )
+        await asyncio.gather(*(ep.close() for ep in self.ade.values()))
 
-    async def update(self, data):
+    async def update(self, data, authorized):
         forget = None
         async with self.lock:
+            if not authorized():
+                raise web.HTTPUnauthorized()
             if data.get("revision") != self.revision:
                 raise web.HTTPConflict(text="配置已更新，请刷新后重试")
             rows = self.rows.copy()
@@ -373,9 +374,7 @@ class Machines:
             self.save(rows)
             if op in ("remove", "disable"):
                 endpoint = self.ade.pop(h, None)
-                if endpoint is not None:
-                    await endpoint.close()
-                await self.disconnect(h)
+                await self.disconnect(h, endpoint)
             elif op == "enable" and "address" in rows[h] and h not in self.ade:
                 endpoint = self.paired_endpoint(h, rows[h]["address"])
                 self.ade[h] = endpoint.pooled() if self.serving else endpoint
@@ -439,14 +438,15 @@ class Machines:
             raise web.HTTPBadRequest()
         if not isinstance(data, dict):
             raise web.HTTPBadRequest()
+        require_authorized(request)
         if data.get("action") == "check":
-            return web.json_response(await self.check(data))
+            result = await self.check(data)
+            require_authorized(request)
+            return web.json_response(result)
         try:
             if data.get("action") == "pair":
-                return web.json_response(
-                    await self.pair(data, request[files.AUTHORIZED])
-                )
-            return web.json_response(await self.update(data))
+                return web.json_response(await self.pair(data, request[AUTHORIZED]))
+            return web.json_response(await self.update(data, request[AUTHORIZED]))
         except OSError:
             raise web.HTTPInternalServerError(text="配置保存失败，原配置未更改")
 

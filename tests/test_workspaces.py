@@ -2,7 +2,11 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from aiohttp import web
+
+import server
 from machines import Machines
 from tests.web_client import signed_in_client
 from workspaces import Workspaces
@@ -38,6 +42,49 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         for key, route in (("layout", "workspaces"), ("fleet", "machines")):
             separate = await self.client.get("/api/" + route, headers=self.headers)
             self.assertEqual(data[key], await separate.json())
+
+    async def test_logout_during_layout_upload(self):
+        read = web.Request.json
+
+        async def read_then_logout(request, **kwargs):
+            data = await read(request, **kwargs)
+            server.revoke("ok")
+            return data
+
+        with patch.object(web.Request, "json", read_then_logout):
+            self.assertEqual((await self.save(0, self.groups)).status, 401)
+        self.assertFalse(self.path.exists())
+
+    async def test_slow_browser_does_not_block_commits_or_other_clients(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = web.WebSocketResponse.send_json
+
+        async def send(ws, value, **kwargs):
+            if value == 0 and not entered.is_set():
+                entered.set()
+                await release.wait()
+            await original(ws, value, **kwargs)
+
+        route = "/api/sync/workspaces/events"
+        with patch.object(web.WebSocketResponse, "send_json", send):
+            async with asyncio.timeout(4):
+                slow = await self.client.ws_connect(route, headers=self.headers)
+                await entered.wait()
+                fast = await self.client.ws_connect(route, headers=self.headers)
+                self.assertEqual(await fast.receive_json(), 0)
+                try:
+                    for version in range(3):
+                        self.assertEqual(
+                            (await self.save(version, self.groups)).status, 200
+                        )
+                        self.assertEqual(await fast.receive_json(), version + 1)
+                    self.assertEqual(Workspaces(self.path).snapshot["revision"], 3)
+                finally:
+                    release.set()
+                self.assertEqual(await slow.receive_json(), 0)
+                self.assertEqual(await slow.receive_json(), 3)
+                await slow.close()
+                await fast.close()
 
     async def test_concurrent_import_and_restart(self):
         ws = await self.client.ws_connect(

@@ -2,9 +2,9 @@
 
 from aiohttp import web
 
-from files import COMMIT
-from files import validate as validate_path
+from browser_session import require_authorized
 from machines import HOST_ID
+from resource_paths import COMMIT, validate_path
 from shared_state import SharedState, supports_commit_ranges
 
 
@@ -126,6 +126,7 @@ class Workspaces(SharedState):
             raise web.HTTPBadRequest()
         if not isinstance(body, dict) or type(body.get("revision")) is not int:
             raise web.HTTPBadRequest()
+        require_authorized(request)
         # No await between compare and replace. The single service process
         # serializes writers, including concurrent first-time imports.
         # Check after the body read and before disclosing a conflict snapshot.
@@ -137,5 +138,5 @@ class Workspaces(SharedState):
         require_layout_support(request, groups)
         revision = body["revision"] + 1
         snapshot = {"revision": revision, "workspaces": groups}
-        await self.replace(snapshot)
+        self.replace(snapshot)
         return web.json_response({"revision": revision})

@@ -1,20 +1,13 @@
-"""Synchronous JSON replacement shared by the gateway and execution host."""
+"""Synchronous JSON replacement for private gateway state."""
 
 import json
 import os
 from tempfile import NamedTemporaryFile
 
 
-def write_json(path, data, *, backup=None):
-    """Replace a private state file in an existing directory, preserving the first backup."""
+def write_json(path, data):
+    """Replace a private state file in an existing directory."""
     with NamedTemporaryFile(dir=path.parent, mode="w", delete_on_close=False) as f:
         json.dump(data, f)
         f.close()
-        # Keep migration backups tied to the original inode. Only create one
-        # after the replacement is ready, and never overwrite an earlier one.
-        if backup is not None:
-            try:
-                os.link(path, backup)
-            except FileExistsError:
-                pass
         os.replace(f.name, path)

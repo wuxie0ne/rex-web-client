@@ -1,15 +1,11 @@
 """Translate the browser's existing addresses at the ADE host boundary."""
 
-import asyncio
 import re
 from itertools import islice
 
-from aiohttp import ClientError, WSServerHandshakeError, web
+from aiohttp import WSServerHandshakeError, web
 
-import files
-from machines import REGISTRY
-
-from .endpoint import CredentialsRejected, HostError
+from .relay import relay
 
 ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 APP = re.compile(r"[a-zA-Z0-9_.+-]{1,32}")
@@ -104,29 +100,40 @@ def _program_records(terminal):
     return list(records.values())
 
 
-def snapshot(payload):
-    tree, blocks = [], []
+def _tree_entry(ref, heading):
+    bid = ref["block_id"]
+    return {
+        "session_id": ref["session_id"],
+        "label": ref["label"],
+        "items": [
+            {
+                "window_id": bid,
+                "block_id": bid,
+                "window": ref["label"],
+                "label": heading,
+            }
+        ],
+    }
+
+
+def tree(payload):
+    """The sidebar needs labels, never terminal program records."""
+    return [
+        _tree_entry(target(row), row["title"] or row["program"])
+        for row in payload["terminals"]
+    ]
+
+
+def snapshot(payload, *, include_tree=True):
+    entries, blocks = [], []
     for terminal in payload["terminals"]:
         ref = target(terminal)
-        bid = ref["block_id"]
         heading = terminal["title"] or terminal["program"]
-        tree.append(
-            {
-                "session_id": ref["session_id"],
-                "label": ref["label"],
-                "items": [
-                    {
-                        "window_id": bid,
-                        "block_id": bid,
-                        "window": ref["label"],
-                        "label": heading,
-                    }
-                ],
-            }
-        )
+        if include_tree:
+            entries.append(_tree_entry(ref, heading))
         blocks.append(
             {
-                "block_id": bid,
+                "block_id": ref["block_id"],
                 "session_id": ref["session_id"],
                 "session": ref["label"],
                 "window": ref["label"],
@@ -139,12 +146,9 @@ def snapshot(payload):
             }
         )
     return {
-        "tree": tree,
+        **({"tree": entries} if include_tree else {}),
         "blocks": blocks,
         "version": payload["version"],
-        "revision": 1,
-        "signals": {},
-        "capabilities": ["format", "list_dir"],
     }
 
 
@@ -212,18 +216,7 @@ async def bridge(ws, endpoint, sid, bid):
     try:
         path = f"terminals/{tid}/stream?local_input={tid}"
         async with endpoint.stream(path, compress=True) as upstream:
-            jobs = [
-                asyncio.create_task(fn(upstream))
-                for fn in (browser_to_host, host_to_browser)
-            ]
-            try:
-                done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
-                for job in done:
-                    job.result()
-            finally:
-                for job in jobs:
-                    job.cancel()
-                await asyncio.gather(*jobs, return_exceptions=True)
+            await relay(browser_to_host(upstream), host_to_browser(upstream))
     except WSServerHandshakeError as exc:
         if exc.status not in (404, 410):
             raise
@@ -244,85 +237,3 @@ async def bridge(ws, endpoint, sid, bid):
             text = "".join(c for c in history["text"] if c in "\n\t" or c.isprintable())
             await ws.send_bytes(b"V" + text.replace("\n", "\r\n").encode())
             await ws.send_json({"type": "exit", "code": row["exit_code"]})
-
-
-async def discover_agents(request, endpoint, body):
-    # Only the temporary history lookup belongs to this connection. Prompts,
-    # restores and decisions must keep their host-side delivery semantics.
-    query = asyncio.create_task(endpoint.request("agents", body))
-    try:
-        while not query.done():
-            await asyncio.wait([query], timeout=0.25)
-            if not request.transport or request.transport.is_closing():
-                raise web.HTTPGone()
-        return query.result()
-    finally:
-        query.cancel()
-        await asyncio.gather(query, return_exceptions=True)
-
-
-async def agents(request):
-    registry = request.app[REGISTRY]
-    host = request.match_info["host"]
-    endpoint = registry.ade.get(host)
-    if not endpoint:
-        raise web.HTTPNotFound()
-    try:
-        if request.method == "POST":
-            body = await request.clone(client_max_size=128 << 10).json()
-            if not isinstance(body, dict):
-                raise web.HTTPBadRequest()
-            if not request[files.AUTHORIZED]():
-                raise web.HTTPUnauthorized()
-            if registry.ade.get(host) is not endpoint:
-                raise web.HTTPGone()
-            if body.get("action") == "discover":
-                result = await discover_agents(request, endpoint, body)
-            elif body.get("action") in ("summarize_checked", "lookup_summary"):
-                from task_checks import CHECKS
-
-                # The browser names an immutable run. Only the gateway supplies
-                # facts about that run, including the host-observed exit code.
-                if body.keys() != {
-                    "action",
-                    "key",
-                    "id",
-                    "reports",
-                    "turn",
-                    "check",
-                    "note",
-                }:
-                    raise web.HTTPBadRequest()
-                try:
-                    body["check"] = request.app[CHECKS].evidence(
-                        host, body["id"], body["check"]
-                    )
-                except web.HTTPConflict:
-                    return web.json_response({"error": "stale"}, status=409)
-                result = await endpoint.request("review-summary", body)
-            else:
-                result = await endpoint.request("agents", body)
-        else:
-            query = {
-                k: request.query[k]
-                for k in ("id", "since", "detail_since", "tail")
-                if k in request.query
-            }
-            result = await endpoint.request("agents", **query)
-    except CredentialsRejected:
-        return web.json_response(
-            {"error": "unavailable"}, status=502, headers={"X-ADE-Error": "credentials"}
-        )
-    except HostError as exc:
-        if exc.status in (400, 404, 409, 429, 422, 413, 503):
-            return web.json_response({"error": exc.error}, status=exc.status)
-        raise web.HTTPBadGateway()
-    except (ValueError, RecursionError):
-        raise web.HTTPBadRequest()
-    except (OSError, ClientError):
-        raise web.HTTPBadGateway()
-    if not request[files.AUTHORIZED]():
-        raise web.HTTPUnauthorized()
-    if registry.ade.get(host) is not endpoint:
-        raise web.HTTPGone()
-    return web.json_response(result)

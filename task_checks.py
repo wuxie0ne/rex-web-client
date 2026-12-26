@@ -6,11 +6,12 @@ import time
 
 from aiohttp import ClientError, web
 
-import files
 import session_ops
 from ade import gateway
 from ade.endpoint import HostError
+from browser_session import require_authorized
 from machines import REGISTRY
+from resource_paths import COMMIT, validate_path
 from tasks import ID, host_lookup, permitted, require, target_key
 
 ERRORS = (ClientError, OSError, ValueError, RuntimeError, KeyError, IndexError)
@@ -73,7 +74,7 @@ def valid_observation(run, record):
     return (
         status in ("ready", "review_dirty", "review_moved")
         and isinstance(head, str)
-        and files.COMMIT.fullmatch(head) is not None
+        and COMMIT.fullmatch(head) is not None
         and len(head) == len(expected)
         and (status == "review_moved") == (head != expected)
     )
@@ -131,7 +132,7 @@ def valid_review(run, cwd, review):
             for path in (source, cwd)
         )
         and all(
-            isinstance(commit, str) and files.COMMIT.fullmatch(commit)
+            isinstance(commit, str) and COMMIT.fullmatch(commit)
             for commit in (base, head)
         )
         and base != head
@@ -199,14 +200,14 @@ class Checks:
             if run["state"] == "running" and run["source"]["host"] == host
         ]
 
-    async def save(self, *changes):
+    def save(self, *changes):
         snapshot = self.store.snapshot
         checks = {**snapshot["checks"], **{run["id"]: run for run in changes}}
-        await self.store.replace(
+        self.store.replace(
             {**snapshot, "checks": checks, "revision": snapshot["revision"] + 1}
         )
 
-    async def observe(self, tracked, blocks, *, full):
+    def observe(self, tracked, blocks, *, full):
         # Only reconcile runs that already existed when the read began. An
         # older activity snapshot must not overwrite a stop or a newer run.
         if not tracked:
@@ -223,7 +224,7 @@ class Checks:
             elif full and (not item or item.get("live") is False):
                 updates.append({**run, "state": "unknown", "finished": now()})
         if updates:
-            await self.save(*updates)
+            self.save(*updates)
 
     async def inspect(self, task, data, endpoint, lookup):
         # This read never accepts a command, creates a checkout or reserves a run.
@@ -286,7 +287,7 @@ class Checks:
         require(isinstance(key, str) and ID.fullmatch(key))
         require(type(data["version"]) is int)
         try:
-            files.validate(cwd)
+            validate_path(cwd)
         except ValueError:
             raise web.HTTPBadRequest(text="无法获取当前目录")
         require(cwd.startswith("/") and cwd.isprintable())
@@ -341,7 +342,7 @@ class Checks:
         if fixed:
             run["review"] = data["review"]
 
-        await self.save(run)
+        self.save(run)
         return await self.dispatch(request, task, endpoint, run, command)
 
     async def dispatch(self, request, task, endpoint, run, command):
@@ -386,7 +387,7 @@ class Checks:
                 raise RuntimeError()
             target = {"host": host, **gateway.target(created)}
             run = {**run, "target": target, "state": "running"}
-            await self.save(run)
+            self.save(run)
             if not permitted(request, host, endpoint):
                 raise RuntimeError()
             row = await gateway.describe(
@@ -394,7 +395,7 @@ class Checks:
             )
             code = row["exit_code"]
             if type(code) is int and self.store.snapshot["checks"][key] is run:
-                await self.save({**run, **outcome(code)})
+                self.save({**run, **outcome(code)})
         except ERRORS as exc:
             if run["state"] == "starting":
                 # Only explicit refusals before PTY reservation establish
@@ -413,9 +414,8 @@ class Checks:
                 ):
                     sent = False
                 state = "unknown" if sent else "skipped"
-                await self.save({**run, "state": state, "finished": now()})
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+                self.save({**run, "state": state, "finished": now()})
+        require_authorized(request)
         return self.store.snapshot["checks"][key]
 
     async def recover(self, request, run, lookup):
@@ -441,8 +441,8 @@ class Checks:
         elif row.get("live") is True:
             result.pop("finished", None)
             result["state"] = "running"
-        await self.save(result)
-        files.require_authorized(request)
+        self.save(result)
+        require_authorized(request)
         return result
 
     async def close(self, request, run, lookup):
@@ -483,9 +483,8 @@ class Checks:
                 if code is not None
                 else {"state": "stopped", "finished": now()}
             )
-        await self.save(result)
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+        self.save(result)
+        require_authorized(request)
         return result
 
     async def api(self, request):
@@ -511,14 +510,13 @@ class Checks:
             return web.json_response(await self.recover(request, run, lookup))
         if data["action"] in ("acknowledge", "forget"):
             require(run["state"] not in ("running", "starting"))
-            if not request[files.AUTHORIZED]():
-                raise web.HTTPUnauthorized()
+            require_authorized(request)
             result = run.copy()
             if data["action"] == "forget":
                 result.pop("command", None)
             else:
                 result["acknowledged"] = True
-            await self.save(result)
+            self.save(result)
             return web.json_response(result)
         require(data["action"] == "close")
         return web.json_response(await self.close(request, run, lookup))

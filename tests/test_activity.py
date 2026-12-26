@@ -32,8 +32,6 @@ class Activity(unittest.IsolatedAsyncioTestCase):
             yield
 
         endpoint = SimpleNamespace(stream=stream)
-        await watch.run(
-            SimpleNamespace(ade={"studio": endpoint}), "studio", AsyncMock()
-        )
+        await watch.run(endpoint, AsyncMock())
         self.assertEqual(watch.close_code, 4403)
         self.assertIsNone(watch.latest)

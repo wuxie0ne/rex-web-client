@@ -10,8 +10,8 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ServerDisconnectedError, UnixConnector, web
 
-import files
-from ade import gateway
+from ade import agents
+from browser_session import AUTHORIZED
 from machines import REGISTRY
 from tests.ade_fixture import ade_registry, host_at
 
@@ -345,8 +345,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         # TestServer opts in to cancellation on disconnect. Production uses
         # AppRunner's default, where a handler can outlive the browser.
         async def authorized(request):
-            request[files.AUTHORIZED] = lambda: True
-            return await gateway.agents(request)
+            request[AUTHORIZED] = lambda: True
+            return await agents.handle(request, evidence=None)
 
         app = web.Application()
         app[REGISTRY] = ade_registry(self.root, socket)

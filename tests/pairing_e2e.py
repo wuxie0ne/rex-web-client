@@ -226,7 +226,6 @@ async def main(*, desktop_only=False):
         ):
             registry = Machines(
                 {
-                    "rex_local": False,
                     "ade_hosts": {"studio": {"label": "Studio", "socket": str(studio)}},
                     "ade_pair_targets": [url],
                 },

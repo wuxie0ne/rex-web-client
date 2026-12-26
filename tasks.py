@@ -7,11 +7,12 @@ import time
 
 from aiohttp import ClientError, web
 
-import files
 import session_ops
 from ade import gateway
 from ade.endpoint import HostError
+from browser_session import AUTHORIZED, require_authorized
 from machines import HOST_ID, REGISTRY
+from resource_paths import COMMIT, validate_path
 from shared_state import SharedState, supports_commit_ranges
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -39,8 +40,7 @@ def host_lookup(request):
     initial = registry.ade.copy()
 
     def lookup(host):
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+        require_authorized(request)
         endpoint = initial.get(host)
         if registry.ade.get(host) is not endpoint:
             raise web.HTTPConflict(text="配置已更新，请刷新后重试")
@@ -52,7 +52,7 @@ def host_lookup(request):
 def permitted(request, host, endpoint):
     registry = request.app[REGISTRY]
     return (
-        request[files.AUTHORIZED]()
+        request[AUTHORIZED]()
         and registry.available(host)
         and registry.ade.get(host) is endpoint
     )
@@ -118,7 +118,7 @@ def check_reference(registry, data):
         return
     keys = {"kind", "host", "path"}
     path = source.get("path")
-    files.validate(path)
+    validate_path(path)
     require(path.startswith("/") and path.split("/")[1] not in ("proc", "sys", "dev"))
     if kind == "file":
         require(source.keys() == keys and fmt in ("text", "image") and path != "/")
@@ -126,14 +126,14 @@ def check_reference(registry, data):
         if "head" in source:
             keys.add("head")
             require(
-                files.COMMIT.fullmatch(source["head"])
+                COMMIT.fullmatch(source["head"])
                 and len(source["head"]) == len(source.get("base", ""))
             )
         require(fmt == "diff" and source.keys() == keys | {"file", "base"})
         file = source["file"]
         require(file and not file.startswith("/") and file.split("/")[0] != ".git")
-        files.validate(os.path.join(path, file))
-        require(files.COMMIT.fullmatch(source["base"]))
+        validate_path(os.path.join(path, file))
+        require(COMMIT.fullmatch(source["base"]))
 
 
 async def prepare(task, options, lookup):
@@ -168,7 +168,7 @@ async def prepare(task, options, lookup):
         argv = None if program == "shell" else [program]
     require(isinstance(cwd, str))
     try:
-        files.validate(cwd)
+        validate_path(cwd)
     except ValueError:
         raise web.HTTPBadRequest(text="无法获取当前目录")
     require(cwd.startswith("/") or (program == "shell" and not cwd))
@@ -331,13 +331,13 @@ class Tasks(SharedState):
             for t in other["targets"]
         )
 
-    async def save(self, task):
+    def save(self, task):
         record = {
             **task,
             "version": task["version"] + 1,
             "updated": int(time.time() * 1000),
         }
-        await self.replace(
+        self.replace(
             {
                 **self.snapshot,
                 "revision": self.snapshot["revision"] + 1,
@@ -384,9 +384,8 @@ class Tasks(SharedState):
                 raise web.HTTPConflict(text="每个任务最多关联 24 份资料")
             ref = {k: data[k] for k in ("id", "source", "digest", "format", "partial")}
             refs = [*refs, {**ref, "created": int(time.time() * 1000)}]
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
-        record = await self.save({**task, "references": refs})
+        require_authorized(request)
+        record = self.save({**task, "references": refs})
         return web.json_response(visible_task(request, record))
 
     async def recover(self, request):
@@ -446,9 +445,8 @@ class Tasks(SharedState):
             {**item, "target": target, "state": "ready"} if item is launch else item
             for item in task["launches"]
         ]
-        record = await self.save({**task, "targets": targets, "launches": launches})
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+        record = self.save({**task, "targets": targets, "launches": launches})
+        require_authorized(request)
         return web.json_response(visible_task(request, record))
 
     async def api(self, request):
@@ -483,8 +481,7 @@ class Tasks(SharedState):
             raise web.HTTPConflict(text="任务已更新，请核对最新内容")
         if not data["archived"] and self.occupied(data["targets"], previous):
             raise web.HTTPConflict(text="终端已关联其他任务")
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
+        require_authorized(request)
         if "references" in previous:
             data["references"] = previous["references"]
         history = previous.get("launches", [])
@@ -493,7 +490,7 @@ class Tasks(SharedState):
         elif history:
             data["launches"] = history
         # Reserve this start durably before Git or a program launch can have effects.
-        record = await self.save(data)
+        record = self.save(data)
         if launching:
             task = {
                 **record,
@@ -521,9 +518,8 @@ class Tasks(SharedState):
                 else:
                     task["targets"].append(target)
             launch["state"] = state
-            record = await self.save(task)
-            if not request[files.AUTHORIZED]():
-                raise web.HTTPUnauthorized()
+            record = self.save(task)
+            require_authorized(request)
         return web.json_response(visible_task(request, record))
 
 

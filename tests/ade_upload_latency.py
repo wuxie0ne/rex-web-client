@@ -51,7 +51,7 @@ async def main():
                 "url": f"https://rex.lab.test:{gate.sockets[0].getsockname()[1]}",
                 "token_file": str(token),
             }
-            config = {"rex_local": False, "ade_hosts": {"studio": host}}
+            config = {"ade_hosts": {"studio": host}}
             async with (
                 workspace(Machines(config, root / "machines.json")),
                 async_playwright() as p,

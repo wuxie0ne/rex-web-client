@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from machines import Machines
 from tasks import Tasks
@@ -49,6 +49,7 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
             root / "machines.json",
         )
         self.remote = self.registry.ade["studio"] = AsyncMock()
+        self.remote.pooled = Mock(return_value=self.remote)
         self.client, self.headers = await signed_in_client(self, self.registry)
         self.task = task()
         self.url = f"/api/tasks/{self.task['id']}/references"

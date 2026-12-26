@@ -14,7 +14,7 @@ from tests.web_client import signed_in_client
 class Assets(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        registry = Machines({"rex_local": False}, root / "machines.json")
+        registry = Machines({}, root / "machines.json")
         self.client, self.headers = await signed_in_client(self, registry)
 
     async def get(self, path, encoding="gzip", **extra):
@@ -77,6 +77,17 @@ class Assets(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((await self.get("/app.js?bundle=any")).status, 404)
         self.assertEqual((await self.get("/config.json?v=any")).status, 404)
+
+    async def test_entry_scripts_can_load_outside_bundles(self):
+        for name in (
+            "page-input.js",
+            "draft-target.js",
+        ):
+            response = await self.get("/" + name, "identity")
+            self.assertEqual(
+                await response.read(), (Path("static") / name).read_bytes()
+            )
+        self.assertEqual((await self.get("/browser_session.py")).status, 404)
 
     async def test_runtime_fingerprint_propagates_through_dynamic_imports(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

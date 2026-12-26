@@ -51,6 +51,11 @@ class Files(unittest.IsolatedAsyncioTestCase):
         }
         url = "/api/studio/terminal/tree"
         with patch("ade.gateway.describe", return_value=row) as describe:
+            invalid = await self.client.get(
+                url, params={**params, "path": "../outside"}, headers=self.headers
+            )
+            self.assertEqual(invalid.status, 400)
+            describe.assert_not_awaited()
             response = await self.client.get(url, params=params, headers=self.headers)
             self.assertEqual(response.status, 200)
             result = await response.json()

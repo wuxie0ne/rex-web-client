@@ -5,8 +5,8 @@ import json
 
 from aiohttp import web
 
-import files
 from ade.endpoint import CredentialsRejected
+from browser_session import STREAM
 from machines import REGISTRY
 
 WATCHERS = web.AppKey("watchers", dict)
@@ -25,16 +25,17 @@ class Watch:
                 queue.get_nowait()
             queue.put_nowait(message)
 
-    async def run(self, registry, h, snapshot):
+    async def run(self, endpoint, snapshot):
         try:
-            if endpoint := registry.ade.get(h):
-                async with endpoint.stream("terminals/events", compress=True) as feed:
-                    async for event in feed:
-                        if event.type != web.WSMsgType.TEXT:
-                            break
-                        state = await snapshot(event.json())
-                        self.publish(json.dumps(state, ensure_ascii=False))
-                return
+            async with endpoint.stream("terminals/events", compress=True) as feed:
+                async for event in feed:
+                    if event.type != web.WSMsgType.TEXT:
+                        break
+                    state = await snapshot(event.json())
+                    self.publish(json.dumps(state, ensure_ascii=False))
+            return
+        except web.HTTPGone:
+            self.close_code = 4004
         except CredentialsRejected:
             self.close_code = CredentialsRejected.close_code
         finally:
@@ -48,13 +49,13 @@ async def shutdown(app):
     )
 
 
-async def subscribe(request, h, snapshot, errors):
+async def subscribe(request, h, endpoint, snapshot, errors):
     registry = request.app[REGISTRY]
     watches = request.app[WATCHERS]
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=256, compress=True)
-    request[files.STREAM] = ws
+    request[STREAM] = ws
     await ws.prepare(request)
-    if not registry.available(h):
+    if registry.ade.get(h) is not endpoint:
         await ws.close(code=4004)
         return ws
     clients = registry.clients.setdefault(h, set())
@@ -63,7 +64,7 @@ async def subscribe(request, h, snapshot, errors):
     if not watch or watch.task.done() or watch.clients is not clients:
         watch = watches[h] = Watch()
         watch.clients = clients
-        watch.task = asyncio.create_task(watch.run(registry, h, snapshot))
+        watch.task = asyncio.create_task(watch.run(endpoint, snapshot))
     queue = asyncio.Queue(1)
     watch.listeners.add(queue)
     if watch.latest is not None:

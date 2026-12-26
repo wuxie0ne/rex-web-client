@@ -6,7 +6,12 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-import files
+from browser_session import AUTHORIZED
+
+from .relay import relay
+from .selection import current, recheck
+
+_ERRORS = {400, 403, 404, 409, 412, 413, 422, 429, 507, 503}
 
 # Bound decoded metadata, including compressed directories and diffs.
 _MAX_METADATA = 16 << 20
@@ -43,17 +48,9 @@ async def forward(request, endpoint, action, *, params=None):
         total=None, sock_connect=5, sock_read=130 if action == "delete" else 35
     )
 
-    def check_access():
-        if not request[files.AUTHORIZED]():
-            raise web.HTTPUnauthorized()
-        # A disable followed by an enable replaces even an identical endpoint.
-        # Do not carry a pending request across that gap.
-        if files.remote(request) is not endpoint:
-            raise web.HTTPGone()
-
     response = None
     try:
-        check_access()
+        recheck(request, endpoint)
         async with (
             endpoint.connection() as client,
             client.request(
@@ -66,11 +63,11 @@ async def forward(request, endpoint, action, *, params=None):
                 headers=request_headers,
             ) as upstream,
         ):
-            check_access()
+            recheck(request, endpoint)
             if upstream.status != 200:
                 if upstream.status == 501 and route == "/v1/files/commits/":
                     raise web.HTTPNotImplemented()
-                if upstream.status not in {*files.ERRORS, 413, 429}:
+                if upstream.status not in _ERRORS:
                     raise web.HTTPBadGateway()
                 headers = {}
                 if (state := upstream.headers.get("X-Delete-State")) in (
@@ -84,12 +81,12 @@ async def forward(request, endpoint, action, *, params=None):
                     raise web.HTTPBadGateway()
                 body = bytearray()
                 async for chunk in upstream.content.iter_chunked(65536):
-                    check_access()
+                    recheck(request, endpoint)
                     if len(body) + len(chunk) > _MAX_METADATA:
                         raise web.HTTPBadGateway()
                     body.extend(chunk)
                 # Reading a large directory or diff can outlive this login.
-                check_access()
+                recheck(request, endpoint)
                 return web.Response(body=body, content_type="application/json")
             # A reverse proxy may still compress the response. aiohttp
             # decodes it, but Content-Length counts the encoded bytes.
@@ -115,10 +112,7 @@ async def forward(request, endpoint, action, *, params=None):
                 response.content_length = upstream.content_length
             await response.prepare(request)
             async for chunk in upstream.content.iter_chunked(65536):
-                if (
-                    not request[files.AUTHORIZED]()
-                    or files.remote(request) is not endpoint
-                ):
+                if not request[AUTHORIZED]() or not current(request, endpoint):
                     raise ConnectionError()
                 await response.write(chunk)
             return response
@@ -166,15 +160,7 @@ async def write(ws, endpoint, authorized):
 
     try:
         async with endpoint.stream("files/write") as upstream:
-            jobs = [asyncio.create_task(fn(upstream)) for fn in (send, acknowledge)]
-            try:
-                done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
-                for job in done:
-                    job.result()
-            finally:
-                for job in jobs:
-                    job.cancel()
-                await asyncio.gather(*jobs, return_exceptions=True)
+            await relay(send(upstream), acknowledge(upstream))
     except (aiohttp.ClientError, OSError, ValueError, TypeError, asyncio.QueueEmpty):
         if not ws.closed and authorized():
             await ws.send_json({"error": 502})

@@ -1,28 +1,25 @@
 import argparse
 import asyncio
 import json
-import logging
 import secrets
 import time
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from aiohttp import ClientError, WSMessageTypeError, web
+from aiohttp import web
 
-import activity
 import files
 import local_login
 import passwords
-import session_ops
 import task_checks
 import tasks
-import terminal_tools
+import terminal_routes
 import workspaces
-from ade import gateway
-from ade.endpoint import CredentialsRejected
+from ade import agents
 from ade.responses import compress_json
-from browser_assets import initial_asset, prepare_asset
+from browser_assets import assets, prepare_asset
+from browser_session import AUTHORIZED, STREAM
 from https_endpoint import HttpsEndpoint
 from machines import REGISTRY, Machines
 from passwords import PASSWORD
@@ -67,7 +64,6 @@ SERVICE = web.AppKey("service", bool)
 ADE_WEB_ORIGIN = web.AppKey("ade_web_origin", str)
 LOGIN_COOKIE = web.RequestKey("login_cookie", tuple)
 LOGIN_KEY = web.RequestKey("login_key", str)
-HOST_ERRORS = (OSError, ClientError, ValueError, TypeError, RuntimeError, KeyError)
 
 
 class IdleLock:
@@ -132,7 +128,7 @@ async def guard(request, handler):
                 raise web.HTTPUnauthorized()
             request[LOGIN_KEY] = key
             deadline = sessions[key]
-            request[files.AUTHORIZED] = lambda: (
+            request[AUTHORIZED] = lambda: (
                 sessions.get(key) == deadline and authorized(key)
             )
     # Track long-lived transports by browser login, independently of the host.
@@ -146,7 +142,7 @@ async def guard(request, handler):
             async with asyncio.timeout_at(deadline) as lease:
                 response = await handler(request)
         except TimeoutError:
-            response = request.get(files.STREAM)
+            response = request.get(STREAM)
             if not lease.expired() or response is None or not response.prepared:
                 raise
             await response.close()
@@ -161,8 +157,8 @@ async def guard(request, handler):
     if (
         request.method in ("GET", "HEAD")
         and not response.prepared
-        and files.AUTHORIZED in request
-        and not request[files.AUTHORIZED]()
+        and AUTHORIZED in request
+        and not request[AUTHORIZED]()
     ):
         raise web.HTTPUnauthorized()
     # API routes can also serve files. Cache only the public asset allowlist.
@@ -170,7 +166,7 @@ async def guard(request, handler):
         prepare_asset(request, response)
     else:
         response.headers["Cache-Control"] = "no-store"
-        if files.AUTHORIZED in request:
+        if AUTHORIZED in request:
             compress_json(request, response)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
@@ -297,234 +293,6 @@ async def logout(request):
     return resp
 
 
-def host(request):
-    h = request.match_info["host"]
-    if not request.app[REGISTRY].available(h):
-        raise web.HTTPNotFound()
-    return h
-
-
-async def tree(request):
-    h = host(request)
-    try:
-        endpoint = request.app[REGISTRY].ade[h]
-        result = gateway.snapshot(await endpoint.request("terminals"))["tree"]
-        resp = web.json_response(result)
-        resp.headers["X-Host-Label"] = json.dumps(
-            request.app[REGISTRY].rows[h]["label"], ensure_ascii=True
-        )
-        return resp
-    except HOST_ERRORS as exc:
-        print(h, "tree", type(exc).__name__, flush=True)
-        raise web.HTTPServiceUnavailable()
-
-
-async def cwd(request):
-    h = host(request)
-    sid = request.query.get("session_id", "")
-    bid = request.query.get("block_id", "")
-    if endpoint := request.app[REGISTRY].ade.get(h):
-        try:
-            row = await gateway.describe(endpoint, sid, bid)
-            return web.json_response({"cwd": row["cwd"]})
-        except HOST_ERRORS:
-            raise web.HTTPServiceUnavailable()
-    raise web.HTTPNotFound()
-
-
-async def ade_snapshot(checks, h, endpoint, payload=None):
-    tracked = checks.tracked(h)
-    # A pushed snapshot may have been queued before a check was launched.
-    # Only a fresh read started after tracking that check can prove it gone.
-    if payload is not None and tracked:
-        present = {row["id"] for row in payload["terminals"]}
-        if any(run["target"]["block_id"] not in present for run in tracked):
-            payload = None
-    if payload is None:
-        payload = await endpoint.request("terminals")
-    data = gateway.snapshot(payload)
-    await checks.observe(tracked, data["blocks"], full=True)
-    return data
-
-
-async def events(request):
-    h = host(request)
-    checks = request.app[task_checks.CHECKS]
-    read = partial(ade_snapshot, checks, h, request.app[REGISTRY].ade[h])
-    return await activity.subscribe(request, h, read, HOST_ERRORS)
-
-
-async def overview(request):
-    h = host(request)
-    label = request.app[REGISTRY].rows[h]["label"]
-    try:
-        data = await ade_snapshot(
-            request.app[task_checks.CHECKS], h, request.app[REGISTRY].ade[h]
-        )
-        del data["tree"]
-        return web.json_response({"label": label, **data})
-    except CredentialsRejected:
-        return web.json_response({"label": label, "error": "credentials"}, status=502)
-    except HOST_ERRORS:
-        return web.json_response({"label": label, "error": "unavailable"}, status=503)
-
-
-def log_stream_error(host, operation, exc):
-    # Exception messages and tracebacks can contain PTY input or file paths.
-    if isinstance(exc, PermissionError):
-        category = "access"
-    elif isinstance(exc, (ClientError, OSError)):
-        category = "transport"
-    elif isinstance(exc, (ValueError, RuntimeError, WSMessageTypeError)):
-        category = "protocol"
-    else:
-        category = "internal"
-    logging.getLogger(__name__).log(
-        logging.ERROR if category == "internal" else logging.WARNING,
-        "%s %s %s %s",
-        host,
-        operation,
-        category,
-        type(exc).__name__,
-    )
-
-
-async def terminal(request):
-    h = host(request)
-    sid, bid = request.query.get("session_id", ""), request.query.get("block_id", "")
-    ade_endpoint = request.app[REGISTRY].ade.get(h)
-    gateway.terminal_id(sid, bid)
-    ws = web.WebSocketResponse(
-        heartbeat=20,
-        max_msg_size=(12 << 20) + 1,
-        compress=True,
-    )
-    request[files.STREAM] = ws
-    await ws.prepare(request)
-    registry = request.app[REGISTRY]
-    if registry.ade.get(h) is not ade_endpoint:
-        await ws.close(code=4004)
-        return ws
-    clients = registry.clients.setdefault(h, set())
-    clients.add(ws)
-    try:
-        await gateway.bridge(ws, ade_endpoint, sid, bid)
-    except web.HTTPGone:
-        await ws.close(code=4004)
-    except CredentialsRejected:
-        await ws.close(code=CredentialsRejected.close_code)
-    except HOST_ERRORS as exc:
-        log_stream_error(h, "attach", exc)
-    finally:
-        clients.discard(ws)
-        await ws.close()
-    return ws
-
-
-async def assets(request):
-    name = request.match_info.get("name", "index.html")
-    if name in (
-        "index.html",
-        "app.js",
-        "pane-start.js",
-        "agent-dialog.js",
-        "agent-delivery.js",
-        "agent-permission.js",
-        "agent-plan.js",
-        "agent-reports.js",
-        "review-notes.js",
-        "review-checks.js",
-        "review-checks.css",
-        "agent-fixed-review.js",
-        "agent-review-updates.js",
-        "report-locations.js",
-        "quoted-draft.js",
-        "agent-handoff.js",
-        "agent-handoff.css",
-        "agents.js",
-        "agents-store.js",
-        "agents.css",
-        "agent-dialog.css",
-        "views.js",
-        "resources.js",
-        "reference-reader.js",
-        "source-preview.js",
-        "task-references.js",
-        "task-references.css",
-        "resources.css",
-        "links.js",
-        "terminal.js",
-        "feedback.js",
-        "paint.js",
-        "history.js",
-        "workspace.js",
-        "tabs.js",
-        "tab-preview.js",
-        "pane-history.js",
-        "tab-preview.css",
-        "workspaces.js",
-        "layout-sync.js",
-        "idle.js",
-        "arrange.js",
-        "i18n.js",
-        "sessions.js",
-        "file-finder.js",
-        "commands.js",
-        "terminal-tools.js",
-        "paths.js",
-        "draft-suggestions.js",
-        "tools.css",
-        "files.js",
-        "inspector.js",
-        "inspector.css",
-        "inline-comments.js",
-        "changes.js",
-        "patch-lines.js",
-        "transfers.js",
-        "editor.bundle.js",
-        "task-store.js",
-        "task-checks.js",
-        "check-peek.js",
-        "check-peek.css",
-        "task-panes.js",
-        "tasks.js",
-        "task-form.js",
-        "tasks.css",
-        "triage.js",
-        "overview.js",
-        "machines.js",
-        "style.css",
-        "images.js",
-        "engines.js",
-        "xterm-engine.js",
-        "ghostty-engine.js",
-        "ghostty-web.js",
-        "ghostty-web.LICENSE",
-        "ghostty.wasm",
-        "ghostty.LICENSE",
-        "mono.woff2",
-        "bold.woff2",
-        "symbols.woff2",
-        "nerd.woff2",
-        "nerd.LICENSE",
-    ):
-        return await initial_asset(request, name)
-    if name in (
-        "xterm.mjs",
-        "addon-webgl.mjs",
-        "addon-search.mjs",
-        "addon-fit.mjs",
-    ):
-        return web.FileResponse(
-            Path("node_modules/@xterm") / Path(name).stem / "lib" / name
-        )
-    if name == "font-license.txt":
-        return web.FileResponse(Path("node_modules/@fontsource/jetbrains-mono/LICENSE"))
-    if name == "xterm.css":
-        return web.FileResponse(Path("node_modules/@xterm/xterm/css/xterm.css"))
-    raise web.HTTPNotFound()
-
-
 async def setup(app):
     broker = await local_login.listen(codes) if app[SERVICE] else None
     for _ in range(0 if broker else 3):
@@ -566,13 +334,11 @@ def make_app(*, service=False, registry=None):
         app, tasks.register(app, machines.state.with_name("tasks.json"))
     )
     app[PASSWORD] = passwords.Password(machines.state.with_name("password.json"))
-    app[activity.WATCHERS] = {}
-    app.router.add_get("/api/{host}/events", events)
-    app.on_shutdown.append(activity.shutdown)
     app.on_startup.append(machines.start)
     app.on_cleanup.append(machines.cleanup)
-    app.router.add_get("/api/ade/{host}/agents", gateway.agents, allow_head=False)
-    app.router.add_post("/api/ade/{host}/agents", gateway.agents)
+    agent_api = partial(agents.handle, evidence=app[task_checks.CHECKS].evidence)
+    app.router.add_get("/api/ade/{host}/agents", agent_api, allow_head=False)
+    app.router.add_post("/api/ade/{host}/agents", agent_api)
     app.router.add_get("/api/machines", machines.api)
     app.router.add_post("/api/machines", machines.api)
     files.register(app)
@@ -582,16 +348,7 @@ def make_app(*, service=False, registry=None):
     app.router.add_post("/api/logout", logout)
     app.router.add_get("/api/password", password_settings, allow_head=False)
     app.router.add_post("/api/password", password_settings)
-    app.router.add_get("/api/{host}/sessions", tree)
-    app.router.add_post("/api/{host}/sessions", session_ops.manage)
-    app.router.add_get("/api/{host}/overview", overview)
-    app.router.add_get("/api/{host}/cwd", cwd)
-    app.router.add_get("/api/{host}/terminal", terminal)
-    app.router.add_get(
-        "/api/{host}/terminal/{action:tree|preview|download|capture}",
-        terminal_tools.handle,
-        allow_head=False,
-    )
+    terminal_routes.register(app)
     app.router.add_get("/", assets)
     app.router.add_get("/{name}", assets)
     return app
