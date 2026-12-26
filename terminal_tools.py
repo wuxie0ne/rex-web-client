@@ -23,9 +23,6 @@ async def handle(request):
         raise web.HTTPTooManyRequests()
     try:
         async with SLOTS:
-            if action == "info":
-                await gateway.describe(endpoint, sid, bid)
-                return web.json_response({})
             if action == "capture" and request.query.get("format", "text") == "text":
                 data = await gateway.capture(endpoint, tid)
                 return web.Response(

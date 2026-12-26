@@ -589,7 +589,7 @@ def make_app(*, service=False, registry=None):
     app.router.add_get("/api/{host}/cwd", cwd)
     app.router.add_get("/api/{host}/terminal", terminal)
     app.router.add_get(
-        "/api/{host}/terminal/{action:tree|preview|download|capture|info}",
+        "/api/{host}/terminal/{action:tree|preview|download|capture}",
         terminal_tools.handle,
         allow_head=False,
     )
