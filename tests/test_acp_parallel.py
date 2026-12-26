@@ -36,7 +36,14 @@ class ParallelReviews(AgentFixture):
             await self.request(worker, "permission")
             self.assertEqual((await self.wait(worker, "waiting"))["from"], self.lead)
         state = await self.wait(self.lead, "idle", 0)
-        self.assertEqual((state["manual_pending"], state["delegated_to"]), (3, self.a))
+        # Concurrent creates can register Beta before Alpha. The host shows
+        # the first outstanding worker in sidebar order.
+        first = next(
+            row["id"]
+            for row in (await self.state())["agents"]
+            if row["id"] in (self.a, self.b, c)
+        )
+        self.assertEqual((state["manual_pending"], state["delegated_to"]), (3, first))
         self.assertEqual(await self.request(spare, "full", status=409), "busy")
         await self.post("cancel", id=self.b, turn=1)
         await self.wait(self.b, "idle", 1)
