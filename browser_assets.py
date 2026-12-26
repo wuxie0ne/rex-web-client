@@ -22,6 +22,7 @@ CONTENT_TYPES = {
 # Only rewrite these literal URLs in our own source files. The adapter
 # imports the runtime, so a runtime edit must invalidate both parent hashes.
 DEPENDENCIES = {
+    "xterm-engine.js": ("paint.js",),
     "engines.js": ("ghostty-engine.js", "ghostty.wasm"),
     "ghostty-engine.js": ("ghostty-web.js",),
     "style.css": ("mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"),

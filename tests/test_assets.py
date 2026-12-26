@@ -81,6 +81,7 @@ class Assets(unittest.IsolatedAsyncioTestCase):
     async def test_entry_scripts_can_load_outside_bundles(self):
         for name in (
             "page-input.js",
+            "paint.js",
             "draft-target.js",
         ):
             response = await self.get("/" + name, "identity")
