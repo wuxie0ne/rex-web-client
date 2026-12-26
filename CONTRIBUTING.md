@@ -7,9 +7,9 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | Location | Responsibility |
 | --- | --- |
 | `browser_assets.py`, `ade/responses.py` | Static asset versions, cache policy and negotiated transfer compression |
-| `server.py`, `passwords.py`, `static/idle.js` | HTTP, WebSockets, sign-in, idle locking and session permissions |
-| `machines.py`, `activity.py`, `session_ops.py` | Host registry, event subscriptions and session actions |
-| `ade/endpoint.py`, `gateway.py`, `link.py`, `tailnet.py` | Private host connections, browser API translation, pairing and peer selection |
+| `server.py`, `browser_session.py`, `passwords.py`, `static/idle.js` | HTTP, WebSockets, sign-in, idle locking and session permissions |
+| `machines.py`, `terminal_routes.py`, `activity.py`, `session_ops.py` | Host registry, event subscriptions and session actions |
+| `ade/endpoint.py`, `ade/selection.py`, `ade/gateway.py`, `ade/agents.py`, `ade/link.py`, `ade/tailnet.py` | Private host connections, browser API translation, pairing and peer selection |
 | `server/cmd/ade-server`, `server/internal/host`, `deploy`, `access` | Go server, lifecycle, private listeners, enrollment and revocation |
 | `server/internal/terminal` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `server/internal/disk` | Linux file operations, Git, worktrees and reviewed checks |
@@ -17,12 +17,12 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `static/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, plan progress and conversation |
 | `static/agent-reports.js`, `agent-fixed-review.js`, `agent-review-updates.js`, `agent-handoff.js` | Parallel reviews, follow-up comparisons, selected summaries and quoted drafts |
 | `static/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
-| `files.py`, `ade/proxy.py` | File and Git routes, bounded response forwarding and upload acknowledgements |
+| `files.py`, `resource_paths.py`, `ade/proxy.py`, `ade/relay.py` | File and Git routes, bounded response forwarding and upload acknowledgements |
 | `terminal_tools.py` | Terminal directory reads and passive output capture |
-| `static/app.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
+| `static/app.js`, `terminal-cache.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
 | `static/engines.js`, `ghostty-engine.js`, `images.js` | Per-pane terminal lifecycle, Ghostty adapter and Kitty images |
 | `scripts/vendor_ghostty.py` | Rebuild the [pinned browser module and WASM](docs/architecture.md#sources-and-dependencies) |
-| `static/changes.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
+| `static/changes.js`, `git-status.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
 | `tasks.py`, `shared_state.py`, `state_file.py`, `static/task-store.js` | Task records, isolated launches, atomic JSON storage and shared document notifications |
 | `static/source-preview.js`, `static/reference-reader.js`, `static/task-references.js` | Quick Look and explicit links to live files, patches and terminal excerpts from a task |
 | `task_checks.py`, `static/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |

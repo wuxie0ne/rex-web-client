@@ -4,6 +4,33 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Module boundaries and interactive cost · 2026-12-26
+
+The baseline was `7e79d6f` on Linux arm64. These are isolated comparisons of specific workloads during integration. They do not predict a whole-session speedup. No test used a live account or model.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Click to writable after renaming a hidden terminal, median | 80.05 ms | 11.10 ms |
+| Extra terminal connections across 12 rename and return cycles | 12 | 0 |
+| Title event handler, no filter / active filter | 1.50 / 1.58 ms | 0.91 / 0.91 ms |
+| Workspace render, 96 resources, p50 / p95 | 15.90 / 24.0 ms | 5.05 / 7.4 ms |
+| Workspace switch to second frame callback | 49.95 ms | 33.35 ms |
+| Gateway commit with a 50 ms notification delay, median | 50.71 ms | 0.31 ms |
+| Local agent list over Unix, p50 / p95 | 659 / 850 µs | 380 / 530 µs |
+| Sidebar projection with 64 terminals | 260.4 µs | 38.8 µs |
+| Agent list with 16 conversations, one changed | 217.2 µs | 37.8 µs |
+| Gzip response with 8,449 bytes of repetitive JSON | 168.5 µs | 13.3 µs |
+
+**Browser.** Chromium ran at 1440 × 900. The [rename case](../tests/parallel_input_e2e.py) used two already mounted disposable PTYs running full-screen programs. The 12-click sample includes readiness polling. Chromium task time for renaming and returning fell from 1.005 to 0.422 seconds. The [title case](../tests/ade_host_e2e.py) replayed the last title change from a six-PTY snapshot 80 times per round, forcing a layout read. The table gives the median of five round averages. There were 80 tab renders instead of 160. Neither network time nor final painting was included.
+
+For workspace rendering, isolate the directory-index changes and populate 16 groups of six file previews. Warm up eight times and time 60 synchronous renders plus eight switches from host to workspace view. Three runs per version in ABBAAB order gave the medians above. Resource enumeration fell from 19 calls to one per render. Chromium task time over 60 renders fell from 1,150 to 379 ms. Heap after collection stayed near 3.11 MB. This synthetic layout excludes network and PTY work. Frame callbacks approximate visual readiness.
+
+**Gateway.** Twelve private JSON writes at one-millisecond intervals used a fake subscriber sleeping 50 ms per notification. The [two-client regression](../tests/test_workspaces.py) holds a real WebSocket sender and checks persistence and catch-up. Eight alternating runs per transport with 20 warm-up and 200 serial reads of an empty agent list on the same local server gave the Unix figures. Python CPU fell from 626 to 363 µs per request, excluding Go. A separate synthetic tree with one child status per terminal used six alternating runs of 500 projections each. Peak traced Python allocation fell from 51,934 to 15,288 bytes. A combined activity event was essentially unchanged at 272 versus 271 µs.
+
+Using identical baseline static files, a loopback client requested HTML and six concurrent gzip bundles 13 times per process. Discard the first round and compare three processes per version in ABBAAB order. Median wall time fell from 26.2 to 11.9 ms and process CPU from 54.0 to 13.0 ms. Bundle bytes stayed at 292,145. This measures warm gateway work for clients without cached bundles. It excludes browser rendering and first compression.
+
+**Go server.** From `server/` in the mise environment run `go test -run '^$' -bench 'AgentList|CompressedJSON' -benchmem -cpu=2 -count=3 -benchtime=300ms -p=1 ./internal/agent ./internal/host`. Use the same benchmark harness on both versions. With 128 history entries per conversation and one changed revision, median allocations for 16 conversations fell from 38,568 to 10,295 B/op. At 32 conversations the request took 454.3 versus 64.3 µs. Compression allocations fell from 815,104 to 1,421 B/op. Pool entries can be reclaimed by GC. Allocated bytes per operation do not measure resident memory. These handler benchmarks exclude TLS, network and model work.
+
 ## Go execution server · 2026-12-26
 
 On Linux arm64, the [relay probe](../tests/ade_latency.py) alternated nine direct and nine relayed trials per run with herdr-core 0.1.23. Each path measured 1,800 single-byte PTY echoes after warm-up and verified nine 1,048,564-byte bursts. Both implementations used local input on attachment. The gateway now selects this mode itself. Run `mise run ade-setup` and `mise exec -- python -m tests.ade_latency` to repeat the current implementation.
