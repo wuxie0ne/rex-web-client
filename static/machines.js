@@ -440,7 +440,7 @@ $("#machineOpen").onclick = () => openMachines();
 $("#machineReload").onclick = reloadManager;
 $("#machineClose").onclick = () => goBack();
 
-window.addEventListener("rex-language", () => {
+window.addEventListener("portico-language", () => {
   if (page !== "machines") {
     editRevision = undefined;
     return;

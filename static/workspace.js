@@ -469,7 +469,7 @@ $("#zoom").onclick = () => {
   updateLayoutControls();
   active.focus();
 };
-window.addEventListener("rex-language", updateLayoutControls);
+window.addEventListener("portico-language", updateLayoutControls);
 
 // A resource can move after opening. Keep its origin local to this browser,
 // without recording focus hints in the shared split tree.

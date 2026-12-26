@@ -317,7 +317,7 @@ function bindSessionDrag(row, target) {
     if (section.hasAttribute("aria-busy")) return e.preventDefault();
     const id = row.dataset.sessionId;
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-rex-session", "1");
+    e.dataTransfer.setData("application/x-portico-session", "1");
     sessionDrag = { section, id, ids: sessionOrder(section), target };
     row.classList.add("dragging");
   };

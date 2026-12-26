@@ -565,7 +565,7 @@
     updateQuick();
   }
   localize();
-  window.addEventListener("rex-language", localize);
+  window.addEventListener("portico-language", localize);
   trigger.onclick = () => showQuick($("#search").value);
   $("#search").onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {

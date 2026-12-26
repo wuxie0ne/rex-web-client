@@ -71,7 +71,7 @@ function draggablePath(el, host, path) {
   el.draggable = true;
   el.ondragstart = (e) => {
     e.dataTransfer.effectAllowed = "copy";
-    e.dataTransfer.setData("application/x-rex-path", "1");
+    e.dataTransfer.setData("application/x-portico-path", "1");
     draggedPath = { host, path };
   };
   el.ondragend = () => (draggedPath = null);
@@ -79,7 +79,7 @@ function draggablePath(el, host, path) {
 function bindPathDrop(pane) {
   const root = pane.root;
   const pathDrop = (e) =>
-    draggedPath && e.dataTransfer.types.includes("application/x-rex-path");
+    draggedPath && e.dataTransfer.types.includes("application/x-portico-path");
   root.addEventListener("dragover", (e) => {
     if (!pathDrop(e) && !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();

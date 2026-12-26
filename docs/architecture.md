@@ -197,6 +197,8 @@ After a host outage the page discards stale previews. Once the exact target atta
 
 ## ADE tasks
 
+The `rwp` cookie prefix, `X-Rex-*` login headers and existing browser storage keys are compatibility identifiers. Changing them independently can split lock and logout notifications between open tabs or hide existing drafts and preferences. Migrate them with a coordinated session and storage upgrade. Page-local events and drag types can change with the browser bundle.
+
 The gateway uses one loopback listener and one per-user login socket. The cookie name includes the public port because browsers share cookies across ports. Keep [gateway state](setup.md#configuration) separate from the server state and avoid running a second gateway against the same files.
 
 The independent gateway accepts an explicit [private HTTPS origin](setup.md#private-https-for-ade-web) so a second device can reach the same workspace using the same host registry. The incoming `Host` selects the exact allowed origin and cookie for a login. Writes and WebSocket upgrades must match that origin. Trusting forwarded headers or accepting either origin for both hosts would weaken the boundary between HTTPS and loopback.

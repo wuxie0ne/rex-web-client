@@ -751,7 +751,7 @@ window.resources = (() => {
         observer.disconnect();
         cm.destroy();
       }, { once: true });
-      window.addEventListener("rex-language", () => cm.localize(), { signal });
+      window.addEventListener("portico-language", () => cm.localize(), { signal });
       theme();
       const wrap = action(controls, "resourceWrap", "自动换行", "wrap", () => {
         state.wrap = !state.wrap;

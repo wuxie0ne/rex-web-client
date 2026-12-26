@@ -1042,6 +1042,6 @@ for (const select of document.querySelectorAll("[data-language]")) {
     applyLanguage(select.value);
     localStorage.setItem(languageKey, document.documentElement.lang);
     if (previous !== document.documentElement.lang)
-      window.dispatchEvent(new Event("rex-language"));
+      window.dispatchEvent(new Event("portico-language"));
   };
 }

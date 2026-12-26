@@ -1038,7 +1038,7 @@ window.agents = (() => {
 
   // The grouped workspace list reads visibility from the source rows.
   $("#search").addEventListener("input", renderList, true);
-  window.addEventListener("rex-language", () => {
+  window.addEventListener("portico-language", () => {
     for (const host of hosts.values()) host.update();
   });
   return {

@@ -86,7 +86,7 @@ const paneHistory = (() => {
     paint();
   }
 
-  window.addEventListener("rex-language", paint);
+  window.addEventListener("portico-language", paint);
   paint();
   return { sync, clear, actions: () => [item(back), item(forward)].filter(Boolean) };
 })();

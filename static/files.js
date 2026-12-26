@@ -42,7 +42,7 @@
   const edited = () => tabs.some((t) => dirty(t) || t.saving);
   window.hasFileWork = () => edited() || !!active || transfers.busy;
   window.addEventListener("beforeunload", (e) => {
-    if (window.hasFileWork() && !window.rexSigningOut) {
+    if (window.hasFileWork() && !window.porticoSigningOut) {
       e.preventDefault();
       e.returnValue = true;
     }
@@ -1358,7 +1358,7 @@
   $("#quoteToDraft").onclick = () => {
     if (tab) quoteFileToDraft(tab.host, tab.path, ...currentSelectionRange(tab));
   };
-  window.addEventListener("rex-language", () => {
+  window.addEventListener("portico-language", () => {
     pairGrip.title = tr("拖动调整目录和编辑区宽度，双击均分");
     for (const t of tabs) t.cm?.localize();
     for (const search of tree.querySelectorAll("input[data-count]"))

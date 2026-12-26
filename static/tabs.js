@@ -541,7 +541,7 @@ function buildTab(tab) {
     if (row.querySelector("input")) return e.preventDefault();
     draggingTab = tab;
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-rex-tab", "tab");
+    e.dataTransfer.setData("application/x-portico-tab", "tab");
   };
   row.ondragend = () => (draggingTab = null);
   row.ondragover = (e) => {
@@ -600,7 +600,7 @@ function renderTabs() {
   drawRecent();
 }
 $("#addTab").onclick = () => createSession(undefined, { newTab: true });
-window.addEventListener("rex-language", () => {
+window.addEventListener("portico-language", () => {
   for (const group of workspaces) localizeResources(group.tabs);
   renderTabs();
 });

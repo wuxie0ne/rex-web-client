@@ -232,15 +232,15 @@ function fillEmptySplit(target, owner, location) {
       return e.preventDefault();
     dragged = paneSource(p);
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-rex-pane", "1");
+    e.dataTransfer.setData("application/x-portico-pane", "1");
   });
   function sourceFor(e) {
     const types = e.dataTransfer.types;
-    if (dragged && types.includes("application/x-rex-pane")) return dragged;
-    if (draggingTab && types.includes("application/x-rex-tab"))
+    if (dragged && types.includes("application/x-portico-pane")) return dragged;
+    if (draggingTab && types.includes("application/x-portico-tab"))
       return { tab: draggingTab };
     const target = movingSession || sessionDrag?.target;
-    if (target && types.includes("application/x-rex-session"))
+    if (target && types.includes("application/x-portico-session"))
       return { target };
   }
   // xterm can replace the element under the pointer between dragover and

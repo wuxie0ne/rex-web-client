@@ -1012,7 +1012,7 @@ window.ade = (() => {
   $("#taskNew").onclick = $("#taskAdd").onclick = () => window.taskForm.open();
   $("#taskClose").onclick = back;
   small.addEventListener("change", () => refresh(true));
-  window.addEventListener("rex-language", () => refresh(true));
+  window.addEventListener("portico-language", () => refresh(true));
   return {
     watch,
     stop,

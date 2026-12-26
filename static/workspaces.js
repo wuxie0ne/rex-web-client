@@ -245,7 +245,7 @@ function workspaceRow(target) {
   open.ondragstart = (e) => {
     movingSession = target;
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-rex-session", "1");
+    e.dataTransfer.setData("application/x-portico-session", "1");
     row.classList.add("dragging");
   };
   open.ondragend = () => {

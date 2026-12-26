@@ -3,9 +3,9 @@ let suspended, resumeWithBrowser;
 function login(keepDrafts = true) {
   if (!form.hidden) return;
   window.idleLock?.stop();
-  resumeWithBrowser = keepDrafts && !window.rexSigningOut;
+  resumeWithBrowser = keepDrafts && !window.porticoSigningOut;
   $("#idleMessage").hidden = true;
-  if (!$("main").hidden && !window.rexSigningOut)
+  if (!$("main").hidden && !window.porticoSigningOut)
     suspended = [...panels].map((p) => [p, p.target]);
   form.querySelector("input").value = "";
   form.querySelector("p").textContent = "";
@@ -33,7 +33,7 @@ function login(keepDrafts = true) {
   window.resources?.clear();
   focusedTarget = previousTarget = null;
   paneHistory.clear();
-  if (!keepDrafts || window.rexSigningOut) forgetTerminalDrafts(() => true);
+  if (!keepDrafts || window.porticoSigningOut) forgetTerminalDrafts(() => true);
   $("main").hidden = true;
   form.hidden = false;
 }
@@ -53,7 +53,7 @@ logout.onclick = async () => {
   try {
     const res = await fetch("/api/logout", { method: "POST" });
     if (!res.ok && res.status !== 401) throw Error();
-    window.rexSigningOut = true;
+    window.porticoSigningOut = true;
     login();
     // The next document owns sign-in. Don't accept credentials here while
     // reload is still waiting on the network.
@@ -1731,7 +1731,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     toggleSidebar(!validTarget(saved) || localStorage.showSessions !== "false");
 });
 
-window.addEventListener("rex-language", () => {
+window.addEventListener("portico-language", () => {
   if (!form.hidden) return;
   updateNewSession();
   for (const p of terminalCache) {

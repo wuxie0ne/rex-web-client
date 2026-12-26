@@ -34,7 +34,7 @@ const transfers = (() => {
     j.key = key;
     j.status.textContent = tr(key);
   }
-  window.addEventListener("rex-language", () => {
+  window.addEventListener("portico-language", () => {
     for (const j of jobs) {
       show(j, j.key);
       j.cancel.title = tr("取消");

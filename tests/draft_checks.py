@@ -286,7 +286,7 @@ async def attachments(pg):
             p = Path(path)
             if (
                 p.parent == Path("/tmp")
-                and p.name.startswith("rex-")
+                and p.name.startswith("portico-")
                 and label in p.name
             ):
                 p.unlink(missing_ok=True)

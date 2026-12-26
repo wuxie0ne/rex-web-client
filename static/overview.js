@@ -270,7 +270,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     try {
       // Keep program messages, conversation titles and paths off the lock screen.
       const notification = new Notification("Portico · " + text, {
-        tag: "rex-" + item.host + "-" + item.block_id,
+        tag: "portico-" + item.host + "-" + item.block_id,
       });
       const target = activityTarget(item);
       notification.onclick = () => {
@@ -669,7 +669,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     };
   }
   $("#nextWaiting").onclick = () => window.nextWaitingPane?.(1);
-  window.addEventListener("rex-language", () => renderView());
+  window.addEventListener("portico-language", () => renderView());
   small.addEventListener("change", () => renderView());
   window.addEventListener("storage", (e) => {
     if (e.key !== "rexNotifications") return;

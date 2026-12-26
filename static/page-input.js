@@ -68,7 +68,7 @@ const terminalInput = (() => {
     place();
     render();
   });
-  window.addEventListener("rex-language", render);
+  window.addEventListener("portico-language", render);
   return {
     get enabled() { return enabled; },
     place,

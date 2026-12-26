@@ -547,7 +547,7 @@ function terminalDraft(pane, writableTerminal) {
     const name = Array.from(item.file.name.replace(/[^\p{L}\p{N}._-]/gu, "_"))
       .slice(-48)
       .join("");
-    const path = attachmentDir + "/rex-" + crypto.randomUUID() + "-" + name;
+    const path = attachmentDir + "/portico-" + crypto.randomUUID() + "-" + name;
     return new Promise((resolve, reject) => {
       const abort = transfers.enqueue(
         host,
