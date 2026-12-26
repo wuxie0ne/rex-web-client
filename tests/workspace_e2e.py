@@ -540,7 +540,7 @@ async def restore(pg, second, errors, created, sockets):
 async def login_settings(pg, url):
     await pg.goto(url)
     await expect(pg.locator("#loginLanguage")).to_have_value("en")
-    await expect(pg.locator("#login h1")).to_have_text("Connect to Rex")
+    await expect(pg.locator("#login h1")).to_have_text("Connect to Portico")
     initial, second = list(browser_logins.get().codes)[:2]
     await pg.fill("#login input", initial)
     await pg.click("#login button")

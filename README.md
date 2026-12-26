@@ -1,4 +1,4 @@
-# Rex Web ADE
+# <img src="static/portico.svg" width="32" alt=""> Portico
 
 Run a terminal, review a diff and respond to an agent from the same browser workspace. On a phone, open one pane at a time and keep the desktop layout intact. The **Agentic Development Environment** preview lives on `feature/ade`.
 
@@ -8,7 +8,7 @@ Run a terminal, review a diff and respond to an agent from the same browser work
 
 *The session above uses a disposable repository and the [Echo test agent](docs/agents.md#try-without-a-model). The terminal and Git views show real command output. The approval is simulated.*
 
-## Start without Rex
+## Quick start
 
 Use Linux x86-64 or ARM64 with [mise](https://mise.jdx.dev/), Git and curl. Review [mise.toml](mise.toml), then run the following in the checkout.
 

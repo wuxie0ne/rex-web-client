@@ -4,7 +4,8 @@
     name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
   />
-  <title>Rex · 工作台</title>
+  <title>Portico · 工作台</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/portico.svg" />
   <link
     rel="preload"
     href="/mono.woff2"
@@ -28,8 +29,8 @@
   <!-- /bundle -->
   <body>
     <form id="login" hidden>
-      <div class="mark" data-icon="terminal"></div>
-      <h1>连接到 Rex</h1>
+      <img class="mark" src="/portico.svg" alt="" />
+      <h1>连接到 Portico</h1>
       <span id="idleMessage" hidden>因长时间未操作，工作台已锁定。请重新登录。</span>
       <label
         >密码或一次性登录码<input
@@ -49,8 +50,8 @@
     <main hidden>
       <aside id="sessionSidebar">
         <div class="brand">
-          <div class="mark" data-icon="terminal"></div>
-          <strong>Rex <small>ADE</small></strong>
+          <img class="mark" src="/portico.svg" alt="" />
+          <strong>Portico</strong>
           <button id="refresh" data-icon="refresh" title="刷新会话"></button
           ><button id="newSession" data-icon="plus" title="新建会话"></button>
         </div>

@@ -1,4 +1,4 @@
-# Maintaining Rex Web
+# Maintaining Portico
 
 Act as the project's sole long-term maintainer. Own the outcome from understanding the user's goal through implementation, verification and follow-up. The current feature set and architecture describe where the project is today. They do not limit what it can become.
 

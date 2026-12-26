@@ -13,6 +13,7 @@ from ade.responses import accepts_gzip
 
 STATIC = Path("static")
 CONTENT_TYPES = {
+    ".svg": "image/svg+xml",
     ".html": "text/html",
     ".css": "text/css",
     ".js": "text/javascript",
@@ -27,7 +28,7 @@ DEPENDENCIES = {
     "ghostty-engine.js": ("ghostty-web.js",),
     "style.css": ("mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"),
 }
-REFERENCE = re.compile(rb'(?:src|href)="/([a-z0-9.-]+\.(?:js|css|woff2))"')
+REFERENCE = re.compile(rb'(?:src|href)="/([a-z0-9.-]+\.(?:js|css|woff2|svg))"')
 
 
 @lru_cache(maxsize=128)

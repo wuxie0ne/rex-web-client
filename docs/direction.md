@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [User guide](guide.md) · [Architecture](architecture.md) · [Verification](testing.md)
 
-Rex Web ADE is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent and returning to the original prompt.
+Portico is a terminal-first **Agentic Development Environment** for one person working across machines. Opening a shell should be useful on its own. A repository, a task and an agent are all optional. The same workspace should take someone from that shell to reviewing a change, answering an agent and returning to the original prompt.
 
 The current development target is **desktop browsers**. Prioritize keyboard workflows, simultaneous panes, terminal continuity and review. Keep the existing phone experience for quick progress checks, short replies and permission decisions. Full mobile editing, layout management and separate mobile workflows can wait.
 

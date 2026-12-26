@@ -1,4 +1,4 @@
-"""One versioned layout for the signed-in users of this Rex Web instance."""
+"""One versioned layout for the signed-in users of this Portico instance."""
 
 from aiohttp import web
 

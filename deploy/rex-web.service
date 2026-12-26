@@ -1,5 +1,5 @@
 [Unit]
-Description=Rex Web private client
+Description=Portico web gateway
 
 [Service]
 Type=simple

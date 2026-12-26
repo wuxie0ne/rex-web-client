@@ -4,7 +4,7 @@
 
 ## Start locally
 
-Use the [quick start](../README.md#start-without-rex) on Linux x86-64 or ARM64. The gateway serves the browser and stores the workspace. A Go execution server on each machine owns the terminals, files, Git operations and managed agents. Both components can run on one machine. Remote execution machines need only the [server distribution](host.md) and the tools that will run there.
+Use the [quick start](../README.md#quick-start) on Linux x86-64 or ARM64. The gateway serves the browser and stores the workspace. A Go execution server on each machine owns the terminals, files, Git operations and managed agents. Both components can run on one machine. Remote execution machines need only the [server distribution](host.md) and the tools that will run there.
 
 Review [mise.toml](../mise.toml) before trusting the checkout. It pins the build tools, including Go, Python, Node and uv.
 
@@ -39,7 +39,7 @@ Restart only `mise run ade-web`, get a fresh code with `mise run ade-web-login` 
 
 ## Configuration
 
-Rex Web reads `config.json` from the working directory. If it is missing, Rex Web uses [config.example.json](../config.example.json). The two files are never merged. Copy the example before editing, keep your configuration out of Git and restart the Web service after changes.
+Portico reads `config.json` from the working directory. If it is missing, Portico uses [config.example.json](../config.example.json). The two files are never merged. Copy the example before editing, keep your configuration out of Git and restart the Web service after changes.
 
 | Field | When to set it | Meaning |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ systemctl --user enable --now rex-web.service
 mise run ade-web-login
 ```
 
-The service user can generate a one-time login code valid for five minutes. Restarting Rex Web requires a new login. Stop and disable the service with `systemctl --user disable --now rex-web.service`.
+The service user can generate a one-time login code valid for five minutes. Restarting Portico requires a new login. Stop and disable the service with `systemctl --user disable --now rex-web.service`.
 
 ## Sign-in and recovery
 
@@ -72,7 +72,7 @@ To change the password, enter the current password or an unused code. If you are
 
 The state directory's `password.json` contains a salt and a scrypt verifier. Saving a password invalidates other logins and unused codes while keeping the current login. Five failed password checks in 60 seconds temporarily limit further password attempts. One-time codes remain available.
 
-By default, terminals become read-only after 15 minutes of inactivity and the service revokes the browser login after 60 minutes. Adjust [automatic locking](guide.md#automatic-locking) under **Settings → Security**. Restart Rex Web and refresh open pages after upgrading so the service and browsers use the same timeout protocol.
+By default, terminals become read-only after 15 minutes of inactivity and the service revokes the browser login after 60 minutes. Adjust [automatic locking](guide.md#automatic-locking) under **Settings → Security**. Restart Portico and refresh open pages after upgrading so the service and browsers use the same timeout protocol.
 
 **Settings → Sign out** disconnects terminals and uploads sharing that browser login. Other independent logins and running programs continue. Save drafts before signing out. If a login expires, signing in again on the same page can recover in-memory drafts and check for conflicts. Reloading, closing the page or explicitly signing out discards drafts. After an interrupted transfer, refresh to check whether the host had already committed it.
 
@@ -82,4 +82,4 @@ Open **Settings → Hosts → Add ADE host**. Paste the one-use invitation from 
 
 ### Host appearance
 
-Select a host icon to preview a color and symbol, then save or cancel. Rex Web assigns unused colors first from a palette of 18. You can reuse colors manually. Existing hosts without styles receive defaults in saved order. Changes apply to the session list, pane titles and Overview. Refresh other devices to see them.
+Select a host icon to preview a color and symbol, then save or cancel. Portico assigns unused colors first from a palette of 18. You can reuse colors manually. Existing hosts without styles receive defaults in saved order. Changes apply to the session list, pane titles and Overview. Refresh other devices to see them.

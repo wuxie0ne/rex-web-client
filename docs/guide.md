@@ -1,4 +1,4 @@
-# Using Rex Web ADE
+# Using Portico
 
 [Home](../README.md) · [Setup](setup.md) · [Workspaces](#organize-sessions-in-workspaces) · [Phone](#check-progress-and-reply-on-a-phone) · [Transfers](#file-transfers) · [Editing](#browse-and-edit-files)
 
@@ -32,14 +32,14 @@ Press **Esc** inside the floating inspector to return to the source. Changing pa
 
 Open **Tasks** in the sidebar or use the command palette. A task has a goal, an optional primary terminal or ACP conversation and any additional linked panes. They can span hosts. Use **New task** to plan, link existing panes or start a shell, CLI or [ACP conversation](agents.md). You can also choose **Link to a new task** from the terminal menu. Use **Add pane** on an existing task to start a collaborator while keeping the original primary pane.
 
-1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Rex Web does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
+1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Portico does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
 2. To isolate work on the execution host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
 3. Choose **Create and start**. An **ACP** profile requires an absolute directory. Check the host and profile before starting. The program can access the host account's files and contact paid services. When the new conversation opens, the goal appears in an unsent draft on this page. A launch can succeed even if the program later fails to initialize. Check the conversation for its status. Closing the dialog does not cancel a submitted launch.
 4. **Open terminal** follows the page input setting. **Reply** opens a draft in the selected terminal. When locked, **Unlock and reply** enables page input first. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
 5. Press **Alt+I** for the [inbox](#handle-an-interruption). It includes questions, permissions and errors even from unlinked terminals and conversations, plus failed or uncertain checks and tasks ready for review.
 6. Use **For review** to flag work or let a completion signal from the primary terminal bring it to your attention. Only you mark a task **Completed**. **Archive** hides it and releases its terminal associations. It keeps every session, branch and file. Restore it under **Archived**. To remove a worktree later, first check the path with `git worktree list`, review its changes and stop its programs. Use `git worktree remove <path>` from another checkout.
 
-Tasks and goals are stored on this Rex Web instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
+Tasks and goals are stored on this Portico instance and shared across its logins. Do not store secrets in them. If an edit conflicts, copy your unsaved text before closing the dialog, check the latest task, then reapply your edit. Move between tasks with Up and Down and press Esc to go back.
 
 If an ACP start is unconfirmed, open the task and choose **Find and link conversation**. This checks the original host's receipt and restores the link and checkout baseline. It leaves drafts alone and sends no message. If another task holds the conversation, check that task first. The host can lose receipts after a restart or enough other actions. If the receipt is unavailable, check the directory and session list, then use **Edit** to link the correct pane manually. Starting again can create a second process.
 
@@ -77,13 +77,13 @@ On desktop, a red **Checks** button opens the recorded failure or uncertain resu
 
 1. Link a terminal or conversation on each host to the task. Choose **Run check** in the task or in **Linked terminals and task actions** above a linked pane. **Checks** also opens the form when there is no outstanding failure. Enter a short name and the command you want to run. For example, use `mise run test` if the project defines that task and mise is on the server's PATH.
 2. Select the destinations and inspect each absolute directory. The initial path comes from the linked terminal's current process. You can change it without moving that terminal. Each checked row runs once with the target account's permissions, in a separate non-login `/bin/sh`. This can modify files in the selected checkout. No files or environment variables are copied between hosts.
-3. Choose **Run check**. Rex Web creates a separate terminal per destination and records the exit code on completion. Zero means the command passed. A program that prints success and exits nonzero still fails. An invalid working directory prevents the command from running. Closing the dialog or browser leaves the checks running. Reopen the task to pick up results after a disconnect.
+3. Choose **Run check**. Portico creates a separate terminal per destination and records the exit code on completion. Zero means the command passed. A program that prints success and exits nonzero still fails. An invalid working directory prevents the command from running. Closing the dialog or browser leaves the checks running. Reopen the task to pick up results after a disconnect.
 4. **View output** shows up to 60 recent lines. You can refresh or download the available output. A running independent terminal offers a screen excerpt. After exit you can also retrieve the retained history. **Open terminal** follows a running check. **Stop check** terminates its terminal and discards that output. After completion, **Close output** removes the retained terminal while preserving the result. These actions ask for confirmation and leave sibling blocks alone.
 5. The latest run for each name, host and directory appears first. Expand **History** for earlier runs. Failed and uncertain checks enter the inbox. Choose **Mark as read** to acknowledge one, or fix the issue and open **Run again…** for that destination. For an unconfirmed launch, inspect the named session before retrying. A new request can execute the command again.
 
 [Checks on a reviewed commit](agents.md#verify-a-reviewed-commit) also group runs by requesting conversation and commit range. Use **Find terminal** on an unconfirmed launch to look up its receipt. **Open requester** takes you back to the conversation where you can select reports and check the same revision again.
 
-Keep secrets out of commands and output. Commands may be visible to other processes. By default Rex Web stores the name, directory, destination, times and result. To reuse a command across devices, explicitly save it on submission. **Rerun…** opens an editable form. **Forget command** removes that run's saved command from the shared record. The host retains its own output until you close the check terminal. Results describe past runs, with no guarantee that files have remained unchanged.
+Keep secrets out of commands and output. Commands may be visible to other processes. By default Portico stores the name, directory, destination, times and result. To reuse a command across devices, explicitly save it on submission. **Rerun…** opens an editable form. **Forget command** removes that run's saved command from the shared record. The host retains its own output until you close the check terminal. Results describe past runs, with no guarantee that files have remained unchanged.
 
 ### Review a task
 
@@ -105,11 +105,11 @@ From a task comparison or a fixed two-commit comparison, choose **Open working t
 
 Select a terminal from the sidebar, tab strip or quick switcher. Only the focused terminal receives your keys. New, reopened and reconnected terminals all follow the same page switch. To watch without typing, select **Input on** to lock the page. Locking keeps drafts and cancels pending sends. Keys pressed while locked are discarded.
 
-Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interruption or host restart**, typing resumes automatically once connected if page input is on. Check the last command before retrying. Rex Web never replays uncertain input.
+Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interruption or host restart**, typing resumes automatically once connected if page input is on. Check the last command before retrying. Portico never replays uncertain input.
 
 On an independent host the pane keeps the last screen while reconnecting. **View draft** lets you copy unsent text or save attached files without enabling input, even after a process exits. If the host no longer lists that terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell. A process that exited normally can still show its last output and exit code.
 
-- **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the first available host. Rex Web uses the first unused number across listed hosts, such as **Terminal 1**, and saves that name on the host. The pane header shows the host and working directory. It omits the session name when the active tab already shows it.
+- **Create** a shell with the **+** beside a host. The global **+** and **New terminal** use the last focused host, initially the first available host. Portico uses the first unused number across listed hosts, such as **Terminal 1**, and saves that name on the host. The pane header shows the host and working directory. It omits the session name when the active tab already shows it.
 - **Reorder sessions** on desktop by dragging a row above or below another on the same host. The insertion line shows where it will land. In the session menu, choose **Move to top**, **Move up** or **Move down**. The host stores the order for all clients. A session's panes move together. New sessions can still appear above a session moved to the top.
 - **Find** a session by its saved name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and saved name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
 - **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
@@ -128,7 +128,7 @@ Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **S
 | Default idle time | Effect | How to resume |
 | --- | --- | --- |
 | 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Input locked**. |
-| 60 minutes | Rex Web hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
+| 60 minutes | Portico hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
 
 Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
 
@@ -161,7 +161,7 @@ Type several words to narrow the results. Use the **Programs** tab or prefix the
 
 A workspace groups related sessions and views across directories and hosts. Its tabs show the views you have open. Each tab can split into up to four panes. For example, keep a web server and its logs side by side in **Development** and a test runner in a second tab. Switch projects and return to the same tab and pane.
 
-![Rex Web with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
+![Portico with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
 
 1. In the desktop sidebar, select **Workspaces → New workspace** and enter a name. You can also keep using **Unassigned** without creating any workspaces. **Hosts** shows the original list and its host-specific ordering.
 2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
@@ -169,7 +169,7 @@ A workspace groups related sessions and views across directories and hosts. Its 
 4. In **Workspaces**, the line below a session shows its host and, for named or split tabs, its tab. Use **…** on the session to rename, close or delete it.
 5. Use **…** on a workspace to rename it, manage browser-local **Layout presets…** or delete it. A preset opens fresh shells in saved directories and restores file trees, Git views, previews and split ratios. It skips agent conversations and stores no commands or credentials. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
 
-All browsers signed in to the same Rex Web instance share workspace names, session membership, tabs, tab order and splits. Hiding a terminal removes it from the shared layout and leaves the session running. Each browser tab keeps its own selection, focus and collapsed groups. If another device removes the selected tab, you may see a different terminal. Check the target before typing.
+All browsers signed in to the same Portico instance share workspace names, session membership, tabs, tab order and splits. Hiding a terminal removes it from the shared layout and leaves the session running. Each browser tab keeps its own selection, focus and collapsed groups. If another device removes the selected tab, you may see a different terminal. Check the target before typing.
 
 On upgrade, open your preferred existing browser first. The first nonempty layout saved initializes the service. Other devices load it and keep their previous layout in local storage under `rexLayoutBeforeSync`. An empty new browser does not initialize the service until you start organizing or opening terminals.
 
@@ -212,7 +212,7 @@ Each terminal pane has a **…** menu for terminal details, fitting, reconnectin
 - **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
 - **Close a tab** with **×** or Delete in the tab bar. A single independent terminal asks before ending the process. Closing a split tab releases its views and keeps the programs running. Ending an agent is a separate action.
 
-Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
+Portico remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
 
 If you return soon after a traffic or capacity eviction, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
 
@@ -273,10 +273,10 @@ The latency indicator samples visible panes about every 12 seconds, including re
 Use **Settings → Preferences → Scrollback lines** to request 5,000 (default), 10,000 or 50,000 lines per pane in the browser. The exact number retained by Ghostty depends on how lines fit into memory pages. Larger buffers use more memory, especially with wide terminals and multiple splits. Lowering the limit can immediately discard older lines. Raising it cannot retrieve history the server no longer supplies.
 
 - **Read earlier output** with the wheel or a vertical swipe. Incoming lines keep your place until older lines fall out of the buffer. Use the down arrow in the pane toolbar to jump to live output. Touch scrolling respects reduced motion and leaves mouse-aware applications in control when input is enabled.
-- **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Rex Web pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
+- **Insert a line break** in a terminal chat with Shift+Enter or Ctrl+Enter. Portico pastes a newline when the program enables bracketed paste. Otherwise it sends the extended Shift+Enter sequence, which requires support from the program. Enter alone keeps its usual behavior.
 - **Find text** in the active buffer with Ctrl+Shift+F (Command+Shift+F on macOS), the search icon or the pane menu. Ghostty shows the position and number of matches from top to bottom. Use Enter or F3 for the next match, Shift+Enter or Shift+F3 for the previous one, and Esc to close. On mobile, use the read-only strip or the touch key bar. Ctrl+F still goes to the terminal.
 - **Jump between prompts** with ↑ or ↓ in an empty search field or choose **Previous prompt** or **Next prompt** from the command palette. Ghostty offers these controls in normal scrollback after receiving an OSC 133 prompt marker. They work read-only. The host does not inject shell hooks, and a reconnect can lose earlier markers.
-- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Rex Web also restores the underlying shell history when available in the snapshot. For an inline Codex session, start `codex --no-alt-screen`.
+- **Full-screen programs** such as Vim can use a separate, alternate screen. The application controls its own history. Browser search sees only the active buffer. Enable input to navigate inside the application. When reconnecting inside a full-screen app, Portico also restores the underlying shell history when available in the snapshot. For an inline Codex session, start `codex --no-alt-screen`.
 
 ### Overview and sizing
 
@@ -292,7 +292,7 @@ The bell in Overview enables background notifications for this browser. Allow no
 
 Visible pages and hidden pages with notifications enabled share one status control connection per host. Updates are batched for about 180 ms. After 45 seconds without relevant events, the service checks a snapshot. Host configuration is checked about every 20 seconds. If the subscription fails, the browser uses HTTP while retrying. The last subscriber leaving closes the connection. These subscriptions cannot send terminal input.
 
-Locked terminals retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Use **Terminal details → Release control** to give up sizing control. Other clients can still type independently.
+Locked terminals retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Portico keeps the existing dimensions and leaves the queue. Use **Terminal details → Release control** to give up sizing control. Other clients can still type independently.
 
 ### Terminal details and history
 
@@ -312,27 +312,27 @@ For a reliable copy, drag to select and check that **Copy** is enabled in the pa
 
 | Task | What to do |
 | --- | --- |
-| Select terminal text | Drag over text. Rex Web only copies when you ask. If the app handles mouse input, use Shift + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
+| Select terminal text | Drag over text. Portico only copies when you ask. If the app handles mouse input, use Shift + drag. A highlight inside Vim, tmux or another TUI belongs to that app. |
 | Copy a Web selection | Use the copy button, **… → Copy**, Ctrl+Insert or ⌘C. Ctrl+Shift+C also works if the browser passes it through. These copy shortcuts never send an interrupt. |
 | Use Ctrl+V | In the terminal, Ctrl+V goes to the foreground program. In Vim normal mode it starts Visual Block selection. |
 | Use Ctrl+C | With a Web selection it copies. Without one it sends the interrupt key to the program. This includes a TUI with only its own selection highlighted. |
-| Right-click | With a Web selection or ordinary shell, open the Rex Web menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
+| Right-click | With a Web selection or ordinary shell, open the Portico menu. Without a Web selection, a writable program tracking the mouse receives the click. Alt + right-click or **…** opens the Web menu in either case. Shift + right-click leaves the menu to the browser. |
 | Paste into a writable terminal | Press Ctrl+Shift+V or ⌘V, or choose **Paste**. Other platform shortcuts work if the browser emits a paste event. Multiline text asks for confirmation unless the app has enabled bracketed paste. A trailing newline can execute a command. |
 | Copy output without selecting | Choose **Copy screen** for visible text or **Terminal details → Copy history** for available scrollback. Read-only panes allow copying. |
 | Paste on a phone | Use **Write a message**, long-press in the text box and choose the system paste action. Review before inserting or sending. The terminal key bar’s **Paste** button goes directly to the terminal. Its Ctrl+C and Ctrl+V buttons send control characters to the program. |
 | Copy or paste in a draft or editor | Use the usual text field shortcuts. A draft holds pasted files until you confirm. Vim and tmux use their own registers or buffers for internal copy and paste. |
 
-Browser permissions can block menu clipboard access. Use the system paste shortcut if reading the clipboard is denied. Text from the active, focused, writable terminal can also reach the clipboard through OSC 52, for example from a configured editor, a shell tool or Pi. Rex Web ignores OSC 52 read requests. Inspect clipboard contents before pasting into a shell.
+Browser permissions can block menu clipboard access. Use the system paste shortcut if reading the clipboard is denied. Text from the active, focused, writable terminal can also reach the clipboard through OSC 52, for example from a configured editor, a shell tool or Pi. Portico ignores OSC 52 read requests. Inspect clipboard contents before pasting into a shell.
 
 ## Paste screenshots
 
 With input enabled on a local or HTTPS host, paste a PNG directly into the terminal with Shift+Insert, ⌘V or **Paste**. Keep the destination pane focused and the same foreground process active. For an ordinary shell or another program, paste the file into **Write a message** to review it and insert a file path instead.
 
-- **Codex** — Wait for its input field. Rex Web checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
+- **Codex** — Wait for its input field. Portico checks the process and bracketed paste mode, saves the PNG, rechecks the PID and performs one bracketed paste. Look for `[Image #1]`. Backspace removes it. Press Enter yourself to submit.
 - **Pi** — Confirm path insertion and ask Pi to use its read tool on the file.
 - **agy** — Confirm insertion and check for the media attachment indicator.
 
-Pasting an image never starts or restarts these tools. Rex Web does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Independent hosts store pastes under `attachments/` in their private state directory. A subsequent paste removes files older than 24 hours. Programs may retain their own copies.
+Pasting an image never starts or restarts these tools. Portico does not store model credentials. Attachments are limited to 12 MiB and 32 million pixels. Independent hosts store pastes under `attachments/` in their private state directory. A subsequent paste removes files older than 24 hours. Programs may retain their own copies.
 
 ### Inline images
 

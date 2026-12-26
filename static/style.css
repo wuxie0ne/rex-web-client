@@ -183,7 +183,6 @@ label {
 .error {
   color: var(--danger) !important;
 }
-.mark,
 .tile,
 .emblem span {
   display: grid;
@@ -199,7 +198,6 @@ label {
   width: 25px;
   height: 25px;
 }
-.mark svg,
 .tile svg,
 .emblem svg {
   stroke-width: 2.3;
@@ -222,11 +220,6 @@ label {
 #login .mark {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
-}
-#login svg {
-  width: 26px;
-  height: 26px;
 }
 #login input,
 #login button {

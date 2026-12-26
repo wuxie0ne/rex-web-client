@@ -1,4 +1,4 @@
-# Contributing to Rex Web
+# Contributing to Portico
 
 Read the [product direction](docs/direction.md) for the agreed priorities and open questions. Follow the [setup guide](docs/setup.md) to install the pinned tools with mise. Run commands from the project root.
 

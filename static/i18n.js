@@ -517,8 +517,8 @@ const messages = {
   隐藏延迟: "Hide latency",
   "经 Web 网关到目标主机的往返时间，不含按键回显和绘制时间":
     "Round trip through the Web gateway to the host, excluding key echo and rendering",
-  "Rex · 工作台": "Rex · Workspace",
-  "连接到 Rex": "Connect to Rex",
+  "Portico · 工作台": "Portico · Workspace",
+  "连接到 Portico": "Connect to Portico",
   密码或一次性登录码: "Password or one-time code",
   输入密码或登录码: "Enter password or code",
   登录密码: "Login password",

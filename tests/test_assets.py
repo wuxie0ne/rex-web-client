@@ -24,6 +24,17 @@ class Assets(unittest.IsolatedAsyncioTestCase):
             auto_decompress=False,
         )
 
+    async def test_shared_workspace_icon(self):
+        page = await self.get("/", "identity")
+        html = await page.text()
+        icon = re.search(r'<link rel="icon" [^>]*href="([^"]+)"', html)[1]
+        self.assertRegex(icon, r"^/portico\.svg\?v=[0-9a-f]+$")
+        self.assertEqual(html.count(f'src="{icon}"'), 2)
+        response = await self.get(icon)
+        self.assertEqual(response.content_type, "image/svg+xml")
+        self.assertIn("immutable", response.headers["Cache-Control"])
+        self.assertEqual(await response.read(), Path("static/portico.svg").read_bytes())
+
     async def test_compress_and_revalidate_public_assets(self):
         for name in ("index.html", "app.js", "style.css", "ghostty.wasm"):
             with self.subTest(name=name):

@@ -82,7 +82,7 @@ read end"""
         await expect(pg.locator("#attentionBox .attentionSnippet")).to_be_visible()
         await pg.locator("#attentionBox .attentionPeek").first.click()
         await expect(pg.locator("#attentionBox .attentionSnippet")).to_have_count(0)
-        assert await pg.title() == "(1) Rex · Workspace"
+        assert await pg.title() == "(1) Portico · Workspace"
         await pg.click("#activityFilters [data-state=blocked]")
         await expect(
             pg.locator("#overviewGrid button[data-session]:visible")
@@ -133,7 +133,7 @@ read end"""
     await pg.evaluate(
         "background=false; document.dispatchEvent(new Event('visibilitychange'))"
     )
-    await expect(pg).to_have_title("Rex · Workspace")
+    await expect(pg).to_have_title("Portico · Workspace")
     print(
         "OSC progress, child priority, notification privacy, no duplicate transitions and next waiting OK"
     )

@@ -156,7 +156,7 @@
       "aria-label",
       tr("总览") + (total ? " · " + tr("需要关注") + " " + total : ""),
     );
-    const title = (total ? "(" + total + ") " : "") + tr("Rex · 工作台");
+    const title = (total ? "(" + total + ") " : "") + tr("Portico · 工作台");
     if (document.title !== title) document.title = title;
     heading.textContent = tr("需要关注");
     box.setAttribute("aria-label", heading.textContent);

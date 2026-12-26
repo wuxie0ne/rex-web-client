@@ -48,7 +48,7 @@ async def counts(pg, total, waiting):
     await expect(pg.locator("#overviewOpen")).to_have_attribute(
         "data-tasks", str(total)
     )
-    await expect(pg).to_have_title(f"({total}) Rex · Workspace")
+    await expect(pg).to_have_title(f"({total}) Portico · Workspace")
     await expect(pg.locator("#triageWaiting")).to_have_text(f"Awaiting reply {waiting}")
 
 

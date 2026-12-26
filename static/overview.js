@@ -269,7 +269,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     if (!document.hidden || !enabled() || !form.hidden) return;
     try {
       // Keep program messages, conversation titles and paths off the lock screen.
-      const notification = new Notification("Rex · " + text, {
+      const notification = new Notification("Portico · " + text, {
         tag: "rex-" + item.host + "-" + item.block_id,
       });
       const target = activityTarget(item);
