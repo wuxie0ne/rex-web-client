@@ -2,6 +2,12 @@
 
 [Home](../README.md) · [Contributing](../CONTRIBUTING.md) · [Results](results.md)
 
+## Gateway and host
+
+Run `mise exec -- go -C server test ./...` for both Go services. For concurrency changes include `mise exec -- go -C server test -race ./internal/web`. Browser scenarios build the embedded gateway and launch it on a disposable port with private state and a dedicated login socket. Run `mise run web-bundle` to build both Linux architectures. Set `PORTICO_TEST_GATEWAY` to an absolute binary path to check a matching native bundle. The private HTTPS fixture builds its own test command with isolated DNS.
+
+Use `mise run test` for the Python fixtures and [reference implementation](../tests/reference/README.md). For a before-and-after comparison, run `mise exec -- python -m tests.ade_latency` after a build, then repeat with `PORTICO_TEST_GATEWAY=python`. The Python CPU column excludes a separate Go process.
+
 ## Local checks
 
 Start with the smallest scenario that exercises the change. After [setup](setup.md), use `mise run check` to list local browser and protocol checks without running any. Pass one or more names to run them once each. For example, `mise run check tabs drag` checks tab switching and drag operations. A phone reply change usually needs only `mise run check reply`.

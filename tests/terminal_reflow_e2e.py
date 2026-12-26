@@ -7,10 +7,9 @@ import uuid
 from playwright.async_api import async_playwright
 
 from ade.endpoint import Endpoint
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_workspace
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
-from tests.isolated import workspace
 from tests.ui import browser_env, ready, select_session, sign_in, until
 
 PROGRAM = r"""
@@ -61,7 +60,7 @@ async def main():
         isolated_hc() as core,
         HcClient(core) as hc,
         host_at(root := core.parent / "web", core, {}) as socket,
-        workspace(ade_registry(root, socket)),
+        studio_workspace(root, socket),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,

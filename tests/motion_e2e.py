@@ -5,7 +5,8 @@ import hashlib
 import itertools
 import secrets
 
-from tests.isolated import browser_logins, display_workspace, launch_terminal
+from tests.gateway import login_code
+from tests.isolated import display_workspace, launch_terminal
 from tests.ui import until
 
 PAYLOAD = "项目-1234567890 " * 4096
@@ -92,7 +93,7 @@ async def exercise(browser, url, sid):
         permissions=["clipboard-read", "clipboard-write"],
     )
     await pg.goto(url)
-    await pg.fill("#login input", next(iter(browser_logins.get().codes)))
+    await pg.fill("#login input", await login_code())
     await pg.click("#login button")
     await pg.click(f'[data-host=studio] button[data-session="{sid}"]')
     await until(

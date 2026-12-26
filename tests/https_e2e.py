@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import aiohttp
 
+from tests.host_proxy import tunnel
+
 
 class TestResolver(aiohttp.abc.AbstractResolver):
     async def resolve(self, host, port, family):
@@ -26,7 +28,7 @@ class TestResolver(aiohttp.abc.AbstractResolver):
 
 
 @asynccontextmanager
-async def tls_fixture(tmp, socket):
+async def tls_fixture(tmp, socket, *, client_cert=True):
     cert, key = tmp / "cert.pem", tmp / "key.pem"
     await asyncio.to_thread(
         subprocess.run,
@@ -53,29 +55,18 @@ async def tls_fixture(tmp, socket):
     )
     tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH, cafile=cert)
     tls.load_cert_chain(cert, key)
-    tls.verify_mode = ssl.CERT_REQUIRED
+    if client_cert:
+        tls.verify_mode = ssl.CERT_REQUIRED
     client = ssl.create_default_context(cafile=cert)
     client.load_cert_chain(cert, key)
     peers = set()
 
     async def proxy(reader, writer):
-        async def pump(src, dst):
-            while data := await src.read(65536):
-                dst.write(data)
-                await dst.drain()
-
         upstream, unix = await asyncio.open_unix_connection(socket)
         peers.add(writer)
-        tasks = [
-            asyncio.create_task(pump(src, dst))
-            for src, dst in ((reader, unix), (upstream, writer))
-        ]
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            await tunnel(reader, writer, upstream, unix)
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
             peers.discard(writer)
             unix.close()
             writer.close()

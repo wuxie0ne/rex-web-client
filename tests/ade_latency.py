@@ -8,13 +8,15 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, WSMsgType
 
-from tests.ade_fixture import ade_registry, host_at
+from ade.endpoint import Endpoint
+from tests.ade_fixture import host_at, studio_workspace
+from tests.gateway import login_code, origin
 from tests.hc_client import PAINT_END, HcClient
 from tests.hc_fixture import isolated_hc
-from tests.isolated import browser_logins, workspace
 
 PROGRAM = r"""
 import os, tty
@@ -56,36 +58,43 @@ async def direct(hc, address):
 @asynccontextmanager
 async def relayed(url, tid, *, compress=0):
     params = {"session_id": "term:" + tid, "block_id": tid}
-    async with (
-        ClientSession() as client,
-        client.ws_connect(
+    # The delayed-link fixture routes the WebSocket through a TCP relay.
+    # Keep the public Host/Origin pair used by the actual gateway.
+    headers = {"Origin": origin(), "Host": urlsplit(origin()).netloc}
+    async with ClientSession() as client:
+        async with client.post(
+            origin() + "/api/login", data=await login_code(), headers=headers
+        ) as login:
+            login.raise_for_status()
+            key, value = next(iter(login.cookies.items()))
+            headers["Cookie"] = f"{key}={value.value}"
+        async with client.ws_connect(
             url + "/api/studio/terminal",
             params=params,
-            headers={"Origin": url, "Cookie": browser_logins.get().cookie + "=probe"},
+            headers=headers,
             compress=compress,
-        ) as ws,
-    ):
+        ) as ws:
 
-        async def wait(name):
-            async for frame in ws:
-                if frame.type == WSMsgType.TEXT and frame.json()["type"] == name:
-                    return frame.json()
-            raise ConnectionError("closed during attach")
+            async def wait(name):
+                async for frame in ws:
+                    if frame.type == WSMsgType.TEXT and frame.json()["type"] == name:
+                        return frame.json()
+                raise ConnectionError("closed during attach")
 
-        async def send(key):
-            await ws.send_json({"type": "input", "data": key.decode()})
+            async def send(key):
+                await ws.send_json({"type": "input", "data": key.decode()})
 
-        async def read():
-            async for frame in ws:
-                if frame.type == WSMsgType.BINARY:
-                    assert frame.data[:1] == b"D"
-                    return frame.data[1:]
-            raise ConnectionError("closed before echo")
+            async def read():
+                async for frame in ws:
+                    if frame.type == WSMsgType.BINARY:
+                        assert frame.data[:1] == b"D"
+                        return frame.data[1:]
+                raise ConnectionError("closed before echo")
 
-        assert (await wait("ready"))["writable"]
-        await ws.send_json({"type": "fit", "cols": 100, "rows": 30})
-        assert (await wait("owner"))["value"] == "self"
-        yield send, read
+            assert (await wait("ready"))["writable"]
+            await ws.send_json({"type": "fit", "cols": 100, "rows": 30})
+            assert (await wait("owner"))["value"] == "self"
+            yield send, read
 
 
 async def measure(send, read):
@@ -110,9 +119,7 @@ async def measure(send, read):
     return samples, len(data) / 2**20 / elapsed, cpu * 1000, frames
 
 
-async def compare(root, path, registry, url):
-    endpoint = registry.ade["studio"]
-    browser_logins.get().sessions["probe"] = time.monotonic() + 120
+async def compare(root, path, endpoint, url):
     results = {"direct": [], "relay": []}
     for trial in range(9):
         for kind in reversed(results) if trial % 2 else results:
@@ -160,9 +167,9 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="ade-probe-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with isolated_hc() as path, host_at(root, path) as socket:
-            registry = ade_registry(root, socket)
-            async with workspace(registry) as url, asyncio.timeout(90):
-                await compare(root, path, registry, url)
+            endpoint = Endpoint.from_config({"socket": str(socket)})
+            async with studio_workspace(root, socket) as url, asyncio.timeout(90):
+                await compare(root, path, endpoint, url)
 
 
 if __name__ == "__main__":

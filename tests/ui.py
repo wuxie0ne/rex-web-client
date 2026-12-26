@@ -2,11 +2,12 @@
 
 import asyncio
 import os
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from playwright.async_api import expect
+
+from tests.gateway import login_code, origin
 
 
 def browser_env():
@@ -97,12 +98,9 @@ async def pause_uploads(pg, *, after_first=True):
 
 
 async def sign_in(pg, lang):
-    from tests.isolated import browser_logins
-
-    await pg.goto(browser_logins.get().origin)
+    await pg.goto(origin())
     await pg.select_option("#loginLanguage", lang)
-    code = secrets.token_urlsafe()
-    browser_logins.get().codes[code] = float("inf")
+    code = await login_code()
     await pg.fill("#login input", code)
     await pg.click("#login button")
     # Sign-in triggers an asynchronous reload. The new page can expose

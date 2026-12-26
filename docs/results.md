@@ -4,6 +4,29 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Gateway migration · 2026-12-26
+
+The [migration regression](../tests/test_gateway_migration.py) kept a disposable execution server and terminal core running on Linux ARM64. The Python gateway created a terminal, layout and task. The Go gateway reconnected to the same session and working directory and updated both documents. Python read back both revisions after rollback.
+
+The [terminal probe](../tests/ade_latency.py) alternated direct and relayed traffic with the same host binary and UI revision. Each invocation measured 1,800 single-byte echoes per path and nine 1 MiB bursts. These ranges cover two Python invocations interleaved with three Go invocations and two intermediate Go builds. Direct echo medians were 0.149–0.153 ms. CPU seconds include the Python driver and all waited-for children across the entire invocation (sum of user and system time from `getrusage`). The script's Python-only CPU column misses the separate Go process.
+
+| Gateway | Relay p50 | Relay p95 | Median burst | Total CPU |
+| --- | --- | --- | --- | --- |
+| Python reference | 0.400–0.411 ms | 0.556–0.569 ms | 38.31–39.46 MiB/s | 3.49–3.53 s |
+| Go | 0.383–0.390 ms | 0.517–0.558 ms | 35.67–38.68 MiB/s | 3.55–3.62 s |
+
+Echo times were slightly lower with Go. Bursts generally moved less data per second and the whole run consumed slightly more CPU. Reusing a bounded buffer per relay direction gave a small improvement over the intermediate Go build (0.390–0.393 ms median, 34.32–37.87 MiB/s). The ranges overlap. These loopback samples say little about distant hosts or sustained load.
+
+The [Chromium startup check](../tests/ade_startup.py) used two fresh contexts per build, 120 ms latency and 250,000 bytes/s in each direction. The gateway was warm. The cold column measures navigation to a ready read-only Ghostty pane. Transfer totals include the document and non-API resources.
+
+| Gateway | Cold | Reload | Cold bytes |
+| --- | --- | --- | --- |
+| Python | 3,732–3,756 ms | 658–714 ms | 1,700,824 |
+| Go with gzip | 3,848–3,850 ms | 660–676 ms | 1,729,630 |
+| Go with precompressed Ghostty JS and WASM | 3,613–3,615 ms | 653–658 ms | 1,669,863 |
+
+The two Brotli representations cost 336,007 additional bytes in the executable and saved 59,767 bytes per cold load relative to the gzip-only Go build. All three builds transferred 300 bytes on reload. These measurements exclude native phones, TLS proxies, physical amd64 machines and real systemd activation.
+
 ## Cold text editor · 2026-12-26
 
 Chromium loaded the entry page of a disposable gateway on loopback in five fresh browser contexts per build. The timer ran from importing the editor to constructing a detached CodeMirror view containing `hello` for `example.txt`. Resource Timing totals cover editor scripts only. The [file check](../tests/file_e2e.py) also exercises loading Python after text and following a Markdown link.

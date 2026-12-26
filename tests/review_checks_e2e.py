@@ -3,7 +3,6 @@
 import asyncio
 import re
 from pathlib import Path
-from unittest.mock import patch
 
 from playwright.async_api import async_playwright, expect
 
@@ -12,6 +11,7 @@ from tests.ade_fixture import echo_profiles, web_ade
 from tests.agents_e2e import chat, send
 from tests.fixed_review_e2e import ROLES, setup, turns
 from tests.git_fixture import git
+from tests.host_proxy import LostReply
 from tests.ui import browser_env
 
 
@@ -150,38 +150,26 @@ async def verify(pg, root):
     assert await pg.evaluate("current.view.path") == str(checkout)
 
 
-async def recover(pg, root):
+async def recover(pg, root, fault):
     author, reviewers, _ = await setup(pg, root)
     summary = await reports(pg, reviewers[:1])
     await summary.locator(".reviewVerify").press("Enter")
     form = pg.locator("dialog.reviewRun")
     await expect(form.locator(".reviewInspection")).to_contain_text("Clean")
     await form.locator(".reviewCommand").fill("printf run >> marker")
-    original = Endpoint.request
-    actions = []
-
-    async def interrupt(endpoint, path, body=None, **query):
-        result = await original(endpoint, path, body, **query)
-        if path == "review-checks":
-            actions.append(body["action"])
-            if body["action"] == "run":
-                raise TimeoutError
-        return result
-
-    with patch.object(Endpoint, "request", interrupt):
-        await form.locator(".reviewStart").press("Enter")
-        await expect(form).to_have_count(0)
-        await expect(summary.locator(".reviewProgress")).to_contain_text("unconfirmed")
-        await expect(summary.locator(".reviewFind")).to_be_visible()
-        await pg.keyboard.press("Escape")
-        await expect(summary).to_have_count(0)
-        await pg.click("#contextTask")
-        await pg.locator(".checkRecover").press("Enter")
-        await expect(pg.locator(".checkResult").first).to_contain_text("Passed")
-        await pg.locator(".checkRequester").first.press("Enter")
-        await expect(chat(pg).locator(".agentInput")).to_have_value("Still drafting")
-        assert (Path(author["cwd"]) / "marker").read_text() == "run"
-        assert actions == ["run", "lookup"]
+    await form.locator(".reviewStart").press("Enter")
+    await expect(form).to_have_count(0)
+    await expect(summary.locator(".reviewProgress")).to_contain_text("unconfirmed")
+    await expect(summary.locator(".reviewFind")).to_be_visible()
+    await pg.keyboard.press("Escape")
+    await expect(summary).to_have_count(0)
+    await pg.click("#contextTask")
+    await pg.locator(".checkRecover").press("Enter")
+    await expect(pg.locator(".checkResult").first).to_contain_text("Passed")
+    await pg.locator(".checkRequester").first.press("Enter")
+    await expect(chat(pg).locator(".agentInput")).to_have_value("Still drafting")
+    assert (Path(author["cwd"]) / "marker").read_text() == "run"
+    assert fault.calls == ["run", "lookup"]
 
 
 async def note_recovery(pg, root):
@@ -272,13 +260,17 @@ async def main():
         await p.chromium.launch(env=browser_env()) as browser,
     ):
         for scenario in (verify, recover, note_recovery):
+            fault = LostReply("review-checks", "run") if scenario is recover else None
             async with (
-                web_ade(dict.fromkeys(ROLES, echo)) as (root, _),
+                web_ade(dict.fromkeys(ROLES, echo), fault=fault) as (root, _),
                 await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,
             ):
                 pg.set_default_timeout(7500)
                 pg.on("pageerror", errors.append)
-                await scenario(pg, root)
+                if fault:
+                    await scenario(pg, root, fault)
+                else:
+                    await scenario(pg, root)
     assert not errors, errors
 
 

@@ -10,7 +10,9 @@ Run a terminal, review a diff and respond to an agent from the same browser work
 
 ## Quick start
 
-Use Linux x86-64 or ARM64 with [mise](https://mise.jdx.dev/), Git and curl. Review [mise.toml](mise.toml), then run the following in the checkout.
+To run without a checkout, install the [standalone Go gateway](docs/gateway.md) and an independent [execution host](docs/host.md). Each ships as a Linux executable. You can upgrade the gateway while the host keeps your terminals running.
+
+For a source build, use Linux x86-64 or ARM64 with [mise](https://mise.jdx.dev/), Git and curl. Review [mise.toml](mise.toml), then run the following in the checkout.
 
 ```sh
 mise trust ./mise.toml

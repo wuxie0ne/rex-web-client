@@ -2,17 +2,18 @@
 
 import argparse
 import asyncio
+import json
 import tempfile
 from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from machines import Machines
 from tests.ade_fixture import admin, host_at
 from tests.ade_host_e2e import command
+from tests.gateway import BINARY, workspace
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
-from tests.isolated import workspace
+from tests.isolated import terminals
 from tests.ui import (
     browser_env,
     draft,
@@ -77,7 +78,7 @@ async def rejected(pg, token, card, h, sid):
     await until(pg, "id => agentStore.hosts.get(id)?.online", h)
 
 
-async def exercise(browser, registry, root, url, *, desktop_only):
+async def exercise(browser, root, url, *, desktop_only):
     errors = []
     options = (
         {}
@@ -130,8 +131,14 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         await enter(pg, url + " " + code + "\n")
         await expect(pg.locator("#pairDialog")).to_be_hidden()
         await expect(pg.locator("#machineNotice")).to_contain_text("Host added")
-        h = list(registry.ade)[-1]
-        assert h != "studio"
+        h = await pg.evaluate("fleet.hosts.find(host => host.id !== 'studio').id")
+
+        def saved_host():
+            return json.loads((root / "web/machines.json").read_text())[h]
+
+        def token_path():
+            return root / "web/paired" / (saved_host().get("key_id", h) + ".key")
+
         card = pg.locator(f".machineCard[data-host={h}]")
         await expect(card.locator("code")).to_have_text(url)
         await expect(card.get_by_role("button", name="New terminal")).to_be_focused()
@@ -148,7 +155,7 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         async with asyncio.timeout(5):
             while not marker.exists():
                 await asyncio.sleep(0.025)
-        await rejected(pg, Path(registry.ade[h].token_file), card, h, sid)
+        await rejected(pg, token_path(), card, h, sid)
         await pg.reload()
         await ready(pg, sid, False)
         assert marker.read_text() == "x"
@@ -186,14 +193,14 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         await activate(controls.locator(".hostCheck"))
         await expect(controls.locator("output")).to_contain_text("GiB")
         assert await controls.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        key = registry.ade[h].token_file
+        key = token_path()
         await activate(controls.get_by_role("button", name="重新配对"))
         await expect(manager.locator("#pairUrl")).to_have_value(url)
         code = (await admin({}, root / "remote", {"origin": url}))["code"]
         await manager.fill("#pairCode", code)
         await activate(manager.locator("#pairSubmit"))
         await expect(manager.locator("#machineNotice")).to_contain_text("已更新配对")
-        assert registry.ade[h].token_file != key and not Path(key).exists()
+        assert token_path() != key and not key.exists()
         await ready(pg, sid, False)
         await expect(draft(pg).locator("textarea")).to_have_value("keep this draft")
         disable = controls.get_by_role("button", name="停用")
@@ -201,7 +208,7 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         await activate(disable)
         await expect(enable).to_be_enabled()
         await expect(session_button(pg, sid, h)).to_have_count(0)
-        assert not registry.available(h)
+        assert saved_host()["enabled"] is False
         await until(pg, "id => !machine(id).enabled && !active.socket", h)
         await activate(enable)
         await expect(disable).to_be_enabled()
@@ -215,8 +222,8 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         await expect(draft(pg).locator("textarea")).to_have_value("keep this draft")
         await expect(draft(pg).locator(".draftItems button")).to_have_text("note.txt")
         assert await pg.evaluate("active.draft.read().files[0].text()") == "unsent"
-        endpoint = registry.ade[h]
-        assert len((await endpoint.request("terminals"))["terminals"]) == 1
+        current_key = token_path()
+        assert len(await terminals(root / "remote/host.sock")) == 1
         await activate(controls.get_by_role("button", name="移除"))
         await activate(manager.locator(".confirmation .danger"))
         await expect(controls).to_have_count(0)
@@ -225,7 +232,7 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         )
         await until(pg, "id => !machine(id) && !active.socket", h)
         assert await pg.evaluate("!active.draft.hasDraft() && !detachedDrafts.length")
-        assert not Path(endpoint.token_file).exists()
+        assert not current_key.exists()
         assert marker.read_text() == "x"
         assert not errors, errors
 
@@ -238,22 +245,20 @@ async def main(*, desktop_only=False):
             isolated_hc() as right,
             host_at(root / "local", left) as studio,
             host_at(root / "remote", right, remote=True),
-            tls_fixture(root, root / "remote/remote.sock") as (url, _),
+            tls_fixture(
+                root, root / "remote/remote.sock", client_cert=BINARY == "python"
+            ) as (url, _),
         ):
-            registry = Machines(
-                {
-                    "ade_hosts": {"studio": {"label": "Studio", "socket": str(studio)}},
-                    "ade_pair_targets": [url],
-                },
-                root / "web/machines.json",
-                allow_pairing=True,
-            )
+            config = {
+                "ade_hosts": {"studio": {"label": "Studio", "socket": str(studio)}},
+                "ade_pair_targets": [url],
+            }
             async with (
-                workspace(registry),
+                workspace(root / "web", config, ca=root / "cert.pem"),
                 async_playwright() as p,
                 await p.chromium.launch(env=browser_env()) as browser,
             ):
-                await exercise(browser, registry, root, url, desktop_only=desktop_only)
+                await exercise(browser, root, url, desktop_only=desktop_only)
     print("ADE pairing, HTTPS and WSS, draft recovery, disable, resume and remove OK")
 
 

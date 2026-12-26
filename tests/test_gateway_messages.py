@@ -10,15 +10,7 @@ class GatewayMessages(unittest.TestCase):
         catalog = Path("static/i18n.js").read_text()
         codes = set(re.findall(r'"(portico\.\w+)":', catalog))
         sent = set()
-        for module in (
-            "machines",
-            "tasks",
-            "task_checks",
-            "session_ops",
-            "ade/link",
-            "ade/selection",
-        ):
-            for text in re.findall(r'text="([^"]*)"', Path(module + ".py").read_text()):
-                self.assertRegex(text, r"^portico\.\w+$", module)
-                sent.add(text)
+        for module in Path("server/internal/web").rglob("*.go"):
+            if not module.name.endswith("_test.go"):
+                sent.update(re.findall(r'"(portico\.\w+)"', module.read_text()))
         self.assertEqual(codes, sent)

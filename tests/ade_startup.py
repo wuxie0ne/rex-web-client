@@ -6,7 +6,7 @@ import time
 from playwright.async_api import async_playwright
 
 from tests.ade_fixture import web_ade
-from tests.isolated import browser_logins
+from tests.gateway import login_code
 from tests.ui import browser_env, sign_in, until
 
 
@@ -15,9 +15,10 @@ async def measure(browser, url, sid):
         # Keep the read-only workload used for the historical baseline.
         await pg.add_init_script("sessionStorage.rexTerminalInput = 'false'")
         pg.set_default_timeout(45000)
-        await pg.context.add_cookies(
-            [{"name": browser_logins.get().cookie, "value": "startup", "url": url}]
+        response = await pg.request.post(
+            url + "/api/login", data=await login_code(), headers={"Origin": url}
         )
+        assert response.ok
         cdp = await pg.context.new_cdp_session(pg)
         await cdp.send("Network.enable")
         await cdp.send(
@@ -56,7 +57,7 @@ async def measure(browser, url, sid):
               };
             }""")
             elapsed = time.process_time() - cpu
-            print(phase, timings, f"CPU={elapsed * 1000:.0f} ms", flush=True)
+            print(phase, timings, f"Python CPU={elapsed * 1000:.0f} ms", flush=True)
 
 
 async def main():
@@ -72,7 +73,6 @@ async def main():
             await until(pg, "active?.term && !term.options.disableStdin")
             sid = await pg.evaluate("current.session_id")
             await until(pg, "layoutReady && active.owner === 'self'")
-        browser_logins.get().sessions["startup"] = time.monotonic() + 180
         for _ in range(2):
             await measure(browser, url, sid)
 

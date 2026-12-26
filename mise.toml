@@ -17,19 +17,36 @@ npm run build
 """
 
 [tasks.test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m unittest -v"
 
 [tasks.e2e]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.local_checks --only sequence host-return"
 
 [tasks.latency]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.latency"
 
 [tasks.serve]
-run = "python server.py"
+depends = ["web-build"]
+run = "dist/portico serve --assets static"
+
+[tasks.web-build]
+description = "Embed browser assets in the independent Go gateway"
+depends = ["build"]
+sources = ["server/**/*.go", "server/go.mod", "server/go.sum", "static/*", "scripts/web-assets.mjs", "package-lock.json"]
+outputs = ["dist/portico", "server/cmd/portico/public/ui/index.html"]
+run = """
+node scripts/web-assets.mjs
+cd server
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist/portico ./cmd/portico
+"""
+
+[tasks.web-bundle]
+description = "Build standalone gateways for Linux arm64 and amd64"
+depends = ["web-build"]
+run = "sh scripts/build_web.sh"
 
 [tasks.server-build]
 description = "Build the development host for isolated checks"
@@ -59,55 +76,57 @@ exec dist/ade-server serve "$@"
 
 [tasks.ade-web]
 description = "Start the ADE workspace on 127.0.0.1:17835"
-run = "python server.py --service"
+depends = ["web-build"]
+run = "dist/portico serve"
 
 [tasks.ade-web-login]
-run = "python local_login.py"
+run = "dist/portico login"
 
 [tasks.ade-doctor]
-run = "python doctor.py"
+depends = ["web-build"]
+run = "dist/portico doctor"
 
 [tasks.files-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.file_e2e"
 
 [tasks.write-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.write_e2e"
 
 [tasks.input-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.terminal_input_e2e"
 
 [tasks.mobile-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.local_checks --only mobile"
 
 [tasks.machines-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.local_checks --only appearance pairing"
 
 [tasks.render-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.rendering_e2e"
 
 [tasks.tools-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 description = "Exercise terminal tools on a private ADE server"
 run = "python -m tests.tools_e2e"
 
 [tasks.arrange-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 description = "Exercise pane and tab moves on a private ADE server"
 run = "python -m tests.arrange_e2e"
 
 [tasks.workspace-local]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 description = "Exercise desktop and mobile with two private ADE servers"
 run = "python -m tests.isolated"
 
 [tasks.check]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 description = "List isolated checks or run a selection with mise run check tabs reply"
 usage = 'arg "[checks]..." help="One or more case or group names. Omit to list them."'
 run = """
@@ -117,7 +136,7 @@ python -m tests.local_checks --only $usage_checks
 
 [tasks.check-local]
 description = "Build and run unit, browser and terminal checks with disposable local ADE servers"
-depends = ["build","server-build"]
+depends = ["server-build", "web-build"]
 run = """
 ruff check .
 npm run lint
@@ -127,32 +146,34 @@ python -m tests.local_checks
 """
 
 [tasks.workspace-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.local_checks --only desktop"
 
 [tasks.image-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.image_e2e"
 
 [tasks.build]
+sources = ["editor.js", "markdown.js", "package.json", "package-lock.json"]
+outputs = ["static/editor.bundle.js"]
 run = "npm run build"
 
 [tasks.motion-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.motion_e2e"
 
 [tasks.appearance-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.appearance_e2e"
 
 [tasks.password-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.password_e2e"
 
 [tasks.tui-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.tui_e2e"
 
 [tasks.display-test]
-depends = ["server-build"]
+depends = ["server-build", "web-build"]
 run = "python -m tests.display_e2e"

@@ -1,12 +1,12 @@
-"""Exercise the browser-to-PTY input boundary without a live Rex host."""
+"""Exercise the browser-to-PTY input boundary without a live host."""
 
 import asyncio
+import tempfile
+from pathlib import Path
 
-from aiohttp import web
-from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright
 
-from browser_assets import assets
+from tests.ade_fixture import studio_workspace
 from tests.ui import browser_env
 
 
@@ -49,24 +49,29 @@ async def cursor_focus(page):
 
 
 async def run():
-    app = web.Application()
+    with tempfile.TemporaryDirectory() as directory:
+        await exercise(Path(directory))
 
-    async def index(request):
-        return web.Response(
+
+async def exercise(root):
+    async def index(route):
+        await route.fulfill(
             content_type="text/html",
-            text="""
+            body="""
             <link rel="stylesheet" href="/style.css">
             <script src="/engines.js"></script>
             <script src="/terminal.js"></script>
             <div data-part="screen" style="position:absolute;left:137px;top:53px"></div>""",
         )
 
-    app.router.add_get("/", index)
-    app.router.add_get("/{name}", assets)
-    async with TestServer(app) as server, async_playwright() as p:
+    async with (
+        studio_workspace(root, root / "absent.sock") as url,
+        async_playwright() as p,
+    ):
         browser = await p.chromium.launch(env=browser_env())
         page = await browser.new_page(device_scale_factor=2)
-        await page.goto(str(server.make_url("/")))
+        await page.route(url + "/", index)
+        await page.goto(url)
         await page.evaluate("""async () => {
           const module = await WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
           const {Ghostty} = await import("/ghostty-web.js");

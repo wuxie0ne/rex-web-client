@@ -1,10 +1,8 @@
 """Simulate a sleeping browser while the disposable ADE terminals stay live."""
 
-import secrets
-
 from playwright.async_api import expect
 
-from tests.isolated import browser_logins
+from tests.gateway import login_code
 from tests.ui import (
     assert_page_input,
     draft,
@@ -99,8 +97,7 @@ async def exercise(browser, pg, first, second):
         await expect(sibling.locator("#login")).to_be_visible()
         await until(pg, "async()=> (await fetch('/api/auth')).status===401")
         await ready(other, first, False)
-        code = secrets.token_urlsafe()
-        browser_logins.get().codes[code] = float("inf")
+        code = await login_code()
         await pg.fill("#login input", code)
         await pg.click("#login button")
         await ready(pg, second, False)

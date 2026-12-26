@@ -8,7 +8,7 @@ from PIL import Image
 from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import web_ade
-from tests.isolated import browser_logins
+from tests.gateway import login_code
 from tests.ui import sign_in
 
 
@@ -80,11 +80,11 @@ async def browse(browser):
         await editor.click()
         await pg.keyboard.press("Control+a")
         await pg.keyboard.insert_text("draft two")
-        browser_logins.get().sessions.clear()
+        await pg.context.clear_cookies()
         await pg.evaluate("syncFleet().catch(()=>{})")
         await expect(pg.locator("#login")).to_be_visible()
         (base / "second.txt").write_text("external")
-        await pg.fill("#login input", next(iter(browser_logins.get().codes)))
+        await pg.fill("#login input", await login_code())
         await pg.click("#login button")
         await expect(pg.locator("#diskText")).to_have_text("external")
         await expect(editor).to_have_text("draft two")

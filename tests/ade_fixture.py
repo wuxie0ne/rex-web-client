@@ -5,13 +5,12 @@ import json
 import os
 import sys
 import tempfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 from ade.endpoint import Endpoint
-from machines import Machines
+from tests.gateway import workspace
 from tests.hc_fixture import isolated_hc
-from tests.isolated import workspace
 
 
 def echo_profiles():
@@ -77,23 +76,29 @@ async def host_at(root, hc, profiles=None, token=None, *, remote=False, git_bin=
                 raise
 
 
+def studio_config(socket):
+    return {"ade_hosts": {"studio": {"socket": str(socket), "label": "Studio"}}}
+
+
 def ade_registry(root, socket):
-    return Machines(
-        {
-            "ade_hosts": {"studio": {"socket": str(socket), "label": "Studio"}},
-        },
-        root / "machines.json",
-    )
+    from machines import Machines
+
+    return Machines(studio_config(socket), root / "machines.json")
+
+
+def studio_workspace(root, socket):
+    return workspace(root, studio_config(socket))
 
 
 @asynccontextmanager
-async def web_ade(profiles=None):
+async def web_ade(profiles=None, *, fault=None):
     with tempfile.TemporaryDirectory(prefix="ade-web-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with (
             isolated_hc() as hc,
             host_at(root, hc, profiles) as socket,
-            workspace(ade_registry(root, socket)) as url,
+            fault.between(socket) if fault else nullcontext(socket) as listener,
+            studio_workspace(root, listener) as url,
         ):
             yield root, url
 
@@ -109,16 +114,13 @@ async def paired_ade(studio_id="studio", build_id="build"):
             host_at(root / "left", left) as studio,
             host_at(root / "right", right) as build,
         ):
-            registry = Machines(
-                {
-                    "ade_hosts": {
-                        studio_id: {"socket": str(studio), "label": "Studio"},
-                        build_id: {"socket": str(build), "label": "Build"},
-                    },
+            config = {
+                "ade_hosts": {
+                    studio_id: {"socket": str(studio), "label": "Studio"},
+                    build_id: {"socket": str(build), "label": "Build"},
                 },
-                root / "machines.json",
-            )
-            async with workspace(registry) as url:
+            }
+            async with workspace(root, config) as url:
                 yield root, url
 
 

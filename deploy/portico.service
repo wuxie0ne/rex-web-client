@@ -4,7 +4,7 @@ Description=Portico web gateway
 [Service]
 Type=simple
 WorkingDirectory=%h/src/portico
-ExecStart=%h/src/portico/.venv/bin/python server.py --service
+ExecStart=%h/src/portico/dist/portico serve
 Restart=on-failure
 RestartSec=5
 UMask=0077

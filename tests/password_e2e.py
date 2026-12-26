@@ -8,20 +8,16 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from machines import Machines
-from tests.isolated import browser_logins, workspace
+from tests.gateway import login_code, workspace
 from tests.ui import browser_env
 
 
 @asynccontextmanager
 async def instance(root):
-    registry = Machines(
-        {
-            "ade_hosts": {"studio": {"socket": str(root / "absent.sock")}},
-        },
-        root / "machines.json",
-    )
-    async with workspace(registry) as origin:
+    config = {
+        "ade_hosts": {"studio": {"socket": str(root / "absent.sock")}},
+    }
+    async with workspace(root, config) as origin:
         yield origin
 
 
@@ -38,7 +34,8 @@ async def exercise(browser, root):
         pg = await browser.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
         await pg.goto(url)
-        await sign_in(pg, next(iter(browser_logins.get().codes)))
+        await sign_in(pg, await login_code())
+        pending = await login_code()
         await pg.click("#machineOpen")
         await pg.click("#passwordSettings summary")
         await expect(pg.locator("#passwordForm button")).to_have_text("Set password")
@@ -54,7 +51,11 @@ async def exercise(browser, root):
         await expect(pg.locator("#passwordForm output")).to_have_text(
             "Password saved", timeout=15000
         )
-        assert not browser_logins.get().codes
+        # A successful password change invalidates even unused login codes.
+        res = await pg.request.post(
+            url + "/api/login", data=pending, headers={"Origin": url}
+        )
+        assert res.status == 403
         await pg.close()
     async with instance(root) as url:
         pg = await browser.new_page(viewport={"width": 360, "height": 800})

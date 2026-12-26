@@ -1,72 +1,36 @@
-"""Offline browser checks with a temporary registry. No live Web or host connection."""
+"""Persist appearance through gateway restarts with simulated host events."""
 
 import asyncio
 import json
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
-from aiohttp import web
 from playwright.async_api import async_playwright, expect
 
-from browser_assets import assets
-from machines import COLORS, ICONS, Machines
-from tests.ui import browser_env
+from tests.gateway import workspace
+from tests.ui import browser_env, sign_in
 
 
-async def exercise(browser, state):
+async def exercise(browser, root):
     remote = "build"
     config = {
         "ade_hosts": {
-            "local": {"socket": str(state.parent / "local.sock"), "label": "Desktop"},
-            remote: {"socket": str(state.parent / "build.sock"), "label": "Build"},
+            "local": {"socket": str(root / "local.sock"), "label": "Desktop"},
+            remote: {"socket": str(root / "build.sock"), "label": "Build"},
         }
     }
-    registry = Machines(config, state)
     errors = []
     lists = []
 
     async def route(request):
-        url = urlsplit(request.request.url)
-        path = url.path
-        if path == "/api/machines":
-            if request.request.method == "POST":
-                data = await registry.update(
-                    request.request.post_data_json, lambda: True
-                )
-            else:
-                data = registry.view()
-            await request.fulfill(json=data)
-        elif path == "/api/auth":
-            await request.fulfill(json={})
-        elif path == "/api/workspaces":
-            revision = int(request.request.method == "POST")
-            await request.fulfill(json={"revision": revision, "workspaces": None})
-        elif path.endswith("/sessions"):
-            lists.append(path)
-            await request.fulfill(status=503)
-        elif path.startswith("/api/"):
-            await request.fulfill(status=404)
-        elif path == "/favicon.ico":
-            await request.fulfill(status=204)
-        else:
-            name = path.lstrip("/") or "index.html"
-            response = await assets(
-                SimpleNamespace(
-                    match_info={"name": name},
-                    method="GET",
-                    query=dict(parse_qsl(url.query)),
-                    headers={},
-                    if_none_match=None,
-                )
-            )
-            if isinstance(response, web.Response):
-                await request.fulfill(
-                    body=response.body, content_type=response.content_type
-                )
-            else:
-                await request.fulfill(path=response._path)
+        lists.append(urlsplit(request.request.url).path)
+        await request.fulfill(status=503)
+
+    async def empty_layout(request):
+        # Restore appearance after a restart without opening the desktop's pane.
+        revision = int(request.request.method == "POST")
+        await request.fulfill(json={"revision": revision, "workspaces": None})
 
     async def socket(ws):
         if ws.url.endswith("/sync/workspaces/events"):
@@ -99,7 +63,8 @@ async def exercise(browser, state):
         pg = await browser.new_page(viewport={"width": width, "height": 850})
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.set_default_timeout(5000)
-        await pg.route("**/*", route)
+        await pg.route("**/sessions", route)
+        await pg.route("**/api/workspaces", empty_layout)
         await pg.route_web_socket("**/*", socket)
         await pg.add_init_script("""
             sessionStorage.recent = innerWidth > 500 ? "[" : '[null,{"host":"local"}]';
@@ -107,7 +72,7 @@ async def exercise(browser, state):
             localStorage.rexAppearance = innerWidth > 500
               ? '{"obsolete":1,"family":{},"fontSize":999,"theme":"dark"}' : "{";
         """)
-        await pg.goto("https://workspace.test/")
+        await sign_in(pg, "en")
         await expect(pg.locator("#hosts [data-host=local] .tile")).to_be_visible()
         assert await pg.evaluate(
             "prefs.fontSize === 15 && !active.target && !recent.length"
@@ -116,7 +81,17 @@ async def exercise(browser, state):
         assert await pg.evaluate("prefs.engine") == "ghostty"
         return pg
 
-    pg = await open_page(1366)
+    async with workspace(root, config):
+        await desktop(await open_page(1366), lists, remote)
+    async with workspace(root, config):
+        await phone(await open_page(360), remote)
+    assert not errors, errors
+    print(
+        "Host appearance: desktop, mobile, colors, icons, persistence, sidebar, pane and overview OK"
+    )
+
+
+async def desktop(pg, lists, remote):
     await pg.click("#hosts [data-host=local] .tile")
     await expect(pg.locator(".paneGlyph")).to_have_attribute(
         "data-badge", "slate-remote"
@@ -161,9 +136,9 @@ async def exercise(browser, state):
         stack = await pg.locator("#sample").evaluate(
             "el=>getComputedStyle(el).fontFamily"
         )
-        assert all(name in stack for name in (family, "Portico Symbols", "Portico Icons"))
-    assert await pg.evaluate("Object.keys(hostColors)") == list(COLORS)
-    assert await pg.evaluate("Object.keys(hostIcons)") == list(ICONS)
+        assert all(
+            name in stack for name in (family, "Portico Symbols", "Portico Icons")
+        )
     local = pg.locator(".machineCard[data-host=local]")
     await local.locator(".badgeButton").click()
     await local.locator('[value="teal"]').click()
@@ -197,8 +172,9 @@ async def exercise(browser, state):
         pg.locator(f"#overviewGrid [data-host={remote}] .hostBadge")
     ).to_have_attribute("data-badge", "teal-cube")
     await pg.close()
-    registry = Machines(config, state)
-    mobile = await open_page(360)
+
+
+async def phone(mobile, remote):
     await expect(
         mobile.locator(f"#hosts [data-host={remote}] .tile")
     ).to_have_attribute("data-badge", "teal-cube")
@@ -238,17 +214,23 @@ async def exercise(browser, state):
           const a=el.getBoundingClientRect(),b=el.firstChild.getBoundingClientRect();
           return Math.abs(a.left+a.width/2-b.left-b.width/2)<1;
         }""")
-    assert not errors, errors
-    print(
-        "Host appearance: desktop, mobile, colors, icons, persistence, sidebar, pane and overview OK"
-    )
+    # Verify every picker option against the gateway's allowlist.
+    await mobile.evaluate("""async () => {
+        const colors = Object.keys(hostColors), icons = Object.keys(hostIcons);
+        let {revision} = await machineRequest();
+        for (let i = 0; i < Math.max(colors.length, icons.length); ++i) {
+            const color = colors[i % colors.length], icon = icons[i % icons.length];
+            ({revision} = await machineRequest({action:"appearance", id:"local", color, icon, revision}));
+        }
+    }""")
+    await mobile.close()
 
 
 async def main():
     with tempfile.TemporaryDirectory() as directory:
         async with async_playwright() as p:
             browser = await p.chromium.launch(env=browser_env())
-            await exercise(browser, Path(directory) / "machines.json")
+            await exercise(browser, Path(directory))
             await browser.close()
 
 

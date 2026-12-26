@@ -6,9 +6,10 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from machines import Machines
-from tests.ade_fixture import host_at, isolated_hc, workspace
+from ade.endpoint import Endpoint
+from tests.ade_fixture import host_at, isolated_hc
 from tests.ade_host_e2e import command
+from tests.gateway import workspace
 from tests.terminal_journey_e2e import launch, received, split_grid
 from tests.ui import (
     browser_env,
@@ -24,10 +25,10 @@ from tests.ui import (
 DRAFT = "Keep this unsent draft"
 
 
-async def open_split(pg, registry, studio, build):
+async def open_split(pg, endpoints, studio, build):
     editor, monitor = studio / "editor", build / "monitor"
-    first = await launch(registry.ade["studio"], editor)
-    second = await launch(registry.ade["build"], monitor)
+    first = await launch(endpoints["studio"], editor)
+    second = await launch(endpoints["build"], monitor)
     for path in (editor, monitor):
         (path / "go").touch()
     await sign_in(pg, "en")
@@ -64,13 +65,13 @@ async def inspect_missing(pg, recovery):
     await pg.keyboard.press("Escape")
 
 
-async def exercise(pg, registry, studio, build):
+async def exercise(pg, endpoints, studio, build):
     editor, monitor = studio / "editor", build / "monitor"
     pane = pg.locator("#terminalPanel article").first
     recovery = pane.locator(".paneRecovery")
     async with isolated_hc() as core:
         async with host_at(studio, core, {}):
-            first, second = await open_split(pg, registry, studio, build)
+            first, second = await open_split(pg, endpoints, studio, build)
 
         # Let a real automatic redial fail. The original frame must survive
         # the failed attempt, not just the delay before the first retry.
@@ -115,14 +116,14 @@ async def exercise(pg, registry, studio, build):
         await recovery.locator(".recoveryRetry").click()
         await until(pg, "before => editor.generation > before", generation)
         await expect(recovery).to_have_attribute("data-state", "missing")
-        assert not (await registry.ade["studio"].request("terminals"))["terminals"]
+        assert not (await endpoints["studio"].request("terminals"))["terminals"]
         await recovery.locator(".recoveryClose").click()
         await ready(pg, second, False)
         notices = pg.locator("#undoNotices")
         await expect(notices).to_contain_text("Closed view")
         await notices.get_by_role("button", name="Undo", exact=True).click()
         await inspect_missing(pg, recovery)
-        assert not (await registry.ade["studio"].request("terminals"))["terminals"]
+        assert not (await endpoints["studio"].request("terminals"))["terminals"]
         await expect(part(pg, "closePane")).to_have_attribute("title", "Close view")
         await part(pg, "closePane").click()
         await ready(pg, second, False)
@@ -178,26 +179,26 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="ade-restart-", dir="/tmp") as directory:
         root = Path(directory)
         studio, build = root / "studio", root / "build"
-        registry = Machines(
-            {
-                "ade_hosts": {
-                    name: {"socket": str(path / "host.sock"), "label": name.title()}
-                    for name, path in (("studio", studio), ("build", build))
-                },
+        config = {
+            "ade_hosts": {
+                name: {"socket": str(path / "host.sock"), "label": name.title()}
+                for name, path in (("studio", studio), ("build", build))
             },
-            root / "machines.json",
-        )
+        }
+        endpoints = {
+            name: Endpoint.from_config(row) for name, row in config["ade_hosts"].items()
+        }
         async with (
             isolated_hc() as sibling,
             host_at(build, sibling, {}),
-            workspace(registry),
+            workspace(root, config),
             async_playwright() as p,
             await p.chromium.launch(env=browser_env()) as browser,
             await browser.new_page(viewport={"width": 1440, "height": 864}) as pg,
         ):
             pg.on("pageerror", errors.append)
             pg.set_default_timeout(7500)
-            await exercise(pg, registry, studio, build)
+            await exercise(pg, endpoints, studio, build)
     assert not errors, errors
 
 

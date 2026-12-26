@@ -7,14 +7,13 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from tests.ade_fixture import ade_registry, host_at
+from ade.endpoint import Endpoint
+from tests.ade_fixture import host_at, studio_workspace
 from tests.ade_latency import relayed, wait_ready
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
-from tests.isolated import browser_logins, workspace
 
 LOG = r"""b''.join(
     f'\033[32m{n:06d}\033[0m src/component{n%73}/index.ts: test completed in {n%103} ms\r\n'.encode()
@@ -82,53 +81,51 @@ async def measure(link, url, tid, compress):
 
 
 async def compare(root, path, endpoint, url):
-    browser_logins.get().sessions["probe"] = time.monotonic() + 120
     link = Link(url)
     async with await asyncio.start_server(link.proxy, "127.0.0.1", 0) as gate:
         origin = f"http://127.0.0.1:{gate.sockets[0].getsockname()[1]}"
-        with patch.object(browser_logins.get(), "origin", origin):
-            for compress in (0, 15, 15, 0):
-                terminal = await endpoint.request(
-                    "terminals",
-                    {
-                        "action": "create",
-                        "key": str(uuid.uuid4()),
-                        "argv": [sys.executable, "-I", "-c", PROGRAM],
-                        "cwd": str(root),
-                    },
-                )
-                tid = terminal["id"]
-                async with HcClient(path) as hc:
-                    await wait_ready(hc, tid)
-                if compress:
-                    for _ in range(4):
-                        start = time.perf_counter()
-                        before = link.received
-                        async with relayed(origin, tid, compress=compress):
-                            ms = (time.perf_counter() - start) * 1000
-                            print(
-                                f"deflate={compress} through fit={ms:.1f} ms bytes={link.received - before}"
-                            )
-                await measure(link, origin, tid, compress)
-                label = terminal["label"]
-                await endpoint.request(
-                    "terminals",
-                    {
-                        "action": "destroy",
-                        "id": tid,
-                        "expected": label,
-                        "confirm": label,
-                    },
-                )
+        for compress in (0, 15, 15, 0):
+            terminal = await endpoint.request(
+                "terminals",
+                {
+                    "action": "create",
+                    "key": str(uuid.uuid4()),
+                    "argv": [sys.executable, "-I", "-c", PROGRAM],
+                    "cwd": str(root),
+                },
+            )
+            tid = terminal["id"]
+            async with HcClient(path) as hc:
+                await wait_ready(hc, tid)
+            if compress:
+                for _ in range(4):
+                    start = time.perf_counter()
+                    before = link.received
+                    async with relayed(origin, tid, compress=compress):
+                        ms = (time.perf_counter() - start) * 1000
+                        print(
+                            f"deflate={compress} through fit={ms:.1f} ms bytes={link.received - before}"
+                        )
+            await measure(link, origin, tid, compress)
+            label = terminal["label"]
+            await endpoint.request(
+                "terminals",
+                {
+                    "action": "destroy",
+                    "id": tid,
+                    "expected": label,
+                    "confirm": label,
+                },
+            )
 
 
 async def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
         async with isolated_hc() as path, host_at(root, path) as socket:
-            registry = ade_registry(root, socket)
-            async with workspace(registry) as url, asyncio.timeout(60):
-                await compare(root, path, registry.ade["studio"], url)
+            endpoint = Endpoint.from_config({"socket": str(socket)})
+            async with studio_workspace(root, socket) as url, asyncio.timeout(60):
+                await compare(root, path, endpoint, url)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Independent execution server
+# Independent Go gateway and execution server
 
 [Direction](direction.md) · [Architecture](architecture.md) · [Test scenarios](testing.md)
 
@@ -6,16 +6,20 @@ The user should be able to run one command on a Linux execution account, paste t
 
 ## Implementation status
 
-The ADE branch now uses the Go execution server and a single Web gateway profile. [Deployment and migration](host.md) describe the operator steps. [Measured results](results.md) cover native arm64 execution. The amd64 binary is cross-compiled. Native amd64, real systemd user services and a real tailnet still need deployment validation. The installation tests simulate both service managers. No public download or automatic update service is assumed.
+The two Go services ship separately. `mise run web-bundle` packages [portico](gateway.md) with its browser assets. `mise run ade-bundle` packages [ade-server](host.md) with the pinned terminal core. Upgrading a gateway leaves execution services running. Keep both sides compatible with [protocol 2](protocol.md).
 
-## Migration order and acceptance
+For an existing Python deployment, follow [the gateway cutover and recovery procedure](gateway.md#move-from-a-source-service). Keep the public origin, port, registration IDs and standalone state directory. Stop the old gateway before activating the replacement. Browser logins expire on restart. Reconnect and inspect interrupted operations on their original hosts before deciding whether to retry.
 
-1. Pin the Go toolchain and capture independent host behavior with disposable cores. Use the existing API as a behavioral fixture while replacing the implementation.
-2. Port the terminal stream, launch receipts, file and Git workers, task checks and ACP conversations. Compare the same PTY and simulated agent workflows against the Go executable. Preserve target binding, cancellation and uncertainty on lost receipts.
-3. Ship a verified core with each Linux executable. Keep its lifecycle independent. Separate installations, mutable state and credentials. Verify a clean install, invitation, repeat pairing, upgrade failure and rollback with isolated service state.
-4. Use a single authenticated host API over local sockets and private HTTPS. Resolve tailnet short names against exact known peer DNS names. Avoid per-pane handshakes. A future OpenSSH connector can forward the authenticated socket without changing host operations.
-5. Move gateway tests to the independent runtime before retiring the old host, official Rex adapter and mixed profile. Preserve the standalone origin and registry, keep unrelated data offline and never redirect an unresolved operation to the gateway machine.
-6. Verify keyboard and touch workflows, restart, multi-client input, interrupted uploads, credentials, proxy failures and diagnostic output. Record measured limitations and release prerequisites.
+Python remains a development dependency. The [frozen Python gateway](../tests/reference/README.md) supports white-box tests and performance comparisons only. Exercise new behavior against the Go gateway with Go tests and disposable browser scenarios. Retire the reference once Go tests cover the remaining assertions, test clients are independent and benchmarks no longer require it.
+
+[Measured results](results.md) cover native arm64 execution. The amd64 execution server is cross-compiled. Native amd64, real systemd user services and a real tailnet still need deployment validation. The installation tests simulate both service managers. No public download or automatic update service is assumed.
+
+## Migration acceptance
+
+1. Exercise both executables with disposable state and a private terminal core. Verify the gateway can reload saved hosts, layouts, tasks, references and launch receipts. Test browser login, origin checks and credential revocation.
+2. Compare keyboard and touch workflows, terminal reconnects, multi-client input, Git and file transfers, task checks and simulated ACP conversations. Interrupt a launch and an upload. Confirm that the original target remains bound and that missing receipts never cause an implicit retry.
+3. Verify clean installation, upgrades, failure recovery and rollback separately for each service. Restart the gateway while a terminal is running and confirm the browser can reconnect to the same terminal. Preserve the standalone origin and registry, and leave retired profiles untouched.
+4. Exercise the authenticated host API over local sockets and private HTTPS. Check invitation exchange, repeat pairing, proxy failures and diagnostic output. Never redirect an unresolved operation to the gateway machine. Record measured limitations and release prerequisites.
 
 ## Connection contract
 

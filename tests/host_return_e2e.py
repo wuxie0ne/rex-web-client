@@ -7,8 +7,9 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from machines import Machines
-from tests.ade_fixture import host_at, isolated_hc, workspace
+from ade.endpoint import Endpoint
+from tests.ade_fixture import host_at, isolated_hc
+from tests.gateway import workspace
 from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
     browser_env,
@@ -23,7 +24,7 @@ from tests.ui import (
 )
 
 
-async def exercise(pg, registry, studio, build, core):
+async def exercise(pg, endpoints, studio, build, core):
     # Six real tabs leave three parked, two evicted and one active. Both
     # machines have an evicted writer as well as a still-connected viewer.
     paths = [studio, build, studio, build, build, build]
@@ -38,7 +39,7 @@ async def exercise(pg, registry, studio, build, core):
     async with host_at(studio, core, {}):
         for i, root in enumerate(paths):
             cwd = root / str(i)
-            sessions.append(await launch(registry.ade[root.name], cwd))
+            sessions.append(await launch(endpoints[root.name], cwd))
             (cwd / "go").touch()
         await sign_in(pg, "en")
         for i, root in enumerate(paths):
@@ -153,27 +154,27 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="ade-return-", dir="/tmp") as directory:
         root = Path(directory)
         studio, build = root / "studio", root / "build"
-        registry = Machines(
-            {
-                "ade_hosts": {
-                    path.name: {"socket": str(path / "host.sock")}
-                    for path in (studio, build)
-                },
+        config = {
+            "ade_hosts": {
+                path.name: {"socket": str(path / "host.sock")}
+                for path in (studio, build)
             },
-            root / "machines.json",
-        )
+        }
+        endpoints = {
+            name: Endpoint.from_config(row) for name, row in config["ade_hosts"].items()
+        }
         async with (
             isolated_hc() as core,
             isolated_hc() as sibling,
             host_at(build, sibling, {}),
-            workspace(registry),
+            workspace(root, config),
             async_playwright() as p,
             await p.chromium.launch(env=browser_env()) as browser,
             await browser.new_page(viewport={"width": 1440, "height": 864}) as pg,
         ):
             pg.on("pageerror", errors.append)
             pg.set_default_timeout(6000)
-            await exercise(pg, registry, studio, build, core)
+            await exercise(pg, endpoints, studio, build, core)
     assert not errors, errors
 
 

@@ -13,6 +13,7 @@ mise trust ./mise.toml
 mise install
 mise run setup
 mise run ade-setup
+mise run web-build
 ```
 
 Each Linux user has one ADE login socket across all checkouts, even when their HTTP ports differ. To load gateway changes, press Ctrl+C in the original gateway terminal and start it again from the updated checkout. Use `ss -xlpn | grep "portico-code-$(id -u)-ade-web"` to find the process and `ps -p PID -o tty,args` to identify its terminal. The socket disappears when the process exits.
@@ -39,7 +40,7 @@ Restart only `mise run ade-web`, get a fresh code with `mise run ade-web-login` 
 
 ## Configuration
 
-Portico reads `config.json` from the working directory. If it is missing, Portico uses [config.example.json](../config.example.json). The two files are never merged. Copy the example before editing, keep your configuration out of Git and restart the Web service after changes.
+Portico reads `config.json` from the working directory. If it is missing, the foreground gateway uses built-in defaults. The [managed gateway](gateway.md) uses `~/.config/portico/config.json`. See [config.example.json](../config.example.json) for a minimal configuration. Copy the example before editing, keep your configuration out of Git and restart the Web service after changes.
 
 | Field | When to set it | Meaning |
 | --- | --- | --- |
@@ -62,6 +63,10 @@ The default state root is now `~/.local/state/portico`. Neither component looks 
 4. Verify the host with `~/.local/bin/ade-server doctor --remote` for a managed installation. Start the updated gateway and check each saved connection with **Test**. If recovery is necessary, stop the new processes and restore the matching binaries, state and proxy configuration together.
 
 ## Run as a user service
+
+For a standalone executable, follow the [managed gateway guide](gateway.md). For a checkout service, run `mise run web-build` after each update. The resulting `dist/portico` includes the UI. Use `mise run serve` for development when editing existing public files.
+
+**Upgrading a Python checkout service.** Keep the old checkout revision, unit, configuration and environment for recovery. Build the new gateway first. Save drafts and finish transfers. Stop only `portico.service`, then privately back up `~/.local/state/portico/standalone/` and leave its contents in place. Keep the same working directory, origin, port and host IDs. Replace the Python command in the service with the absolute path to `dist/portico serve` as shown below, preserving any overrides. A temporary `server.py` launcher can also start the built binary from the prior unit. Remove the launcher once checkout services have migrated. After restarting, refresh tabs, sign in and verify the existing hosts, tasks and terminals. For recovery, stop the gateway and restore the prior checkout and service. Preserve newer work before restoring state.
 
 The sample unit starts the Web gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [portico.service](../deploy/portico.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
 

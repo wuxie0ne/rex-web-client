@@ -7,10 +7,9 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from tests.ade_fixture import ade_registry, host_at
+from tests.ade_fixture import host_at, studio_workspace
 from tests.agents_e2e import chat, start
 from tests.hc_fixture import isolated_hc
-from tests.isolated import workspace
 from tests.task_agent_e2e import new_task, unsent
 from tests.ui import browser_env, palette, pane_action, sign_in
 
@@ -115,7 +114,7 @@ async def run(root):
 
         socket = await restart()
         async with (
-            workspace(ade_registry(root, socket)),
+            studio_workspace(root, socket),
             async_playwright() as p,
             await p.chromium.launch(env=browser_env()) as browser,
             await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,
