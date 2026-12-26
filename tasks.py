@@ -1,6 +1,5 @@
 """Shared ADE task metadata across the configured execution hosts."""
 
-import asyncio
 import os
 import re
 import shlex
@@ -10,13 +9,9 @@ from aiohttp import ClientError, web
 
 import files
 import session_ops
-import worktrees
 from ade import gateway
 from ade.endpoint import HostError
-from file_worker import validate
-from git_review import COMMIT
 from machines import HOST_ID, REGISTRY
-from rexapi import Rex
 from shared_state import SharedState, supports_commit_ranges
 
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -63,14 +58,6 @@ def permitted(request, host, endpoint):
     )
 
 
-def rex_block(sid, bid):
-    return (
-        session_ops.SID.fullmatch(sid)
-        and bid.startswith("block:")
-        and ID.fullmatch(bid[6:])
-    )
-
-
 def check_task(data):
     require(isinstance(data, dict) and FIELDS <= data.keys() <= FIELDS | {"launch"})
     require(isinstance(data["id"], str) and ID.fullmatch(data["id"]))
@@ -90,10 +77,7 @@ def check_task(data):
         host, sid, bid = target_key(target)
         host_id(host)
         require(isinstance(sid, str) and isinstance(bid, str))
-        require(
-            rex_block(sid, bid)
-            or (ID.fullmatch(bid) and sid in ("term:" + bid, "agent:" + bid))
-        )
+        require(ID.fullmatch(bid) and sid in ("term:" + bid, "agent:" + bid))
         require(isinstance(target["label"], str) and len(target["label"]) <= 256)
     require(len({target_key(t) for t in targets}) == len(targets))
 
@@ -122,9 +106,7 @@ def check_reference(registry, data):
     host, kind = source.get("host"), source.get("kind")
     host_id(host)
     require(kind in ("terminal", "file", "diff"))
-    if not registry.available(host) or (
-        kind != "terminal" and host != registry.local and host not in registry.ade
-    ):
+    if not registry.available(host):
         raise web.HTTPConflict(text="资料来源主机不可用或不支持此操作")
     if kind == "terminal":
         require(
@@ -132,14 +114,11 @@ def check_reference(registry, data):
             and source.keys() == {"kind", "host", "session_id", "block_id"}
         )
         _, sid, bid = target_key(source)
-        if host in registry.ade:
-            gateway.terminal_id(sid, bid)
-        else:
-            require(rex_block(sid, bid))
+        gateway.terminal_id(sid, bid)
         return
     keys = {"kind", "host", "path"}
     path = source.get("path")
-    validate(path)
+    files.validate(path)
     require(path.startswith("/") and path.split("/")[1] not in ("proc", "sys", "dev"))
     if kind == "file":
         require(source.keys() == keys and fmt in ("text", "image") and path != "/")
@@ -147,17 +126,17 @@ def check_reference(registry, data):
         if "head" in source:
             keys.add("head")
             require(
-                COMMIT.fullmatch(source["head"])
+                files.COMMIT.fullmatch(source["head"])
                 and len(source["head"]) == len(source.get("base", ""))
             )
         require(fmt == "diff" and source.keys() == keys | {"file", "base"})
         file = source["file"]
         require(file and not file.startswith("/") and file.split("/")[0] != ".git")
-        validate(os.path.join(path, file))
-        require(COMMIT.fullmatch(source["base"]))
+        files.validate(os.path.join(path, file))
+        require(files.COMMIT.fullmatch(source["base"]))
 
 
-async def prepare(registry, task, options, lookup):
+async def prepare(task, options, lookup):
     require(isinstance(options, dict))
     fields = {"host", "program", "cwd"}
     if options.get("program") == "acp":
@@ -168,11 +147,11 @@ async def prepare(registry, task, options, lookup):
     host, program, cwd = options["host"], options["program"], options["cwd"]
     host_id(host)
     endpoint = lookup(host)
-    require(registry.available(host))
+    require(endpoint is not None)
 
     if program == "acp":
         profile = options["profile"]
-        require(endpoint and isinstance(profile, str) and 0 < len(profile) <= 80)
+        require(isinstance(profile, str) and 0 < len(profile) <= 80)
         argv = None
     elif program == "custom":
         command = options.pop("command")
@@ -189,12 +168,10 @@ async def prepare(registry, task, options, lookup):
         argv = None if program == "shell" else [program]
     require(isinstance(cwd, str))
     try:
-        validate(cwd)
+        files.validate(cwd)
     except ValueError:
         raise web.HTTPBadRequest(text="无法获取当前目录")
     require(cwd.startswith("/") or (program == "shell" and not cwd))
-    if cwd and host == registry.local and not os.path.isdir(cwd):
-        raise web.HTTPBadRequest(text="无法获取当前目录")
     # One task version can reserve exactly one start. Keep arguments out of
     # shared task state and give each checkout a predictable distinct label.
     suffix = "-" + str(task["version"]) if task["version"] else ""
@@ -215,30 +192,25 @@ async def prepare(registry, task, options, lookup):
             raise web.HTTPBadRequest(text="未找到所选配置")
         launch["key"] = task["id"] + "-" + str(task["version"] + 1)
     if "branch" in options:
-        require((host == registry.local or endpoint) and cwd)
+        require(cwd)
         details = {
             "cwd": cwd,
             "base": options["base"],
             "branch": options["branch"],
             "label": label,
         }
-        if endpoint:
-            try:
-                response = await endpoint.request(
-                    "worktree", {**details, "create": False}
-                )
-            except HostError as exc:
-                if exc.status == 409:
-                    raise web.HTTPConflict(text="仓库已变化，请重新检查")
-                raise web.HTTPBadRequest(text="请检查仓库和分支名称")
-            except (OSError, ClientError, ValueError):
-                raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-            lookup(host)
-            dest = response.get("cwd") if isinstance(response, dict) else None
-            if not isinstance(dest, str) or not dest.startswith("/"):
-                raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-        else:
-            dest = await worktrees.destination(**details)
+        try:
+            response = await endpoint.request("worktree", {**details, "create": False})
+        except HostError as exc:
+            if exc.status == 409:
+                raise web.HTTPConflict(text="仓库已变化，请重新检查")
+            raise web.HTTPBadRequest(text="请检查仓库和分支名称")
+        except (OSError, ClientError, ValueError):
+            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
+        lookup(host)
+        dest = response.get("cwd") if isinstance(response, dict) else None
+        if not isinstance(dest, str) or not dest.startswith("/"):
+            raise web.HTTPBadGateway(text="无法连接 ADE 主机")
         launch.update(source=cwd, cwd=dest)
     return launch, argv, endpoint
 
@@ -271,19 +243,14 @@ async def start(request, task, argv, endpoint):
     if not permitted(request, host, endpoint):
         return "stopped"
     if "branch" in launch:
-        if endpoint:
-            origin = {key: launch[key] for key in ("branch", "base", "label")}
-            try:
-                result = await endpoint.request(
-                    "worktree", {**origin, "cwd": launch["source"], "create": True}
-                )
-            except (HostError, OSError, ClientError, ValueError):
-                return "worktree"
-            created = isinstance(result, dict) and result.get("created") is True
-        else:
-            created = await worktrees.create(
-                launch["source"], launch["branch"], cwd, launch["base"]
+        origin = {key: launch[key] for key in ("branch", "base", "label")}
+        try:
+            result = await endpoint.request(
+                "worktree", {**origin, "cwd": launch["source"], "create": True}
             )
+        except (HostError, OSError, ClientError, ValueError):
+            return "worktree"
+        created = isinstance(result, dict) and result.get("created") is True
         if not created:
             return "worktree"
     if not permitted(request, host, endpoint):
@@ -311,13 +278,7 @@ async def start(request, task, argv, endpoint):
             "label": launch["label"],
             **({"cwd": cwd} if cwd else {}),
         }
-        if endpoint:
-            result = await gateway.change(endpoint, data, argv=argv)
-        else:
-            async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                if not permitted(request, host, endpoint):
-                    return "stopped"
-                result = await session_ops.change(r, data, argv=argv)
+        result = await gateway.change(endpoint, data, argv=argv)
     if registry.ade.get(host) is not endpoint:
         return "unknown"
     verified = result.pop("cwd_verified", True)
@@ -341,7 +302,7 @@ def visible_task(request, task):
 class Tasks(SharedState):
     def __init__(self, path):
         super().__init__(path, {"revision": 0, "tasks": {}})
-        # A restart can interrupt a checkout or session.create. Leave enough
+        # A restart can interrupt a checkout or terminal launch. Leave enough
         # information for manual reconciliation. Never issue another command.
         for run in self.snapshot.setdefault("checks", {}).values():
             if run["state"] == "starting":
@@ -509,9 +470,7 @@ class Tasks(SharedState):
             launching = "launch" in data
             if launching:
                 require(len(data["targets"]) < 32 and not data["archived"])
-                launch, argv, endpoint = await prepare(
-                    request.app[REGISTRY], data, data.pop("launch"), lookup
-                )
+                launch, argv, endpoint = await prepare(data, data.pop("launch"), lookup)
         except (ValueError, RecursionError):
             raise web.HTTPBadRequest()
         records = self.snapshot["tasks"]
@@ -575,8 +534,5 @@ def register(app, path):
     app.router.add_post("/api/tasks/{task}/recover", store.recover)
     app.router.add_post("/api/tasks/{task}/references", store.references)
     app.router.add_get("/api/sync/tasks/events", store.events)
-    app.router.add_get(
-        "/api/{host}/files/task-repo", worktrees.repo_info, allow_head=False
-    )
     app.on_shutdown.append(store.shutdown)
     return store

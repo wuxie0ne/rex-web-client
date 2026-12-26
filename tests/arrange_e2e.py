@@ -5,8 +5,7 @@ import asyncio
 
 from playwright.async_api import expect
 
-from probe import cli
-from tests.isolated import run_scenarios
+from tests.isolated import launch_terminal, run_scenarios
 from tests.local_checks import ARRANGE, scenarios
 from tests.ui import (
     assert_page_input,
@@ -385,7 +384,7 @@ async def transfer(pg, ids):
         .locator("button")
         .last.click()
     )
-    await pg.get_by_role("menuitem", name="Delete session…").click()
+    await pg.get_by_role("menuitem", name="End terminal…").click()
     await confirmation.get_by_role("button", name="Cancel").click()
     await expect(groups.first).to_contain_text("runner")
     print("Tab name search, grouped rename and deletion cancellation OK")
@@ -410,7 +409,7 @@ async def move_to_tab(pg, ids):
     await expect(tabs).to_have_count(1)
     print("Move to background tab and restore one view per terminal OK")
     await expect(pg.locator("#recent")).to_be_hidden()
-    await part(pg, "closePane").click()
+    await part(pg, "hidePane").click()
     await expect(pg.locator("#recent button")).to_have_count(1)
     # A background activity event refreshes both the tab strip and recent views.
     await pg.locator("#recent button").hover()
@@ -447,64 +446,6 @@ async def move_to_tab(pg, ids):
     print("Recovery, shared input and session drops onto active and background tabs OK")
 
 
-async def native_blocks(pg, sid, build):
-    rows = session_button(pg, sid)
-    tabs = tab_buttons(pg)
-    await expect(rows).to_have_count(2)
-    await expect(rows.last).to_contain_text("#2 Logs")
-    await rows.first.click()
-    await ready(pg, sid, False)
-    await pg.click("#terminalInputToggle")
-    await ready(pg, sid, True)
-    await rows.last.click()
-    await ready(pg, sid, True)
-    await pg.click("#terminalInputToggle")
-    await ready(pg, sid, False)
-    await expect(tabs).to_have_text(["native #1", "native #2 Logs"])
-    await expect(pg.locator("#route")).to_contain_text("native #2 Logs")
-    await pg.click("#byWorkspace")
-    await create_workspace(pg, "Project")
-    groups = pg.locator("#workspaceList section")
-    await (
-        groups.last.locator(".workspaceSession")
-        .filter(has_text="build")
-        .locator("button")
-        .first.drag_to(groups.first.locator(".workspaceOpen"))
-    )
-    await groups.first.locator(".workspaceSession button").first.click()
-    await ready(pg, build, False)
-    # Move the requested block into the split, bringing its sibling tab
-    # into the same workspace with the same page input setting.
-    second = groups.last.locator(".workspaceSession").filter(has_text="native #2 Logs")
-    await drag(
-        pg, second.locator("button").first, pg.locator("article"), "Split right", x=0.9
-    )
-    await (
-        pg.get_by_role("alertdialog")
-        .get_by_role("button", name="Move", exact=True)
-        .click()
-    )
-    await layout(pg, "build", "native")
-    await ready(pg, sid, False)
-    await expect(tabs).to_have_text(["build", "native #1"])
-    await expect(groups.first.locator(".workspaceSession")).to_have_count(3)
-    await expect(groups.first.locator(".workspaceOpen span")).to_have_text("2")
-    await expect(groups.last).not_to_contain_text("native")
-    await tabs.last.click()
-    await ready(pg, sid, False)
-    await tabs.first.click()
-    await ready(pg, sid, False)
-    await expect(part(pg, "route")).to_contain_text("native #2 Logs")
-    await pg.reload()
-    await ready(pg, sid, False)
-    await layout(pg, "build", "native")
-    await expect(tabs).to_have_text(["build", "native #1"])
-    await tabs.last.click()
-    await ready(pg, sid, False)
-    await expect(part(pg, "route")).to_contain_text("native #1")
-    print("Distinct native block titles, group membership and shared input setting OK")
-
-
 async def overflowing_tabs(pg, ids):
     tabs = tab_buttons(pg)
     for label, sid in ids.items():
@@ -539,24 +480,11 @@ async def overflowing_tabs(pg, ids):
 
 async def run(case, browser, _root, sock):
     ids = {
-        name: cli(
-            sock,
-            "new",
-            name,
-            "--shell=none",
-            "--",
-            "sh",
-            "-c",
-            "stty -echo -icanon; exec cat",
+        name: await launch_terminal(
+            sock, name, "sh", "-c", "stty -echo -icanon; exec cat"
         )
         for name in ("build", "logs", "tasks", "tests", "shell")
     }
-    if case == "blocks":
-        sid = cli(sock, "new", "native", "--shell=none", "--", "cat")
-        cli(sock, "split", "-s", sid, "--label", "Logs", "--shell=none", "--", "cat")
-        async with terminal_page(browser) as pg:
-            await native_blocks(pg, sid, ids["build"])
-        return
     checks = {
         "drag": dragging,
         "phone-layout": phone_layout,

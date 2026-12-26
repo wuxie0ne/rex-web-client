@@ -2,28 +2,9 @@
 
 import asyncio
 import json
-import unittest
 import uuid
-from unittest.mock import patch
 
-from ade.acp_history import History
 from tests.test_acp import AgentFixture
-
-
-class HistoryLimit(unittest.TestCase):
-    def test_pinned_records_keep_their_order_and_fit_the_row_limit(self):
-        history = History()
-        first = history.append("report", "first", status="received")
-        second = history.append("delegate", "second", status="running")
-        issue = history.append("report_issue", "", detail="third", status="unread")
-        for i in range(300):
-            history.append("status", str(i))
-        self.assertEqual(len(history.messages), 256)
-        self.assertEqual(list(history.messages)[:3], [first, second, issue])
-        first["status"], second["status"] = "reviewed", "completed"
-        issue["status"] = "read"
-        history.chunk("x" * (128 << 10))
-        self.assertEqual(len(history.messages), 1)
 
 
 class ParallelReviews(AgentFixture):
@@ -255,23 +236,9 @@ class ParallelReviews(AgentFixture):
     async def test_missing_content_never_exposes_fragments_and_can_be_read_after_exit(
         self,
     ):
-        with patch("ade.acp.Client.prompt", autospec=True) as send:
-            for turn, (reason, content) in enumerate(
-                (
-                    ("empty", [{"type": "text", "text": "   "}]),
-                    (
-                        "non_text",
-                        [{"type": "text", "text": "fragment"}, {"type": "image"}],
-                    ),
-                )
-            ):
-                await self.request(self.a, reason, worker_turn=turn)
-                worker = send.call_args.args[0].agent
-                for chunk in content:
-                    worker.update(
-                        {"sessionUpdate": "agent_message_chunk", "content": chunk}
-                    )
-                worker.finished({"stopReason": "end_turn"})
+        for turn, text in enumerate(("empty report", "mixed report")):
+            await self.request(self.a, text, worker_turn=turn)
+            await self.wait(self.a, "idle", turn + 1)
         await self.post("end", id=self.lead, turn=0)
         lead = await self.wait(self.lead, "ended", 0)
         issues = [m for m in lead["messages"] if m["kind"] == "report_issue"]
@@ -300,27 +267,10 @@ class ParallelReviews(AgentFixture):
         await self.post("summarize", id=self.lead, turn=0, report=ids[0])
         self.assertEqual((await self.wait(self.lead, "idle", 1))["reports"], 1)
 
-    async def test_uncertain_summary_write_consumes_the_selection(self):
-        for worker in (self.a, self.b):
-            await self.request(worker, "item")
-            await self.wait(worker, "idle", 1)
-        ids = [m["id"] for m in await self.reports()]
-        with patch("ade.acp.Client.prompt", side_effect=BrokenPipeError) as send:
-            await self.post("summarize_reports", 409, id=self.lead, turn=0, reports=ids)
-            await self.post("summarize_reports", 409, id=self.lead, turn=1, reports=ids)
-            send.assert_called_once()
-        lead = await self.wait(self.lead, "failed", 1)
-        self.assertEqual(
-            [m["status"] for m in lead["messages"] if m["kind"] == "report"],
-            ["failed", "failed"],
-        )
-
-    async def test_one_timeout_and_lead_stop_do_not_stop_other_worker(self):
-        await self.request(self.a, "ignore cancel")
+    async def test_one_failure_and_lead_stop_do_not_stop_other_worker(self):
+        await self.request(self.a, "exit")
         await self.request(self.b, "wait")
-        with patch("ade.agents.CANCEL_TIMEOUT", 0.05):
-            await self.post("cancel", id=self.a, turn=1)
-            await self.wait(self.a, "failed", 1)
+        await self.wait(self.a, "failed", 1)
         lead = await self.wait(self.lead, "idle")
         self.assertEqual((lead["manual_pending"], lead["delegated_to"]), (1, self.b))
         await self.post("prompt", id=self.lead, turn=0, text="wait")

@@ -58,20 +58,9 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(ws.compress, compress)
         ready = await self.event(ws, "ready")
-        self.assertFalse(ready["writable"])
+        self.assertTrue(ready["writable"] and ready["local_input"])
         self.assertEqual(ready["owner"], owner)
         return ws
-
-    async def grant(self, ws):
-        await ws.send_json(
-            {
-                "type": "access",
-                "target": {"host": "studio", **self.ref},
-                "epoch": 0,
-                "enabled": True,
-            }
-        )
-        self.assertTrue((await self.event(ws, "access"))["writable"])
 
     async def echo(self, ws, key, expected):
         await ws.send_json({"type": "input", "data": key})
@@ -90,12 +79,10 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
             (gateway,) = self.registry.clients["studio"]
             for ws, option in ((slow, socket.SO_RCVBUF), (gateway, socket.SO_SNDBUF)):
                 ws.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, option, 32768)
-            await self.grant(slow)
             await slow.send_json({"type": "fit", "cols": 100, "rows": 30})
             self.assertEqual((await self.event(slow, "owner"))["value"], "self")
 
             active = await self.open("other", compress=15)
-            await self.grant(active)
             for _ in range(8):
                 await self.echo(active, "~", BURST)
             await active.send_json({"type": "fit", "cols": 52, "rows": 18})
@@ -111,17 +98,20 @@ class SlowViewer(unittest.IsolatedAsyncioTestCase):
             await fresh.close()
             await self.echo(active, "W", b"W")
 
-            # A cancelled socket drain must not propagate into runner.cleanup.
+            # Shutdown may disconnect the stalled owner first and notify
+            # remaining viewers before closing their streams.
+            async def wait_closed():
+                message = await active.receive()
+                if message.type == WSMsgType.TEXT:
+                    self.assertEqual(message.json(), {"type": "owner", "value": "free"})
+                    message = await active.receive()
+                self.assertEqual(message.type, WSMsgType.CLOSE)
+
             async with asyncio.timeout(3):
-                result, message = await asyncio.gather(
-                    self.host.aclose(), active.receive(), return_exceptions=True
-                )
-            self.assertIsNone(result)
-            self.assertEqual(message.type, WSMsgType.CLOSE)
+                await asyncio.gather(self.host.aclose(), wait_closed())
             row = await self.hc.call("terminal.get", terminal=self.address)
             self.assertEqual(row["state"], "live")
             async with host_at(self.root, self.path, profiles={}):
                 recovered = await self.open("free")
-                await self.grant(recovered)
                 await self.echo(recovered, "R", b"R")
                 await recovered.close()

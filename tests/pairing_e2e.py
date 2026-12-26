@@ -7,9 +7,8 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
 
-from ade.remote import admin
 from machines import Machines
-from tests.ade_fixture import host_at
+from tests.ade_fixture import admin, host_at
 from tests.ade_host_e2e import command
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture

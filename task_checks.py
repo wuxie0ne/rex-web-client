@@ -1,18 +1,16 @@
 """Run explicit checks in independent terminals. Never send keys to task panes."""
 
-import asyncio
+import os
+import re
 import time
 
 from aiohttp import ClientError, web
 
 import files
-import git_review
 import session_ops
-from ade import gateway, review_checks
+from ade import gateway
 from ade.endpoint import HostError
-from file_worker import validate
 from machines import REGISTRY
-from rexapi import TERM, Rex, attach
 from tasks import ID, host_lookup, permitted, require, target_key
 
 ERRORS = (ClientError, OSError, ValueError, RuntimeError, KeyError, IndexError)
@@ -75,7 +73,7 @@ def valid_observation(run, record):
     return (
         status in ("ready", "review_dirty", "review_moved")
         and isinstance(head, str)
-        and git_review.COMMIT.fullmatch(head) is not None
+        and files.COMMIT.fullmatch(head) is not None
         and len(head) == len(expected)
         and (status == "review_moved") == (head != expected)
     )
@@ -110,28 +108,59 @@ def outcome(code):
     }
 
 
-def exit_code(process):
-    code = (process.get("last_exit") or {}).get("exit_code")
-    return code if type(code) is int else None
+def valid_review(run, cwd, review):
+    if not isinstance(review, dict) or review.keys() != {
+        "source",
+        "base",
+        "head",
+        "turn",
+        "reports",
+        "create",
+    }:
+        return False
+    source, base, head = (review[k] for k in ("source", "base", "head"))
+    reports = review["reports"]
+    return (
+        isinstance(run, str)
+        and ID.fullmatch(run)
+        and all(
+            isinstance(path, str)
+            and os.path.isabs(path)
+            and path.isprintable()
+            and len(path.encode()) <= 4095
+            for path in (source, cwd)
+        )
+        and all(
+            isinstance(commit, str) and files.COMMIT.fullmatch(commit)
+            for commit in (base, head)
+        )
+        and base != head
+        and len(base) == len(head)
+        and type(review["turn"]) is int
+        and review["turn"] >= 0
+        and isinstance(reports, list)
+        and 1 <= len(reports) <= 3
+        and all(isinstance(r, str) and re.fullmatch("[0-9a-f]{32}", r) for r in reports)
+        and len(set(reports)) == len(reports)
+        and type(review["create"]) is bool
+        and (
+            not review["create"]
+            or cwd == source + "-check-" + run.replace("-", "")[:12]
+        )
+    )
 
 
-def options(cwd, command):
-    # Rex can fall back to HOME. Require an explicit cd even if the launch
-    # cwd was accepted. Pass both strings verbatim as separate arguments.
-    return {
-        "cwd": cwd,
-        "shell": "none",
-        "command": [
-            "/bin/sh",
-            "-c",
-            'CDPATH= cd "$1" || exit 125; exec /bin/sh -c "$2"',
-            "rex-check",
-            cwd,
-            command,
-        ],
-        # Retain the process result and scrollback across browser disconnects.
-        "exit": {"on_completion": False},
-    }
+def check_argv(cwd, command):
+    # Keep the directory and command as distinct arguments. A failed cd must
+    # never run a check against the host's default directory.
+    return [
+        "/bin/sh",
+        "-c",
+        'CDPATH= cd "$1" || exit 125; exec /bin/sh -c "$2"',
+        "ade-check",
+        cwd,
+        command,
+    ]
 
 
 class Checks:
@@ -257,7 +286,7 @@ class Checks:
         require(isinstance(key, str) and ID.fullmatch(key))
         require(type(data["version"]) is int)
         try:
-            validate(cwd)
+            files.validate(cwd)
         except ValueError:
             raise web.HTTPBadRequest(text="无法获取当前目录")
         require(cwd.startswith("/") and cwd.isprintable())
@@ -273,7 +302,7 @@ class Checks:
             require(
                 endpoint
                 and sid == "agent:" + bid
-                and review_checks.valid(key, cwd, data["review"])
+                and valid_review(key, cwd, data["review"])
             )
         if inspect:
             return await self.inspect(task, data, endpoint, lookup)
@@ -330,67 +359,40 @@ class Checks:
         sent = False
         try:
             check_start()
-            if endpoint:
-                argv = options(cwd, command)["command"]
-                if "review" in run:
-                    sent = True
-                    created = await review_terminal(endpoint, run, argv)
-                else:
-                    args = {
-                        "action": "create",
-                        "label": run["label"],
-                        "key": "check-" + key,
-                        "cwd": cwd,
-                        "argv": argv,
-                    }
-                    if sid == "agent:" + bid:
-                        agents = (await endpoint.request("agents"))["agents"]
-                        check_start()
-                        if not any(a["id"] == bid for a in agents):
-                            raise RuntimeError()
-                    else:
-                        args["source"] = gateway.terminal_id(sid, bid)
-                    sent = True
-                    created = await endpoint.request("terminals", args)
-                # A reply from a replaced host cannot identify a target there
-                # now. A lost login alone still permits recording the receipt.
-                if registry.ade.get(host) is not endpoint:
-                    raise RuntimeError()
-                target = {"host": host, **gateway.target(created)}
-                run = {**run, "target": target, "state": "running"}
-                await self.save(run)
-                if not permitted(request, host, endpoint):
-                    raise RuntimeError()
-                row = await gateway.describe(
-                    endpoint, target["session_id"], target["block_id"]
-                )
-                code = row["exit_code"]
+            argv = check_argv(cwd, command)
+            if "review" in run:
+                sent = True
+                created = await review_terminal(endpoint, run, argv)
             else:
-                async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                    await attach(r, sid, bid)
+                args = {
+                    "action": "create",
+                    "label": run["label"],
+                    "key": "check-" + key,
+                    "cwd": cwd,
+                    "argv": argv,
+                }
+                if sid == "agent:" + bid:
+                    agents = (await endpoint.request("agents"))["agents"]
                     check_start()
-                    block = {
-                        "flavor": TERM + ".shell",
-                        "options": options(cwd, command),
-                    }
-                    sent = True
-                    created = await r.call(
-                        "session.create",
-                        label=run["label"],
-                        idempotency_key="rex-check-" + key,
-                        initial_windows=[{"layout": {"block": block}}],
-                    )
-                    ref = {
-                        "session_id": created["session_id"],
-                        "block_id": created["initial_windows"][0]["block_ids"][0],
-                    }
-                    target = {"host": host, **ref, "label": run["label"]}
-                    run = {**run, "target": target, "state": "running"}
-                    await self.save(run)
-                    # A short check may have exited before we stored its block ID.
-                    await attach(r, ref["session_id"], ref["block_id"])
-                    process = await r.call(TERM + ".process", **ref, args={})
-                    code = exit_code(process)
+                    if not any(a["id"] == bid for a in agents):
+                        raise RuntimeError()
+                else:
+                    args["source"] = gateway.terminal_id(sid, bid)
+                sent = True
+                created = await endpoint.request("terminals", args)
+            # A reply from a replaced host cannot identify a target there
+            # now. A lost login alone still permits recording the receipt.
+            if registry.ade.get(host) is not endpoint:
+                raise RuntimeError()
+            target = {"host": host, **gateway.target(created)}
+            run = {**run, "target": target, "state": "running"}
+            await self.save(run)
+            if not permitted(request, host, endpoint):
+                raise RuntimeError()
+            row = await gateway.describe(
+                endpoint, target["session_id"], target["block_id"]
+            )
+            code = row["exit_code"]
             if type(code) is int and self.store.snapshot["checks"][key] is run:
                 await self.save({**run, **outcome(code)})
         except ERRORS as exc:
@@ -404,6 +406,12 @@ class Checks:
                 ):
                     sent = False
                     run = {**run, "reason": reason}
+                elif (
+                    isinstance(exc, HostError)
+                    and exc.status == 409
+                    and exc.error == "missing_directory"
+                ):
+                    sent = False
                 state = "unknown" if sent else "skipped"
                 await self.save({**run, "state": state, "finished": now()})
         if not request[files.AUTHORIZED]():
@@ -446,42 +454,24 @@ class Checks:
         if not registry.available(host):
             raise web.HTTPNotFound()
         try:
-            if endpoint:
-                row = await gateway.describe(endpoint, sid, bid)
-                lookup(host)
-                code = row["exit_code"]
-                if (
-                    row["label"] != run["label"]
-                    or self.store.snapshot["checks"][run["id"]] is not run
-                    or (run["state"] != "running" and code is None)
-                ):
-                    raise web.HTTPConflict(text="验证状态已变化，请刷新")
-                await gateway.change(
-                    endpoint,
-                    {
-                        "action": "destroy",
-                        "session_id": sid,
-                        "expected": run["label"],
-                        "confirm": run["label"],
-                    },
-                )
-            else:
-                async with asyncio.timeout(25), Rex(await registry.path(host)) as r:
-                    view = (await r.call("session.attach", session_id=sid))["view"]
-                    if view["label"] != run["label"]:
-                        raise web.HTTPConflict(text="会话名称已变化，请刷新后再操作")
-                    ref = {"session_id": sid, "block_id": bid}
-                    process = await r.call(TERM + ".process", **ref, args={})
-                    code = exit_code(process)
-                    if (
-                        not request[files.AUTHORIZED]()
-                        or not registry.available(host)
-                        or self.store.snapshot["checks"][run["id"]] is not run
-                        or (run["state"] != "running" and code is None)
-                    ):
-                        raise web.HTTPConflict(text="验证状态已变化，请刷新")
-                    # A user may have added siblings. Close only the original block.
-                    await r.call("block.close", **ref)
+            row = await gateway.describe(endpoint, sid, bid)
+            lookup(host)
+            code = row["exit_code"]
+            if (
+                row["label"] != run["label"]
+                or self.store.snapshot["checks"][run["id"]] is not run
+                or (run["state"] != "running" and code is None)
+            ):
+                raise web.HTTPConflict(text="验证状态已变化，请刷新")
+            await gateway.change(
+                endpoint,
+                {
+                    "action": "destroy",
+                    "session_id": sid,
+                    "expected": run["label"],
+                    "confirm": run["label"],
+                },
+            )
         except ERRORS:
             raise web.HTTPBadGateway(text="结果未确认，请先刷新会话列表")
         # An observer may have seen the exit while the RPC was in flight, or

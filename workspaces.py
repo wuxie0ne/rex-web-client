@@ -2,8 +2,8 @@
 
 from aiohttp import web
 
-from file_worker import validate as validate_path
-from git_review import COMMIT
+from files import COMMIT
+from files import validate as validate_path
 from machines import HOST_ID
 from shared_state import SharedState, supports_commit_ranges
 

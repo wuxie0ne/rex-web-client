@@ -4,8 +4,7 @@ import asyncio
 import secrets
 import time
 
-from probe import cli
-from tests.isolated import display_workspace
+from tests.isolated import display_workspace, launch_terminal
 from tests.latency import CHILD, measure
 from tests.ui import sign_in, until
 
@@ -50,7 +49,7 @@ async def exercise(browser, sid):
     pg.set_default_timeout(12000)
     screen = ".terminalGrid"
     await sign_in(pg, "en")
-    await pg.click(f'#C button[data-session="{sid}"]')
+    await pg.click(f'[data-host=studio] button[data-session="{sid}"]')
     await until(pg, "term && !term.options.disableStdin && term.cols>90")
     assert await pg.evaluate("term.engine") == "ghostty"
     renderer = await pg.evaluate("active.root.dataset.renderer")
@@ -154,20 +153,14 @@ async def exercise(browser, sid):
 
 async def main():
     async with display_workspace() as (browser, _, socket):
-        sid = cli(
+        sid = await launch_terminal(
             socket,
-            "new",
             "rw-render-" + secrets.token_hex(4),
-            "--shell=none",
-            "--",
             "/usr/bin/python3",
             "-c",
             PROGRAM,
         )
-        try:
-            await exercise(browser, sid)
-        finally:
-            cli(socket, "kill", sid)
+        await exercise(browser, sid)
 
 
 if __name__ == "__main__":

@@ -180,7 +180,6 @@ async def main():
         studio, build = root / "studio", root / "build"
         registry = Machines(
             {
-                "rex_local": False,
                 "ade_hosts": {
                     name: {"socket": str(path / "host.sock"), "label": name.title()}
                     for name, path in (("studio", studio), ("build", build))

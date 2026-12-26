@@ -94,6 +94,10 @@ func TestTreeAndBoundaries(t *testing.T) {
 		rows[2].(object)["kind"] != "blocked" || rows[3].(object)["kind"] != "blocked" {
 		t.Fatal(tree)
 	}
+	matches := call(t, mux, "files/tree?path=~&prefix=OLD", nil, 200)
+	if items := matches["items"].([]any); len(items) != 1 || items[0].(object)["name"] != "folder" || matches["truncated"] != false {
+		t.Fatal(matches)
+	}
 	if call(t, mux, "files/tree?path=~/link", nil, 200)["path"] != dir+"/folder" {
 		t.Fatal("tree alias")
 	}
@@ -241,5 +245,42 @@ func TestUpload(t *testing.T) {
 	must(t, err)
 	if len(rows) != 2 {
 		t.Fatal(rows)
+	}
+}
+
+// The grant can be withdrawn while a separate writer holds the directory lock.
+func TestSaveRevokedBeforeCommit(t *testing.T) {
+	_, dir := fixture(t)
+	path := dir + "/draft"
+	put(t, path, "original")
+	f, err := os.Open(path)
+	must(t, err)
+	defer f.Close()
+	st, err := info(f)
+	must(t, err)
+	base := version(st, []byte("original"))
+	parent, err := os.Open(dir)
+	must(t, err)
+	defer parent.Close()
+	must(t, unix.Flock(fileno(parent), unix.LOCK_EX))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	outcome := make(chan error, 1)
+	go func() {
+		_, err := save(ctx, path, base, []byte("revoked"))
+		outcome <- err
+	}()
+	cancel()
+	select {
+	case err := <-outcome:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("revoked save still waiting for the directory")
+	}
+	must(t, unix.Flock(fileno(parent), unix.LOCK_UN))
+	if get(t, path) != "original" {
+		t.Fatal("revoked write reached disk")
 	}
 }

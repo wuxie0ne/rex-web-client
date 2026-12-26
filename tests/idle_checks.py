@@ -1,4 +1,4 @@
-"""Simulate a sleeping browser while the disposable Rex sessions stay live."""
+"""Simulate a sleeping browser while the disposable ADE terminals stay live."""
 
 import secrets
 

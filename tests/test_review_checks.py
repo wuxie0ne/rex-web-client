@@ -9,7 +9,6 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-import worktrees
 from ade import gateway
 from ade.endpoint import Endpoint, HostError
 from task_checks import CHECKS
@@ -338,16 +337,8 @@ class ReviewChecks(unittest.IsolatedAsyncioTestCase):
         extra.touch()
         self.assertEqual((await self.send(body))["reason"], "review_dirty")
         extra.unlink()
-        check = worktrees.check_checkout
-
-        async def advance(**kwargs):
-            await check(**kwargs)
-            await self.acp("prompt", id=self.lead, turn=0, text="Different work")
-
-        with patch.object(worktrees, "check_checkout", advance):
-            self.assertEqual(
-                (await self.send(self.command()))["reason"], "review_stale"
-            )
+        await self.acp("prompt", id=self.lead, turn=0, text="Different work")
+        self.assertEqual((await self.send(self.command()))["reason"], "review_stale")
         self.assertFalse((await self.host.request("terminals"))["terminals"])
 
     async def test_unknown_reconciles_exact_host_receipt_without_resending_command(

@@ -1,4 +1,4 @@
-"""Real C PTY. Exercise Kitty PNG output, a fresh Rex snapshot and deletion."""
+"""Real hc PTY. Exercise Kitty PNG output, a fresh ADE snapshot and deletion."""
 
 import asyncio
 import base64
@@ -8,8 +8,7 @@ import secrets
 from PIL import Image
 
 import server
-from probe import cli
-from tests.isolated import display_workspace
+from tests.isolated import display_workspace, launch_terminal
 from tests.ui import until
 
 # Draw a known pixel fixture. Split both the APC introducer and the payload.
@@ -54,7 +53,7 @@ async def run(browser, url, sid):
     await pg.goto(url)
     await pg.fill("#login input", next(iter(server.codes)))
     await pg.click("#login button")
-    await pg.click(f'#C button[data-session="{sid}"]')
+    await pg.click(f'[data-host=studio] button[data-session="{sid}"]')
     await until(
         pg,
         "term && !term.options.disableStdin && term.cols>90 && term.buffer.active.getLine(0).translateToString(true).includes('READY')",
@@ -65,24 +64,27 @@ async def run(browser, url, sid):
     )
     await verify(pg, "img")
     print(
-        "C streamed Kitty PNG, split header and payload, cursor and pixels OK",
+        "hc streamed Kitty PNG, split header and payload, cursor and pixels OK",
         flush=True,
     )
     await pg.click("#terminalInputToggle")
     await pg.reload()
     await until(pg, "active.reusable() && term.options.disableStdin")
-    assert await pg.evaluate("term.options.disableStdin")
-    await verify(pg, "canvas")
-    print("C read-only GHOSTSNP image position and pixels OK", flush=True)
+    await until(
+        pg, "term.buffer.active.getLine(8).translateToString(true).includes('AFTER')"
+    )
     await pg.click("#terminalInputToggle")
     await until(pg, "!term.options.disableStdin")
+    # hc restores VT text and modes. Applications can redraw images after reconnect.
+    await pg.keyboard.press("i")
+    await verify(pg, "img")
     await pg.keyboard.press("c")
     await until(
         pg, "term.buffer.active.getLine(0).translateToString(true).includes('CLEARED')"
     )
     assert not await pg.locator(".terminalImages > *").count()
     await pg.keyboard.press("p")
-    await verify(pg, "canvas")
+    await verify(pg, "img")
     await pg.keyboard.press("d")
     await until(
         pg, "term.buffer.active.getLine(9).translateToString(true).includes('DELETED')"
@@ -96,20 +98,14 @@ async def main():
     Image.new("RGB", (160, 80), (20, 211, 79)).save(png, "PNG")
     script = PROGRAM.replace("PAYLOAD", base64.b64encode(png.getvalue()).decode())
     async with display_workspace() as (browser, url, socket):
-        sid = cli(
+        sid = await launch_terminal(
             socket,
-            "new",
             "rw-png-" + secrets.token_hex(5),
-            "--shell=none",
-            "--",
             "/usr/bin/python3",
             "-c",
             script,
         )
-        try:
-            await run(browser, url, sid)
-        finally:
-            cli(socket, "kill", sid)
+        await run(browser, url, sid)
 
 
 if __name__ == "__main__":

@@ -1,17 +1,14 @@
-"""Exercise local file writes inside a disposable directory, without a Rex session."""
+"""Exercise local file writes inside a disposable directory, without a terminal."""
 
 import asyncio
 import io
 import json
 import secrets
-import tempfile
-from pathlib import Path
 
 from PIL import Image
 from playwright.async_api import async_playwright, expect
 
-from machines import Machines
-from tests.isolated import workspace
+from tests.ade_fixture import web_ade
 from tests.ui import browser_env, pause_uploads, sign_in, until
 
 
@@ -179,18 +176,12 @@ async def run(pg, root):
 
 
 async def main():
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        registry = Machines(
-            {"local_socket": str(root / "offline.sock"), "labels": {"local": "Studio"}},
-            root / "machines.json",
-        )
-        async with (
-            workspace(registry),
-            async_playwright() as p,
-            await p.chromium.launch(env=browser_env()) as browser,
-        ):
-            await run(await browser.new_page(), root)
+    async with (
+        web_ade() as (root, _),
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        await run(await browser.new_page(), root)
 
 
 if __name__ == "__main__":

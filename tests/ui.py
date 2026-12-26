@@ -45,11 +45,11 @@ def tab_buttons(pg):
     return pg.locator("#terminalTabs [role=tab]")
 
 
-def session_button(pg, sid, host="local"):
+def session_button(pg, sid, host="studio"):
     return pg.locator(f'#hosts > [data-host="{host}"] button[data-session="{sid}"]')
 
 
-async def select_session(pg, sid, *, host="local", locked=False):
+async def select_session(pg, sid, *, host="studio", locked=False):
     await session_button(pg, sid, host).click()
     await ready(pg, sid, locked)
 
@@ -117,7 +117,9 @@ async def terminal_page(browser, width=1340, lang="en"):
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(7500)
         await sign_in(pg, lang)
-        await pg.wait_for_selector("#local .paneRow", state="attached")
+        await pg.wait_for_selector(
+            "#hosts [data-host=studio] .paneRow", state="attached"
+        )
         yield pg
     assert not errors, errors
 

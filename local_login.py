@@ -8,9 +8,7 @@ import socket
 import struct
 import time
 
-ADDRESS = "\0rex-web-code-" + str(os.getuid())
-ADE_ADDRESS = ADDRESS + "-ade"
-STANDALONE_ADDRESS = ADE_ADDRESS + "-web"
+ADDRESS = "\0rex-web-code-" + str(os.getuid()) + "-ade-web"
 
 
 def same_uid(sock):
@@ -39,22 +37,13 @@ async def listen(codes):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    profile = parser.add_mutually_exclusive_group()
-    profile.add_argument("--ade", action="store_true")
-    profile.add_argument("--standalone", action="store_true")
-    args = parser.parse_args()
-    address = ADE_ADDRESS if args.ade else ADDRESS
-    if args.standalone:
-        address = STANDALONE_ADDRESS
+    parser.parse_args()
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(3)
         try:
-            client.connect(address)
+            client.connect(ADDRESS)
         except ConnectionRefusedError:
-            if args.ade or args.standalone:
-                name = "ade-web" if args.standalone else "ade"
-                raise SystemExit(f"Start 'mise run {name}' first.") from None
-            raise
+            raise SystemExit("Start 'mise run ade-web' first.") from None
         if not same_uid(client):
             raise SystemExit("Unexpected server UID")
         print(client.makefile().readline().strip())

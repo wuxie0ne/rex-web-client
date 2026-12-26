@@ -7,14 +7,11 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp import ClientSession, UnixConnector, web
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp import ClientSession, ServerDisconnectedError, UnixConnector, web
 
 import files
 from ade import gateway
-from ade.agents import install
 from machines import REGISTRY
 from tests.ade_fixture import ade_registry, host_at
 
@@ -46,9 +43,17 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         await self.start_host()
 
     async def start_host(self):
-        app = web.Application()
-        install(app, self.profiles, self.root)
-        self.client = await self.enterAsyncContext(TestClient(TestServer(app)))
+        self.host = host_at(self.root / "state", self.root / "unused", self.profiles)
+        socket = await self.host.__aenter__()
+        self.addAsyncCleanup(self.stop_host)
+        self.client = await self.enterAsyncContext(
+            ClientSession("http://localhost", connector=UnixConnector(socket))
+        )
+
+    async def stop_host(self):
+        if self.host is not None:
+            await self.host.__aexit__(None, None, None)
+            self.host = None
 
     async def post(self, action="discover", status=200, **fields):
         data = {
@@ -100,7 +105,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         first = await self.post("create")
         await self.ready(first["id"])
         await self.client.close()
-        self.assertEqual(list(self.root.iterdir()), [])
+        await self.stop_host()
+        self.assertEqual(list(self.root.iterdir()), [self.root / "state"])
         await self.start_host()
         self.assertEqual((await self.state())["agents"], [])
         self.assertEqual(await self.post("restore", status=409, token=token), "stale")
@@ -217,10 +223,10 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             await self.post("restore", status=409, profile="Alias", token=token),
             "stale",
         )
-        with patch("ade.acp_recovery.SELECTION_TTL", 0.2):
-            expired = await self.token()
-        await asyncio.sleep(0.25)
-        self.assertEqual(await self.post("restore", status=409, token=expired), "stale")
+        # Handles also expire when the bounded page cache evicts a result.
+        for _ in range(16):
+            await self.post(profile="empty")
+        self.assertEqual(await self.post("restore", status=409, token=token), "stale")
         self.assertEqual((await self.state())["agents"], [])
 
     async def test_idempotent_requests_and_concurrent_ownership(self):
@@ -301,10 +307,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(large["messages"][-2]["text"].endswith("last line"))
 
     async def test_probe_timeout_reaps_its_process(self):
-        with patch("ade.acp_recovery.DISCOVERY_TIMEOUT", 0.5):
-            self.assertEqual(
-                await self.post(status=409, profile="hang"), "startup_timeout"
-            )
+        self.assertEqual(await self.post(status=409, profile="hang"), "startup_timeout")
         self.assertTrue((self.root / "closed").exists())
         self.assertFalse((await self.state())["agents"])
 
@@ -329,8 +332,9 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         query = asyncio.create_task(self.post(profile="hang", status=409))
         await self.wait_file("listing")
         async with asyncio.timeout(3):
-            await self.client.server.close()
-            self.assertEqual(await query, "unavailable")
+            await self.stop_host()
+            with self.assertRaises(ServerDisconnectedError):
+                await query
         self.assertTrue((self.root / "closed").exists())
 
     async def test_gateway_propagates_cancelled_browser_lookup(self):

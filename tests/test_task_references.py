@@ -15,7 +15,7 @@ from tests.web_client import signed_in_client
 FILE = {"kind": "file", "host": "studio", "path": "/work/screen.png"}
 DIFF = {
     "kind": "diff",
-    "host": "local",
+    "host": "build",
     "path": "/work",
     "file": "src/app.py",
     "base": "c" * 40,
@@ -41,14 +41,14 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         self.path = root / "tasks.json"
         self.registry = Machines(
             {
-                "local_socket": str(root / "unused"),
-                "ade_hosts": {"studio": {"socket": str(root / "unused.sock")}},
-                "https_targets": ["https://remote.invalid"],
+                "ade_hosts": {
+                    "build": {"socket": str(root / "unused")},
+                    "studio": {"socket": str(root / "unused.sock")},
+                },
             },
             root / "machines.json",
         )
         self.remote = self.registry.ade["studio"] = AsyncMock()
-        self.registry.path = AsyncMock()
         self.client, self.headers = await signed_in_client(self, self.registry)
         self.task = task()
         self.url = f"/api/tasks/{self.task['id']}/references"
@@ -71,14 +71,14 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
             "session_id": "term:" + key,
             "block_id": key,
         }
-        rex = target()
-        await self.post(task(targets=[rex]), url="/api/tasks")
-        rex.pop("label")
+        other = target()
+        await self.post(task(targets=[other]), url="/api/tasks")
+        other.pop("label")
         requests = [
             add(),
             add(2, source=DIFF, format="diff", partial=True),
             add(3, source=terminal, format="screen"),
-            add(4, source=dict(rex, kind="terminal"), format="screen"),
+            add(4, source=dict(other, kind="terminal"), format="screen"),
         ]
         for body in requests:
             saved = await self.post(body)
@@ -104,7 +104,6 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(Tasks(self.path).snapshot["tasks"][result["id"]], result)
         await self.post(dict(remove, version=8), 409)
         self.remote.request.assert_not_called()
-        self.registry.path.assert_not_called()
 
     async def test_commit_pair_is_distinct_from_a_live_patch(self):
         await self.post(add(source=DIFF, format="diff"))
@@ -164,24 +163,20 @@ class TaskReferences(unittest.IsolatedAsyncioTestCase):
             )
         await self.post(add(source=dict(FILE, host="missing")), 409)
         self.remote.request.assert_not_called()
-        self.registry.path.assert_not_called()
         self.assertNotIn("private", self.path.read_text())
         self.assertEqual(Tasks(self.path).snapshot["revision"], 1)
 
-    async def test_https_rex_only_supports_terminal_references(self):
-        remote = {"url": "https://remote.invalid", "enabled": True}
-        self.registry.rows["remote"] = remote
-        await self.post(add(source=dict(FILE, host="remote")), 409)
-        await self.post(add(source=dict(DIFF, host="remote"), format="diff"), 409)
-        source = dict(target(), kind="terminal", host="remote")
+    async def test_unavailable_host_rejects_all_new_references(self):
+        source = dict(target(), kind="terminal")
         source.pop("label")
         body = add(source=source, format="screen")
         await self.post(body)
-        remote["enabled"] = False
+        self.registry.ade.clear()
+        await self.post(add(2), 409)
+        await self.post(add(2, source=DIFF, format="diff"), 409)
         await self.post(add(2, digest="b" * 64, source=source, format="screen"), 409)
         saved = await self.post({"action": "remove", "id": body["id"], "version": 2})
         self.assertEqual(saved["references"], [])
-        self.registry.path.assert_not_called()
 
     async def test_version_conflicts_duplicates_and_limit(self):
         async def write(body):

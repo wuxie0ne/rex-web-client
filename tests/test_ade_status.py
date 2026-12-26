@@ -5,12 +5,10 @@ import sys
 import unittest
 import uuid
 
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
-
+from ade.endpoint import Endpoint
 from ade.gateway import snapshot
 from ade.hc import HcClient
-from ade.terminals import Terminals, project
+from tests.ade_fixture import host_at
 from tests.hc_fixture import isolated_hc
 
 
@@ -32,14 +30,8 @@ for report in sys.argv[1:]:
 
 
 async def watch_steps(host, writer, count):
-    app = web.Application()
-    app.router.add_get("/events", host.events)
     steps = []
-    async with (
-        TestClient(TestServer(app)) as client,
-        client.ws_connect("/events") as events,
-        asyncio.timeout(6),
-    ):
+    async with host.stream("terminals/events") as events, asyncio.timeout(6):
         previous = []
         while len(steps) < count:
             (terminal,) = (await events.receive_json())["terminals"]
@@ -66,10 +58,14 @@ class LiveStatus(unittest.IsolatedAsyncioTestCase):
             "state=blocked:kind=auth:id=deploy",
             "state=clear:id=deploy",
         ]
-        async with isolated_hc() as socket, HcClient(socket) as hc:
-            host = Terminals(socket, socket.parent)
-            created = await host.change(
-                hc,
+        async with (
+            isolated_hc() as socket,
+            HcClient(socket) as hc,
+            host_at(socket.parent / "server", socket, profiles={}) as sock,
+        ):
+            host = Endpoint.from_config({"socket": str(sock)})
+            created = await host.request(
+                "terminals",
                 {
                     "action": "create",
                     "key": uuid.uuid4().hex,
@@ -77,25 +73,23 @@ class LiveStatus(unittest.IsolatedAsyncioTestCase):
                     "label": "Build",
                     "argv": [sys.executable, "-I", "-c", PROGRAM, *reports],
                 },
-                request={},
             )
             tid = created["id"]
             try:
-                row = (await host.rows(hc))[tid]
+                (row,) = (await hc.call("terminal.list", all=True))["terminals"]
                 writer = await hc.attach(row["address"], 100, 30)
                 steps = await watch_steps(host, writer, len(reports))
             finally:
-                await host.change(
-                    hc,
+                await host.request(
+                    "terminals",
                     {
                         "action": "destroy",
                         "id": tid,
                         "expected": "Build",
                         "confirm": "Build",
                     },
-                    request={},
                 )
-            self.assertFalse(await host.rows(hc))
+            self.assertFalse((await host.request("terminals"))["terminals"])
 
         self.assertEqual(steps[0][""]["progress"], 10)
         self.assertEqual(steps[1][""], steps[0][""])
@@ -132,21 +126,21 @@ class LiveStatus(unittest.IsolatedAsyncioTestCase):
 class StatusProjection(unittest.TestCase):
     def row(self, **fields):
         return {
-            "labels": {"ade.id": str(uuid.uuid4())},
+            "id": str(uuid.uuid4()),
+            "label": "demo",
             "cwd": "/tmp",
-            "argv": ["demo"],
-            "state": "live",
+            "title": "",
+            "program": "demo",
+            "live": True,
             "rows": 30,
             "cols": 100,
             "exit_code": None,
             **fields,
         }
 
-    def test_root_only_older_host_and_older_gateway(self):
+    def test_root_status(self):
         root = {"app": "demo", "state": "working", "progress": 0}
-        terminal = project(self.row(status=root, records={"worker": {"state": "done"}}))
-        self.assertEqual(terminal["status"], root)
-        terminal.pop("records")
+        terminal = self.row(status=root, records={})
         self.assertEqual(
             browser_records(terminal), [dict(root, id="", effective_app="demo")]
         )
@@ -174,11 +168,8 @@ class StatusProjection(unittest.TestCase):
             "broken": [],
             "other": {"state": "review"},
         }
-        terminal = project(self.row(records=children))
+        terminal = self.row(records=children)
         expected = {"state": "blocked", "kind": "permission", "title": "<b>Build</b>"}
-        self.assertEqual(terminal["records"], {"valid": expected})
-        # Recheck the same boundary on receipt from a remote host.
-        terminal["records"] = children
         self.assertEqual(browser_records(terminal), [dict(expected, id="valid")])
 
     def test_bounds_and_state_specific_fields(self):
@@ -192,7 +183,6 @@ class StatusProjection(unittest.TestCase):
             }
             for i in range(300)
         }
-        terminal = project(self.row(status={"state": "idle"}, records=children))
-        self.assertEqual(len(terminal["records"]), 255)
-        self.assertEqual(terminal["records"]["0"], {"state": "done"})
+        terminal = self.row(status={"state": "idle"}, records=children)
+        self.assertIn({"id": "0", "state": "done"}, browser_records(terminal))
         self.assertEqual(len(browser_records(terminal)), 256)

@@ -48,10 +48,8 @@ def say(text):
 
 def mcp(server, turn, text):
     # Keep this test fixture from becoming an arbitrary subprocess launcher.
-    script = Path(__file__).resolve().parents[1] / "ade/acp_delegate.py"
-    assert server["command"] == sys.executable
-    assert server["args"][:2] == ["-I", str(script)]
-    assert len(server["args"]) == 4
+    assert Path(server["command"]).samefile(f"/proc/{os.getppid()}/exe")
+    assert len(server["args"]) == 3 and server["args"][0] == "acp-delegate"
     payload = {"name": "delegate", "arguments": {"turn": turn, "task": text}}
     commands = [
         rpc(id=1, method="initialize", params={"protocolVersion": "2025-11-25"}),
@@ -61,7 +59,7 @@ def mcp(server, turn, text):
         rpc(id=4, method="tools/call", params=payload),
     ]
     result = subprocess.run(
-        [sys.executable, *server["args"]],
+        [server["command"], *server["args"]],
         input="\n".join(commands) + "\n",
         capture_output=True,
         timeout=10,
@@ -110,6 +108,9 @@ def main():
             prompt = msg["id"]
             blocks = params["prompt"]
             text = blocks[0]["text"]
+            if text.startswith("Review only the committed changes"):
+                while (Path.cwd().parent / "hold-workers").exists():
+                    time.sleep(0.01)
             if text in ("wait", "ignore cancel"):
                 say("Waiting")
                 continue
@@ -202,7 +203,12 @@ def main():
                     },
                 )
                 continue
-            if text.startswith("delegate "):
+            if text == "empty report":
+                say("   ")
+            elif text == "mixed report":
+                say("fragment")
+                update("agent_message_chunk", content={"type": "image"})
+            elif text.startswith("delegate "):
                 turn = json.loads(blocks[-1]["text"])["turn"] if len(blocks) > 1 else 0
                 say(mcp(servers[0], turn, text.removeprefix("delegate ")))
             elif text == "malformed":

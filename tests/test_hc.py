@@ -2,15 +2,12 @@
 
 import asyncio
 import json
-import shutil
 import struct
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from ade.hc import HcClient, HcError
-from ade.hc_images import foreground
 from tests.hc_fixture import isolated_hc
 
 
@@ -97,27 +94,6 @@ class HcIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(final[0], "close")
             self.assertEqual(final[1]["exit_code"], 23)
             await stalled.close()
-
-    async def test_node_image_recipient_uses_only_the_script_name(self):
-        if not sys.platform.startswith("linux") or not shutil.which("node"):
-            self.skipTest("requires Linux and Node")
-        for entry in ("pi", "unrelated"):
-            script = self.path.parent / entry
-            script.write_text(
-                "#!/usr/bin/env node\nprocess.stdin.resume(); process.stdout.write('READY');"
-            )
-            script.chmod(0o700)
-            terminal = await self.run_terminal(str(script), "pi")
-            async with asyncio.timeout(4):
-                while True:
-                    row = await self.hc.call("terminal.get", terminal=terminal)
-                    if row.get("foreground"):
-                        break
-                    await asyncio.sleep(0.05)
-            if entry == "pi":
-                self.assertEqual(foreground(row)[0], "pi")
-            else:
-                self.assertIsNone(foreground(row))
 
 
 def frame(channel, kind, data=b""):

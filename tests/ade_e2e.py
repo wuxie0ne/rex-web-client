@@ -1,4 +1,4 @@
-"""ADE workflows on private Rex sessions, a temporary Git repository and fake agents."""
+"""ADE workflows on private ADE terminals, a temporary Git repository and fake agents."""
 
 import asyncio
 import shlex
@@ -6,9 +6,8 @@ from pathlib import Path
 
 from playwright.async_api import expect
 
-from probe import cli
 from tests.git_fixture import git, repository
-from tests.isolated import run_scenarios
+from tests.isolated import launch_terminal, run_scenarios
 from tests.local_checks import ADE, scenarios
 from tests.ui import draft, ready, select_session, sign_in, terminal_page, until
 
@@ -29,18 +28,7 @@ read answer
 printf '%s' "$answer" >answer
 printf '\033]7501;state=done:app=fixture:id=main\007'
 read end"""
-    waiting = cli(
-        path,
-        "new",
-        "waiting",
-        "--cwd",
-        str(base),
-        "--shell=none",
-        "--",
-        "sh",
-        "-c",
-        script,
-    )
+    waiting = await launch_terminal(path, "waiting", "sh", "-c", script, cwd=base)
     await expect(pg.locator("#inboxOpen b")).to_have_text("1")
     await pg.keyboard.press("Alt+i")
     await expect(pg.locator(".taskRow")).to_contain_text("Question")
@@ -127,14 +115,14 @@ read end"""
     await ready(pg, waiting, False)
     await expect(pg.locator("#contextTask")).to_contain_text("手机布局")
     print(
-        "Inbox, snooze, phone draft, stale edit, reload and archive without closing Rex OK"
+        "Inbox, snooze, phone draft, stale edit, reload and archive without closing the terminal OK"
     )
 
 
 async def launch(pg, base):
     root = base / "repo $ data"
     await asyncio.to_thread(repository, root)
-    # A unique, temporary program exercises Rex command argv without contacting a model.
+    # A unique, temporary program exercises the host command argv without contacting a model.
     stub = base / "fixture program"
     stub.write_text("#!/bin/sh\npwd >started\nprintf '%s' \"$1\" >arg\ncat\n")
     stub.chmod(0o700)
@@ -186,10 +174,8 @@ async def review(pg, path, base):
     repo = base / "review"
     await asyncio.to_thread(repository, repo)
 
-    def session(name):
-        return cli(path, "new", name, "--cwd", str(repo), "--shell=none", "--", "cat")
-
-    first, second = session("one"), session("two")
+    first = await launch_terminal(path, "one", "cat", cwd=repo)
+    second = await launch_terminal(path, "two", "cat", cwd=repo)
     await select_session(pg, first)
     await until(pg, "()=>workInfo(current)?.session==='one'")
     await link(pg, "Review A", "First")
@@ -240,7 +226,7 @@ async def review(pg, path, base):
 async def run(case, browser, root, path):
     base = root / "demo & 中文"
     base.mkdir()
-    first = cli(path, "new", "fixture", "--cwd", str(base), "--shell=none", "--", "cat")
+    first = await launch_terminal(path, "fixture", "cat", cwd=base)
     async with terminal_page(browser) as pg:
         await select_session(pg, first)
         await until(pg, "() => !!workInfo(current)")

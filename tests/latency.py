@@ -1,4 +1,4 @@
-"""Measure key-to-render latency on a private Rex terminal in Chromium."""
+"""Measure key-to-render latency on a private ADE terminal in Chromium."""
 
 import asyncio
 import base64
@@ -10,8 +10,7 @@ import time
 
 from PIL import Image
 
-from probe import cli
-from tests.isolated import display_workspace
+from tests.isolated import display_workspace, launch_terminal
 from tests.ui import select_session, sign_in, until
 
 # No local prediction. The two halves of each 64-cell strip must be complements.
@@ -105,24 +104,18 @@ async def measure(pg, label, rounds, screen=".terminalGrid"):
 
 async def main():
     async with display_workspace() as (browser, _, path):
-        sid = cli(
+        sid = await launch_terminal(
             path,
-            "new",
             "measure-" + secrets.token_hex(5),
-            "--shell=none",
-            "--",
             "/usr/bin/python3",
             "-c",
             CHILD,
         )
-        try:
-            pg = await browser.new_page(viewport={"width": 1500, "height": 900})
-            await sign_in(pg, "en")
-            await select_session(pg, sid, host="C")
-            await until(pg, "term.cols > 90")
-            await measure(pg, "Local Rex", 40)
-        finally:
-            cli(path, "kill", sid)
+        pg = await browser.new_page(viewport={"width": 1500, "height": 900})
+        await sign_in(pg, "en")
+        await select_session(pg, sid, host="studio")
+        await until(pg, "term.cols > 90")
+        await measure(pg, "Local ADE", 40)
 
 
 if __name__ == "__main__":

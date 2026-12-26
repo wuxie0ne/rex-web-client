@@ -288,7 +288,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
     else if (
       !closing &&
       p.term &&
-      p.reusable({ allowPending: true }) &&
+      p.reusable() &&
       tabForTarget(p.target, workspaceOf(p.target))
     )
       park(p);
@@ -314,7 +314,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
     }
     if (!p) {
       const cached = [...parked.keys()].find((q) => samePane(q.target, target));
-      if (cached && !cached.reusable({ allowPending: true })) dropParked(cached);
+      if (cached && !cached.reusable()) dropParked(cached);
       if (parked.has(cached)) {
         clearTimeout(parked.get(cached));
         parked.delete(cached);

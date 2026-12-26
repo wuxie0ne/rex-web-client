@@ -1,5 +1,5 @@
 // IDs come from the server. The server validates every HTTPS origin before connecting.
-let fleet = { hosts: [], httpsTargets: [] };
+let fleet = { hosts: [] };
 const machine = (id) => fleet.hosts.find((h) => h.id === id);
 // Operator-defined host names can also be control IDs such as "agents".
 const hostSection = (id) => document.querySelector(
@@ -32,9 +32,8 @@ function setHostDenied(id, denied) {
 }
 
 function hostVersion(host, data) {
-  return machine(host)?.runtime === "ade"
-    ? "ADE · herdr-core " + data.version
-    : "Rex " + data.version + " · API " + data.revision;
+  const version = data.server_version ? "ADE " + data.server_version : "ADE";
+  return version + " · herdr-core " + data.version;
 }
 const notice = $("#machineNotice");
 let checkNumber = 0;
@@ -71,11 +70,7 @@ function setFleet(data) {
   const priorHosts = fleet.hosts;
   fleet = data;
   for (const id of deniedHosts) if (!machine(id)?.available) deniedHosts.delete(id);
-  const independent = !data.httpsTargets.length &&
-    data.hosts.length > 0 && data.hosts.every((h) => h.runtime === "ade");
-  document.body.classList.toggle("independent", independent);
-  $("#addMachine").hidden = independent;
-  setMessage($("#addMachine summary"), data.adePairing ? "添加 Rex 主机" : "添加机器");
+  document.body.classList.add("independent");
   $("#pairOpen").hidden = !data.adePairing;
   $("#adeHostHint").hidden = !data.hosts.some((h) => h.runtime === "ade");
   window.agents?.watch?.();
@@ -87,8 +82,6 @@ function setFleet(data) {
     if (root.children[index] !== box)
       root.insertBefore(box, root.children[index] || null);
     box.dataset.host = h.id;
-    // Retain existing Rex selectors for integrations that address the sidebar.
-    if (h.runtime !== "ade") box.id = h.id;
     if (h.available) list(h.id, null);
     else {
       box.replaceChildren();
@@ -153,16 +146,14 @@ function report(text, bad = false) {
 }
 async function change(body) {
   const rev = editRevision;
-  const paired = machine(body.id)?.address;
   try {
     report(tr("保存中…"));
     const data = await machineRequest({ ...body, revision: rev });
     setFleet(data);
     renderManager();
     if (body.action !== "remove") report(tr("配置已保存"));
-    else if (!paired) report(tr("已移除连接，远端进程仍由 Rex 管理"));
     else if (data.revoked) report(tr("已移除主机并撤销此网关的访问权限，远端进程继续运行"));
-    else report(tr("已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。") + " mise run ade-remote -- --revoke", true);
+    else report(tr("已移除本地连接，无法确认远端撤销结果。可在远端运行以下命令撤销所有配对。") + " ade-server revoke all", true);
     return true;
   } catch (e) {
     report(e.message, true);
@@ -173,8 +164,7 @@ async function check(button, out, params) {
   const seq = String(++checkNumber);
   out.dataset.seq = seq;
   button.disabled = true;
-  const adeHost = machine(params.id)?.runtime === "ade";
-  out.textContent = tr(adeHost ? "正在验证 ADE 主机…" : "正在验证 Rex API…");
+  out.textContent = tr("正在验证 ADE 主机…");
   out.classList.remove("off");
   try {
     const result = await machineRequest({ action: "check", ...params });
@@ -195,33 +185,6 @@ async function check(button, out, params) {
     if (out.dataset.seq === seq) button.disabled = false;
   }
 }
-// Mirror the server's one-label rule for immediate form feedback.
-// The registry independently checks the concrete origin before connecting.
-function allowedOrigin(url) {
-  if (!url) return false;
-  const match = /^https:\/\/([a-z0-9.-]{1,253})(?::[1-9][0-9]{0,4})?$/.exec(
-    url,
-  );
-  if (
-    !match ||
-    !match[1]
-      .split(".")
-      .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
-  )
-    return false;
-  return fleet.httpsTargets.some((rule) => {
-    if (!rule.includes("*")) return rule === url;
-    const [prefix, suffix] = rule.split("*");
-    const part = url.slice(prefix.length, -suffix.length);
-    return (
-      url.startsWith(prefix) &&
-      url.endsWith(suffix) &&
-      !!part &&
-      !part.includes(".")
-    );
-  });
-}
-
 const hostColors = {
   slate: ["#53627d", "石板灰"],
   violet: ["#7558dd", "紫罗兰"],
@@ -360,12 +323,8 @@ function appearancePicker(head, container, host) {
   preview();
   return style;
 }
-let newStyle;
 function machineStatus(h) {
-  if (!h.enabled) return tr("已停用");
-  if (h.runtime === "ade") return tr("ADE 主机");
-  if (h.fixed) return tr("本机 Rex");
-  return tr(h.available ? "已启用" : "未授权");
+  return tr(h.enabled ? "ADE 主机" : "已停用");
 }
 
 function machineCard(id) {
@@ -383,37 +342,8 @@ function paintCredentials(card, host) {
     : "凭证被拒，已暂停重连。请检查网关与主机的凭证配置，再检测连接。");
 }
 
-function registeredOrigin(url) {
-  const origin = url.replace(/:443$/, "");
-  return fleet.hosts.some((h) => (h.url || h.address)?.replace(/:443$/, "") === origin);
-}
-
 function renderManager() {
   editRevision = fleet.revision;
-  const trusted = fleet.httpsTargets.filter(
-    (url) => !url.includes("*") && !registeredOrigin(url),
-  );
-  $("#trustedOrigins").replaceChildren(
-    ...trusted.map((url) => new Option(url, url)),
-  );
-  const patterns = fleet.httpsTargets.filter((rule) => rule.includes("*"));
-  const hint = $("#httpsPatterns");
-  hint.textContent = patterns.length
-    ? tr("允许的地址格式") + " · " + patterns.join(", ")
-    : "";
-
-  const input = $("#httpsTarget");
-  if (!allowedOrigin(input.value) || registeredOrigin(input.value))
-    input.value = !patterns.length && trusted.length === 1 ? trusted[0] : "";
-  input.placeholder =
-    patterns[0]?.replace("*", "devbox") || "https://rex.example.com";
-  const appearance = $("#newAppearance");
-  appearance.replaceChildren();
-  appearance.hidden = !fleet.nextColor;
-  newStyle = fleet.nextColor
-    ? appearancePicker(appearance, appearance, null)
-    : null;
-  updateSelection();
   const grid = $("#machineGrid");
   grid.replaceChildren();
   for (const h of fleet.hosts) {
@@ -424,8 +354,7 @@ function renderManager() {
     element("strong", h.label, head);
     element("small", machineStatus(h), head);
     if (h.address) element("code", h.address, card);
-    if (h.url) element("code", h.url + " · " + tr("终端与文件传输"), card);
-    if (h.runtime === "ade") element("p", "", card).className = "credentialHint off";
+    element("p", "", card).className = "credentialHint off";
     const controls = element("div", "", card);
     controls.className = "machineControls";
     const output = element("output", "", card);
@@ -434,7 +363,7 @@ function renderManager() {
       start.className = "hostStart";
       start.onclick = () => createSession(h.id, { newTab: true });
     }
-    if (h.runtime === "ade") paintCredentials(card, h);
+    paintCredentials(card, h);
     const test = element("button", tr("检测"), controls);
     test.className = "hostCheck";
     test.disabled = !h.available;
@@ -453,7 +382,6 @@ function renderManager() {
       h.enabled ? tr("停用") : tr("启用"),
       controls,
     );
-    enable.disabled = !h.enabled && !h.address && !allowedOrigin(h.url);
     enable.onclick = () =>
       change({ action: h.enabled ? "disable" : "enable", id: h.id });
     const remove = element("button", tr("移除"), controls);
@@ -470,46 +398,6 @@ function renderManager() {
       });
   }
 }
-function selectedOrigin() {
-  return $("#httpsTarget").value.trim().replace(/\/$/, "");
-}
-function updateSelection() {
-  const url = selectedOrigin();
-  $("#httpsPatterns").hidden = !$("#httpsPatterns").textContent;
-  const valid = allowedOrigin(url) && !registeredOrigin(url);
-  $("#machineLabel").placeholder = valid
-    ? new URL(url).hostname
-    : tr("机器名称");
-  $("#machineCheck").disabled = $("#machineAdd").disabled = !valid;
-  const result = $("#checkResult");
-  result.dataset.seq = "0";
-  result.classList.toggle("off", !valid);
-  result.textContent = valid
-    ? ""
-    : !fleet.httpsTargets.length
-      ? tr("请在服务端 config.json 中设置 https_targets")
-      : url
-        ? tr(allowedOrigin(url) ? "此目标已添加" : "地址不在服务端允许名单中")
-        : "";
-}
-$("#httpsTarget").oninput = updateSelection;
-$("#machineCheck").onclick = (e) =>
-  check(e.currentTarget, $("#checkResult"), { url: selectedOrigin() });
-$("#machineAdd").onclick = async () => {
-  const url = selectedOrigin();
-  $("#machineAdd").disabled = true;
-  if (
-    await change({
-      action: "add",
-      url,
-      ...newStyle,
-      label:
-        $("#machineLabel").value.trim() || new URL(url).hostname.slice(0, 40),
-    })
-  )
-    $("#machineLabel").value = "";
-  updateSelection();
-};
 async function reloadManager() {
   try {
     report(tr("读取配置…"));
@@ -521,7 +409,6 @@ async function reloadManager() {
   }
 }
 async function openMachines(id) {
-  $("#addMachine").open = !small.matches;
   navigate("machines");
   await reloadManager();
   if (id && page === "machines") machineCard(id)?.querySelector(".hostCheck")?.focus();
@@ -550,14 +437,12 @@ window.addEventListener("rex-language", () => {
   }
   function update() {
     const address = url.value.trim().replace(/\/$/, "");
-    label.placeholder = /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(address)
-      ? address.slice(8).split(".")[0].slice(0, 40)
-      : tr("机器名称");
+    label.placeholder = address.replace(/^https:\/\//i, "").split(/[.:/]/)[0].slice(0, 40) || tr("机器名称");
     submit.disabled = !address || !code.value.trim() || start.disabled;
     status("");
   }
   function fill(line) {
-    const match = /^(https:\/\/[^\s]+)\s+([A-Z2-9]{4}(?:-?[A-Z2-9]{4}){3})$/i.exec(line.trim());
+    const match = /^(\S+)\s+([A-Z2-9]{4}(?:-?[A-Z2-9]{4}){3})$/i.exec(line.trim());
     if (!match) return false;
     url.value = match[1];
     code.value = match[2];
@@ -611,7 +496,7 @@ window.addEventListener("rex-language", () => {
     try {
       const data = await machineRequest(body);
       if (!$("#login").hidden) return;
-      const host = data.hosts.find((h) => h.address === body.url.replace(/:443$/, ""));
+      const host = data.hosts.find((h) => h.label === body.label);
       setFleet(data);
       renderManager();
       report(tr("已添加主机 · ") + body.label);

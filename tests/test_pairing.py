@@ -1,26 +1,22 @@
 """Private invitations, gateway registration, revocation and recovery over real TLS."""
 
 import asyncio
-import io
 import json
-import os
 import secrets
 import tempfile
 import unittest
 import uuid
-from argparse import Namespace
-from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 
 import server
-from ade import link, pairing, remote, tailnet
+from ade import link, pairing, tailnet
 from ade.endpoint import CredentialsRejected, Endpoint
 from machines import HttpsTargets, Machines
 from task_checks import CHECKS
-from tests.ade_fixture import host_at
+from tests.ade_fixture import admin, host_at
 from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
 from tests.test_tasks import task
@@ -79,12 +75,9 @@ class HostInvitations(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 401)
 
     async def test_expiry_replacement_and_attempt_budget(self):
-        with patch.object(pairing, "LIFETIME", -1):
-            expired = await self.issue()
-        self.assertEqual(await self.attempt(expired), 410)
         old = await self.issue()
         current = await self.issue()
-        for _ in range(pairing.ATTEMPTS):
+        for _ in range(5):
             self.assertEqual(await self.attempt(old), 401)
         self.assertEqual(await self.attempt(current), 410)
         self.assertEqual(await self.attempt((await self.issue()).lower()), 200)
@@ -104,44 +97,6 @@ class HostInvitations(unittest.IsolatedAsyncioTestCase):
             for headers, status in [(first, 401), (second, 200)]:
                 async with client.get("/v1/agents", headers=headers) as response:
                     self.assertEqual(response.status, status)
-
-    async def test_cli_reuses_listener_and_never_publishes_local_access(self):
-        target = "unix:" + str(self.state / "remote.sock")
-        node = "test.lab.ts.net"
-        info = {"Self": {"DNSName": node + "."}, "CertDomains": [node]}
-        existing = {
-            "TCP": {"8443": {"HTTPS": True}},
-            "Web": {node + ":8443": {"Handlers": {"/": {"Proxy": target}}}},
-        }
-        args = Namespace(url=None, revoke=False)
-        with (
-            patch.object(remote, "settings", return_value=({}, self.state)),
-            patch.object(remote.os, "getuid", return_value=1000),
-            patch.object(tailnet, "status", side_effect=[info, {}, info, existing]),
-            patch.object(remote.subprocess, "run") as run,
-            redirect_stdout(io.StringIO()) as out,
-        ):
-            await asyncio.to_thread(remote.run, args)
-            first = out.getvalue().splitlines()[-1].split()[-1]
-            await asyncio.to_thread(remote.run, args)
-            url, second = out.getvalue().splitlines()[-1].split()
-            run.assert_called_once_with(
-                ["sudo", "tailscale", "serve", "--bg", "--https=8443", target],
-                check=True,
-            )
-            self.assertEqual(url, self.url)
-            self.assertEqual(await self.attempt(first), 401)
-            self.assertEqual(await self.attempt(second), 200)
-            args.revoke = True
-            await asyncio.to_thread(remote.run, args)
-            self.assertEqual(json.loads((self.state / "gateways.json").read_text()), [])
-        # A private host without a token accepts anonymous local requests. It
-        # must never be exposed, even if the proxy target was misconfigured.
-        fake = self.state / "wrong"
-        fake.mkdir()
-        (fake / "remote.sock").symlink_to(self.state / "host.sock")
-        with self.assertRaises(RuntimeError):
-            await remote.check_listener(fake)
 
 
 class Registration(unittest.IsolatedAsyncioTestCase):
@@ -170,7 +125,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         return Machines(self.config, self.state, allow_pairing=True)
 
     async def issue(self):
-        result = await remote.admin({}, self.host, {"origin": self.url})
+        result = await admin({}, self.host, {"origin": self.url})
         return result["code"]
 
     async def post(self, action="pair", status=200, **fields):
@@ -485,7 +440,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         ):
             await asyncio.gather(remote_feed.receive_json(), local_feed.receive_json())
             closed = asyncio.create_task(remote_feed.receive())
-            await remote.admin({}, self.host, {"revoke": True})
+            await admin({}, self.host, {"revoke": True})
             await asyncio.wait_for(closed, 3)
             self.assertTrue(remote_feed.closed)
             self.assertFalse(local_feed.closed)
@@ -522,68 +477,6 @@ class Registration(unittest.IsolatedAsyncioTestCase):
 
 
 class Serve(unittest.TestCase):
-    def test_initial_setup_creates_only_a_user_service(self):
-        with (
-            tempfile.TemporaryDirectory(dir="/tmp") as tmp,
-            patch.dict(os.environ, XDG_CONFIG_HOME=tmp),
-            patch.object(remote, "listening", side_effect=[False, False, True]),
-            patch.object(remote.subprocess, "check_output", return_value="not-found\n"),
-            patch.object(remote.subprocess, "run") as run,
-            redirect_stdout(io.StringIO()),
-        ):
-            run.return_value.stdout = "yes"
-            root = Path(tmp)
-            remote.ensure_service(root)
-            unit = root / "systemd/user" / remote.SERVICE
-            self.assertEqual(unit.read_text(), remote.service_unit(remote.ROOT))
-            self.assertIn("-m ade.host --remote", unit.read_text())
-            self.assertEqual(
-                [c.args[0] for c in run.call_args_list[:2]],
-                [
-                    ["systemctl", "--user", "daemon-reload"],
-                    ["systemctl", "--user", "enable", "--now", remote.SERVICE],
-                ],
-            )
-
-    def test_conflicting_service_and_live_local_state_are_protected(self):
-        with (
-            tempfile.TemporaryDirectory(dir="/tmp") as tmp,
-            patch.dict(os.environ, XDG_CONFIG_HOME=tmp),
-            patch.object(remote.subprocess, "run") as run,
-        ):
-            root = Path(tmp)
-            unit = root / "systemd/user" / remote.SERVICE
-            unit.parent.mkdir(parents=True)
-            unit.write_text("another service")
-            with self.assertRaises(RuntimeError):
-                remote.ensure_service(root)
-            self.assertEqual(unit.read_text(), "another service")
-            with (
-                patch.object(remote, "listening", side_effect=[False, True]),
-                self.assertRaisesRegex(RuntimeError, "planned restart"),
-            ):
-                remote.ensure_service(root)
-            run.assert_not_called()
-
-    def test_no_replacement_of_foreground_background_or_funnel(self):
-        url = "https://host.example.ts.net:8443"
-        target = "unix:/tmp/example/remote.sock"
-        serve = {
-            "TCP": {"8443": {"HTTPS": True}},
-            "Web": {url[8:]: {"Handlers": {"/": {"Proxy": target}}}},
-        }
-        self.assertTrue(remote.serve_needed({}, url, target))
-        self.assertFalse(remote.serve_needed(serve, url, target))
-        for other in (
-            {"Foreground": {"abc": serve}},
-            {"TCP": serve["TCP"]},
-            {**serve, "AllowFunnel": {url[8:]: True}},
-        ):
-            with self.assertRaises(RuntimeError):
-                remote.serve_needed(other, url, target)
-        with self.assertRaises(RuntimeError):
-            remote.serve_needed(serve, url, "unix:/other")
-
     def test_tailscale_peer_must_match_exactly(self):
         with patch.object(
             tailnet,

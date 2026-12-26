@@ -11,7 +11,7 @@ from aiohttp import ClientPayloadError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 import files
-from ade import disk, proxy
+from ade import proxy
 from ade.endpoint import Endpoint
 
 
@@ -27,7 +27,14 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             return await self.reply(request)
 
         host = web.Application()
-        host.router.add_get("/v1/files/write", disk.write)
+
+        async def write(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            await self.receive_upload(ws)
+            return ws
+
+        host.router.add_get("/v1/files/write", write)
         host.router.add_route("*", "/v1/files/{action}", serve)
         runner = web.AppRunner(host, access_log=None, shutdown_timeout=1)
         await runner.setup()
@@ -204,7 +211,7 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
     async def test_upload_relays_a_window_before_first_chunk_ack(self):
         chunks = [bytes([i]) * 262144 for i in range(4)]
 
-        async def delayed_acks(ws, cmd, authorized):
+        async def delayed_acks(ws):
             await ws.receive_json()
             await ws.send_json({"received": 0})
             for chunk in chunks:
@@ -215,21 +222,30 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
             if await ws.receive_str() == "commit":
                 await ws.send_json({"done": True})
 
-        with patch.object(files, "receive_upload", delayed_acks):
-            async with asyncio.timeout(4), self.client.ws_connect("/write") as ws:
-                await ws.send_json(
-                    {"action": "upload", "size": 1048576, "path": "/unused"}
-                )
-                self.assertEqual(await ws.receive_json(), {"received": 0})
-                for chunk in chunks:
-                    await ws.send_bytes(chunk)
-                for i in range(1, 5):
-                    self.assertEqual(await ws.receive_json(), {"received": i * 262144})
-                await ws.send_str("commit")
-                self.assertEqual(await ws.receive_json(), {"done": True})
+        self.receive_upload = delayed_acks
+        async with asyncio.timeout(4), self.client.ws_connect("/write") as ws:
+            await ws.send_json({"action": "upload", "size": 1048576, "path": "/unused"})
+            self.assertEqual(await ws.receive_json(), {"received": 0})
+            for chunk in chunks:
+                await ws.send_bytes(chunk)
+            for i in range(1, 5):
+                self.assertEqual(await ws.receive_json(), {"received": i * 262144})
+            await ws.send_str("commit")
+            self.assertEqual(await ws.receive_json(), {"done": True})
 
     async def test_revocation_before_upload_commit_leaves_no_file(self):
         dest = self.root / "file"
+
+        async def receive(ws):
+            await ws.receive_json()
+            await ws.send_json({"received": 0})
+            data = await ws.receive_bytes()
+            await ws.send_json({"received": len(data)})
+            msg = await ws.receive()
+            if msg.data == "commit":
+                dest.write_bytes(data)
+
+        self.receive_upload = receive
         async with asyncio.timeout(4), self.client.ws_connect("/write") as ws:
             await ws.send_json({"action": "upload", "size": 3, "path": str(dest)})
             self.assertEqual(await ws.receive_json(), {"received": 0})

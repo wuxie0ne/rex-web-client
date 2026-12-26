@@ -630,7 +630,7 @@ function visitPane(target, { fillSplit = false } = {}) {
   window.revealTerminal?.();
   if (!match) return active.open(target);
   // Repeated clicks must not restart a handshake or interrupt a transfer.
-  if ((match.pendingWrite && match.socket?.readyState <= 1) ||
+  if ((match.attaching && match.socket?.readyState <= 1) ||
       (match.socket?.readyState === 1 && match.busy()) || match.reusable())
     return match.focus();
   match.open(target);

@@ -88,7 +88,7 @@ def snapshot(payload):
         "version": payload["version"],
         "revision": 1,
         "signals": {},
-        "capabilities": ["format"],
+        "capabilities": ["format", "list_dir"],
     }
 
 
@@ -102,17 +102,7 @@ async def describe(endpoint, sid, bid):
 
 
 async def capture(endpoint, tid):
-    """An older host can scroll a live TUI even on a read-only GET."""
-    try:
-        data = await endpoint.request(f"terminals/{tid}/snapshot")
-    except HostError as exc:
-        if exc.status != 404:
-            raise
-        row = await describe(endpoint, "term:" + tid, tid)
-        if row.get("live") is not False:
-            raise web.HTTPNotImplemented(reason="passive_capture_unavailable") from exc
-        data = await endpoint.request(f"terminals/{tid}/capture")
-        return {**data, "scope": "history"}
+    data = await endpoint.request(f"terminals/{tid}/snapshot")
     if data.get("scope") not in ("screen", "history"):
         raise web.HTTPBadGateway()
     return data
@@ -144,7 +134,7 @@ async def change(endpoint, data, *, argv=None):
     return {"session_id": sid}
 
 
-async def bridge(ws, endpoint, h, sid, bid, *, write=False, local_input=False):
+async def bridge(ws, endpoint, sid, bid):
     tid = terminal_id(sid, bid)
 
     async def browser_to_host(upstream):
@@ -152,21 +142,7 @@ async def bridge(ws, endpoint, h, sid, bid, *, write=False, local_input=False):
             if frame.type == web.WSMsgType.BINARY:
                 await upstream.send_bytes(frame.data)
             elif frame.type == web.WSMsgType.TEXT:
-                msg = frame.json()
-                if not isinstance(msg, dict):
-                    raise ValueError("input")
-                if msg.get("type") == "access":
-                    if msg.get("target") != {
-                        "host": h,
-                        "session_id": sid,
-                        "block_id": bid,
-                    }:
-                        await ws.close(code=1008)
-                        return
-                    msg["target"] = tid
-                    await upstream.send_json(msg)
-                else:
-                    await upstream.send_str(frame.data)
+                await upstream.send_str(frame.data)
 
     async def host_to_browser(upstream):
         async for frame in upstream:
@@ -178,13 +154,7 @@ async def bridge(ws, endpoint, h, sid, bid, *, write=False, local_input=False):
             await ws.close(code=1008)
 
     try:
-        path = f"terminals/{tid}/stream"
-        # Bind both modes to the canonical target. An older host ignores
-        # local_input and comes up read-only for the legacy access exchange.
-        if local_input:
-            path += f"?local_input={tid}"
-        elif write:
-            path += f"?write={tid}"
+        path = f"terminals/{tid}/stream?local_input={tid}"
         async with endpoint.stream(path, compress=True) as upstream:
             jobs = [
                 asyncio.create_task(fn(upstream))
@@ -209,13 +179,13 @@ async def bridge(ws, endpoint, h, sid, bid, *, write=False, local_input=False):
             await ws.send_json({"type": "exit", "missing": True})
             return
         if not row["live"]:
-            capture = await endpoint.request(f"terminals/{tid}/capture")
+            history = await capture(endpoint, tid)
             await ws.send_json(
                 {"type": "resize", "cols": row["cols"], "rows": row["rows"]}
             )
             # Render a finished check as literal text. Do not process escape
             # sequences a second time when replaying a text-only capture.
-            text = "".join(c for c in capture["text"] if c in "\n\t" or c.isprintable())
+            text = "".join(c for c in history["text"] if c in "\n\t" or c.isprintable())
             await ws.send_bytes(b"V" + text.replace("\n", "\r\n").encode())
             await ws.send_json({"type": "exit", "code": row["exit_code"]})
 

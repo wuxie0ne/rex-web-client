@@ -1,15 +1,12 @@
 """A task can revisit a diff after the branch advances."""
 
-import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import git_review
 from ade.endpoint import HostError
-from ade.host import settings
 from machines import Machines
 from tests.ade_fixture import host_at
 from tests.git_fixture import git, repository
@@ -25,8 +22,16 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.repo = root / "repo"
+        socket = await self.enterAsyncContext(
+            host_at(root / "server", root / "unused.sock", {})
+        )
         registry = Machines(
-            {"ade_hosts": {"studio": {"socket": str(root / "host.sock")}}},
+            {
+                "ade_hosts": {
+                    "studio": {"socket": str(root / "host.sock")},
+                    "main": {"socket": str(socket)},
+                }
+            },
             root / "machines.json",
         )
         self.endpoint = registry.ade["studio"]
@@ -38,7 +43,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             params["base"] = base
         async with self.client.request(
             "POST" if previous is not None else "GET",
-            "/api/local/files/git-diff",
+            "/api/main/files/git-diff",
             params=params,
             data=previous,
             headers=self.headers,
@@ -46,7 +51,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
             return await response.json()
 
-    async def listing(self, params, *, host="local", status=200):
+    async def listing(self, params, *, host="main", status=200):
         async with self.client.get(
             f"/api/{host}/files/git-files", params=params, headers=self.headers
         ) as response:
@@ -102,55 +107,11 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
                 await self.listing(invalid, host="studio", status=400)
         await self.listing({"path": str(self.repo.parent / "missing")}, status=404)
 
-    async def test_working_files_share_limits_and_keep_index_on_walk_timeout(self):
-        repository(self.repo)
-        params = {"path": str(self.repo)}
-        (self.repo / "abc").touch()
-        (self.repo / "xyz").touch()
-        with patch.object(git_review, "PATH_LIMIT", len(b"app.py\0abc\0xy")):
-            result = await self.listing(params)
-            self.assertEqual(result["items"], ["app.py", "abc"])
-            self.assertTrue(result["truncated"])
-        with patch.object(git_review, "MAX_PATHS", 2):
-            self.assertEqual(await self.listing(params), result)
-        run = git_review.run_git
-
-        async def timeout(*args, **kwargs):
-            if "--others" in args:
-                self.assertLessEqual(kwargs["timeout"], 2)
-                return None, b""
-            return await run(*args, **kwargs)
-
-        with patch.object(git_review, "run_git", timeout):
-            result = await self.listing(params)
-            self.assertEqual(result["items"], ["app.py"])
-            self.assertTrue(result["truncated"])
-        with patch.object(git_review, "run_git", return_value=(None, b"")):
-            await self.listing(params, status=503)
-
-    def test_working_files_filter_invalid_paths_and_duplicate_index_entries(self):
-        names = {}
-        raw = (
-            b"file\0file\0.git/config\0/sub\0../x\0dir/./x\0dir//x\0"
-            + b"a/" * 2045
-            + b"last\0end\0incomplete"
-        )
-        self.assertTrue(git_review.collect_paths("/repo", names, raw, len(raw)))
-        self.assertEqual(list(names), ["file", "end"])
-
-    async def test_head_moves_between_lookup_and_patch(self):
+    async def test_pinned_patch_survives_head_change(self):
         repository(self.repo)
         base = git(self.repo, "rev-parse", "HEAD")
-        run = git_review.run_git
-
-        async def advance(*args, **kwargs):
-            result = await run(*args, **kwargs)
-            if "rev-parse" in args and "HEAD" in args:
-                git(self.repo, "commit", "-qam", "Advance HEAD")
-            return result
-
-        with patch.object(git_review, "run_git", advance):
-            original = await self.diff()
+        original = await self.diff()
+        git(self.repo, "commit", "-qam", "Advance HEAD")
         self.assertEqual(original["base"], base)
         self.assertIn("-value = 1", original["diff"])
         self.assertIn("+value = 2", original["diff"])
@@ -191,7 +152,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             "head": git(self.repo, "rev-parse", "HEAD"),
         }
 
-    async def compare(self, params, *, host="local", status=200, method="GET"):
+    async def compare(self, params, *, host="main", status=200, method="GET"):
         action = "git-diff" if "file" in params else "git-status"
         async with self.client.request(
             method,
@@ -215,14 +176,8 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             'for a do case "$a" in --attr-source=*) exit 129;; esac; done\n'
             'exec git "$@"\n'
         )
-        config = root / "host.json"
-        for bad in (None, "git", str(root), str(binary)):
-            config.write_text(json.dumps({"git_bin": bad, "state_dir": str(root)}))
-            with self.assertRaisesRegex(SystemExit, "git_bin"):
-                settings(config)
         binary.chmod(0o700)
-        cfg, _ = settings(config)
-        async with host_at(root, root / "unused.sock", {}, git_bin=cfg["git_bin"]):
+        async with host_at(root, root / "unused.sock", {}, git_bin=binary):
             for options in (params, dict(params, file="app.py")):
                 await self.compare(options, host="studio", status=501)
             live = await self.compare(
@@ -263,28 +218,24 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             "head": params["head"],
             "truncated": False,
         }
-        with (
-            patch.object(git_review, "stamp", side_effect=AssertionError),
-            patch.object(git_review, "review_text", side_effect=AssertionError),
-        ):
-            status = await self.compare(params)
-            self.assertEqual(
-                status.pop("items"),
-                [
-                    {"path": ".gitattributes", "status": "A"},
-                    {"path": "app.py", "status": "M"},
-                ],
-            )
-            self.assertEqual(status, expected)
-            change = await self.compare(dict(params, file="app.py"))
-            text = change.pop("diff")
-            self.assertEqual(change, dict(expected, file="app.py"))
-            self.assertIn("-value = 1\n+value = 2", text)
-            self.assertNotIn("later commit", text)
-            self.assertNotIn("private", text)
-            self.assertEqual(
-                (await self.compare(dict(params, file="untracked")))["diff"], ""
-            )
+        status = await self.compare(params)
+        self.assertEqual(
+            status.pop("items"),
+            [
+                {"path": ".gitattributes", "status": "A"},
+                {"path": "app.py", "status": "M"},
+            ],
+        )
+        self.assertEqual(status, expected)
+        change = await self.compare(dict(params, file="app.py"))
+        text = change.pop("diff")
+        self.assertEqual(change, dict(expected, file="app.py"))
+        self.assertIn("-value = 1\n+value = 2", text)
+        self.assertNotIn("later commit", text)
+        self.assertNotIn("private", text)
+        self.assertEqual(
+            (await self.compare(dict(params, file="untracked")))["diff"], ""
+        )
 
     async def test_literal_file_rename_and_limits(self):
         repository(self.repo)
@@ -292,7 +243,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
         (self.repo / "app.py").rename(self.repo / literal)
         (self.repo / "app.py").mkdir()
         (self.repo / "app.py" / "child").write_text("nested\n")
-        (self.repo / "large").write_text("x" * git_review.DIFF_LIMIT)
+        (self.repo / "large").write_text("x" * (256 << 10))
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "Replace file with folder")
         params = self.revisions()
@@ -301,10 +252,6 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
             {x["path"]: x["status"] for x in listing["items"]},
             {literal: "A", "app.py": "D", "app.py/child": "A", "large": "A"},
         )
-        with patch.object(git_review, "MAX_FILES", 2):
-            listing = await self.compare(params)
-            self.assertTrue(listing["truncated"])
-            self.assertEqual(len(listing["items"]), 2)
         new = await self.compare(dict(params, file=literal))
         self.assertIn("+value = 2", new["diff"])
         self.assertNotIn("nested", new["diff"])
@@ -313,7 +260,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("nested", deleted["diff"])
         large = await self.compare(dict(params, file="large"))
         self.assertTrue(large["truncated"])
-        self.assertEqual(len(large["diff"]), git_review.DIFF_LIMIT)
+        self.assertEqual(len(large["diff"]), (256 << 10))
 
     async def test_only_exact_commit_pairs_and_root_are_accepted(self):
         repository(self.repo)
@@ -334,7 +281,7 @@ class GitEvidence(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(invalid=invalid):
                 await self.compare(invalid, status=400)
-        for host in ("local", "studio"):
+        for host in ("main", "studio"):
             await self.compare(
                 dict(params, file="app.py"), host=host, method="POST", status=400
             )

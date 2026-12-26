@@ -7,69 +7,15 @@ import time
 import unittest
 from contextlib import chdir
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from aiohttp import WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
-from rexapi import Frames, attach
-
-
-class Protocol(unittest.TestCase):
-    def test_all_splits(self):
-        prefix = b"\x1b_rex1;12;"
-        snap = b"GHOSTSNP\x01\x00\x1b_rex1;1;xxx"
-        resize = prefix + b'{"type":"resize","cols":81,"rows":27}\x1b\\'
-        data = snap + resize + b"one" + resize + b"two"
-        for i in range(len(data) + 1):
-            p = Frames(prefix)
-            events = list(p.feed(data[:i])) + list(p.feed(data[i:]))
-            self.assertEqual([v for k, v in events if k == "snapshot"], [snap])
-            self.assertEqual([v["cols"] for k, v in events if k == "resize"], [81, 81])
-            self.assertEqual(b"".join(v for k, v in events if k == "output"), b"onetwo")
-
-    def test_bad_snapshot(self):
-        with self.assertRaises(ValueError):
-            list(Frames(b"@").feed(b'bad@{"type":"resize"}\x1b\\'))
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
-    def test_ade_preview_isolation(self):
-        script = Path(server.__file__).resolve()
-        daily = {
-            "origin": "https://daily.test",
-            "ade_web_port": 8084,
-            "ade_web_origin": "https://studio.test:9443",
-            "port": 17832,
-            "local_socket": "/test.sock",
-        }
-        with (
-            tempfile.TemporaryDirectory() as root,
-            chdir(root),
-            patch.dict(os.environ, HOME=root, REX_WEB_STATE_DIR=root + "/daily"),
-            patch.object(server.local_login, "ADDRESS", "\0daily"),
-            patch("sys.argv", ["server.py", "--ade", "--service"]),
-            patch("builtins.print"),
-            patch.object(web, "run_app") as listen,
-        ):
-            Path("config.json").write_text(json.dumps(daily))
-            preview = runpy.run_path(str(script), run_name="__main__")
-            app = listen.call_args.args[0]
-            registry = app[server.REGISTRY]
-            self.assertEqual(
-                registry.state, Path(root) / ".local/state/rex-web-ade/machines.json"
-            )
-            self.assertEqual(registry.socket, "/test.sock")
-            self.assertEqual(preview["origin"], "http://127.0.0.1:17834")
-            self.assertEqual(preview["cookie"], "rwp-17834")
-            self.assertNotIn(preview["ADE_WEB_ORIGIN"], app)
-            self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
-            self.assertEqual(listen.call_args.kwargs["port"], 17834)
-            self.assertTrue(app[preview["SERVICE"]])
-            self.assertEqual(server.local_login.ADDRESS, server.local_login.ADE_ADDRESS)
-
     def test_standalone_profile_has_own_origin_state_and_login(self):
         script = Path(server.__file__).resolve()
         with (
@@ -77,7 +23,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             chdir(root),
             patch.dict(os.environ, HOME=root, REX_WEB_STATE_DIR=root + "/daily"),
             patch.object(server.local_login, "ADDRESS", "\0daily"),
-            patch("sys.argv", ["server.py", "--standalone", "--service"]),
+            patch("sys.argv", ["server.py", "--service"]),
             patch("builtins.print"),
             patch.object(web, "run_app") as listen,
         ):
@@ -93,15 +39,12 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(registry.state, base / "standalone/machines.json")
             self.assertEqual(registry.ade["studio"].socket, base / "host/host.sock")
             self.assertEqual(list(registry.rows), ["studio"])
-            self.assertEqual(registry.view()["httpsTargets"], [])
+            self.assertNotIn("httpsTargets", registry.view())
             self.assertEqual(profile["origin"], "http://127.0.0.1:17835")
             self.assertEqual(profile["cookie"], "rwp-17835")
             self.assertNotIn(profile["ADE_WEB_ORIGIN"], listen.call_args.args[0])
             self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
             self.assertEqual(listen.call_args.kwargs["port"], 17835)
-            self.assertEqual(
-                server.local_login.ADDRESS, server.local_login.STANDALONE_ADDRESS
-            )
 
     def test_ade_web_port_override_and_validation(self):
         self.assertEqual(server.ade_web_port(8084), 8084)
@@ -114,7 +57,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             chdir(root),
             patch.dict(os.environ, HOME=root),
             patch.object(server.local_login, "ADDRESS", "\0daily"),
-            patch("sys.argv", ["server.py", "--standalone", "--service"]),
+            patch("sys.argv", ["server.py", "--service"]),
             patch("builtins.print"),
             patch.object(web, "run_app") as listen,
         ):
@@ -168,7 +111,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             chdir(root),
             patch.dict(os.environ, HOME=root),
             patch.object(server.local_login, "ADDRESS", "\0test"),
-            patch("sys.argv", ["server.py", "--standalone"]),
+            patch("sys.argv", ["server.py"]),
             patch.object(web, "run_app") as listen,
         ):
             settings = {
@@ -223,93 +166,6 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await client.get("/api/auth", headers=remote)).status, 401)
         self.assertEqual((await client.get("/api/auth", headers=local)).status, 204)
 
-    async def test_input_batches_keep_boundaries_and_limit(self):
-        inbox = asyncio.Queue(1)
-        ws = AsyncMock()
-        access = {"type": "access", "enabled": False}
-
-        def packet(data):
-            return SimpleNamespace(type=web.WSMsgType.TEXT, data=json.dumps(data))
-
-        def key(data):
-            return packet({"type": "input", "data": data})
-
-        ws.receive.side_effect = [
-            key("abc"),
-            key("汉字"),
-            packet(access),
-            key("d"),
-            key("x" * 16384),
-            SimpleNamespace(type=web.WSMsgType.BINARY, data=b"image"),
-            SimpleNamespace(type=web.WSMsgType.CLOSE),
-        ]
-        async with asyncio.timeout(1):
-            task = asyncio.create_task(server.collect_inputs(ws, inbox, lambda: True))
-            self.assertEqual(await inbox.get(), ["abc", "汉字"])
-            self.assertEqual(await inbox.get(), access)
-            self.assertEqual(await inbox.get(), ["d"])
-            self.assertEqual(await inbox.get(), ["x" * 16384])
-            self.assertEqual(await inbox.get(), b"image")
-            await task
-
-    async def test_control_frames_preserve_rpc_and_match_only_current_ping(self):
-        rex = server.Rex("test")
-        rex.ws = AsyncMock()
-        pong = asyncio.Event()
-        rex.probe = b"current", pong
-        response = SimpleNamespace(type=web.WSMsgType.TEXT, data="{}")
-        rex.ws.receive.side_effect = [
-            SimpleNamespace(type=web.WSMsgType.PING, data=b"remote"),
-            SimpleNamespace(type=web.WSMsgType.PONG, data=b"old"),
-            response,
-            SimpleNamespace(type=web.WSMsgType.PONG, data=b"current"),
-            response,
-        ]
-        self.assertIs(await rex.control_frame(), response)
-        rex.ws.pong.assert_awaited_once_with(b"remote")
-        self.assertFalse(pong.is_set())
-        self.assertIs(await rex.control_frame(), response)
-        self.assertTrue(pong.is_set())
-
-    async def test_readonly_probe_is_limited_and_does_not_write(self):
-        ref = {"session_id": "s", "block_id": "b"}
-        rex, ws = AsyncMock(), AsyncMock()
-        rex.reader = asyncio.get_running_loop().create_future()
-        ready = asyncio.Event()
-        replied = asyncio.Event()
-
-        async def output(*args):
-            yield "snapshot", b"fake"
-            ready.set()
-            await asyncio.Event().wait()
-
-        async def send(packet):
-            if packet["type"] == "pong":
-                self.assertEqual(packet["seq"], 3)
-                replied.set()
-
-        seqs = ["invalid", 3, 4]
-
-        async def receive():
-            await ready.wait()
-            if seqs:
-                return SimpleNamespace(
-                    type=web.WSMsgType.TEXT,
-                    data=json.dumps({"type": "ping", "seq": seqs.pop(0)}),
-                )
-            await replied.wait()
-            return SimpleNamespace(type=web.WSMsgType.CLOSE)
-
-        ws.send_json.side_effect = send
-        ws.receive.side_effect = receive
-        with (
-            patch.object(server, "attach", AsyncMock(return_value=ref)),
-            patch.object(server, "frames", output),
-        ):
-            await asyncio.wait_for(server.bridge(ws, rex, "C", "s", "b"), 1)
-        rex.call.assert_not_called()
-        rex.ping.assert_awaited_once()
-
     async def test_service_login(self):
         headers = {"Host": "localhost:8080", "Origin": "http://localhost:8080"}
         address = "\0rex-web-test-" + server.secrets.token_hex(10)
@@ -317,7 +173,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(server, "origin", headers["Origin"]))
         self.enterContext(patch.object(server, "codes", {}))
         self.enterContext(patch.object(server, "sessions", {}))
-        async with TestClient(TestServer(server.make_app([], service=True))) as c:
+        async with TestClient(TestServer(server.make_app(service=True))) as c:
             self.assertFalse(server.codes)
             for expired in (True, False):
                 reader, writer = await asyncio.open_unix_connection(address)
@@ -416,153 +272,9 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 await second.close()
 
     async def test_stream_failure_is_sanitized(self):
-        rex = AsyncMock()
-        rex.reader = asyncio.get_running_loop().create_future()
-
-        async def broken(*args):
-            raise AssertionError("private output")
-            yield
-
-        ws = AsyncMock()
-        ws.receive.side_effect = asyncio.Event().wait
-        with (
-            patch.object(
-                server,
-                "attach",
-                AsyncMock(return_value={"session_id": "s", "block_id": "b"}),
-            ),
-            patch.object(server, "frames", broken),
-            self.assertLogs("server") as logs,
-        ):
-            await asyncio.wait_for(server.bridge(ws, rex, "testhost", "s", "b"), 1)
+        with self.assertLogs("server") as logs:
+            server.log_stream_error(
+                "testhost", "output", AssertionError("private output")
+            )
         self.assertIn("testhost output internal AssertionError", logs.output[0])
         self.assertNotIn("private", logs.output[0])
-        self.assertFalse(rex.reader.cancelled())
-
-    async def test_exited_session(self):
-        rex = AsyncMock()
-        rex.call.return_value = {"view": {"session_id": "s"}}
-        ws = AsyncMock()
-        await server.bridge(ws, rex, "C", "s", "b")
-        ws.send_json.assert_awaited_once_with({"type": "exit"})
-        rex.call.side_effect = [RuntimeError("missing"), {}]
-        ws.reset_mock()
-        await server.bridge(ws, rex, "B", "s", "b")
-        ws.send_json.assert_awaited_once_with({"type": "exit"})
-
-    async def test_wrong_block(self):
-        rex = AsyncMock()
-        rex.call.return_value = {"view": {"windows": []}}
-        with self.assertRaises(ValueError):
-            await attach(rex, "s", "foreign")
-
-    async def bridge_messages(self, rex, host, *messages):
-        ready = asyncio.Event()
-        pending = iter(messages)
-        rex.reader = asyncio.get_running_loop().create_future()
-
-        async def stream(*args):
-            yield "snapshot", b"fake"
-            ready.set()
-            await asyncio.Event().wait()
-
-        async def receive():
-            await ready.wait()
-            message = next(pending, None)
-            if message is None:
-                return SimpleNamespace(type=web.WSMsgType.CLOSE)
-            return SimpleNamespace(type=web.WSMsgType.TEXT, data=json.dumps(message))
-
-        ws = AsyncMock()
-        ws.receive.side_effect = receive
-        ref = {"session_id": "s", "block_id": "b"}
-        with (
-            patch.object(server, "attach", AsyncMock(return_value=ref)),
-            patch.object(server, "frames", stream),
-        ):
-            await asyncio.wait_for(server.bridge(ws, rex, host, "s", "b"), 1)
-
-    async def test_readonly(self):
-        for msg in [
-            {"type": "input", "data": "x"},
-            {"type": "resize", "cols": 80, "rows": 24},
-        ]:
-            rex = AsyncMock()
-            with (
-                self.subTest(msg=msg),
-                patch.object(server, "temporary", {("C", "s", "b")}),
-            ):
-                await self.bridge_messages(rex, "B", msg)
-                rex.call.assert_not_called()
-
-    async def test_input_grant_is_connection_and_route_scoped(self):
-        ref = {"session_id": "s", "block_id": "b"}
-        rex = AsyncMock()
-        write = {"type": "input", "data": "x"}
-        access = {"type": "access", "target": {"host": "C", **ref}, "enabled": True}
-        await self.bridge_messages(
-            rex, "C", {**access, "target": {**ref, "host": "B"}}, write
-        )
-        rex.call.assert_not_called()
-        await self.bridge_messages(
-            rex, "C", access, write, {**access, "enabled": False}, write
-        )
-        await self.bridge_messages(rex, "C", write)
-        rex.call.assert_awaited_once_with(
-            server.TERM + ".write", **ref, args={"data": "x"}
-        )
-
-
-class ControlRouting(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        from rexapi import Rex
-
-        self.r = Rex("fake")
-        self.sent = asyncio.Queue()
-        self.incoming = asyncio.Queue()
-        self.r.ws = AsyncMock()
-        self.r.ws.receive.side_effect = self.incoming.get
-        self.r.ws.send_json.side_effect = self.sent.put
-        self.r.reader = asyncio.create_task(self.r.read())
-
-    async def asyncTearDown(self):
-        self.r.reader.cancel()
-        await asyncio.gather(self.r.reader, return_exceptions=True)
-        self.assertFalse(self.r.pending)
-
-    async def sent_id(self):
-        return (await asyncio.wait_for(self.sent.get(), 1))["id"]
-
-    def reply(self, rid):
-        msg = {"type": "response", "id": rid, "payload": {"received": rid}}
-        self.incoming.put_nowait(
-            SimpleNamespace(type=web.WSMsgType.TEXT, data=json.dumps(msg))
-        )
-
-    async def test_reverse_replies_and_cancelled_late_reply(self):
-        tasks = [asyncio.create_task(self.r.call("session.view")) for _ in range(9)]
-        ids = [await self.sent_id() for _ in range(8)]
-        self.assertTrue(self.sent.empty())
-        tasks[0].cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await tasks[0]
-        ids.append(await self.sent_id())
-        self.reply(ids[0])
-        for rid in reversed(ids[1:]):
-            self.reply(rid)
-        results = await asyncio.wait_for(asyncio.gather(*tasks[1:]), 1)
-        self.assertEqual([x["received"] for x in results], ids[1:])
-
-    async def test_serial_writes_and_disconnect(self):
-        writes = [asyncio.create_task(self.r.call("session.create")) for _ in range(2)]
-        first = await self.sent_id()
-        self.assertTrue(self.sent.empty())
-        self.reply(first)
-        await self.sent_id()
-        read = asyncio.create_task(self.r.call("session.view"))
-        await self.sent_id()
-        self.incoming.put_nowait(SimpleNamespace(type=web.WSMsgType.CLOSE))
-        await writes[0]
-        for task in (writes[1], read):
-            with self.assertRaises(ConnectionError):
-                await task

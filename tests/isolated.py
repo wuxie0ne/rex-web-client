@@ -1,59 +1,36 @@
-"""Disposable Rex fixtures and desktop and touch workflows for two local hosts."""
+"""Disposable ADE fixtures and desktop and touch workflows for two local hosts."""
 
 import asyncio
-import os
-import tempfile
-from contextlib import asynccontextmanager, nullcontext, redirect_stdout
-from pathlib import Path
+import uuid
+from contextlib import asynccontextmanager, redirect_stdout
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright
 
 import server
-from machines import Machines
-from probe import cli
+from ade.endpoint import Endpoint
 from tests.ui import browser_env
 
 
-@asynccontextmanager
-async def daemon(root):
-    root.mkdir(exist_ok=True)
-    sock = root / "test.sock"
-    config = root / "init.lua"
-    config.touch()
-    (root / "home").mkdir()
-    process = await asyncio.create_subprocess_exec(
-        "rex",
-        "server",
-        "run",
-        "--listen",
-        "unix://" + str(sock),
-        "--state-dir",
-        str(root / "state"),
-        "--restore=false",
-        "--config",
-        str(config),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(root / "home"),
-            "SHELL": "/bin/bash",
-            "LANG": "C.UTF-8",
-        },
-    )
-    try:
-        async with asyncio.timeout(10):
-            while not sock.is_socket():
-                if process.returncode is not None:
-                    raise RuntimeError("disposable Rex server failed")
-                await asyncio.sleep(0.05)
-        yield str(sock)
-    finally:
-        if process.returncode is None:
-            process.terminate()
-        await process.wait()
+async def launch_terminal(socket, label, *argv, cwd=None):
+    endpoint = Endpoint.from_config({"socket": str(socket)})
+    body = {
+        "action": "create",
+        "key": str(uuid.uuid4()),
+        "label": label,
+        "argv": list(argv),
+    }
+    if cwd is not None:
+        body["cwd"] = str(cwd)
+    row = await endpoint.request("terminals", body)
+    return "term:" + row["id"]
+
+
+async def terminals(socket):
+    endpoint = Endpoint.from_config({"socket": str(socket)})
+    rows = (await endpoint.request("terminals"))["terminals"]
+    return {"term:" + row["id"]: row for row in rows}
 
 
 @asynccontextmanager
@@ -63,29 +40,17 @@ async def workspace(registry):
         codes={},
         sessions={},
         streams={},
-        reconnects={},
         secure=False,
         cookie="rwp",
     ):
         with redirect_stdout(None):
-            app = TestServer(server.make_app([], registry=registry), shutdown_timeout=1)
+            app = TestServer(server.make_app(registry=registry), shutdown_timeout=1)
             await app.start_server()
         try:
             with patch.object(server, "origin", str(app.make_url("/")).rstrip("/")):
                 yield server.origin
         finally:
             await app.close()
-
-
-@asynccontextmanager
-async def sandbox(root):
-    async with daemon(root) as sock:
-        registry = Machines(
-            {"local_socket": sock, "labels": {"local": "Studio"}},
-            root / "machines.json",
-        )
-        async with workspace(registry):
-            yield sock
 
 
 async def run_scenarios(cases, run, engine="chromium"):
@@ -98,93 +63,49 @@ async def run_scenarios(cases, run, engine="chromium"):
     ):
         for case in cases:
             print(f"Checking {case}", flush=True)
-            with tempfile.TemporaryDirectory(prefix="rex-ui-") as directory:
-                root = Path(directory)
-                async with sandbox(root) as sock:
-                    await run(case, browser, root, sock)
+            from tests.ade_fixture import web_ade
+
+            async with web_ade() as (root, _):
+                await run(case, browser, root, root / "host.sock")
 
 
 @asynccontextmanager
 async def display_workspace():
-    """Use the runner's private socket or start a disposable daemon."""
-    with tempfile.TemporaryDirectory(prefix="rex-display-") as tmp:
-        root = Path(tmp)
-        socket = os.environ.get("REX_TEST_SOCKET")
-        async with nullcontext(socket) if socket else daemon(root) as sock:
-            registry = Machines(
-                {"local_id": "C", "local_socket": sock}, root / "machines.json"
-            )
-            async with (
-                workspace(registry) as url,
-                async_playwright() as p,
-                await p.chromium.launch(env=browser_env()) as browser,
-            ):
-                yield browser, url, sock
+    from tests.ade_fixture import web_ade
+
+    async with (
+        web_ade() as (root, url),
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        yield browser, url, root / "host.sock"
 
 
 async def main():
-    from tests.https_e2e import tls_fixture
-    from tests.local_checks import CROSS_HOST, DESKTOP, MOBILE, PAIR, scenarios
+    from tests.ade_fixture import paired_ade
+    from tests.local_checks import DESKTOP, MOBILE, PAIR, scenarios
 
     cases = scenarios(PAIR).cases
-
-    with tempfile.TemporaryDirectory(prefix="rex-pair-") as folder:
-        root = Path(folder)
-        async with (
-            daemon(root / "B") as local,
-            daemon(root / "C") as remote,
-            tls_fixture(root, remote) as (endpoint, _),
-            async_playwright() as p,
-        ):
-            sockets = {"B": local, "C": remote}
-
-            registry = Machines(
-                {
-                    "local_id": "B",
-                    "local_socket": local,
-                    "labels": {"B": "Studio"},
-                    "https_targets": [endpoint],
-                },
-                root / "machines.json",
-            )
-            registry.rows["C"] = {
-                "url": endpoint,
-                "label": "Build",
-                "enabled": True,
-                "color": "teal",
-                "icon": "remote",
-            }
-            browser = await p.chromium.launch(env=browser_env())
-            try:
-                desktop = [case for case in cases if case in DESKTOP]
-                if desktop:
+    async with (
+        async_playwright() as p,
+        await p.chromium.launch(env=browser_env()) as browser,
+    ):
+        for case in cases:
+            async with paired_ade("B", "C") as (root, url):
+                sockets = {"B": root / "left/host.sock", "C": root / "right/host.sock"}
+                if case in DESKTOP:
                     from tests import workspace_e2e
 
-                    cli(remote, "new", "existing", "--shell=none", "--", "cat")
-                    for case in desktop:
-                        registry.state = root / case / "machines.json"
-                        async with workspace(registry) as url:
-                            await workspace_e2e.test(browser, url, sockets, [case])
-                mobile = [case for case in cases if case in MOBILE]
-                if mobile:
+                    await launch_terminal(sockets["C"], "existing", "cat")
+                    await workspace_e2e.test(browser, url, sockets, [case])
+                elif case in MOBILE:
                     from tests import mobile_e2e
 
-                    for case in mobile:
-                        registry.state = root / case / "machines.json"
-                        async with workspace(registry):
-                            await mobile_e2e.test(browser, sockets, [case])
-                for case in CROSS_HOST:
-                    if case not in cases:
-                        continue
+                    await mobile_e2e.test(browser, sockets, [case])
+                else:
                     from tests import verification_e2e
 
-                    registry.state = root / case / "machines.json"
-                    async with workspace(registry):
-                        await getattr(verification_e2e, case)(
-                            browser, sockets, registry.state.parent
-                        )
-            finally:
-                await browser.close()
+                    await getattr(verification_e2e, case)(browser, sockets, root)
 
 
 if __name__ == "__main__":

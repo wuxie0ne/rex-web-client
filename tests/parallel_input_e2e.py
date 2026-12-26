@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright, expect
@@ -18,48 +17,6 @@ from tests.ui import (
     tab_buttons,
     until,
 )
-
-
-async def legacy_return(pg, first, last):
-    """An older host ignores the option and still needs access replies."""
-    stream = Endpoint.stream
-
-    def old_stream(endpoint, path, **options):
-        return stream(endpoint, path.partition("?local_input=")[0], **options)
-
-    tabs = tab_buttons(pg)
-    with patch.object(Endpoint, "stream", old_stream):
-        await pg.reload()
-        await pg.wait_for_function("window.activePane && layoutReady")
-        await ready(pg, first, False)
-        await tabs.last.click()
-        await ready(pg, last, False)
-        await until(pg, "[...parked.keys()].every(p => p.reusable())")
-        # Pause both the outgoing revoke and the incoming grant. Return
-        # before either arrives. Neither viewer should need another socket.
-        await pg.evaluate("""() => {
-            window.delayedAccess = [];
-            for (const {socket} of [active, ...parked.keys()]) {
-                const receive = socket.onmessage;
-                socket.onmessage = event => {
-                    if (typeof event.data !== 'string' ||
-                        JSON.parse(event.data).type !== 'access') return receive(event);
-                    socket.onmessage = receive;
-                    delayedAccess.push(() => receive(event));
-                };
-            }
-            terminalTabs[0].button.click();
-            terminalTabs.at(-1).button.click();
-        }""")
-        await until(pg, "delayedAccess.length === 2")
-        assert await pg.evaluate("term.options.disableStdin")
-        await pg.evaluate("delayedAccess.forEach(release => release())")
-        await ready(pg, last, False)
-        await until(
-            pg,
-            """parked.size === 1 && [...parked.keys()].every(p =>
-                p.reusable() && p.term.options.disableStdin)""",
-        )
 
 
 async def exercise(a, b, root):
@@ -162,7 +119,15 @@ async def exercise(a, b, root):
     assert not any((root / str(i) / "keys").exists() for i in range(1, 5))
 
     dials.clear()
-    await legacy_return(a, sid, sessions[-1])
+    await a.reload()
+    await a.wait_for_function("window.activePane && layoutReady")
+    await ready(a, sid, False)
+    await tabs.last.click()
+    await ready(a, sessions[-1], False)
+    await until(
+        a, "[...parked.keys()].every(p => p.reusable() && p.term.options.disableStdin)"
+    )
+    assert not access
     assert dials == [sid, sessions[-1]]
     await a.keyboard.press("z")
     await received(root / "4", b"z")

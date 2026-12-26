@@ -14,7 +14,7 @@ async def links(pg, base):
     folder.mkdir()
     (folder / "示例.py").write_text("one\ntwo\nthree\n")
     screen = pg.locator("article.focused .terminalGrid")
-    await until(pg, "()=>term.cols>80 && workInfo(current)?.cwd.startsWith('~/')")
+    await until(pg, "cwd=>term.cols>80 && workInfo(current)?.cwd===cwd", str(base))
     cols, rows = await pg.evaluate("[term.cols,term.rows]")
     prefix = "报告 " + "x" * (cols - 14) + " "
     await pg.evaluate("s=>term.input(s)", prefix + "src/示例.py:2:1 done\r")
@@ -104,7 +104,7 @@ async def race_paths(pg):
 
 async def filter_while_loading(pg, base):
     # First page is incomplete and held back until there is a filter.
-    # The prefix request must then go to the real Rex directory reader.
+    # The prefix request must then go to the real host directory reader.
     started, release = asyncio.Event(), asyncio.Event()
 
     async def delayed(route):

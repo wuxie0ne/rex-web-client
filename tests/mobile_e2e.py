@@ -4,7 +4,7 @@ import secrets
 
 from playwright.async_api import expect
 
-from probe import cli
+from tests.isolated import launch_terminal
 from tests.ui import (
     draft,
     pane_action,
@@ -141,22 +141,26 @@ async def overview(pg, sid, reported):
     await phone_back(pg).tap()
     await expect(pg.locator("#sessionView")).to_be_hidden()
     await expect(
-        pg.locator(f'#B button[data-session="{reported}"] .activity')
+        pg.locator(f'#hosts [data-host=B] button[data-session="{reported}"] .activity')
     ).to_have_text("待处理")
     await expect(
-        pg.locator(f'#C button[data-session="{sid}"] .activity')
+        pg.locator(f'#hosts [data-host=C] button[data-session="{sid}"] .activity')
     ).to_be_hidden()
-    await expect(pg.locator("#B .paneRow .more").first).to_have_css("opacity", "1")
+    await expect(pg.locator("#hosts [data-host=B] .paneRow .more").first).to_have_css(
+        "opacity", "1"
+    )
     await pg.tap("#filesButton")
     await expect(pg.locator("#filesDialog")).to_be_visible()
     await pg.tap("#filesClose")
     await pg.tap("#overviewOpen")
-    block = pg.locator(f'#overviewB button[data-session="{reported}"]')
-    unknown = pg.locator(f'#overviewC button[data-session="{sid}"]')
+    block = pg.locator(f'#overviewGrid [data-host=B] button[data-session="{reported}"]')
+    unknown = pg.locator(f'#overviewGrid [data-host=C] button[data-session="{sid}"]')
     await expect(unknown).to_contain_text("未知")
     await expect(block).to_contain_text("待处理")
     await expect(block).to_contain_text("37%")
-    await expect(pg.locator("#overviewC")).to_contain_text("API 31")
+    await expect(pg.locator("#overviewGrid [data-host=C]")).to_contain_text(
+        "herdr-core"
+    )
     await block.tap()
     await until(
         pg, "s=>current.session_id===s && term && !term.options.disableStdin", reported
@@ -171,7 +175,7 @@ async def overview(pg, sid, reported):
         "title", "Lock terminal input on this page"
     )
     await expect(
-        pg.locator(f'#B button[data-session="{reported}"] .activity')
+        pg.locator(f'#hosts [data-host=B] button[data-session="{reported}"] .activity')
     ).to_have_text("Blocked")
     await pg.tap("#machineOpen")
     await pg.select_option("#language", "zh-CN")
@@ -201,7 +205,9 @@ async def reply(pg, sid, reported):
     await expect(part(pg, "draftMobile")).to_have_text("继续编辑草稿")
     await expect(pg.locator(".terminalInput")).not_to_be_focused()
     await pg.tap(".phoneOverview")
-    await pg.locator(f'#overviewB button[data-session="{reported}"]').tap()
+    await pg.locator(
+        f'#overviewGrid [data-host=B] button[data-session="{reported}"]'
+    ).tap()
     await ready(pg, reported, False)
     await expect(phone_back(pg)).to_contain_text("37%")
     await expect(pg.locator("article.focused .phoneNextWaiting")).to_be_visible()
@@ -224,7 +230,7 @@ async def reply(pg, sid, reported):
     }""")
     await expect(chips.get_by_text("y", exact=True)).to_be_enabled()
     await pg.tap(".phoneOverview")
-    await pg.locator(f'#overviewC button[data-session="{sid}"]').tap()
+    await pg.locator(f'#overviewGrid [data-host=C] button[data-session="{sid}"]').tap()
     await ready(pg, sid, False)
     await expect(pg.locator("article.focused .lockedSearch")).to_be_hidden()
     await part(pg, "draftMobile").tap()
@@ -277,43 +283,30 @@ async def test(browser, sockets, cases):
     for case in cases:
         print(f"Checking {case}", flush=True)
         command = ("sh", "-c", "stty -echo; exec cat") if case == "reply" else ("cat",)
-        sid = cli(
-            sockets["C"],
-            "new",
-            "mobile-" + secrets.token_hex(6),
-            "--shell=none",
-            "--",
-            *command,
+        sid = await launch_terminal(
+            sockets["C"], "mobile-" + secrets.token_hex(6), *command
         )
         reported = None
+        if case in ("overview", "reply"):
+            reported = await launch_terminal(
+                sockets["B"],
+                "status-" + secrets.token_hex(5),
+                "sh",
+                "-c",
+                r"printf '\033]7501;state=blocked:kind=permission:app=fixture:progress=37\033\\'; exec cat",
+            )
+        pg = await open_test(browser, sid, errors)
         try:
-            if case in ("overview", "reply"):
-                reported = cli(
-                    sockets["B"],
-                    "new",
-                    "status-" + secrets.token_hex(5),
-                    "--shell=none",
-                    "--",
-                    "sh",
-                    "-c",
-                    r"printf '\033]7501;state=blocked:kind=permission:app=fixture:progress=37\033\\'; exec cat",
-                )
-            pg = await open_test(browser, sid, errors)
-            try:
-                if case == "keys":
-                    await keys(pg)
-                elif case == "overview":
-                    await overview(pg, sid, reported)
-                elif case == "reply":
-                    await reply(pg, sid, reported)
-                elif case == "resize":
-                    await resize(browser, pg, sid, errors)
-                else:
-                    raise ValueError(case)
-            finally:
-                await pg.close()
-            assert not errors, errors
+            if case == "keys":
+                await keys(pg)
+            elif case == "overview":
+                await overview(pg, sid, reported)
+            elif case == "reply":
+                await reply(pg, sid, reported)
+            elif case == "resize":
+                await resize(browser, pg, sid, errors)
+            else:
+                raise ValueError(case)
         finally:
-            cli(sockets["C"], "kill", sid)
-            if reported:
-                cli(sockets["B"], "kill", reported)
+            await pg.close()
+        assert not errors, errors

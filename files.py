@@ -1,226 +1,92 @@
-"""Authenticated file operations using the selected machine’s system account."""
+"""Route browser file and Git operations to an authenticated ADE host."""
 
 import asyncio
-import json
-import sys
-from pathlib import Path
-from urllib.parse import quote
+import re
 
-from aiohttp import WSMsgType, web
+from aiohttp import web
 
-from file_worker import validate
-from https_endpoint import HttpsEndpoint
-
-LOCAL = (sys.executable, "-IBS", str(Path(__file__).with_name("file_worker.py")))
+COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+AUTHORIZED = web.RequestKey("authorized")
+STREAM = web.RequestKey("stream", web.WebSocketResponse)
+slots = asyncio.Semaphore(4)
+ERRORS = {400, 403, 404, 409, 412, 422, 507, 503}
 
 
-# Only set when these handlers are mounted on the private ADE host.
-HOST = web.AppKey("ade_disk", bool)
+def validate(path):
+    """Check browser paths and task references without accessing gateway disk."""
+    if (
+        not isinstance(path, str)
+        or "\0" in path
+        or "\\" in path
+        or len(path.encode()) > 4095
+    ):
+        raise ValueError
+    relative = path.removeprefix("/")
+    if relative and any(part in ("", ".", "..") for part in relative.split("/")):
+        raise ValueError
 
 
 def remote(request):
-    if request.app.get(HOST):
-        return None
     from machines import REGISTRY
 
     return request.app[REGISTRY].ade.get(request.match_info["host"])
 
 
-def command(request):
-    if request.app.get(HOST):
-        return LOCAL
-    from machines import REGISTRY
-
-    registry = request.app[REGISTRY]
-    h = request.match_info["host"]
-    if not registry.available(h):
-        raise web.HTTPNotFound()
-    if h != registry.local:
-        raise web.HTTPForbidden()
-    return LOCAL
-
-
-AUTHORIZED = web.RequestKey("authorized")
-STREAM = web.RequestKey("stream", web.WebSocketResponse)
-slots = asyncio.Semaphore(4)
-ERRORS = {
-    400: web.HTTPBadRequest,
-    403: web.HTTPForbidden,
-    404: web.HTTPNotFound,
-    409: web.HTTPConflict,
-    412: web.HTTPPreconditionFailed,
-    422: web.HTTPUnprocessableEntity,
-    507: web.HTTPInsufficientStorage,
-    503: web.HTTPServiceUnavailable,
-}
-
-
 def require_authorized(request):
-    # The Web login and a paired gateway's grant can each expire during
-    # a body read or a slow lookup. Private local listeners have no lease.
-    if AUTHORIZED in request and not request[AUTHORIZED]():
+    if not request[AUTHORIZED]():
         raise web.HTTPUnauthorized()
 
 
+def check_query(request, action):
+    # Reject ambiguous selectors before sending a private query to the host.
+    query = request.query
+    if action == "git-files":
+        required = {"path"}
+    elif action in ("git-diff", "git-status") and "head" in query:
+        required = {"path", "base", "head"}
+        if action == "git-diff":
+            required.add("file")
+        if request.method != "GET" or not all(
+            COMMIT.fullmatch(query.get(k, "")) for k in ("base", "head")
+        ):
+            raise ValueError
+    else:
+        return
+    if (
+        len(query) != len(required)
+        or set(query) != required
+        or not query["path"].startswith("/")
+    ):
+        raise ValueError
+    validate(query["path"])
+    if "file" in query:
+        rel = query["file"]
+        validate(rel)
+        if not rel or rel.startswith("/") or rel.partition("/")[0] == ".git":
+            raise ValueError
+
+
 async def file_request(request):
+    from ade.proxy import forward
+
+    endpoint = remote(request)
+    if endpoint is None:
+        raise web.HTTPNotFound()
     action = request.match_info["action"]
-    if endpoint := remote(request):
-        from ade.proxy import forward
-
-        return await forward(request, endpoint, action)
-    path = request.query.get("path", "")
     try:
-        validate(path)
+        check_query(request, action)
     except ValueError:
-        raise web.HTTPBadRequest()
-    cmd = command(request)
-    header = {"action": action, "path": path}
-    if action in ("rename", "delete"):
-        try:
-            body = await request.json()
-            expected = body["identity"]
-            if (
-                path in ("", "/")
-                or not path.startswith("/")
-                or not isinstance(expected, str)
-                or not expected
-            ):
-                raise ValueError
-            header["expected"] = expected
-            if action == "rename":
-                name = body["name"]
-                validate(name)
-                if (
-                    not name.isprintable()
-                    or not name
-                    or "/" in name
-                    or len(name.encode()) > 255
-                ):
-                    raise ValueError
-                header["name"] = name
-            # A tab from a previous release only confirmed a move to trash.
-            elif body.get("confirm") != path or body.get("permanent") is not True:
-                raise ValueError
-        except (KeyError, TypeError, ValueError):
-            raise web.HTTPBadRequest()
-    if action == "save":
-        try:
-            body = await request.clone(client_max_size=1024 * 1024).json()
-            base, text = body["base"], body["text"]
-            if (
-                not path
-                or not isinstance(base, str)
-                or len(base) != 64
-                or not isinstance(text, str)
-                or len(text.encode()) > 131072
-                or "\0" in text
-            ):
-                raise ValueError
-            header.update(base=base, text=text)
-        except (KeyError, TypeError, ValueError):
-            raise web.HTTPBadRequest()
-    if slots.locked():
-        raise web.HTTPTooManyRequests()
-    async with slots:
-        response = None
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            limit=65536 if action == "download" else 16 << 20,
-        )
-        try:
-            async with asyncio.timeout(120 if action == "delete" else 15):
-                require_authorized(request)
-                proc.stdin.write(json.dumps(header).encode())
-                await proc.stdin.drain()
-                proc.stdin.close()
-                meta = json.loads(await proc.stdout.readline())
-            if "error" in meta:
-                if meta["error"] == 413:
-                    raise web.HTTPRequestEntityTooLarge(
-                        max_size=20000, actual_size=20001
-                    )
-                error = ERRORS[meta["error"]]()
-                if action == "delete":
-                    error.headers["X-Delete-State"] = (
-                        "partial" if meta.get("partial") else "unstarted"
-                    )
-                raise error
-            require_authorized(request)
-            if action != "download":
-                return web.json_response(meta)
-            response = web.StreamResponse(
-                headers={
-                    "Content-Type": "application/octet-stream",
-                    "Content-Disposition": "attachment; filename*=UTF-8''"
-                    + quote(path.split("/")[-1], safe=""),
-                    "Content-Length": str(meta["size"]),
-                    "X-Content-Type-Options": "nosniff",
-                    "Cache-Control": "private, no-store",
-                }
-            )
-            await response.prepare(request)
-            remaining = meta["size"]
-            while remaining:
-                async with asyncio.timeout(30):
-                    part = await proc.stdout.read(min(remaining, 65536))
-                    if AUTHORIZED in request and not request[AUTHORIZED]():
-                        raise ConnectionError("download access expired")
-                    if not part:
-                        raise ConnectionError("truncated download")
-                    await response.write(part)
-                remaining -= len(part)
-            return response
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            if response is not None and response.prepared:
-                if request.transport:
-                    request.transport.close()
-                return response
-            raise web.HTTPBadGateway() from exc
-        finally:
-            if proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-            await proc.communicate()
-
-
-def target(request):
-    if request.path.endswith("/native/write"):
-        return native_endpoint(request)
-    return command(request)
-
-
-def native_endpoint(request):
-    from machines import REGISTRY
-
-    registry = request.app[REGISTRY]
-    h = request.match_info["host"]
-    if not registry.available(h) or "url" not in registry.rows[h]:
-        raise web.HTTPForbidden()
-    return registry.https[registry.rows[h]["url"]]
-
-
-async def native_download(request):
-    import native_files
-
-    endpoint = native_endpoint(request)
-    if slots.locked():
-        raise web.HTTPTooManyRequests()
-    async with slots:
-        return await native_files.download(
-            request, endpoint, request.query.get("path", "")
-        )
+        raise web.HTTPBadRequest() from None
+    return await forward(request, endpoint, action)
 
 
 async def upload(request):
+    from ade.proxy import write
     from machines import REGISTRY
 
-    endpoint = remote(request) if request.path.endswith("/files/write") else None
-    cmd = endpoint or target(request)
+    endpoint = remote(request)
+    if endpoint is None:
+        raise web.HTTPNotFound()
     if slots.locked():
         raise web.HTTPTooManyRequests()
     ws = web.WebSocketResponse(max_msg_size=262145, compress=False)
@@ -235,18 +101,13 @@ async def upload(request):
             not ws.closed
             and request[AUTHORIZED]()
             and registry.clients.get(host) is clients
-            and registry.available(host)
-            and (remote(request) == cmd if endpoint else target(request) == cmd)
+            and remote(request) is endpoint
         )
 
     try:
-        await ws.prepare(request)
-        if endpoint:
-            from ade.proxy import write
-
+        async with slots:
+            await ws.prepare(request)
             await write(ws, endpoint, authorized)
-        else:
-            await receive_upload(ws, cmd, authorized)
     finally:
         clients.discard(ws)
         if ws.prepared:
@@ -254,98 +115,13 @@ async def upload(request):
     return ws
 
 
-async def receive_upload(ws, cmd, authorized):
-    async with slots:
-        try:
-            async with asyncio.timeout(15):
-                header = await ws.receive_json()
-                path = header["path"]
-                action = header["action"]
-                size = header.get("size", 0)
-                validate(path)
-                if (
-                    not path
-                    or (
-                        action not in ("upload", "mkdir")
-                        and not (
-                            action == "download" and isinstance(cmd, HttpsEndpoint)
-                        )
-                    )
-                    or type(size) is not int
-                    or not 0 <= size < 2**53
-                ):
-                    raise ValueError
-            if not authorized():
-                return
-            if action == "download":
-                import native_files
-
-                return await native_files.stream_download(ws, cmd, path, authorized)
-            data = {"path": path, "action": action, "size": size}
-            if isinstance(cmd, HttpsEndpoint) and header.get("progress") is True:
-                data["progress"] = True
-            await transfer(ws, cmd, data, authorized)
-        except (ValueError, KeyError, TypeError, OSError, asyncio.IncompleteReadError):
-            if not ws.closed:
-                await ws.send_json({"error": 502})
-
-
-async def transfer(ws, cmd, header, authorized):
-    if isinstance(cmd, HttpsEndpoint):
-        import native_files
-
-        return await native_files.upload(ws, cmd, header, authorized)
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        if not authorized():
-            return
-        proc.stdin.write(json.dumps(header).encode() + b"\n")
-        while True:
-            async with asyncio.timeout(30):
-                await proc.stdin.drain()
-                reply = json.loads(await proc.stdout.readline())
-                await ws.send_json(reply)
-                if "received" not in reply:
-                    return
-                remaining = header["size"] - reply["received"]
-                packet = await ws.receive()
-                if not authorized():
-                    return
-                if (
-                    packet.type == WSMsgType.TEXT
-                    and packet.data == "commit"
-                    and remaining == 0
-                ):
-                    proc.stdin.write(b"!")
-                elif (
-                    packet.type == WSMsgType.BINARY
-                    and remaining > 0
-                    and len(packet.data) == min(remaining, 262144)
-                ):
-                    proc.stdin.write(packet.data)
-                else:
-                    return
-    finally:
-        if proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-        await proc.communicate()
-
-
 def register(app):
-    app.router.add_post("/api/{host}/native/download", native_download)
-    app.router.add_get("/api/{host}/native/write", upload, allow_head=False)
-    app.router.add_post("/api/{host}/files/{action:save|rename|delete}", file_request)
-    app.router.add_get("/api/{host}/files/write", upload, allow_head=False)
+    prefix = "/api/{host}/files/"
+    app.router.add_get(prefix + "write", upload, allow_head=False)
     app.router.add_get(
-        "/api/{host}/files/{action:tree|preview|download}",
+        prefix
+        + "{action:tree|preview|download|git-files|git-status|git-diff|task-repo}",
         file_request,
         allow_head=False,
     )
+    app.router.add_post(prefix + "{action:save|rename|delete|git-diff}", file_request)

@@ -262,7 +262,6 @@
     if (window.ade.find(target))
       add("任务详情", "tasks", () => window.ade.forPane(target), window.ade.find(target).title);
     const reference = inside && taskReferences.command(pane);
-    if (inside) add("Rex 动作…", "bolt", rexActions.command(pane), target && routeName(target), "", "Lua");
     if (reference)
       add(reference.label, "paperclip", reference.run, reference.detail, "", "资料 reference");
     const reopen = lastClosedView();

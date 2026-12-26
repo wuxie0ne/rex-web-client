@@ -1,52 +1,31 @@
-"""Local Rex history restoration and fragmented terminal animation checks."""
+"""Local ADE history restoration and fragmented terminal animation checks."""
 
 import asyncio
 import base64
 import io
-import os
 import secrets
 import sys
-import tempfile
-from contextlib import redirect_stdout
-from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp.test_utils import TestServer
 from PIL import Image
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import expect
 
-import server
-from machines import Machines
-from probe import cli
-from tests.ui import browser_env, part, select_session, until
+from tests.isolated import display_workspace, launch_terminal
+from tests.ui import part, select_session, sign_in, until
 
 
-async def run(tmp, registry, sid):
-    with redirect_stdout(None):
-        app = TestServer(server.make_app([], registry=registry), shutdown_timeout=1)
-        await app.start_server()
-    try:
-        origin = str(app.make_url("/")).rstrip("/")
-        with patch.multiple(server, origin=origin, secure=False, cookie="rwp"):
-            async with async_playwright() as p:
-                b = await p.chromium.launch(env=browser_env())
-                pg = await b.new_page()
-                pg.set_default_timeout(8000)
-                errors = []
-                pg.on("pageerror", errors.append)
-                await pg.goto(origin)
-                await pg.fill("#login input", next(iter(server.codes)))
-                await pg.click("#login button")
-                await select_session(pg, sid)
-                await terminal_symbols(pg)
-                await draft_input(pg)
-                await canvas_and_images(pg)
-                await exercise(pg)
-                await mobile(pg)
-                assert not errors, errors
-                await b.close()
-    finally:
-        await app.close()
+async def run(browser, sid):
+    pg = await browser.new_page()
+    pg.set_default_timeout(8000)
+    errors = []
+    pg.on("pageerror", errors.append)
+    await sign_in(pg, "en")
+    await select_session(pg, sid)
+    await terminal_symbols(pg)
+    await draft_input(pg)
+    await canvas_and_images(pg)
+    await exercise(pg)
+    await mobile(pg)
+    assert not errors, errors
 
 
 async def terminal_symbols(pg):
@@ -265,7 +244,7 @@ async def exercise(pg):
     await press("Enter")
     await until(
         pg,
-        "term.buffer.normal.baseY>4500 && term.buffer.normal.getLine(term.buffer.normal.baseY+term.rows-1)?.translateToString(true).includes('HISTORY')",
+        "term.buffer.normal.baseY>=900 && term.buffer.normal.getLine(term.buffer.normal.baseY+term.rows-1)?.translateToString(true).includes('HISTORY')",
     )
     await pg.mouse.move(720, 320)
     await pg.mouse.wheel(0, -540)
@@ -345,7 +324,8 @@ async def exercise(pg):
     assert pixels[:2] == [[159, 0, 180, 255], [234, 190, 180, 255]], pixels
     assert pixels[2] == pixels[3] != pixels[0], pixels
 
-    # libghostty exposes only the active buffer. Check primary history on return.
+    # An ADE attachment requests the latest 1,000 history lines. Check the
+    # restored primary buffer on return from the alternate screen.
     toggle = pg.locator("#terminalInputToggle")
     await toggle.click()
     await pg.reload()
@@ -361,7 +341,7 @@ async def exercise(pg):
     await until(pg, "term.buffer.active.type==='normal'")
     await until(
         pg,
-        "term.buffer.normal.baseY>4500 && term.buffer.normal.getLine(0).translateToString(true).startsWith('log-')",
+        "term.buffer.normal.baseY>=900 && term.buffer.normal.getLine(0).translateToString(true).startsWith('log-')",
     )
     print("Reload inside alternate screen and return to primary history OK")
 
@@ -411,14 +391,14 @@ async def mobile(pg):
     await pg.click("#machineClose")
     await pg.set_viewport_size({"width": 390, "height": 844})
     await pg.locator(".lockedSearch").click()
-    await pg.fill(".terminalFind input", "log-02500")
-    await until(pg, "term.getSelection()==='log-02500'")
+    await pg.fill(".terminalFind input", "log-05000")
+    await until(pg, "term.getSelection()==='log-05000'")
     await until(
         pg,
         """()=>{
         const b = term.buffer.active;
         return Array.from({length: term.rows}, (_, i) =>
-          b.getLine(b.viewportY + i)?.translateToString(true)).includes("log-02500");
+          b.getLine(b.viewportY + i)?.translateToString(true)).includes("log-05000");
     }""",
     )
     await pg.locator(".terminalFind button").last.click()
@@ -459,29 +439,21 @@ def png(color):
 
 
 async def main():
-    with tempfile.TemporaryDirectory() as d:
-        tmp = Path(d)
-        registry = Machines({}, tmp / "machines.json")
-        registry.socket = os.environ.get("REX_TEST_SOCKET", registry.socket)
-        sid = cli(
-            registry.socket,
-            "new",
+    async with display_workspace() as (browser, _, socket):
+        tmp = socket.parent / "work"
+        tmp.mkdir()
+        sid = await launch_terminal(
+            socket,
             "display-" + secrets.token_hex(5),
-            "--cwd",
-            d,
-            "--shell=none",
-            "--",
             sys.executable,
             "-u",
             "-c",
             PROGRAM.replace("FIRST_PNG", png((229, 93, 84))).replace(
                 "SECOND_PNG", png((15, 188, 139))
             ),
+            cwd=tmp,
         )
-        try:
-            await run(tmp, registry, sid)
-        finally:
-            cli(registry.socket, "kill", sid)
+        await run(browser, sid)
 
 
 if __name__ == "__main__":

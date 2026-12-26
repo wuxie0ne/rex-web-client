@@ -18,14 +18,16 @@ from tests.ui import browser_env
 @asynccontextmanager
 async def instance(root):
     registry = Machines(
-        {"local_socket": str(root / "absent.sock")},
+        {
+            "ade_hosts": {"studio": {"socket": str(root / "absent.sock")}},
+        },
         root / "machines.json",
     )
     with patch.multiple(
         server, sessions={}, codes={}, streams={}, secure=False, cookie="rwp"
     ):
         with redirect_stdout(None):
-            app = TestServer(server.make_app([], registry=registry), shutdown_timeout=1)
+            app = TestServer(server.make_app(registry=registry), shutdown_timeout=1)
             await app.start_server()
         try:
             origin = str(app.make_url("/")).rstrip("/")

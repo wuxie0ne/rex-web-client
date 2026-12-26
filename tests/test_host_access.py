@@ -1,18 +1,15 @@
 """Revoking a paired gateway stops work still waiting at the private host."""
 
+import asyncio
+import json
 import secrets
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
+from urllib.parse import urlencode
 
-from aiohttp import web
-
-import file_worker
-import worktrees
 from ade.endpoint import Endpoint
-from ade.terminals import Terminals
 from tests.ade_fixture import host_at
 from tests.git_fixture import git, repository
 from tests.hc_fixture import isolated_hc
@@ -35,16 +32,36 @@ class InFlightGrant(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 200)
         self.client.headers["Authorization"] = "Bearer " + token
 
-    def revoke_after(self, obj, method):
-        original = getattr(obj, method)
-
-        async def pause(*args, **kwargs):
-            result = await original(*args, **kwargs)
-            if obj != web.Request or args[0].path != "/v1/pair/admin":
+    async def revoke_during_body(self, path, data):
+        # Go sends 100 Continue only after authentication when the handler
+        # starts reading the body. Hold back the last byte until revoked.
+        body = json.dumps(data).encode()
+        headers = (
+            f"POST /v1/{path} HTTP/1.1\r\nHost: localhost\r\n"
+            f"Authorization: {self.client.headers['Authorization']}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+            "Expect: 100-continue\r\nConnection: close\r\n\r\n"
+        )
+        async with asyncio.timeout(5):
+            reader, writer = await asyncio.open_unix_connection(
+                self.root / "remote.sock"
+            )
+            try:
+                writer.write(headers.encode())
+                await writer.drain()
+                self.assertIn(b"100 Continue", await reader.readuntil(b"\r\n\r\n"))
+                writer.write(body[:-1])
+                await writer.drain()
                 await self.admin.request("pair/admin", {"revoke": True})
-            return result
-
-        return patch.object(obj, method, pause)
+                try:
+                    self.assertEqual(await reader.read(), b"")
+                except ConnectionResetError:
+                    pass
+            finally:
+                writer.close()
+                await writer.wait_closed()
+            async with self.client.get("/v1/info") as res:
+                self.assertEqual(res.status, 401)
 
     async def test_waiting_terminal_close(self):
         session = await self.admin.request(
@@ -56,9 +73,7 @@ class InFlightGrant(unittest.IsolatedAsyncioTestCase):
             "expected": "keep",
             "confirm": "keep",
         }
-        with self.revoke_after(Terminals, "rows"):
-            async with self.client.post("/v1/terminals", json=cmd) as res:
-                self.assertEqual(res.status, 401)
+        await self.revoke_during_body("terminals", cmd)
         self.assertEqual(
             (await self.admin.request("terminals"))["terminals"][0]["id"], session["id"]
         )
@@ -70,23 +85,21 @@ class InFlightGrant(unittest.IsolatedAsyncioTestCase):
             "profile": "Echo",
             "cwd": str(self.root),
         }
-        with self.revoke_after(web.Request, "read"):
-            async with self.client.post("/v1/agents", json=data) as res:
-                self.assertEqual(res.status, 401)
+        await self.revoke_during_body("agents", data)
         self.assertFalse((await self.admin.request("agents"))["agents"])
 
     async def test_waiting_file_save(self):
         path = self.root / "note"
         path.write_text("original")
         body = {
-            "base": file_worker.version(path.stat(), path.read_bytes()),
+            "base": (await self.admin.request("files/preview", path=str(path)))[
+                "version"
+            ],
             "text": "edited",
         }
-        with self.revoke_after(web.Request, "read"):
-            async with self.client.post(
-                "/v1/files/save", params={"path": str(path)}, json=body
-            ) as res:
-                self.assertEqual(res.status, 401)
+        await self.revoke_during_body(
+            "files/save?" + urlencode({"path": str(path)}), body
+        )
         self.assertEqual(path.read_text(), "original")
 
     async def test_waiting_checkout(self):
@@ -99,7 +112,5 @@ class InFlightGrant(unittest.IsolatedAsyncioTestCase):
             "label": "ade-12345678",
             "create": True,
         }
-        with self.revoke_after(worktrees, "destination"):
-            async with self.client.post("/v1/worktree", json=data) as res:
-                self.assertEqual(res.status, 401)
+        await self.revoke_during_body("worktree", data)
         self.assertFalse((self.root / "topic-ade-12345678").exists())

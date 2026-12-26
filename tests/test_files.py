@@ -1,6 +1,5 @@
 import asyncio
 import os
-import sys
 import tempfile
 import time
 import unittest
@@ -9,10 +8,11 @@ from unittest.mock import patch
 
 import files
 import server
-from file_worker import LIMIT
-from machines import HttpsTargets, Machines
+from tests.ade_fixture import ade_registry, host_at
 from tests.git_fixture import git, repository
 from tests.web_client import signed_in_client
+
+LIMIT = 128 << 10
 
 
 class Files(unittest.IsolatedAsyncioTestCase):
@@ -26,21 +26,46 @@ class Files(unittest.IsolatedAsyncioTestCase):
         (root / "alias").symlink_to(root / "dir")
         (root / "escape").symlink_to(base)
         os.mkfifo(root / "pipe")
-        source = (
-            Path("file_worker.py")
-            .read_text()
-            .replace('HOME = os.path.expanduser("~")', "HOME = " + repr(str(root)))
-        )
-        self.enterContext(
-            patch.object(files, "LOCAL", (sys.executable, "-IBS", "-c", source))
-        )
-        self.registry = Machines({}, base / "state.json")
+        with patch.dict(os.environ, HOME=str(root)):
+            socket = await self.enterAsyncContext(
+                host_at(base / "host", base / "unused.sock", {})
+            )
+        self.registry = ade_registry(base, socket)
         self.client, self.headers = await signed_in_client(self, self.registry)
 
     async def get(self, action="tree", path=""):
         return await self.client.get(
-            "/api/local/files/" + action, params={"path": path}, headers=self.headers
+            "/api/studio/files/" + action, params={"path": path}, headers=self.headers
         )
+
+    async def test_terminal_tree_uses_the_selected_cwd_and_filter(self):
+        target = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        row = {"cwd": str(self.root / "dir")}
+        (self.root / "dir" / "hello world").touch()
+        (self.root / "dir" / "other").touch()
+        params = {
+            "session_id": "term:" + target,
+            "block_id": target,
+            "path": "",
+            "prefix": "HELLO",
+        }
+        url = "/api/studio/terminal/tree"
+        with patch("ade.gateway.describe", return_value=row) as describe:
+            response = await self.client.get(url, params=params, headers=self.headers)
+            self.assertEqual(response.status, 200)
+            result = await response.json()
+            self.assertEqual(result["path"], row["cwd"])
+            self.assertEqual(
+                [item["name"] for item in result["items"]], ["hello world"]
+            )
+            self.assertFalse(result["truncated"])
+            describe.assert_awaited_once_with(
+                self.registry.ade["studio"], params["session_id"], target
+            )
+            params["block_id"] = "different"
+            response = await self.client.get(url, params=params, headers=self.headers)
+            self.assertEqual(response.status, 400)
+            describe.assert_awaited_once()
 
     async def test_boundary(self):
         for path in (
@@ -71,7 +96,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
     async def change(self, action, path, *, status=200, **body):
         response = await self.client.post(
-            "/api/local/files/" + action,
+            "/api/studio/files/" + action,
             params={"path": str(path)},
             json=body,
             headers=self.headers,
@@ -89,24 +114,13 @@ class Files(unittest.IsolatedAsyncioTestCase):
             status=status,
         )
 
-    async def test_partial_directory_delete(self):
+    async def test_stale_directory_delete(self):
         folder = self.root / "dir"
         child = folder / "file"
         child.touch()
-        token = (await self.identities())["dir"]
         stale = await self.delete(folder, "stale", status=412)
         self.assertEqual(stale.headers["X-Delete-State"], "unstarted")
         self.assertTrue(child.exists())
-        # Fail the final rmdir after the child has already been unlinked.
-        *args, source = files.LOCAL
-        source = source.replace(
-            "os.rmdir(name, dir_fd=parent)", "raise OSError(errno.EXDEV, 'mount')"
-        )
-        with patch.object(files, "LOCAL", (*args, source)):
-            res = await self.delete(folder, token, status=422)
-        self.assertEqual(res.headers["X-Delete-State"], "partial")
-        self.assertFalse(child.exists())
-        self.assertTrue(folder.exists())
 
     async def test_entry_changes(self):
         folder = self.root / "dir"
@@ -150,7 +164,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.root / ".rex-web-trash").exists())
 
     async def test_methods(self):
-        url = "/api/local/files/tree"
+        url = "/api/studio/files/tree"
         anonymous = await self.client.get(url, headers={"Host": self.headers["Host"]})
         self.assertEqual(anonymous.status, 401)
         self.assertEqual((await self.get()).status, 200)
@@ -204,7 +218,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(info["text"], None if payload else "")
             self.assertEqual(await (await self.get("download", name)).read(), payload)
 
-    async def write(self, action, path, size=0, host="local"):
+    async def write(self, action, path, size=0, host="studio"):
         ws = await self.client.ws_connect(
             f"/api/{host}/files/write",
             headers=self.headers,
@@ -212,17 +226,12 @@ class Files(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({"action": action, "path": path, "size": size})
         return ws
 
-    async def stage(self, name, host="local", data=b"x"):
+    async def stage(self, name, host="studio", data=b"x"):
         ws = await self.write("upload", name, len(data), host)
         self.assertEqual((await ws.receive_json())["received"], 0)
         await ws.send_bytes(data)
         self.assertEqual((await ws.receive_json())["received"], len(data))
         return ws
-
-    async def update_host(self, action, **fields):
-        await self.registry.update(
-            dict(action=action, id="other", revision=self.registry.revision, **fields)
-        )
 
     async def test_expired_upload(self):
         server.sessions["ok"] = time.monotonic() + 0.8
@@ -237,31 +246,6 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ws.closed)
         self.assertFalse((self.root / "expired").exists())
         self.assertEqual(files.slots._value, 4)
-
-    async def test_upload_revocation(self):
-        url = "https://lab.test"
-        self.registry.https = HttpsTargets([url])
-        for op in ("disable", "remove"):
-            self.registry.rows["other"] = {
-                "url": url,
-                "label": "Other",
-                "enabled": True,
-            }
-            ws = await self.client.ws_connect(
-                "/api/other/native/write", headers=self.headers
-            )
-            await ws.send_json({"action": "upload", "path": "~/draft", "size": 1})
-            self.assertEqual(await ws.receive_json(), {"received": 0})
-            await ws.send_bytes(b"x")
-            self.assertEqual(await ws.receive_json(), {"received": 1})
-            await self.update_host("rename", label="Remote")
-            self.assertFalse(ws.closed)
-            async with asyncio.timeout(3):
-                await asyncio.gather(self.update_host(op), ws.receive())
-            if op == "disable":
-                await self.update_host("enable")
-            self.assertTrue(ws.closed)
-            self.assertEqual((await self.get()).status, 200)
 
     async def test_upload(self):
         ws = await self.write("mkdir", "新目录")
@@ -320,7 +304,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
     async def test_git_status_and_diff(self):
         non_repo = await self.client.get(
-            "/api/local/files/git-status",
+            "/api/studio/files/git-status",
             params={"path": str(self.root)},
             headers=self.headers,
         )
@@ -332,7 +316,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         (repo / "notes.txt").write_text("hello\n")
 
         status = await self.client.get(
-            "/api/local/files/git-status",
+            "/api/studio/files/git-status",
             params={"path": str(repo)},
             headers=self.headers,
         )
@@ -344,7 +328,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_path.get("notes.txt"), "??")
 
         diff_mod = await self.client.get(
-            "/api/local/files/git-diff",
+            "/api/studio/files/git-diff",
             params={"path": str(repo), "file": "app.py"},
             headers=self.headers,
         )
@@ -354,7 +338,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         self.assertIn("+value = 2", diff_text)
 
         diff_new = await self.client.get(
-            "/api/local/files/git-diff",
+            "/api/studio/files/git-diff",
             params={"path": str(repo), "file": "notes.txt"},
             headers=self.headers,
         )
@@ -363,7 +347,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
         for bad in ("../outside", "/etc/passwd", "a/../app.py"):
             res = await self.client.get(
-                "/api/local/files/git-diff",
+                "/api/studio/files/git-diff",
                 params={"path": str(repo), "file": bad},
                 headers=self.headers,
             )
@@ -371,14 +355,14 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
         (repo / "escape_link").symlink_to(self.root.parent / "outside")
         escaped = await self.client.get(
-            "/api/local/files/git-diff",
+            "/api/studio/files/git-diff",
             params={"path": str(repo), "file": "escape_link"},
             headers=self.headers,
         )
         self.assertEqual(escaped.status, 403)
 
         missing = await self.client.get(
-            "/api/local/files/git-diff",
+            "/api/studio/files/git-diff",
             params={"path": str(repo), "file": "does-not-exist.py"},
             headers=self.headers,
         )
@@ -387,7 +371,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
 
         (repo / "blob.bin").write_bytes(b"\x00\x01\x02binary")
         binary = await self.client.get(
-            "/api/local/files/git-diff",
+            "/api/studio/files/git-diff",
             params={"path": str(repo), "file": "blob.bin"},
             headers=self.headers,
         )
@@ -406,14 +390,14 @@ class Files(unittest.IsolatedAsyncioTestCase):
         async def diff(name, previous=None, ref=base):
             return await self.client.request(
                 "POST" if previous is not None else "GET",
-                "/api/local/files/git-diff",
+                "/api/studio/files/git-diff",
                 headers=self.headers,
                 params={"path": str(repo), "file": name, "base": ref},
                 data=previous,
             )
 
         response = await self.client.get(
-            "/api/local/files/git-status",
+            "/api/studio/files/git-status",
             headers=self.headers,
             params={"path": str(repo), "base": base},
         )

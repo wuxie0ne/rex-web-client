@@ -6,8 +6,8 @@ import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from ade.gateway import change
 from machines import Machines
-from session_ops import change
 from tasks import Tasks
 from tests.web_client import signed_in_client
 
@@ -26,10 +26,11 @@ def task(**fields):
 
 
 def target():
+    key = str(uuid.uuid4())
     return {
-        "host": "local",
-        "session_id": "session:" + str(uuid.uuid4()),
-        "block_id": "block:" + str(uuid.uuid4()),
+        "host": "build",
+        "session_id": "term:" + key,
+        "block_id": key,
         "label": "demo",
     }
 
@@ -40,7 +41,10 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         self.path = root / "tasks.json"
         self.client, self.headers = await signed_in_client(
             self,
-            Machines({"local_socket": str(root / "unused")}, root / "machines.json"),
+            Machines(
+                {"ade_hosts": {"build": {"socket": str(root / "unused")}}},
+                root / "machines.json",
+            ),
         )
 
     async def save(self, data):
@@ -76,7 +80,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         other = task(targets=[ref])
         self.assertEqual((await self.save(original)).status, 200)
         self.assertEqual((await self.save(other)).status, 409)
-        sibling = dict(ref, block_id=target()["block_id"])
+        sibling = target()
         self.assertEqual((await self.save(task(targets=[sibling]))).status, 200)
         self.assertEqual(
             (await self.save(dict(original, version=1, archived=True))).status, 200
@@ -86,7 +90,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_validate_before_launch(self):
         ref = target()
-        launch = {"host": "local", "cwd": "/", "program": "codex"}
+        launch = {"host": "build", "cwd": "/", "program": "codex"}
         for data in [
             task(grant=True),
             task(version=False),
@@ -97,9 +101,9 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             task(targets=[dict(ref, block_id="block:")]),
             task(stage="blocked"),
             task(launch=dict(launch, program="echo test")),
-            task(launch=dict(launch, program="acp", profile="Echo")),
+            task(launch=dict(launch, program="acp", profile="")),
             task(launch=dict(launch, cwd="")),
-            task(launch=dict(launch, branch="--force", base="abcd")),
+            task(launch=dict(launch, branch="--force")),
             task(launch=dict(launch, command=["pi"])),
             task(launch=dict(launch, host="missing")),
             task(launch=dict(launch, program="custom", command="-argument")),
@@ -119,7 +123,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
             await finish.wait()
             raise ConnectionError()
 
-        data = task(launch={"host": "local", "program": "shell", "cwd": ""})
+        data = task(launch={"host": "build", "program": "shell", "cwd": ""})
         with patch("tasks.start", side_effect=slow_start) as start:
             pending = asyncio.create_task(self.save(data))
             await asyncio.wait_for(started.wait(), 2)
@@ -137,7 +141,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_launch_infers_only_matching_terminal(self):
         entry = task(version=2, targets=[target(), target()])
         entry["launch"] = {
-            "host": "local",
+            "host": "build",
             "program": "shell",
             "state": "ready",
             "cwd": "/work",
@@ -152,7 +156,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         data = task(targets=[target()])
         self.assertEqual((await self.save(data)).status, 200)
         launch = {
-            "host": "local",
+            "host": "build",
             "program": "custom",
             "command": "test-tool --flag 'one two'",
             "cwd": "/",
@@ -176,18 +180,13 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_directory_and_program_are_arguments(self):
         r = AsyncMock()
-        r.call.return_value = {
-            "session_id": "s",
-            "initial_windows": [{"block_ids": ["b"]}],
-        }
         cwd = "/dir with ' & $(data)"
+        r.request.return_value = {"id": str(uuid.uuid4()), "label": "demo", "cwd": cwd}
         await change(
             r,
             {"action": "create", "key": "x" * 16, "label": "demo", "cwd": cwd},
             argv=["pi"],
         )
-        options = r.call.await_args_list[0].kwargs["initial_windows"][0]["layout"][
-            "block"
-        ]["options"]
-        self.assertEqual(options["command"][-2:], [cwd, "pi"])
-        self.assertNotIn(cwd, options["command"][2])
+        options = r.request.await_args.args[1]
+        self.assertEqual(options["argv"], ["pi"])
+        self.assertEqual(options["cwd"], cwd)

@@ -807,36 +807,6 @@
             <output id="machineNotice" role="status"></output>
             <div id="machineBody">
               <p id="adeHostHint" hidden>ADE 主机使用 Ghostty。关闭网页后，终端和 Agent 继续在各自主机上运行。</p>
-              <details id="addMachine">
-                <summary>添加机器</summary>
-                <p>
-                  请在服务端允许名单中添加 Rex HTTPS
-                  地址。远程文件支持浏览、上传和下载。
-                </p>
-                <p id="httpsPatterns" hidden></p>
-                <div class="machineFields">
-                  <label id="urlField"
-                    >Rex HTTPS<input
-                      id="httpsTarget"
-                      list="trustedOrigins"
-                      type="url"
-                      autocomplete="off"
-                      spellcheck="false"
-                      placeholder="https://rex.example.com"
-                  /></label>
-                  <datalist id="trustedOrigins"></datalist>
-                  <label
-                    >显示名称<input
-                      id="machineLabel"
-                      maxlength="40"
-                      autocomplete="off"
-                  /></label>
-                  <button id="machineCheck" disabled>测试连接</button>
-                  <button id="machineAdd" disabled>验证并添加</button>
-                </div>
-                <div id="newAppearance" hidden></div>
-                <output id="checkResult" role="status"></output>
-              </details>
               <div id="machineGrid"></div>
             </div>
           </div>
@@ -850,12 +820,12 @@
           <button type="button" class="closeTool" data-icon="x" title="关闭"></button>
         </header>
         <form id="pairForm" class="toolBody" method="dialog" autocomplete="off">
-          <p>在远端的 ADE 目录运行以下命令，5 分钟内将最后一行粘贴到下方地址栏。</p>
+          <p>在远端运行安装命令，5 分钟内粘贴最后一行。已安装的主机可运行 ade-server pair --tailscale。</p>
           <div class="pairCommand">
-            <code>mise run ade-remote</code>
+            <code>ade-server install --tailscale</code>
             <button id="pairCopy" type="button" data-icon="copy" title="复制命令"></button>
           </div>
-          <label>主机 HTTPS 地址<input id="pairUrl" type="url" required
+          <label>主机名或 HTTPS 地址<input id="pairUrl" type="text" required
             placeholder="https://build.example.ts.net:8443" autofocus
             spellcheck="false" autocapitalize="off" maxlength="320" /></label>
           <label>一次性配对码<input id="pairCode" type="password" required
@@ -1136,7 +1106,6 @@
     <script src="/layout-sync.js"></script>
     <script src="/idle.js"></script>
     <script src="/links.js"></script>
-    <script src="/rex-actions.js"></script>
     <script src="/pane-start.js"></script>
     <script src="/app.js"></script>
     <!-- /bundle -->

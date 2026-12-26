@@ -8,10 +8,8 @@ import sys
 import uuid
 from pathlib import Path
 
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
-
-from ade.agents import install
+from aiohttp import ClientSession, UnixConnector, web
+from aiohttp.test_utils import TestServer
 
 ANSWER = "ADE isolated stream ✅"
 TASK = "Offline review"
@@ -149,10 +147,35 @@ async def main():
             "Codex": ["codex-acp"],
             "Echo": [sys.executable, "-I", "/sample/echo_agent.py"],
         }
-        app = web.Application()
-        install(app, profiles, Path("/state"))
-        async with TestClient(TestServer(app)) as client:
-            await exercise(client)
+        state = Path("/state/host")
+        config = Path("/state/host.json")
+        config.write_text(
+            json.dumps(
+                {
+                    "state_dir": str(state),
+                    "hc_socket": "/state/unused",
+                    "agent_profiles": profiles,
+                }
+            )
+        )
+        proc = await asyncio.create_subprocess_exec(
+            "/ade-server", "serve", "--config", str(config)
+        )
+        try:
+            sock = state / "host.sock"
+            async with asyncio.timeout(10):
+                while not sock.is_socket():
+                    if proc.returncode is not None:
+                        raise RuntimeError("Sandbox server failed to start")
+                    await asyncio.sleep(0.05)
+            async with ClientSession(
+                "http://localhost", connector=UnixConnector(sock)
+            ) as client:
+                await exercise(client)
+        finally:
+            if proc.returncode is None:
+                proc.terminate()
+            await proc.wait()
 
 
 if __name__ == "__main__":

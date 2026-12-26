@@ -136,29 +136,40 @@ func version(st unix.Stat_t, data []byte) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-func list(ctx context.Context, dir *os.File) ([]object, error) {
+func list(ctx context.Context, dir *os.File, prefix string, completion bool) ([]object, bool, error) {
+	prefix = strings.ToLower(prefix)
+	truncated := false
+
 	rows := []object{}
+scan:
 	for {
 		names, err := dir.Readdirnames(256)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if err = ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, name := range names {
+			if completion && !strings.Contains(strings.ToLower(name), prefix) {
+				continue
+			}
 			if len(rows) >= 20000 {
-				return nil, httpError(413)
+				if completion {
+					truncated = true
+					break scan
+				}
+				return nil, false, httpError(413)
 			}
 			st, err := statAt(dir, name)
 			if err == unix.ENOENT {
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			row := object{"name": name, "kind": "blocked", "identity": identity(st), "size": nil}
 			if validPath(name) {
@@ -170,6 +181,9 @@ func list(ctx context.Context, dir *os.File) ([]object, error) {
 					row["kind"] = "dir"
 				}
 			}
+			if completion && row["kind"] == "blocked" {
+				continue
+			}
 			rows = append(rows, row)
 		}
 	}
@@ -180,7 +194,7 @@ func list(ctx context.Context, dir *os.File) ([]object, error) {
 		}
 		return strings.ToLower(a["name"].(string)) < strings.ToLower(b["name"].(string))
 	})
-	return rows, nil
+	return rows, truncated, nil
 }
 
 func preview(data []byte, st unix.Stat_t) object {
@@ -286,9 +300,14 @@ func fileRequest(w http.ResponseWriter, r *http.Request, action string) (object,
 				return nil, err
 			}
 			defer dir.Close()
-			items, err := list(r.Context(), dir)
+			q := r.URL.Query()
+			items, truncated, err := list(r.Context(), dir, q.Get("prefix"), q.Has("prefix"))
 			home, _ := os.UserHomeDir()
-			return object{"path": path, "home": home, "items": items}, err
+			row := object{"path": path, "home": home, "items": items}
+			if q.Has("prefix") {
+				row["truncated"] = truncated
+			}
+			return row, err
 		default:
 			return nil, httpError(403)
 		}

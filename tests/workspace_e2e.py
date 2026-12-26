@@ -5,77 +5,33 @@ from pathlib import Path
 from playwright.async_api import expect
 
 import server
-from probe import cli
+from tests.isolated import terminals
 from tests.local_checks import DESKTOP
 from tests.ui import assert_page_input, draft, part, session_button, sign_in, until
 
 
-async def cursor_modes(pg):
-    assert "smooth" in await pg.evaluate("glides")
-    for mode, reduced, expected in (
-        ("spring", "no-preference", "spring"),
-        ("off", "no-preference", 0),
-        ("smooth", "reduce", 0),
-    ):
-        await pg.emulate_media(reduced_motion=reduced)
-        await pg.evaluate(
-            """m=>{glides.length=0; prefs.cursorMotion=m;term.focus()}""", mode
-        )
-        await pg.keyboard.type("echo motion" + mode)
-        await pg.keyboard.press("Enter")
+async def cursor_path(pg):
+    # The native IME anchor must follow Ghostty's painted cursor, including
+    # horizontal-only moves and a line wrap.
+    await pg.evaluate("term.focus()")
+    await until(pg, "term.buffer.active.cursorX===0")
+    cols = await pg.evaluate("term.cols")
+    for n in [8, cols - 5]:
+        await pg.keyboard.type("x" * n)
         await until(
             pg,
-            "m=>Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i)?.translateToString(true)).includes('motion'+m)",
-            mode,
+            """x=>{
+            const area=term.textarea.style;
+            const {width,height}=term.renderer.getMetrics();
+            const b=term.buffer.active;
+            return b.cursorX===x && Math.abs(parseFloat(area.left)-x*width)<1 &&
+              Math.abs(parseFloat(area.top)-b.cursorY*height)<1;
+        }""",
+            8 if n == 8 else 3,
         )
-        await pg.wait_for_timeout(180)
-        frames = await pg.evaluate("glides")
-        assert expected in frames if expected else not frames, frames
-    await pg.emulate_media(reduced_motion="no-preference")
-    print("Smooth, spring, disabled and reduced motion OK")
-
-
-async def cursor_path(pg):
-    # Sample the visible cursor on every paint, not just the animation API.
-    await pg.evaluate("term.focus()")
-    await pg.keyboard.type("x" * 32)
-    await until(pg, "term.buffer.active.cursorX===32")
-    await pg.wait_for_timeout(250)
-    await pg.evaluate("""()=>{
-      const grid=term.element.querySelector('.terminalGrid');
-      const layer=grid.querySelector('.cursorGlide');
-      window.pathFrames=[];
-      const start=grid.getBoundingClientRect();
-      const row=term.buffer.active.cursorY;
-      window.followCursor=true;
-      function sample(){
-        if(!window.followCursor)return;
-        const box=layer.getBoundingClientRect();
-        if(getComputedStyle(layer).opacity==='1'){
-          pathFrames.push([(box.x-start.x)*term.cols/start.width,
-            (box.y-start.y)*term.rows/start.height-row,
-            grid.querySelectorAll('.xterm-cursor').length]);
-        }
-        requestAnimationFrame(sample);
-      }
-      const hook=term.onRender(()=>{
-        if(layer.style.opacity==="1"){hook.dispose();sample();}
-      });
-    }""")
     await pg.keyboard.press("Enter")
-    await until(pg, "term.buffer.active.cursorX===0 && pathFrames.length>0")
-    await pg.wait_for_timeout(300)
-    frames = await pg.evaluate("()=>{followCursor=false;return pathFrames}")
-    assert frames[0][0] > 29 and abs(frames[0][1]) < 0.1, frames
-    assert any(2 < x < 30 and 0 < y < 1 for x, y, _ in frames), frames
-    assert all(native == 0 for _, _, native in frames), frames
-    assert frames[-1][0] < 1 and abs(frames[-1][1] - 1) < 0.1, frames
-    if await pg.evaluate("active.root.dataset.renderer==='dom'"):
-        await expect(pg.locator("article.focused .xterm-cursor")).to_have_count(1)
-    print(
-        "Enter glide (column, row offset)",
-        [(round(x, 1), round(y, 2)) for x, y, _ in frames],
-    )
+    await until(pg, "term.buffer.active.cursorX===0")
+    print("Ghostty input anchor follows horizontal motion and wrap OK")
 
 
 async def clipboard(pg, row):
@@ -91,7 +47,7 @@ async def clipboard(pg, row):
     await pg.keyboard.press("Enter")
     await expect(actions).to_be_focused()
     await pg.keyboard.press("End")
-    await expect(actions.get_by_text("关闭视图")).to_be_focused()
+    await expect(actions.get_by_text("结束终端…")).to_be_focused()
     await pg.keyboard.press("Escape")
     await expect(actions).to_be_hidden()
     await screen.click(button="right", modifiers=["Shift"])
@@ -216,9 +172,7 @@ async def settings(pg, label):
         "title", "Lock terminal input on this page"
     )
     await expect(pg.locator("#terminalHome")).to_have_text("Terminal")
-    await pg.select_option("#engine", "xterm")
-    await expect(pg.locator("#cursorMotion option:checked")).to_have_text("Smooth")
-    await pg.select_option("#cursorMotion", "spring")
+    await expect(pg.locator("#engine")).to_be_hidden()
     await pg.select_option("#latencyMode", "hide")
     assert await pg.evaluate(
         "Array.from(document.querySelectorAll('[data-part=latency]')).every(el=>el.hidden)"
@@ -252,7 +206,7 @@ async def check_inspector_width(pg):
         assert current == initial, (name, initial, current)
 
 
-async def dock(pg):
+async def dock(pg, project):
     actions = pg.locator("#contextActions")
     await pg.evaluate("window.testSocket=socket")
     await expect(pg.locator(".paneRow .view")).to_have_count(0)
@@ -288,8 +242,10 @@ async def dock(pg):
     await check_inspector_width(pg)
     await grip.dblclick()
     tree = pg.locator("#fileTree")
-    await expect(pg.locator("#target")).to_have_value(str(Path.cwd().parent))
-    await tree.get_by_text(Path.cwd().name, exact=True).click()
+    target = pg.locator("#target")
+    await target.fill(str(project.parent))
+    await target.press("Enter")
+    await tree.get_by_text(project.name, exact=True).click()
     readme = tree.get_by_text("README.md", exact=True)
     other_draft = pg.locator("article:not(.focused) [data-part=draftOpen]")
     await expect(other_draft).to_be_visible()
@@ -316,16 +272,14 @@ async def dock(pg):
     }""")
     await expect(pg.locator("#edit")).to_be_visible()
     await check_inspector_width(pg)
-    await expect(pg.locator("#target")).to_have_value(str(Path.cwd()))
+    await expect(pg.locator("#target")).to_have_value(str(project))
     await expect(readme).to_be_visible()
     await pg.click("#expandReader")
     await expect(pg.locator("#panes")).to_be_hidden()
     await check_inspector_width(pg)
     await pg.click("#expandReader")
     await pg.locator('#preview a[data-project="docs/results.md"]').first.click()
-    await expect(pg.locator("#fileName")).to_have_text(
-        str(Path.cwd() / "docs/results.md")
-    )
+    await expect(pg.locator("#fileName")).to_have_text(str(project / "docs/results.md"))
     await expect(pg.locator("#fileTabs .fileTab")).to_have_count(2)
     for place in ("right", "top", "bottom", "left"):
         await pg.click("#machineOpen")
@@ -348,7 +302,7 @@ async def dock(pg):
             await expect(tree).to_be_visible()
             await tree.get_by_text("README.md", exact=True).click()
             await expect(pg.locator("#fileName")).to_have_text(
-                str(Path.cwd() / "README.md")
+                str(project / "README.md")
             )
             await expect(pg.locator("#preview.markdown h1")).to_be_visible()
             await expect(tree).to_be_visible()
@@ -365,7 +319,7 @@ async def dock(pg):
             await pg.click("#expandReader")
             await pg.locator('#preview a[data-project="docs/results.md"]').first.click()
             await expect(pg.locator("#fileName")).to_have_text(
-                str(Path.cwd() / "docs/results.md")
+                str(project / "docs/results.md")
             )
         await expect(pg.locator(".fileTab")).to_have_count(2)
     await pg.set_viewport_size({"width": 980, "height": 730})
@@ -436,13 +390,25 @@ async def restore(pg, second, errors, created, sockets):
         pg,
         "panels.size===2 && [...panels].every(p=>p.reusable() && !p.term.options.disableStdin)",
     )
-    assert await pg.evaluate("sessionStorage.layout") == layout
+    # The server restores structural state; refreshed host metadata can
+    # change independently. Compare the split, terminal IDs and local focus.
+    assert await pg.evaluate(
+        """old=>{
+        const shape=layout=>[layout.direction, Number(layout.ratio),
+            ...layout.children.map(p=>[p.target.host,p.target.session_id,p.active])];
+        const saved=JSON.parse(old);
+        const group=saved.workspaces[saved.current];
+        return JSON.stringify(shape(group.tabs[group.selected].layout))===
+               JSON.stringify(shape(selectedTab.layout))
+    }""",
+        layout,
+    )
     screen = pg.locator("article.focused .terminalGrid")
     actions = pg.locator("#contextActions")
     print("Sign out, new tab, split ratio, focus and desktop input default OK")
     await toggle.click()
     await pg.reload()
-    await expect(pg.locator("#cursorMotion")).to_have_value("spring")
+    await expect(pg.locator("#latencyMode")).to_have_value("show")
     await assert_page_input(pg, False, 2)
     await expect(pg.locator('[data-part="inputGuard"]')).to_have_count(0)
     await pg.evaluate("term.focus()")
@@ -485,7 +451,7 @@ async def restore(pg, second, errors, created, sockets):
     await pg.select_option("#theme", "dark")
     await pg.click("#machineClose")
     assert await pg.evaluate("[...panels].every(p=>p.term.options.fontSize===17)")
-    await part(pg, "closePane").click()
+    await part(pg, "hidePane").click()
     await expect(pg.locator("article")).to_have_count(1)
     print(
         "Four placements, nested splits, close view, refresh read-only, appearance OK"
@@ -525,7 +491,9 @@ async def restore(pg, second, errors, created, sockets):
     await until(pg, "parked.size===0 && socket.readyState===1")
     print("Same-pane focus, warm return, background lock and eviction on disconnect OK")
     for h, (sid, old) in list(created.items()):
-        menu = pg.locator(f'#{h} .paneRow:has(button[data-session="{sid}"]) .more')
+        menu = pg.locator(
+            f'#hosts [data-host={h}] .paneRow:has(button[data-session="{sid}"]) .more'
+        )
         label = old + "-renamed"
         await menu.scroll_into_view_if_needed()
 
@@ -553,21 +521,17 @@ async def restore(pg, second, errors, created, sockets):
         assert await geometry() == before
         await menu.click(button="right")
         assert await actions.get_by_role("menuitem").all_text_contents() == choices
-        await actions.get_by_text("删除会话…").click()
+        await actions.get_by_text("结束终端…").click()
         confirm = pg.get_by_role("alertdialog")
         await expect(confirm).to_contain_text(label)
         await expect(confirm.get_by_text("取消")).to_be_focused()
         assert await geometry() == before
         await confirm.get_by_text("取消").click()
         await menu.click()
-        await actions.get_by_text("删除会话…").click()
-        await confirm.get_by_text("确认删除").click()
+        await actions.get_by_text("结束终端…").click()
+        await confirm.locator(".danger").click()
         await expect(session_button(pg, sid, h)).to_have_count(0)
-        async with server.Rex(sockets[h]) as r:
-            assert sid not in [
-                s["session_id"]
-                for s in (await r.call("session.list")).get("sessions", [])
-            ]
+        assert sid not in await terminals(sockets[h])
         del created[h]
     print(
         "B/C real shell, isolated input, rename, cancel and confirm deletion without typing OK"
@@ -598,7 +562,7 @@ async def shell(pg, host, created, verify):
             r.request.method == "POST" and r.url.endswith(f"/api/{host}/sessions")
         )
     ) as created_response:
-        await pg.click(f"#{host} h3 button")
+        await pg.click(f"#hosts [data-host={host}] h3 button")
     res = await created_response.value
     item = await res.json()
     sid, label = item["session_id"], item["label"]
@@ -637,10 +601,6 @@ async def shell(pg, host, created, verify):
 
 
 async def run(case, pg, url, sockets, created, errors):
-    if case == "cursor":
-        await pg.add_init_script(
-            "localStorage.rexAppearance = JSON.stringify({engine:'xterm'})"
-        )
     if case == "dock":
         seen = []
         pg.on("request", lambda r: seen.append(r.url))
@@ -648,25 +608,15 @@ async def run(case, pg, url, sockets, created, errors):
         second = await login_settings(pg, url)
     else:
         await sign_in(pg, "zh-CN")
-    await pg.wait_for_selector("#C .paneRow")
+    await pg.wait_for_selector("#hosts [data-host=C] .paneRow")
     if case == "dock":
         assert not any("/files/" in u for u in seen)
         assert not await pg.locator("dialog[open]").count()
         assert not any(u.endswith("/editor.bundle.js") for u in seen)
-    if case == "cursor":
-        await pg.evaluate("""()=>{
-          window.glides=[];
-          new MutationObserver(records=>{
-            if(records.some(r=>r.target.classList?.contains("cursorGlide") && r.target.style.opacity==="1"))
-              glides.push(prefs.cursorMotion);
-          }).observe(document.body,{attributes:true,attributeFilter:["style"],subtree:true});
-        }""")
     if case in ("dock", "restore"):
         await shell(pg, "C", created, verify=case == "restore")
         await pg.click("#splitX")
     row = await shell(pg, "B", created, verify=case == "restore")
-    if case == "cursor":
-        await cursor_modes(pg)
     await pg.keyboard.type("stty -echo -icanon; printf '\\033]2;rw-title\\007'; cat")
     await pg.keyboard.press("Enter")
     await expect(part(pg, "programTitle")).to_have_text("rw-title")
@@ -675,7 +625,11 @@ async def run(case, pg, url, sockets, created, errors):
     elif case == "clipboard":
         await clipboard(pg, row)
     elif case == "dock":
-        await dock(pg)
+        project = sockets["B"].parent / "workspace" / "example"
+        (project / "docs").mkdir(parents=True)
+        (project / "README.md").write_text("# Example\n[Results](docs/results.md)\n")
+        (project / "docs/results.md").write_text("# Results\n")
+        await dock(pg, project)
     elif case == "restore":
         await expect(row.locator("b")).to_have_text(
             Path.cwd().parent.name + " · cat", timeout=12000
@@ -691,21 +645,11 @@ async def test(browser, url, sockets, cases=DESKTOP):
     for case in cases:
         print(f"Checking {case}", flush=True)
         created, errors = {}, []
-        try:
-            async with await browser.new_context(
-                viewport={"width": 1410, "height": 880}
-            ) as context:
-                pg = await context.new_page()
-                pg.set_default_timeout(10000)
-                pg.on("pageerror", errors.append)
-                await run(case, pg, url, sockets, created, errors)
-            assert not errors, errors
-        finally:
-            for h, (sid, label) in created.items():
-                async with server.Rex(sockets[h]) as r:
-                    if any(
-                        s["session_id"] == sid
-                        and s["label"] in (label, label + "-renamed")
-                        for s in (await r.call("session.list")).get("sessions", [])
-                    ):
-                        cli(sockets[h], "kill", sid)
+        async with await browser.new_context(
+            viewport={"width": 1410, "height": 880}
+        ) as context:
+            pg = await context.new_page()
+            pg.set_default_timeout(10000)
+            pg.on("pageerror", errors.append)
+            await run(case, pg, url, sockets, created, errors)
+        assert not errors, errors

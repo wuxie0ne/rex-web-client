@@ -1,4 +1,4 @@
-"""Default engine contract on a real Rex snapshot and a raw, disposable PTY."""
+"""Default engine contract on a real ADE snapshot and a raw, disposable PTY."""
 
 import asyncio
 import re
@@ -62,11 +62,11 @@ async def exercise(pg, first, second, base):
           !performance.getEntriesByType("resource").some(r=>
             /\/(xterm[.\-]|addon-|paint\.js|decode\.js)/.test(r.name));
     }""")
-    # Device queries reach the renderer alone. Identical bytes explicitly typed by
-    # the user must survive. Verify the bytes at the child, beyond DOM and WS.
+    # The elected ADE renderer answers device queries separately from typed
+    # input. Request one known cursor report, then type identical bytes.
     await pg.evaluate(r"""() => {
         term.focus();
-        term.write(new TextEncoder().encode("\x1b[6n\x1b[c\x1b[?12$p\x1b]10;?\x07"));
+        term.write(new TextEncoder().encode("\x1b[H\x1b[6n"));
         term.input("\x1b[1;1R");
         term.paste("一\r\n二");
     }""")
@@ -82,7 +82,7 @@ async def exercise(pg, first, second, base):
         await expect(pg.locator(".ime-preedit")).to_have_text("nihao")
         await cdp.detach()
     await pg.keyboard.insert_text("你好")
-    expected = "\x1b[1;1R\x1b[200~一\r二\x1b[201~\x16\x1bOA你好".encode()
+    expected = "\x1b[1;1R\x1b[1;1R\x1b[200~一\r二\x1b[201~\x16\x1bOA你好".encode()
     # Place a surrogate pair across the first 8192-unit input chunk and
     # verify one pair of paste delimiters around the whole transfer.
     text = "a" * 8185 + "🚀中文" * 8192
@@ -106,8 +106,12 @@ async def exercise(pg, first, second, base):
     await pg.evaluate(r"""() => {
         term.input("no");
         term.paste("no");
-        term.write("\x1b[6n");
+        term.write("\x1b[H\x1b[6n");
     }""")
+    expected += b"\x1b[1;1R"
+    async with asyncio.timeout(5):
+        while capture.stat().st_size < len(expected):
+            await asyncio.sleep(0.02)
     await pg.click("#terminalInputToggle")
     await ready(pg, first, False)
     await pg.keyboard.press("Enter")

@@ -1,4 +1,4 @@
-"""Checks on two independent Rex hosts, including the HTTPS transport."""
+"""Checks on two independent ADE hosts."""
 
 import asyncio
 import json
@@ -6,7 +6,7 @@ import shlex
 
 from playwright.async_api import expect
 
-from probe import cli
+from tests.isolated import launch_terminal
 from tests.ui import draft, ready, select_session, sign_in, until
 
 
@@ -22,17 +22,13 @@ async def verification(browser, sockets, root):
     ids = {}
     for host, cwd in homes.items():
         cwd.mkdir(parents=True)
-        ids[host] = cli(
+        ids[host] = await launch_terminal(
             sockets[host],
-            "new",
             "verify-" + host,
-            "--cwd",
-            str(cwd),
-            "--shell=none",
-            "--",
             "sh",
             "-c",
             "read line; echo input >unexpected; cat",
+            cwd=cwd,
         )
     (homes["B"] / "ready").touch()
     errors = []
@@ -85,7 +81,9 @@ async def verification(browser, sockets, root):
         assert "all passed" in (await (await download.value).path()).read_text()
         await pg.click(".taskOutput [aria-label=Close]")
         await expect(pg.locator(".taskOutput")).to_have_count(0)
-        entry = pg.locator("#C .paneRow").filter(has_text="Compatibility")
+        entry = pg.locator("#hosts [data-host=C] .paneRow").filter(
+            has_text="Compatibility"
+        )
         await expect(entry).to_contain_text("Check failed")
         await entry.locator("button[data-session]").click()
         await expect(remote.locator(".taskPreview")).to_contain_text("all passed")
@@ -175,11 +173,11 @@ async def verification(browser, sockets, root):
         await pg.fill("#checkTargets div:first-child > input", str(root / "missing"))
         await pg.click("#checkRun")
         invalid = results.filter(has_text="Invalid directory")
-        await expect(invalid).to_contain_text("Check failed · 125")
+        await expect(invalid).to_contain_text("Check did not start")
         assert not escaped.exists()
         await invalid.locator(".checkAck").click()
         await expect(invalid.locator(".checkAck")).to_have_count(0)
-        await close_check(pg, invalid)
+        await expect(invalid.locator(".checkClose")).to_have_count(0)
         await pg.click(".newCheck")
         await pg.fill("#checkName", "Offline result")
         await pg.fill(
@@ -215,8 +213,8 @@ async def collaboration(browser, sockets, root):
         pg.on("pageerror", errors.append)
         pg.set_default_timeout(8000)
         await sign_in(pg, "en")
-        await pg.wait_for_selector("#B .online")
-        await pg.wait_for_selector("#C .online")
+        await pg.wait_for_selector("#hosts [data-host=B] .online")
+        await pg.wait_for_selector("#hosts [data-host=C] .online")
         await pg.click("#taskAdd")
         await pg.fill("#taskTitle", "Service integration")
         await pg.fill("#taskGoal", "Keep this draft on Studio")

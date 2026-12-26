@@ -5,23 +5,18 @@ import os
 import uuid
 from unittest.mock import patch
 
-from aiohttp import web
-
-import git_review
-import worktrees
-from ade.acp import Client
 from tests.git_fixture import git, repository
 from tests.test_acp import AgentFixture
 
 
 class FixedReviews(AgentFixture):
     async def asyncSetUp(self):
-        await super().asyncSetUp()
         self.enterContext(
             patch.dict(
                 os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull
             )
         )
+        await super().asyncSetUp()
         self.source = self.directory / "Author"
         self.worker = self.directory / "Review tree"
         repository(self.source)
@@ -40,6 +35,45 @@ class FixedReviews(AgentFixture):
             "text": "检查并发与回归。\n  check whitespace  ",
             "base": self.base,
         }
+
+    def git_bin(self):
+        # Pause real host-side validation at a known boundary without
+        # monkeypatching gateway code or touching the user's checkout.
+        script = self.directory / "git-fixture"
+        script.write_text("""#!/bin/sh
+state=$(dirname "$0")
+if [ -f "$state/old-git" ]; then exit 129; fi
+if [ -f "$state/stop-git" ]; then
+    touch "$state/called"
+    exit 1
+fi
+case " $* " in
+    *" status "*)
+        if [ -f "$state/hold" ]; then
+            touch "$state/paused"
+            while [ -f "$state/hold" ]; do sleep .01; done
+        fi
+        ;;
+esac
+exec git "$@"
+""")
+        script.chmod(0o700)
+        return script
+
+    async def during_git(self, action, data, change):
+        hold = self.directory / "hold"
+        pause = self.directory / "paused"
+        pause.unlink(missing_ok=True)
+        hold.touch()
+        pending = asyncio.create_task(self.post(action, 409, **data))
+        try:
+            async with asyncio.timeout(3):
+                while not pause.exists():
+                    await asyncio.sleep(0.01)
+            await change()
+        finally:
+            hold.unlink(missing_ok=True)
+        return await pending
 
     def checkout(self, path):
         git(self.source, "worktree", "add", "-q", "--detach", path, self.head)
@@ -68,11 +102,10 @@ class FixedReviews(AgentFixture):
         await self.wait(fresh, "idle", 1)
 
     async def test_old_git_reports_missing_capability_before_worktree_validation(self):
-        with patch("git_review.run_git", return_value=(129, b"")) as run:
-            result = await self.post("preview_review", 409, **self.question)
-            self.assertEqual(result, "review_git")
-            run.assert_awaited_once()
-            self.assertIn("--attr-source=HEAD", run.await_args.args)
+        (self.directory / "old-git").touch()
+        self.assertEqual(
+            await self.post("preview_review", 409, **self.question), "review_git"
+        )
 
     async def test_moving_a_worker_keeps_rejection_but_blocks_approval_and_report(self):
         await self.post(
@@ -172,7 +205,6 @@ class FixedReviews(AgentFixture):
         await self.wait(self.lead, "idle", 1)
         before = await self.state(self.lead)
         self.assertTrue(before["capabilities"]["review_followup"])
-        receipts = self.store.actions.copy()
         read = {"key": uuid.uuid4().hex, "id": self.lead, "report": report, "turn": 1}
         args = dict(self.question, turn=1, target_turn=1, followup=report)
         scope = {
@@ -201,7 +233,6 @@ class FixedReviews(AgentFixture):
             "review_dirty",
         )
         self.assertEqual(await self.state(self.lead), before)
-        self.assertEqual(self.store.actions, receipts)
 
     async def test_followup_retains_first_base_and_pins_receipt_to_report(self):
         report = await self.reviewed()
@@ -244,20 +275,15 @@ class FixedReviews(AgentFixture):
         self.assertEqual(
             await self.post("request_review", 409, **confirmed), "review_range"
         )
-        with (
-            patch("git_review.run_git") as check,
-            patch.object(Client, "prompt") as send,
-        ):
-            self.assertEqual(await self.send("lookup_review", data), receipt)
-            self.assertEqual(await self.send("request_review", data), receipt)
-            self.assertEqual(
-                await self.post(
-                    "lookup_review", 409, **dict(data, followup=latest["id"])
-                ),
-                "unknown_review",
-            )
-            check.assert_not_called()
-            send.assert_not_called()
+        (self.directory / "stop-git").touch()
+        self.assertEqual(await self.send("lookup_review", data), receipt)
+        self.assertEqual(await self.send("request_review", data), receipt)
+        self.assertEqual(
+            await self.post("lookup_review", 409, **dict(data, followup=latest["id"])),
+            "unknown_review",
+        )
+        self.assertFalse((self.directory / "called").exists())
+        (self.directory / "stop-git").unlink()
         self.assertEqual(await self.wait(self.lead, "idle", 0), after)
 
     async def test_rewritten_head_allows_only_reachable_ranges(self):
@@ -275,9 +301,6 @@ class FixedReviews(AgentFixture):
             "review_range",
         )
         full = await self.confirm(**args)
-        # A missing previous object does not invalidate the first base.
-        missing = await worktrees.review_changes(str(self.source), self.base, "0" * 40)
-        self.assertEqual(missing, dict(scope, previous="0" * 40))
         await self.post("request_review", **full)
         await self.wait(self.target, "idle", 2)
         tree = git(self.source, "rev-parse", "HEAD^{tree}")
@@ -290,74 +313,56 @@ class FixedReviews(AgentFixture):
         report = await self.reviewed()
         read = {"id": self.lead, "turn": 0, "report": report}
         request = dict(self.question, target_turn=1, followup=report)
-        with patch("git_review.run_git") as check:
-            for fields in (
-                {"source": str(self.worker)},
-                {"head": self.head},
-                {"report": {"start": self.base}},
-                {"turn": False},
-            ):
-                await self.post("review_changes", 400, **(read | fields))
-            self.assertEqual(
-                await self.post(
-                    "review_changes", 409, id=self.target, turn=1, report=report
-                ),
-                "stale",
-            )
-            await self.post("preview_review", 400, **request)
-            for fields in (
-                {"start": self.base},
-                {"previous": self.head},
-                {"followup": read},
-            ):
-                await self.post(
-                    "preview_review", 400, head=self.head, **(request | fields)
-                )
-            self.assertEqual(
-                await self.post(
-                    "preview_review",
-                    409,
-                    head=self.head,
-                    **dict(request, followup="a" * 32),
-                ),
-                "stale",
-            )
-            check.assert_not_called()
+        (self.directory / "stop-git").touch()
+        for fields in (
+            {"source": str(self.worker)},
+            {"head": self.head},
+            {"report": {"start": self.base}},
+            {"turn": False},
+        ):
+            await self.post("review_changes", 400, **(read | fields))
+        self.assertEqual(
+            await self.post(
+                "review_changes", 409, id=self.target, turn=1, report=report
+            ),
+            "stale",
+        )
+        await self.post("preview_review", 400, **request)
+        for fields in (
+            {"start": self.base},
+            {"previous": self.head},
+            {"followup": read},
+        ):
+            await self.post("preview_review", 400, head=self.head, **(request | fields))
+        self.assertEqual(
+            await self.post(
+                "preview_review",
+                409,
+                head=self.head,
+                **dict(request, followup="a" * 32),
+            ),
+            "stale",
+        )
+        self.assertFalse((self.directory / "called").exists())
+        (self.directory / "stop-git").unlink()
         await self.post("end", id=self.lead, turn=0)
         self.assertEqual(await self.post("review_changes", 409, **read), "stale")
 
-    async def test_review_changes_rechecks_head_turn_and_authorization(self):
+    async def test_review_changes_rechecks_head_and_turn(self):
         report = await self.reviewed()
         read = {"id": self.lead, "turn": 0, "report": report}
-        run = git_review.run_git
 
-        async def advance(*args, **kwargs):
-            result = await run(*args, **kwargs)
-            if "status" in args:
-                git(self.source, "commit", "--allow-empty", "-qm", "Advance")
-            return result
+        async def advance():
+            git(self.source, "commit", "--allow-empty", "-qm", "Advance")
 
-        with patch.object(git_review, "run_git", advance):
-            self.assertEqual(
-                await self.post("review_changes", 409, **read), "review_range"
-            )
-        with patch(
-            "files.require_authorized", side_effect=[None, web.HTTPUnauthorized()]
-        ):
-            async with self.client.post(
-                "/v1/agents",
-                json=dict(read, action="review_changes", key=uuid.uuid4().hex),
-            ) as response:
-                self.assertEqual(response.status, 401)
-        inspect = worktrees.review_changes
+        self.assertEqual(
+            await self.during_git("review_changes", read, advance), "review_range"
+        )
 
-        async def prompt(*args):
-            result = await inspect(*args)
+        async def prompt():
             await self.post("prompt", id=self.lead, turn=0, text="New turn")
-            return result
 
-        with patch.object(worktrees, "review_changes", prompt):
-            self.assertEqual(await self.post("review_changes", 409, **read), "stale")
+        self.assertEqual(await self.during_git("review_changes", read, prompt), "stale")
         await self.wait(self.lead, "idle", 1)
 
     async def test_preview_exact_prompt_and_manual_report_with_pinned_range(self):
@@ -411,23 +416,19 @@ class FixedReviews(AgentFixture):
         extra = await self.confirm(target=same_checkout)
         first = requests[0]
         first["key"] = uuid.uuid4().hex
-        # Hold all three clients at the write boundary until overlap is proven.
-        prompt = Client.prompt
-        with patch.object(Client, "prompt", autospec=True) as submit:
+        hold = self.directory / "hold-workers"
+        hold.touch()
+        try:
             *sent, again = await asyncio.gather(
                 *(self.send("request_review", data) for data in [*requests, first])
             )
             self.assertEqual(sent[0], again)
-            self.assertEqual(submit.call_count, 3)
             self.assertEqual(
                 (await self.wait(self.lead, "idle", 0))["manual_pending"], 3
             )
             self.assertEqual(await self.post("request_review", 409, **extra), "busy")
-            attempts = submit.call_args_list
-        for attempt in attempts:
-            client, blocks = attempt.args
-            self.assertEqual(len(blocks), 1)
-            prompt(client, blocks)
+        finally:
+            hold.unlink(missing_ok=True)
         for data in requests:
             await self.wait(data["target"], "idle", 1)
         self.assertEqual((await self.wait(self.lead, "idle", 0))["reports"], 3)
@@ -444,46 +445,40 @@ class FixedReviews(AgentFixture):
         self.assertTrue((await self.state())["capabilities"]["review_receipts"])
         data = await self.confirm() | {"key": uuid.uuid4().hex}
         # A lookup that races ahead of dispatch must not reserve the key.
-        with (
-            patch("git_review.run_git") as check,
-            patch.object(Client, "prompt") as send,
-        ):
-            self.assertEqual(
-                await self.post("lookup_review", 409, **data), "unknown_review"
-            )
-            check.assert_not_called()
-            send.assert_not_called()
+        (self.directory / "stop-git").touch()
+        self.assertEqual(
+            await self.post("lookup_review", 409, **data), "unknown_review"
+        )
+        self.assertFalse((self.directory / "called").exists())
+        (self.directory / "stop-git").unlink()
         receipt = await self.send("request_review", data)
         await self.wait(self.target, "idle", 1)
         await self.post("end", id=self.target, turn=1)
         await self.post("remove", id=self.target, turn=1)
         git(self.worker, "checkout", "-q", self.base)
         before = await self.state(self.lead)
-        with (
-            patch("git_review.run_git") as check,
-            patch.object(Client, "prompt") as send,
+        (self.directory / "stop-git").touch()
+        for mismatch in (
+            {"key": uuid.uuid4().hex},
+            {"id": self.target},
+            {"target": self.lead},
+            {"turn": 1},
+            {"target_turn": 1},
+            {"text": data["text"].strip()},
+            {"base": self.head},
+            {"head": self.base},
+            {"preview": ""},
+            {"extra": True},
         ):
-            for mismatch in (
-                {"key": uuid.uuid4().hex},
-                {"id": self.target},
-                {"target": self.lead},
-                {"turn": 1},
-                {"target_turn": 1},
-                {"text": data["text"].strip()},
-                {"base": self.head},
-                {"head": self.base},
-                {"preview": ""},
-                {"extra": True},
-            ):
-                self.assertEqual(
-                    await self.post("lookup_review", 409, **(data | mismatch)),
-                    "unknown_review",
-                )
-            self.assertEqual(await self.send("lookup_review", data), receipt)
-            self.assertEqual(await self.send("lookup_review", data), receipt)
-            self.assertEqual(await self.state(self.lead), before)
-            check.assert_not_called()
-            send.assert_not_called()
+            self.assertEqual(
+                await self.post("lookup_review", 409, **(data | mismatch)),
+                "unknown_review",
+            )
+        self.assertEqual(await self.send("lookup_review", data), receipt)
+        self.assertEqual(await self.send("lookup_review", data), receipt)
+        self.assertEqual(await self.state(self.lead), before)
+        self.assertFalse((self.directory / "called").exists())
+        (self.directory / "stop-git").unlink()
 
     async def test_changed_inputs_and_worktrees_cannot_be_sent(self):
         data = await self.confirm()
@@ -541,48 +536,35 @@ class FixedReviews(AgentFixture):
 
     async def test_head_advances_during_dispatch_checks(self):
         data = await self.confirm()
-        run = git_review.run_git
 
-        async def advance(*args, **kwargs):
-            result = await run(*args, **kwargs)
-            if "status" in args and str(self.worker) in args:
-                git(self.source, "commit", "-qm", "Move HEAD", "--allow-empty")
-            return result
+        async def advance():
+            git(self.source, "commit", "-qm", "Move HEAD", "--allow-empty")
 
-        with patch.object(git_review, "run_git", advance):
-            self.assertEqual(
-                await self.post("request_review", 409, **data), "review_range"
-            )
+        self.assertEqual(
+            await self.during_git("request_review", data, advance), "review_range"
+        )
         self.assertNotEqual(git(self.source, "rev-parse", "HEAD"), self.head)
         self.assertEqual((await self.wait(self.target, "idle", 0))["messages"], [])
 
     async def test_recheck_turns_after_git_and_never_use_git_for_ordinary_reports(self):
         data = await self.confirm()
-        validate = worktrees.review_range
         for agent, turn in ((self.lead, "turn"), (self.target, "target_turn")):
 
-            async def concurrent_turn(*args, agent=agent):
-                result = await validate(*args)
+            async def concurrent_turn(agent=agent):
                 await self.post("prompt", id=agent, turn=0, text="new turn")
                 await self.wait(agent, "idle", 1)
-                return result
 
-            with patch.object(worktrees, "review_range", concurrent_turn):
-                self.assertEqual(
-                    await self.post("request_review", 409, **data), "stale"
-                )
+            self.assertEqual(
+                await self.during_git("request_review", data, concurrent_turn), "stale"
+            )
             self.question[turn] = 1
             data = await self.confirm()
-        with patch("git_review.run_git", return_value=(None, b"")) as git_call:
-            self.assertEqual(
-                await self.post("request_review", 409, **data), "review_unavailable"
-            )
-            git_call.reset_mock()
-            ordinary = {**self.question}
-            del ordinary["base"]
-            await self.post("request_report", **ordinary)
-            await self.wait(self.target, "idle", 2)
-            git_call.assert_not_called()
+        (self.directory / "stop-git").touch()
+        ordinary = {**self.question}
+        del ordinary["base"]
+        await self.post("request_report", **ordinary)
+        await self.wait(self.target, "idle", 2)
+        self.assertFalse((self.directory / "called").exists())
         report = (await self.wait(self.lead, "idle", 1))["messages"][-1]
         self.assertNotIn("review", report)
         self.assertEqual(

@@ -20,7 +20,7 @@ Profiles are empty by default. Install and sign in to a trusted [ACP v1](https:/
 
 Each value is an executable followed by separate arguments. Use absolute paths for local scripts. The host starts the command directly, with the selected directory as its working directory. The browser receives only profile names and cannot supply command lines to this API. Keep secrets out of the arguments.
 
-Start the host with `mise run ade-host` in the checkout or use `mise exec -- python -m ade.host --config /path/to/ade-host.json`. Profiles are read at startup. Save any needed conversations before restarting the host.
+Start the host with `mise run ade-host` in the checkout or use `ade-server serve --config /path/to/ade-host.json`. Profiles are read at startup. Save any needed conversations before restarting the host.
 
 **Trust the account, program and working directory.** The process inherits the host's environment and file access. The program may read project configuration, contact a model provider, spend credits and change files. Use separate worktrees for concurrent edits. This integration provides no sandbox. Permission prompts depend on the agent's own policy. Inspect actual changes before accepting them.
 
@@ -177,7 +177,7 @@ Start two **Echo** agents. Send `permission` to inspect a simulated file edit, r
 
 ## Adapter interoperability
 
-The [offline probe](../tests/fake_acp_provider.py) exercises the host's HTTP handlers, the stdio ACP client and its MCP tool. The following results were observed with the pinned adapters on Linux x86-64.
+The [offline probe](../tests/fake_acp_provider.py) exercises the host's HTTP handlers, the stdio ACP client and its MCP tool. The following results were observed with the earlier Python host and the pinned adapters on Linux x86-64. Repeat the probe against the Go binary before relying on these results for a specific adapter.
 
 | Program | Result |
 | --- | --- |
@@ -190,7 +190,7 @@ The probe uses fresh home and XDG directories in an isolated network namespace w
 <details>
 <summary>Reproduce with Bash, mise, Bubblewrap and a merged /usr Linux installation</summary>
 
-Run from the checkout after setup. This was tested with system Python 3.13, unprivileged user namespaces and a writable, executable `/var/tmp`. Allow about 2 GiB of temporary space. Preparation downloads public packages and the upstream example. The adapter processes start only inside the disposable sandbox. The checkout and its dependencies stay unchanged.
+Run from the checkout after building `dist/ade-server`. The original probe was tested with system Python 3.13, unprivileged user namespaces and a writable, executable `/var/tmp`. Allow about 2 GiB of temporary space. Preparation downloads public packages and the upstream example. The adapter processes start only inside the disposable sandbox. The checkout and its dependencies stay unchanged.
 
 ```bash
 python3 -c '
@@ -218,7 +218,7 @@ env -i PATH=/usr/bin:/bin bwrap --clearenv --unshare-all --die-with-parent --new
   --dev /dev --proc /proc --tmpfs /tmp --dir /home/test --dir /work --dir /state \
   --ro-bind "$sandbox/venv" /env --ro-bind "$node" /node/bin/node \
   --ro-bind "$sandbox/node_modules" /node_modules --ro-bind "$sandbox/echo_agent.py" /sample/echo_agent.py \
-  --ro-bind "$PWD/ade" /src/ade --chdir /src --setenv LANG C.UTF-8 --setenv HOME /home/test \
+  --ro-bind "$PWD/dist/ade-server" /ade-server --chdir /work --setenv LANG C.UTF-8 --setenv HOME /home/test \
   --setenv XDG_CONFIG_HOME /home/test/config --setenv XDG_CACHE_HOME /home/test/cache \
   --setenv XDG_DATA_HOME /home/test/data --setenv XDG_STATE_HOME /home/test/state \
   --setenv PATH /env/bin:/node/bin:/node_modules/.bin:/node_modules/opencode-linux-x64/bin:/usr/bin:/bin \

@@ -33,7 +33,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.enterContext(patch("builtins.print"))
-        self.app = server.make_app([], registry=self.registry)
+        self.app = server.make_app(registry=self.registry)
         self.client = await self.enterAsyncContext(TestClient(TestServer(self.app)))
         self.headers = {"Host": "workspace.test", "Origin": self.origin}
         self.store = self.app[PASSWORD]
@@ -135,7 +135,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.login(FIRST)).status, 403)
         await self.sign_in(SECOND)
         # A fresh application uses the same verifier without persisting login cookies.
-        fresh = server.make_app([], registry=self.registry)[PASSWORD]
+        fresh = server.make_app(registry=self.registry)[PASSWORD]
         await fresh.verify(SECOND)
 
     async def test_throttle_and_recovery(self):

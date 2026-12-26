@@ -691,10 +691,10 @@ const messages = {
     "ADE hosts use Ghostty. Terminals and agents keep running on their hosts when you close this page.",
   "添加 ADE 主机": "Add ADE host",
   "添加 Rex 主机": "Add Rex host",
-  "在远端的 ADE 目录运行以下命令，5 分钟内将最后一行粘贴到下方地址栏。":
-    "Run this in the ADE directory on the remote host. Paste the last line into the address field below within 5 minutes.",
+  "在远端运行安装命令，5 分钟内粘贴最后一行。已安装的主机可运行 ade-server pair --tailscale。":
+    "Run the installer remotely and paste the last line within 5 minutes. For an existing installation, run ade-server pair --tailscale.",
   "复制命令": "Copy command",
-  "主机 HTTPS 地址": "Host HTTPS address",
+  "主机名或 HTTPS 地址": "Host name or HTTPS address",
   "一次性配对码": "One-time pairing code",
   "显示名称（可选）": "Display name (optional)",
   "仅添加你信任的主机。配对后，此网关可以在远端运行命令和读写文件。":

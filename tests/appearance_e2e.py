@@ -1,11 +1,10 @@
-"""Offline browser checks with a temporary registry. No live Web or Rex connection."""
+"""Offline browser checks with a temporary registry. No live Web or host connection."""
 
 import asyncio
 import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl, urlsplit
 
 from aiohttp import web
@@ -17,9 +16,14 @@ from tests.ui import browser_env
 
 
 async def exercise(browser, state):
-    config = {"https_targets": ["https://lab.test"], "labels": {"local": "Desktop"}}
+    remote = "build"
+    config = {
+        "ade_hosts": {
+            "local": {"socket": str(state.parent / "local.sock"), "label": "Desktop"},
+            remote: {"socket": str(state.parent / "build.sock"), "label": "Build"},
+        }
+    }
     registry = Machines(config, state)
-    registry.check = AsyncMock()
     errors = []
     lists = []
 
@@ -71,12 +75,12 @@ async def exercise(browser, state):
                         "tree": [
                             {
                                 "label": "demo",
-                                "session_id": "session:test",
+                                "session_id": "term:5a185290-45ca-4d6e-a2e7-4b3b961c44c6",
                                 "items": [
                                     {
                                         "window": "main",
                                         "label": "Shell",
-                                        "block_id": "block:test",
+                                        "block_id": "5a185290-45ca-4d6e-a2e7-4b3b961c44c6",
                                     }
                                 ],
                             }
@@ -101,7 +105,7 @@ async def exercise(browser, state):
               ? '{"obsolete":1,"family":{},"fontSize":999,"theme":"dark"}' : "{";
         """)
         await pg.goto("https://workspace.test/")
-        await expect(pg.locator("#local .tile")).to_be_visible()
+        await expect(pg.locator("#hosts [data-host=local] .tile")).to_be_visible()
         assert await pg.evaluate(
             "prefs.fontSize === 15 && !active.target && !recent.length"
         )
@@ -110,8 +114,10 @@ async def exercise(browser, state):
         return pg
 
     pg = await open_page(1366)
-    await pg.click("#local .tile")
-    await expect(pg.locator(".paneGlyph")).to_have_attribute("data-badge", "slate-host")
+    await pg.click("#hosts [data-host=local] .tile")
+    await expect(pg.locator(".paneGlyph")).to_have_attribute(
+        "data-badge", "slate-remote"
+    )
     await pg.evaluate("active.socket.close()")
     await pg.wait_for_function("active.socket.readyState === 3")
     await pg.evaluate("window.dispatchEvent(new Event('online'))")
@@ -161,39 +167,38 @@ async def exercise(browser, state):
     await local.locator('[value="chip"]').click()
     await local.get_by_text("Cancel", exact=True).click()
     await expect(local.locator(".hostBadge")).to_have_attribute(
-        "data-badge", "slate-host"
+        "data-badge", "slate-remote"
     )
     await local.locator(".badgeButton").click()
     await local.locator('[value="rose"]').click()
     await local.locator('[value="bolt"]').click()
     await local.get_by_text("Save appearance").click()
-    await expect(pg.locator("#local .tile")).to_have_attribute(
+    await expect(pg.locator("#hosts [data-host=local] .tile")).to_have_attribute(
         "data-badge", "rose-bolt"
     )
     await expect(pg.locator(".paneGlyph")).to_have_attribute("data-badge", "rose-bolt")
-    await expect(pg.locator("#httpsTarget")).to_have_value("https://lab.test")
-    await pg.click("#newAppearance .badgeButton")
-    await pg.click('#newAppearance [value="teal"]')
-    await pg.click('#newAppearance [value="cube"]')
-    await pg.click("#machineAdd")
     await expect(pg.locator(".machineCard")).to_have_count(2)
-    remote = list(registry.rows)[-1]
-    await expect(pg.locator(f"#{remote} .tile")).to_have_attribute(
+    card = pg.locator(".machineCard[data-host=build]")
+    await card.locator(".badgeButton").click()
+    await card.locator('[value="teal"]').click()
+    await card.locator('[value="cube"]').click()
+    await card.get_by_text("Save appearance").click()
+    await expect(pg.locator(f"#hosts [data-host={remote}] .tile")).to_have_attribute(
         "data-badge", "teal-cube"
     )
     await pg.click("#overviewOpen")
-    await expect(pg.locator("#overviewlocal .hostBadge")).to_have_attribute(
-        "data-badge", "rose-bolt"
-    )
-    await expect(pg.locator(f"#overview{remote} .hostBadge")).to_have_attribute(
-        "data-badge", "teal-cube"
-    )
+    await expect(
+        pg.locator("#overviewGrid [data-host=local] .hostBadge")
+    ).to_have_attribute("data-badge", "rose-bolt")
+    await expect(
+        pg.locator(f"#overviewGrid [data-host={remote}] .hostBadge")
+    ).to_have_attribute("data-badge", "teal-cube")
     await pg.close()
     registry = Machines(config, state)
     mobile = await open_page(360)
-    await expect(mobile.locator(f"#{remote} .tile")).to_have_attribute(
-        "data-badge", "teal-cube"
-    )
+    await expect(
+        mobile.locator(f"#hosts [data-host={remote}] .tile")
+    ).to_have_attribute("data-badge", "teal-cube")
     await mobile.click("#machineOpen")
     await mobile.click("#shortcutHelp summary")
     await mobile.select_option("#language", "zh-CN")
@@ -217,7 +222,7 @@ async def exercise(browser, state):
     await card.get_by_text("保存外观").click()
     await expect(card.locator(".badgePicker")).to_be_hidden()
     await mobile.click("#machineClose")
-    await mobile.click(f"#{remote} .tile")
+    await mobile.click(f"#hosts [data-host={remote}] .tile")
     await expect(mobile.locator(".phoneBack i")).to_be_visible()
     await expect(mobile.locator(".phoneBack i")).to_have_attribute(
         "data-badge", "teal-cloud"

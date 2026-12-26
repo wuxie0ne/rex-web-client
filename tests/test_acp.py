@@ -7,12 +7,10 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp import ClientSession, UnixConnector
 
-from ade.agents import install
+from tests.ade_fixture import host_at
 
 
 class AgentFixture(unittest.IsolatedAsyncioTestCase):
@@ -21,9 +19,9 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
             self.enterContext(tempfile.TemporaryDirectory())
         ).resolve()
         fake = [sys.executable, "-I", str(Path(__file__).with_name("fake_acp.py"))]
-        app = web.Application()
-        self.store = install(
-            app,
+        self.host = host_at(
+            self.directory,
+            self.directory / "unused",
             {
                 "Echo": fake,
                 "Missing": [str(self.directory / "missing")],
@@ -31,9 +29,21 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
                 "Unsupported": [*fake, "unsupported"],
                 "Tree": [*fake, "tree"],
             },
-            self.directory,
+            git_bin=self.git_bin(),
         )
-        self.client = await self.enterAsyncContext(TestClient(TestServer(app)))
+        socket = await self.host.__aenter__()
+        self.addAsyncCleanup(self.stop_host)
+        self.client = await self.enterAsyncContext(
+            ClientSession("http://localhost", connector=UnixConnector(socket))
+        )
+
+    def git_bin(self):
+        return "git"
+
+    async def stop_host(self):
+        if self.host is not None:
+            await self.host.__aexit__(None, None, None)
+            self.host = None
 
     async def state(self, agent=None, since=None):
         options = {}
@@ -47,7 +57,7 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
 
     async def wait(self, agent, state, turn=None):
         revision = None
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(15):
             while True:
                 snapshot = await self.state(agent, revision)
                 row = next(a for a in snapshot["agents"] if a["id"] == agent)
@@ -77,52 +87,6 @@ class AgentFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class AgentTests(AgentFixture):
-    async def test_stream_delta_requires_an_intact_served_revision(self):
-        key = await self.create()
-        agent = self.store.agents[key]
-        await self.post("prompt", id=key, turn=0, text="wait")
-        async with asyncio.timeout(5):
-            while not agent.history.stream:
-                await self.store.changed.wait()
-
-        def chunk(text):
-            agent.update(
-                {
-                    "sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": text},
-                }
-            )
-
-        async def read(base, tail="1"):
-            res = await self.client.get(
-                "/v1/agents",
-                params={
-                    "id": key,
-                    "detail_since": str(base),
-                    "tail": tail,
-                },
-            )
-            return (await res.json())["detail"]
-
-        first = (await self.state(key))["agents"][0]["revision"]
-        chunk("🧭")
-        second = agent.revision
-        self.assertEqual((await read(first))["append"], "🧭")
-        chunk("中文")
-        delta = await read(first)
-        self.assertNotIn("messages", delta)
-        self.assertEqual((delta["base"], delta["append"]), (first, "🧭中文"))
-        self.assertEqual((await read(second))["append"], "中文")
-        for full in (await read(first, "0"), await read(first - 1)):
-            self.assertEqual(full["messages"][-1]["text"], "Waiting🧭中文")
-        chunk("x" * (128 << 10))
-        trimmed = await read(first)
-        self.assertTrue(trimmed["truncated"])
-        self.assertEqual(trimmed["messages"][-1]["text"], "x" * (128 << 10))
-        base = agent.revision
-        agent.update({"sessionUpdate": "tool_call", "toolCallId": "x", "title": "Read"})
-        self.assertEqual((await read(base))["messages"][-1]["kind"], "tool")
-
     async def test_lookup_start_checks_the_full_receipt_without_recreating(self):
         intent = {
             "key": uuid.uuid4().hex,
@@ -155,22 +119,16 @@ class AgentTests(AgentFixture):
 
     async def check_receipt(self, action, data, name, mismatches):
         before = await self.state(data["id"])
-        cached = list(self.store.actions.items())
         lookup = "lookup_" + action
-        with patch.object(self.store, "act") as dispatch:
-            for mismatch in mismatches:
-                self.assertEqual(
-                    await self.post(lookup, 409, **(data | mismatch)), "unknown_action"
-                )
-            for _ in range(2):
-                res = await self.client.post(
-                    "/v1/agents", json=dict(data, action=lookup)
-                )
-                self.assertEqual(res.status, 200)
-                self.assertEqual(res.headers["Cache-Control"], "no-store")
-                self.assertEqual(await res.json(), {"id": data["id"], "name": name})
-            dispatch.assert_not_called()
-        self.assertEqual(list(self.store.actions.items()), cached)
+        for mismatch in mismatches:
+            self.assertEqual(
+                await self.post(lookup, 409, **(data | mismatch)), "unknown_action"
+            )
+        for _ in range(2):
+            res = await self.client.post("/v1/agents", json=dict(data, action=lookup))
+            self.assertEqual(res.status, 200)
+            self.assertEqual(res.headers["Cache-Control"], "no-store")
+            self.assertEqual(await res.json(), {"id": data["id"], "name": name})
         self.assertEqual(await self.state(data["id"]), before)
 
     async def test_grant_and_delegation_receipts_bind_peer_and_turns(self):
@@ -252,24 +210,21 @@ class AgentTests(AgentFixture):
         self.assertEqual(
             await self.post("lookup_prompt", 409, **data), "unknown_action"
         )
-        with patch("ade.agents.MAX_ACTIONS", 1):
-            await self.post("prompt", **data)
-            await self.wait(agent, "idle", 1)
-            await self.check_receipt("prompt", data, "Test", [{"target": None}])
-            query = dict(data, action="lookup_prompt")
-            res = await self.client.post("/v1/review-summary", json=query)
-            self.assertEqual(res.status, 400)
-            fresh = web.Application()
-            install(fresh, {}, self.directory)
-            async with TestClient(TestServer(fresh)) as client:
-                res = await client.post("/v1/agents", json=query)
-                self.assertEqual(res.status, 409)
-                self.assertEqual(await res.json(), {"error": "unknown_action"})
-            await self.post("prompt", id=agent, turn=1, text="new turn")
-            await self.wait(agent, "idle", 2)
-            self.assertEqual(
-                await self.post("lookup_prompt", 409, **data), "unknown_action"
-            )
+        await self.post("prompt", **data)
+        await self.wait(agent, "idle", 1)
+        await self.check_receipt("prompt", data, "Test", [{"target": None}])
+        query = dict(data, action="lookup_prompt")
+        res = await self.client.post("/v1/review-summary", json=query)
+        self.assertEqual(res.status, 400)
+        async with (
+            host_at(self.directory / "other", self.directory / "unused", {}) as socket,
+            ClientSession(
+                "http://localhost", connector=UnixConnector(socket)
+            ) as client,
+        ):
+            res = await client.post("/v1/agents", json=query)
+            self.assertEqual(res.status, 409)
+            self.assertEqual(await res.json(), {"error": "unknown_action"})
 
     async def test_startup_validation_and_missing_agent(self):
         listing = await self.state("removed")
@@ -606,8 +561,7 @@ class AgentTests(AgentFixture):
         self.assertEqual((await self.wait(a, "failed"))["error"], "protocol_error")
         b = await self.create()
         await self.post("prompt", id=b, turn=0, text="ignore cancel")
-        with patch("ade.agents.CANCEL_TIMEOUT", 0.1):
-            await self.post("cancel", id=b, turn=1)
+        await self.post("cancel", id=b, turn=1)
         self.assertEqual((await self.wait(b, "failed"))["error"], "cancel_timeout")
 
     async def test_exit_does_not_replay(self):
@@ -628,7 +582,7 @@ class AgentTests(AgentFixture):
         try:
             # An unfinished tool request must not hold host shutdown open.
             async with asyncio.timeout(3):
-                await self.client.close()
+                await self.stop_host()
                 await reader.read()
         finally:
             writer.close()

@@ -2,7 +2,7 @@
 
 from playwright.async_api import expect
 
-from rexapi import TERM, Rex, attach
+from tests.isolated import terminals
 from tests.ui import (
     assert_page_input,
     create_workspace,
@@ -60,7 +60,8 @@ async def workspaces(pg, first, second):
     await ready(pg, third, True)
     await tabs.first.click()
     await ready(pg, first, True)
-    await tabs.first.press("Delete")
+    await tabs.first.click(button="right")
+    await pg.get_by_role("menuitem", name="Hide and keep running").click()
     await expect(groups.first.locator(".workspaceSession")).to_have_count(2)
     await expect(tabs).to_have_count(1)
     await pg.reload()
@@ -169,7 +170,7 @@ async def workspace_tabs(pg, first, second):
     await expect(tabs).to_have_count(2)
     await assert_page_input(pg, True)
     await expect(pg.locator("article:visible")).to_have_count(2)
-    await part(pg, "closePane").click()
+    await part(pg, "hidePane").click()
     await ready(pg, second, False)
     await tabs.first.click()
     await ready(pg, third, False)
@@ -246,10 +247,7 @@ async def sessions(pg, path, first, base):
     )
     t = await pg.evaluate("current")
     assert t["session_id"] != first
-    async with Rex(path) as r:
-        ref = await attach(r, t["session_id"], t["block_id"])
-        proc = await r.call(TERM + ".process", **ref, args={})
-        assert proc["child"]["cwd"] == str(base)
+    assert (await terminals(path))[t["session_id"]]["cwd"] == str(base)
     assert await pg.evaluate("id=>[...panels].some(p=>p.target.session_id===id)", first)
     await pg.keyboard.press("Alt+Shift+ArrowLeft")
     await until(pg, "id=>current?.session_id===id", first)
@@ -262,7 +260,7 @@ async def sessions(pg, path, first, base):
     await part(pg, "draftOpen").click()
     await draft(pg).locator("textarea").fill("undo-draft")
     await pg.keyboard.press("Escape")
-    await part(pg, "closePane").click()
+    await part(pg, "hidePane").click()
     await ready(pg, first, False)
     await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
     await ready(pg, t["session_id"], False)
@@ -273,34 +271,16 @@ async def sessions(pg, path, first, base):
     await expect(
         pg.locator("article:not(.focused) .terminalDraft textarea")
     ).to_have_value("")
-    await part(pg, "closePane").click()
+    await part(pg, "hidePane").click()
     await ready(pg, first, False)
     print("Same-directory shell, isolated split and view undo OK")
     session_id = t["session_id"]
     row = session_button(pg, session_id)
     await expect(row).to_have_count(1)
-    order = await pg.locator("#local button[data-session]").evaluate_all(
-        "rows=>rows.map(b=>b.dataset.session)"
-    )
-    await row.click(button="right")
-    await pg.get_by_role("menuitem", name="Close session…").click()
-    await (
-        pg.get_by_role("alertdialog")
-        .get_by_role("button", name="Close session")
-        .click()
-    )
-    await expect(row).to_have_count(0)
-    item = pg.locator("#undoNotices > div").filter(has_text="Closed session")
-    await item.get_by_text("Undo", exact=True).click()
-    await expect(row).to_have_count(1)
-    after = await pg.locator("#local button[data-session]").evaluate_all(
-        "rows=>rows.map(b=>b.dataset.session)"
-    )
-    assert after == order
     await row.click()
     await ready(pg, session_id, False)
     await expect(pg.locator(".terminalDraft textarea")).to_have_value("undo-draft")
-    print("Rex close lease and restore with original ID and order OK")
+    print("Reopened the same live terminal from the host list OK")
 
 
 async def sync(browser, pg, first):

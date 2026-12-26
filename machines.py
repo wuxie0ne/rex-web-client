@@ -1,13 +1,10 @@
-"""Fixed and paired ADE hosts, the local Rex socket and authorized Rex origins."""
+"""Fixed and paired ADE hosts for the independent Web gateway."""
 
 import asyncio
 import json
-import os
 import re
 import secrets
-import socket
 import time
-from pathlib import Path
 
 from aiohttp import ClientError, web
 
@@ -15,7 +12,7 @@ import files
 from ade import link, pairing
 from ade.endpoint import CredentialsRejected, Endpoint
 from ade.settings import default_dir
-from rexapi import HttpsEndpoint, RevisionError, Rex
+from https_endpoint import HttpsEndpoint
 from state_file import write_json
 
 # Stable identifiers shared with the appearance picker. Never accept CSS or SVG.
@@ -56,23 +53,6 @@ def appearance(data, default_color, default_icon):
 
 
 HOST_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}")
-
-
-def action_rules(rules):
-    """Scope Lua names to the local socket or an exact configured Rex origin."""
-    if not isinstance(rules, dict):
-        raise TypeError("rex_actions must map local or an HTTPS origin to names")
-    result = {}
-    for scope, names in rules.items():
-        if scope != "local":
-            HttpsEndpoint(scope)
-        if not isinstance(names, list) or any(
-            not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name)
-            for name in names
-        ):
-            raise ValueError("expected an array of Rex action names")
-        result[scope] = tuple(dict.fromkeys(names))
-    return result
 
 
 class HttpsTargets:
@@ -139,54 +119,32 @@ def label(value):
 
 class Machines:
     @classmethod
-    def preview(cls, config, *, standalone):
-        """Use the same discovery and state for the gateway and diagnostics."""
+    def gateway(cls, config):
         settings = dict(config)
-        root = default_dir().parent
-        if standalone:
-            settings.update(rex_local=False, https_targets=[])
-            root /= "standalone"
-        sock = default_dir() / "host.sock"
-        if not settings.get("ade_hosts") and (standalone or sock.is_socket()):
-            settings["ade_hosts"] = {"studio": {"label": "Studio", "socket": str(sock)}}
-        return cls(settings, root / "machines.json", allow_pairing=True)
+        if not settings.get("ade_hosts"):
+            settings["ade_hosts"] = {
+                "studio": {
+                    "label": "Studio",
+                    "socket": str(default_dir() / "host.sock"),
+                }
+            }
+        return cls(settings, allow_pairing=True)
 
     def __init__(self, config, state=None, *, allow_pairing=False):
-        self.https = HttpsTargets(config.get("https_targets", []))
         self.allow_pairing = allow_pairing
         self.pair_targets = (
             HttpsTargets(config["ade_pair_targets"])
             if allow_pairing and "ade_pair_targets" in config
             else None
         )
-        self.state = (
-            state
-            or Path(
-                os.environ.get(
-                    "REX_WEB_STATE_DIR", Path.home() / ".local/state/rex-web"
-                )
-            )
-            / "machines.json"
-        )
-        self.local = (
-            config.get("local_id", "local") if config.get("rex_local", True) else None
-        )
-        if self.local is not None and not HOST_ID.fullmatch(self.local):
-            raise ValueError("invalid local id")
-        self.socket = config.get(
-            "local_socket", f"/run/user/{os.getuid()}/rex/server.sock"
-        )
-        self.actions = action_rules(config.get("rex_actions", {})) if self.local else {}
-        labels = config.get("labels", {})
+        self.state = state or default_dir().parent / "standalone" / "machines.json"
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.rows = {}
         self.ade = {}
         self.inactive = {}
         for h, settings in config.get("ade_hosts", {}).items():
-            if (
-                not HOST_ID.fullmatch(h)
-                or h == self.local
-                or {"url", "address"}.intersection(saved.get(h, {}))
+            if not HOST_ID.fullmatch(h) or {"url", "address"}.intersection(
+                saved.get(h, {})
             ):
                 raise ValueError("invalid or conflicting ADE host id")
             self.ade[h] = Endpoint.from_config(settings)
@@ -195,17 +153,11 @@ class Machines:
                 "enabled": True,
                 "runtime": "ade",
             }
-        if self.local:
-            self.rows[self.local] = {
-                "label": labels.get(self.local, socket.gethostname()),
-                "enabled": True,
-            }
-        self.needs_backup = False
         for h, row in saved.items():
             if h in self.ade:
                 continue
             if self.allow_pairing and row.get("runtime") == "ade" and "address" in row:
-                if not HOST_ID.fullmatch(h) or h == self.local:
+                if not HOST_ID.fullmatch(h):
                     raise ValueError("Invalid paired ADE host id")
                 self.rows[h] = {
                     "runtime": "ade",
@@ -216,34 +168,13 @@ class Machines:
                 if self.rows[h]["enabled"]:
                     self.ade[h] = self.paired_endpoint(h, self.rows[h]["address"])
                 continue
-            if row.get("runtime") == "ade" or self.local is None:
-                self.inactive[h] = row
-                continue
-            if h == self.local:
-                self.rows[h]["label"] = label(row["label"])
-                continue
-            # An old alias has no verified HTTPS identity. Never guess a URL or
-            # fall back to the local filesystem. Keep the original for recovery.
-            if not HOST_ID.fullmatch(h) or "url" not in row:
-                self.needs_backup = True
-                continue
-            if row.keys() - {"url", "label", "enabled", "color", "icon"}:
-                self.needs_backup = True
-            self.rows[h] = {
-                "url": HttpsEndpoint(row["url"]).origin,
-                "label": label(row["label"]),
-                "enabled": row["enabled"] is True,
-            }
+            self.inactive[h] = row
         # Reserve explicit colors before assigning defaults to older records.
         for h, row in self.rows.items():
             style = saved.get(h, {})
             if style.get("color") in COLORS:
                 row["color"] = style["color"]
-            row["icon"] = (
-                style.get("icon")
-                if style.get("icon") in ICONS
-                else ("host" if h == self.local else "remote")
-            )
+            row["icon"] = style.get("icon") if style.get("icon") in ICONS else "remote"
         for row in self.rows.values():
             if "color" not in row:
                 row["color"] = next_color(self.rows)
@@ -317,36 +248,11 @@ class Machines:
         return self.view()
 
     def available(self, h):
-        return (
-            h in self.ade
-            or (self.local is not None and h == self.local)
-            or (
-                h in self.rows
-                and self.rows[h]["enabled"]
-                and "url" in self.rows[h]
-                and self.rows[h]["url"] in self.https
-            )
-        )
-
-    def allowed_actions(self, h):
-        if not self.actions or not self.available(h) or h in self.ade:
-            return ()
-        # Host labels, aliases and the list of connectable machines can
-        # change independently. Neither a label nor a wildcard grants Lua.
-        scope = "local" if h == self.local else self.rows[h]["url"]
-        return self.actions.get(scope, ())
-
-    async def path(self, h):
-        if not self.available(h) or h in self.ade:
-            raise web.HTTPGone()
-        if h == self.local:
-            return self.socket
-        return self.https[self.rows[h]["url"]]
+        return h in self.ade
 
     def view(self):
         return {
             "revision": self.revision,
-            "httpsTargets": self.https.rules,
             "adePairing": self.allow_pairing
             and (self.pair_targets is None or bool(self.pair_targets.rules)),
             "nextColor": next_color(self.rows),
@@ -354,13 +260,10 @@ class Machines:
                 dict(
                     id=h,
                     **row,
-                    **({"rexActions": True} if self.allowed_actions(h) else {}),
-                    fixed=h == self.local or (h in self.ade and "address" not in row),
+                    fixed="address" not in row,
                     available=self.available(h),
-                    files=h == self.local or row.get("runtime") == "ade",
-                    transport="ade"
-                    if row.get("runtime") == "ade"
-                    else ("local" if h == self.local else "https"),
+                    files=True,
+                    transport="ade",
                 )
                 for h, row in self.rows.items()
             ],
@@ -368,11 +271,7 @@ class Machines:
 
     def save(self, rows):
         self.state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        backup = (
-            self.state.with_suffix(".json.before-https") if self.needs_backup else None
-        )
-        write_json(self.state, {**self.inactive, **rows}, backup=backup)
-        self.needs_backup = False
+        write_json(self.state, {**self.inactive, **rows})
         self.rows = rows
         self.revision = secrets.token_hex(8)
 
@@ -391,37 +290,13 @@ class Machines:
 
     async def update(self, data):
         forget = None
-        # Network validation must not hold the configuration lock.
-        if data.get("action") == "add":
-            url = data.get("url")
-            if (
-                data.keys() - {"action", "revision", "url", "label", "color", "icon"}
-                or not isinstance(url, str)
-                or url not in self.https
-            ):
-                raise web.HTTPBadRequest(text="请选择已授权的目标")
-            await self.check({"url": url})
         async with self.lock:
             if data.get("revision") != self.revision:
                 raise web.HTTPConflict(text="配置已更新，请刷新后重试")
             rows = self.rows.copy()
             h = data.get("id")
             op = data.get("action")
-            if op == "add":
-                if len(rows) >= 17:
-                    raise web.HTTPBadRequest(
-                        text="目标不在允许名单中或已达到 16 台上限"
-                    )
-                if self.registered_origin(url):
-                    raise web.HTTPConflict(text="此目标已添加")
-                h = "M" + secrets.token_hex(6)
-                rows[h] = {
-                    "url": url,
-                    **appearance(data, next_color(rows), "remote"),
-                    "label": label(data.get("label")),
-                    "enabled": True,
-                }
-            elif not isinstance(h, str) or h not in rows:
+            if not isinstance(h, str) or h not in rows:
                 raise web.HTTPNotFound()
             elif op == "rename":
                 rows[h] = dict(rows[h], label=label(data.get("label")))
@@ -429,19 +304,13 @@ class Machines:
                 rows[h] = dict(
                     rows[h], **appearance(data, rows[h]["color"], rows[h]["icon"])
                 )
-            elif h == self.local or (h in self.ade and "address" not in rows[h]):
+            elif "address" not in rows[h]:
                 raise web.HTTPForbidden(text="本机不支持此操作")
             elif op == "remove":
                 if "address" in rows[h]:
                     forget = self.paired_endpoint(h, rows[h]["address"])
                 del rows[h]
             elif op in ("enable", "disable"):
-                if (
-                    op == "enable"
-                    and "address" not in rows[h]
-                    and rows[h]["url"] not in self.https
-                ):
-                    raise web.HTTPForbidden(text="请选择已授权的目标")
                 rows[h] = dict(rows[h], enabled=op == "enable")
             else:
                 raise web.HTTPBadRequest()
@@ -468,7 +337,6 @@ class Machines:
         if self.checks.locked():
             raise web.HTTPTooManyRequests(text="检测繁忙，请稍后重试")
         h = data.get("id")
-        url = data.get("url")
         if isinstance(h, str) and h in self.ade:
             async with self.checks:
                 start = time.monotonic()
@@ -487,39 +355,7 @@ class Machines:
                     )
                 except (OSError, RuntimeError, KeyError, ValueError, ClientError):
                     raise web.HTTPBadGateway(text="无法连接 ADE 主机")
-        if isinstance(h, str) and self.available(h):
-            path = await self.path(h)
-        elif (
-            h is None
-            and isinstance(url, str)
-            and url in self.https
-            and not data.keys() - {"action", "url", "revision"}
-        ):
-            path = self.https[url]
-        else:
-            raise web.HTTPForbidden(text="请选择已授权的目标")
-        async with self.checks:
-            try:
-                async with asyncio.timeout(20):
-                    async with Rex(path) as rex:
-                        start = time.monotonic()
-                        version = await rex.call("server.version")
-                        elapsed = round((time.monotonic() - start) * 1000)
-                        sessions = await rex.call("session.list")
-                        return {
-                            "version": version["rex_version"],
-                            "rpcMs": elapsed,
-                            "revision": version["api_revision"],
-                            "count": len(sessions.get("sessions", [])),
-                        }
-            except RevisionError:
-                raise web.HTTPBadGateway(text="Rex API 不兼容，需要 rev 31")
-            except (OSError, EOFError, RuntimeError, KeyError, ValueError, ClientError):
-                raise web.HTTPBadGateway(
-                    text="连接失败，请检查 HTTPS 地址、证书和远端 Rex 权限"
-                    if isinstance(path, HttpsEndpoint)
-                    else "连接失败，请检查本机 Rex 服务"
-                )
+        raise web.HTTPNotFound()
 
     async def api(self, request):
         if request.method == "GET":

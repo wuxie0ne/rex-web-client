@@ -8,11 +8,11 @@ from aiohttp import web
 
 import files
 
-# Match the largest metadata line accepted from the host's file worker.
+# Bound decoded metadata, including compressed directories and diffs.
 _MAX_METADATA = 16 << 20
 
 
-async def forward(request, endpoint, action):
+async def forward(request, endpoint, action, *, params=None):
     if action not in {
         "tree",
         "preview",
@@ -35,8 +35,7 @@ async def forward(request, endpoint, action):
         )
     if action == "download":
         request_headers["Accept-Encoding"] = "identity"
-    # An older host would ignore head and read working files instead. A
-    # distinct private route fails before such a host can open the checkout.
+    # Commit comparisons must never read live files.
     route = "/v1/files/"
     if action in {"git-status", "git-diff"} and "head" in request.query:
         route += "commits/"
@@ -60,7 +59,7 @@ async def forward(request, endpoint, action):
             client.request(
                 request.method,
                 route + action,
-                params=request.query,
+                params=request.query if params is None else params,
                 data=payload,
                 allow_redirects=False,
                 timeout=timeout,

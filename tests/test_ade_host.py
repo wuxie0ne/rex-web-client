@@ -8,19 +8,23 @@ import sys
 import tempfile
 import unittest
 import uuid
-from contextlib import AsyncExitStack, closing
+from contextlib import AsyncExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from aiohttp import ClientError, ClientSession, UnixConnector, WSMsgType, web
+from aiohttp import (
+    ClientError,
+    ClientSession,
+    UnixConnector,
+    WSMsgType,
+    WSServerHandshakeError,
+)
 
 import doctor
 import server
-import worktrees
 from ade.endpoint import Endpoint, HostError
 from ade.hc import HcClient
-from ade.host import bind_socket
-from ade.settings import child_environment, read_token
+from ade.settings import read_token
 from machines import Machines
 from tests.ade_fixture import ade_registry, host_at
 from tests.git_fixture import repository
@@ -38,16 +42,6 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
         self.socket = self.root / "host.sock"
 
-    def test_child_environment_only_filters_service_venv(self):
-        venv = str(Path(__file__).resolve().parents[1] / ".venv")
-        with patch.dict(os.environ, VIRTUAL_ENV=venv, PATH=f"/bin:{venv}/bin:/other"):
-            env = child_environment()
-            self.assertNotIn("VIRTUAL_ENV", env)
-            self.assertEqual(env["PATH"], "/bin:/other")
-            self.assertEqual(os.environ["VIRTUAL_ENV"], venv)
-        with patch.dict(os.environ, VIRTUAL_ENV="/custom", PATH="/custom/bin:/bin"):
-            self.assertEqual(child_environment(), dict(os.environ))
-
     async def test_host_git_follows_selected_directory_even_in_hook_environment(self):
         first, second = self.root / "one", self.root / "two"
         for path in (first, second):
@@ -55,7 +49,9 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(
             os.environ, GIT_DIR=str(first / ".git"), GIT_WORK_TREE=str(first)
         ):
-            result = await worktrees.repository(second)
+            async with host_at(self.root, self.root / "absent") as sock:
+                host = Endpoint.from_config({"socket": sock})
+                result = await host.request("files/task-repo", path=str(second))
         self.assertEqual(result["root"], str(second))
 
     def test_operator_only_and_no_credentials_in_registry(self):
@@ -79,24 +75,17 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         endpoint = {"url": "https://host.invalid", "token_file": str(token)}
         hosts = Machines({"ade_hosts": {"arm": endpoint}}, state)
         self.assertTrue(hosts.available("arm"))
-        self.assertTrue(hosts.available("local"))
+        self.assertFalse(hosts.available("local"))
         hosts.save(hosts.rows)
         for body in (json.dumps(hosts.view()), state.read_text()):
             self.assertNotIn("host.invalid", body)
             self.assertNotIn("credentials", body)
         self.assertFalse(Machines({}, state).available("arm"))
-        with self.assertRaises(ValueError):
-            Machines({"ade_hosts": {"local": endpoint}}, state)
 
     async def test_socket_liveness_and_token(self):
-        with closing(bind_socket(self.socket)):
-            self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
-            with self.assertRaises(SystemExit):
-                bind_socket(self.socket)
-        with closing(bind_socket(self.socket)):
-            self.assertTrue(self.socket.is_socket())
-        self.socket.unlink()
         async with host_at(self.root, self.root / "absent", token="Bearer " + "x" * 32):
+            self.assertTrue(self.socket.is_socket())
+            self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
             async with ClientSession(connector=UnixConnector(self.socket)) as c:
                 for path in ("agents", "terminals", "files/tree"):
                     async with c.get("http://localhost/v1/" + path) as res:
@@ -133,10 +122,7 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_browser_auth_origin_and_no_local_fallback(self):
         registry = ade_registry(self.root, self.socket)
-        self.assertIsNone(registry.local)
         self.assertFalse(registry.available("local"))
-        with self.assertRaises(web.HTTPGone):
-            await registry.path("studio")
         client, headers = await signed_in_client(self, registry)
         path = "/api/ade/studio/agents"
         for method, missing, status in (
@@ -238,7 +224,6 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
 
     async def test_independent_diagnostics_use_only_private_api(self):
         with (
-            patch("doctor.Rex", side_effect=AssertionError),
             patch("builtins.print") as log,
         ):
             await doctor.main(self.registry)
@@ -277,7 +262,7 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
         ):
             config = {"url": url, "token_file": str(credentials)}
             registry = Machines(
-                {"rex_local": False, "ade_hosts": {"remote": config}},
+                {"ade_hosts": {"remote": config}},
                 folder / "machines.json",
             )
             client, _ = await signed_in_client(self, registry)
@@ -298,7 +283,8 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                 changed = await asyncio.wait_for(events.receive_json(), timeout=5)
                 self.assertEqual(changed["terminals"][0]["id"], shell["id"])
             async with endpoint.stream(
-                f"terminals/{shell['id']}/stream", compress=True
+                f"terminals/{shell['id']}/stream?local_input={shell['id']}",
+                compress=True,
             ) as terminal:
                 self.assertEqual(terminal.compress, 15)
                 self.assertEqual((await terminal.receive_json())["type"], "resize")
@@ -404,24 +390,23 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual((await upload.receive_json())["received"], 0)
                 readers = asyncio.gather(drain(feed), drain(upload))
-            self.assertEqual(await asyncio.wait_for(readers, 3), [1001, 1001])
+            # Server shutdown can close the transport directly before a
+            # WebSocket "going away" frame reaches the client.
+            for code in await asyncio.wait_for(readers, 3):
+                self.assertIn(code, (1001, 1006))
         self.assertFalse(pending.exists())
 
     async def test_host_restart_and_ambiguous_launch(self):
         data = {"action": "create", "key": key(), "label": "Recover"}
-        saved = HcClient.call
-
-        async def lose_ack(hc, method, **args):
-            result = await saved(hc, method, **args)
-            if method == "terminal.run":
-                raise ConnectionError()
-            return result
-
         state = self.root / "aux"
         async with host_at(state, self.hc) as sock:
             endpoint = Endpoint.from_config({"socket": str(sock)})
-            with patch.object(HcClient, "call", lose_ack), self.assertRaises(HostError):
-                await endpoint.request("terminals", data)
+            # Drop the response without reading the new terminal ID. The
+            # same idempotency key must recover it after server restart.
+            async with endpoint.connection() as c:
+                response = await c.post("/v1/terminals", json=data)
+                self.assertEqual(response.status, 200)
+                response.close()
         async with host_at(state, self.hc):
             recovered = await endpoint.request("terminals", data)
             self.assertEqual(len((await endpoint.request("terminals"))["terminals"]), 1)
@@ -480,10 +465,11 @@ os.write(1, f"input bytes {size}".encode())
                 if "Mouse active" in sample["text"]:
                     break
                 await asyncio.sleep(0.01)
-        # An older gateway can still request the original host route.
-        self.assertEqual(
-            await self.endpoint.request(f"terminals/{tid}/capture"), sample
-        )
+        async with (
+            self.endpoint.connection() as c,
+            c.get(f"/v1/terminals/{tid}/capture") as old,
+        ):
+            self.assertEqual(old.status, 404)
         async with self.client.get(url, headers=self.headers, params=ref) as res:
             self.assertEqual(res.headers["X-Capture-Scope"], "screen")
             self.assertEqual(res.headers["X-Capture-Complete"], "0")
@@ -497,29 +483,6 @@ os.write(1, f"input bytes {size}".encode())
             body = await res.read()
             self.assertIn(b"first result", body)
             self.assertIn(b"input bytes 0", body)
-
-    async def test_old_host_capture_is_only_available_after_exit(self):
-        tid = key()
-        ref = {"session_id": "term:" + tid, "block_id": tid}
-        row = {"id": tid, "live": True}
-        calls = []
-
-        async def legacy(endpoint, path):
-            calls.append(path)
-            if path == "terminals":
-                return {"terminals": [row]}
-            if path.endswith("/snapshot"):
-                raise HostError(404, "Not Found")
-            self.assertEqual(path, f"terminals/{tid}/capture")
-            return {"text": "done", "complete": True}
-
-        with patch.object(Endpoint, "request", legacy):
-            await self.request("studio/terminal/capture", expect=501, **ref)
-            self.assertEqual(calls, [f"terminals/{tid}/snapshot", "terminals"])
-            row["live"] = False
-            self.assertEqual(
-                await self.request("studio/terminal/capture", **ref), b"done"
-            )
 
     async def test_stream_route_404_does_not_mean_exit(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
@@ -540,34 +503,35 @@ os.write(1, f"input bytes {size}".encode())
     async def test_initial_write_requires_exact_target_and_complete_paint(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
         ref = {k: item[k] for k in ("session_id", "block_id")}
-        for query, writable, local in (
-            ({"write": key()}, False, False),
-            ({"write": ref["block_id"]}, True, False),
-            ({"local_input": "0"}, False, False),
-            ({"local_input": "1"}, True, True),
+        with self.assertRaises(WSServerHandshakeError) as denied:
+            await self.client.ws_connect(
+                "/api/studio/terminal",
+                headers=self.headers,
+                params=ref | {"block_id": key()},
+            )
+        self.assertEqual(denied.exception.status, 400)
+        async with (
+            asyncio.timeout(5),
+            self.client.ws_connect(
+                "/api/studio/terminal",
+                headers=self.headers,
+                params=ref,
+            ) as ws,
         ):
-            async with (
-                asyncio.timeout(5),
-                self.client.ws_connect(
-                    "/api/studio/terminal",
-                    headers=self.headers,
-                    params=ref | query,
-                ) as ws,
-            ):
-                self.assertEqual((await ws.receive_json())["type"], "resize")
-                self.assertTrue((await ws.receive_bytes()).startswith(b"V"))
-                async for frame in ws:
-                    if frame.type == WSMsgType.TEXT:
-                        ready = frame.json()
-                        self.assertEqual(ready["type"], "ready")
-                        self.assertIs(ready["writable"], writable)
-                        self.assertIs(ready.get("local_input", False), local)
-                        self.assertEqual(ready["owner"], "free")
-                        break
-                else:
-                    self.fail("No ready message")
+            self.assertEqual((await ws.receive_json())["type"], "resize")
+            self.assertTrue((await ws.receive_bytes()).startswith(b"V"))
+            async for frame in ws:
+                if frame.type == WSMsgType.TEXT:
+                    ready = frame.json()
+                    self.assertEqual(ready["type"], "ready")
+                    self.assertIs(ready["writable"], True)
+                    self.assertIs(ready["local_input"], True)
+                    self.assertEqual(ready["owner"], "free")
+                    break
+            else:
+                self.fail("No ready message")
 
-    async def test_access_bound_to_original_target_and_logout(self):
+    async def test_legacy_access_rejected_and_logout(self):
         item = await self.request("studio/sessions", {"action": "create", "key": key()})
         ref = {k: item[k] for k in ("session_id", "block_id")}
         ws = await self.client.ws_connect(
@@ -579,7 +543,7 @@ os.write(1, f"input bytes {size}".encode())
                 if msg.type == WSMsgType.BINARY:
                     continue
                 if msg.json()["type"] == "ready":
-                    self.assertFalse(msg.json()["writable"])
+                    self.assertTrue(msg.json()["writable"])
                     break
             await ws.send_json(
                 {

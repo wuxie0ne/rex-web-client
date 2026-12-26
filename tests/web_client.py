@@ -16,7 +16,7 @@ async def signed_in_client(case, registry):
     )
     case.enterContext(patch("builtins.print"))
     client = await case.enterAsyncContext(
-        TestClient(TestServer(server.make_app([], registry=registry)))
+        TestClient(TestServer(server.make_app(registry=registry)))
     )
     headers = {
         "Host": server.urlsplit(server.origin).netloc,
