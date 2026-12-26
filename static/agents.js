@@ -137,7 +137,7 @@ window.agents = (() => {
 
   function highlight() {
     for (const button of buttons.values())
-      button.classList.toggle("selected", samePane(active?.target, button.target));
+      button.classList.toggle("selected", adeModel.samePane(active?.target, button.target));
   }
 
   function renderList() {
@@ -148,7 +148,7 @@ window.agents = (() => {
     for (const host of hosts.values()) {
       for (const agent of host.rows.values()) {
         const target = destination(host, agent);
-        const key = paneKey(target);
+        const key = adeModel.paneKey(target);
         const hostLabel = displayHost(host.id);
         keys.add(key);
         waiting += agent.permissions;
@@ -252,7 +252,7 @@ window.agents = (() => {
         node(task, "summary", "", tr("原始任务"));
         node(task, "div", "", m.detail);
       }
-      const scope = validResource("changes", m.cwd) && node(row, "bdi", "agentScope");
+      const scope = adeModel.validResource("changes", m.cwd) && node(row, "bdi", "agentScope");
       const buttons = node(row, "div", "agentReportActions");
       const review = agentFixedReview.report(row, buttons, m, host, panel);
       if (body && review && m.id && machine(host.id)?.files) {
@@ -266,7 +266,7 @@ window.agents = (() => {
         const label = review ? "查看评审工作树" : "查看工作树";
         const open = action(buttons, "agentChanges", label, "branch", () => {
           if (!row.isConnected) return;
-          const worker = agentTarget(host.id, m.peer, m.peer_name);
+          const worker = adeModel.agentTarget(host.id, m.peer, m.peer_name);
           const launch = taskStore.checkout(worker, m.cwd);
           openResource(panel, "changes", m.cwd, host.id, review?.head || launch?.base);
         });
@@ -476,8 +476,8 @@ window.agents = (() => {
   }
 
   function forget(target) {
-    const matches = (other) => samePane(target, other);
-    drafts.delete(paneKey(target));
+    const matches = (other) => adeModel.samePane(target, other);
+    drafts.delete(adeModel.paneKey(target));
     recent = recent.filter((t) => !matches(t));
     drawRecent();
     assignSession(unassigned, target);
@@ -496,7 +496,7 @@ window.agents = (() => {
   // lock and receipt history, including when one of the views goes away.
   function subscribe(host, target, view) {
     const id = view.id;
-    const key = paneKey(target);
+    const key = adeModel.paneKey(target);
     const draft = drafts.get(key) || { text: "", mode: "prompt" };
     drafts.set(key, draft);
     const valid = () => !host.lifetime.signal.aborted && host.views.has(view);
@@ -1043,16 +1043,16 @@ window.agents = (() => {
   });
   return {
     hasDraft(target) {
-      const draft = isAgent(target) && drafts.get(paneKey(target));
+      const draft = adeModel.isAgent(target) && drafts.get(adeModel.paneKey(target));
       return !!(draft?.text || draft?.deliveries?.length);
     },
     info(target) {
-      if (!isAgent(target)) return null;
+      if (!adeModel.isAgent(target)) return null;
       const host = hosts.get(target.host);
       const row = host?.rows.get(target.block_id);
       if (!row) return null;
       const name = displayName(host, row.id);
-      const unconfirmed = drafts.get(paneKey(target))?.deliveries?.length || 0;
+      const unconfirmed = drafts.get(adeModel.paneKey(target))?.deliveries?.length || 0;
       return name === row.name && !unconfirmed ? row : { ...row, name, unconfirmed };
     },
     targets() {
@@ -1065,27 +1065,27 @@ window.agents = (() => {
       // Never copy a goal into another client's draft on a task notification.
       const host = hosts.get(target.host);
       const owner = taskStore.find(target);
-      if (!isAgent(target) || !host?.online || owner?.id !== saved.id ||
+      if (!adeModel.isAgent(target) || !host?.online || owner?.id !== saved.id ||
           owner.version !== saved.version || !layoutReady || !form.hidden)
         return false;
-      const key = paneKey(target);
+      const key = adeModel.paneKey(target);
       const fresh = !drafts.has(key) && !host.rows.get(target.block_id)?.turn;
       if (fresh && saved.goal) drafts.set(key, { text: saved.goal, mode: "prompt" });
       visitPane(target);
-      if (samePane(active?.target, target)) return true;
+      if (adeModel.samePane(active?.target, target)) return true;
       if (fresh) drafts.delete(key);
       return false;
     },
     showDelivery(target) {
       visitPane(target);
-      if (page === "panes" && samePane(active?.target, target))
+      if (page === "panes" && adeModel.samePane(active?.target, target))
         active.root.querySelector(".deliveryNotice summary")?.focus();
     },
     showReport(target, report) {
       if (report && !hosts.get(target.host)?.rows.has(target.block_id))
         return undoNotice(tr("原报告已不可用"), null, 4000);
       visitPane(target);
-      if (!samePane(active?.target, target)) return;
+      if (!adeModel.samePane(active?.target, target)) return;
       for (const view of hosts.get(target.host)?.views || [])
         if (view.id === target.block_id) view.showReport?.(report);
     },

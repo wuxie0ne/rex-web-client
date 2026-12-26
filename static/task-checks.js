@@ -49,33 +49,9 @@ const taskChecks = (() => {
   };
   let draft,
     pending = false;
-  const waiting = (run) => ["starting", "running"].includes(run.state);
-  const needsAttention = (run) =>
-    !run.acknowledged && ["failed", "skipped", "unknown"].includes(run.state);
-
-  function summary(task) {
-    const all = taskStore.checks(task?.id),
-      latest = [],
-      older = [];
-    const seen = new Set();
-    for (const run of all) {
-      const scope = [run.source.host, run.cwd, run.name];
-      const r = run.review;
-      if (r) scope.push(run.source.block_id, r.source, r.base, r.head);
-      const key = JSON.stringify(scope);
-      (seen.has(key) ? older : latest).push(run);
-      seen.add(key);
-    }
-    const alerts = latest.filter(needsAttention);
-    return {
-      all,
-      latest,
-      older,
-      alerts,
-      alert: alerts[0],
-      running: latest.some(waiting),
-    };
-  }
+  const waiting = adeModel.checkWaiting;
+  const needsAttention = adeModel.checkNeedsAttention;
+  const summary = (task) => adeModel.summarizeChecks(taskStore.checks(task?.id));
 
   const reviewLabel = (r) => tr("评审验证") + " · " + resourceRevision(r.base, r.head);
   const requester = (run) => "#" + run.source.block_id.slice(0, 8) + " · " + run.source.label;
@@ -330,7 +306,7 @@ const taskChecks = (() => {
     command.value = prior?.command || "";
     remember.checked = !!prior?.command;
     for (const target of task.targets) {
-      const on = samePane(target, selected);
+      const on = adeModel.samePane(target, selected);
       destination(target, on, on ? prior?.cwd : null);
     }
     dialog.showModal();
@@ -490,7 +466,7 @@ const taskChecks = (() => {
             "checkClose",
           );
         }
-        if (preview?.key === paneKey(run.target)) box.append(preview.node);
+        if (preview?.key === adeModel.paneKey(run.target)) box.append(preview.node);
       }
       if (run.command && !waiting(run)) {
         if (run.review)
@@ -515,7 +491,7 @@ const taskChecks = (() => {
         !task.archived &&
         !run.review &&
         !waiting(run) &&
-        task.targets.some((t) => samePane(t, run.source))
+        task.targets.some((t) => adeModel.samePane(t, run.source))
       )
         btn(
           run.command ? "重新运行…" : "再次验证…",

@@ -15,7 +15,7 @@ const reviewNotes = (() => {
       "Check the original conversation first. Clearing this record removes the receipt lookup.",
   });
   const notes = new Map();
-  const key = (run) => JSON.stringify([run.task_id, paneKey(run.source), run.id,
+  const key = (run) => JSON.stringify([run.task_id, adeModel.paneKey(run.source), run.id,
     run.review.source, run.review.base, run.review.head]);
   const get = (run) => notes.get(key(run));
   const label = (entry) => tr(entry.receipt ? "汇总回执未确认" : "本页备注");
@@ -28,7 +28,7 @@ const reviewNotes = (() => {
 
   function sending(target, { check, note }) {
     const task = taskStore.find(target);
-    const run = task && taskStore.checks(task.id).find((r) => r.id === check && samePane(r.source, target));
+    const run = task && taskStore.checks(task.id).find((r) => r.id === check && adeModel.samePane(r.source, target));
     if (!run?.review) return;
     const id = key(run);
     const entry = { text: note, host: run.source.host, pending: true };

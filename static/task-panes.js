@@ -33,8 +33,8 @@ const taskPanes = (() => {
     const tab = { name: [...task.title].slice(0, 80).join(""), layout };
     useWorkspace(group);
     for (const old of [...group.tabs]) {
-      const remaining = mapLayout(old.layout, (leaf) =>
-        targets.some((t) => samePane(t, leaf.target)) ? null : leaf,
+      const remaining = adeModel.mapLayout(old.layout, (leaf) =>
+        targets.some((t) => adeModel.samePane(t, leaf.target)) ? null : leaf,
       );
       if (remaining) old.layout = remaining;
       else removeTab(old, group);
@@ -85,7 +85,7 @@ const taskPanes = (() => {
   function report(task, target) {
     if (
       !latest(task) ||
-      !samePane(current, target) ||
+      !adeModel.samePane(current, target) ||
       taskStore.find(target)?.id !== task.id
     )
       return;
@@ -107,7 +107,7 @@ const taskPanes = (() => {
           " / " +
           (info?.session || t.label);
         const hint = [
-          !i && tr(isAgent(t) ? "主 Agent" : "主终端"),
+          !i && tr(adeModel.isAgent(t) ? "主 Agent" : "主终端"),
           info?.progressLabel,
           info?.cwd,
           !info && tr("暂时不可用"),
@@ -116,11 +116,11 @@ const taskPanes = (() => {
           .join(" · ");
         return [
           title,
-          samePane(t, source) ? "check" : isAgent(t) ? "chip" : "terminal",
+          adeModel.samePane(t, source) ? "check" : adeModel.isAgent(t) ? "chip" : "terminal",
           info
             ? () => {
                 const next = destination(t);
-                if (next && latest(task) && samePane(current, source))
+                if (next && latest(task) && adeModel.samePane(current, source))
                   visitPane(next);
               }
             : null,
@@ -137,10 +137,10 @@ const taskPanes = (() => {
           () => together(task, button),
         ],
         task.targets.length < 32 && [
-          tr(agentStore.hosts.size || task.targets.some(isAgent) ? "添加窗格" : "添加终端"),
+          tr(agentStore.hosts.size || task.targets.some(adeModel.isAgent) ? "添加窗格" : "添加终端"),
           "plus",
           () => {
-            if (latest(task) && samePane(current, source))
+            if (latest(task) && adeModel.samePane(current, source))
               window.taskForm.open(task, source, true);
           },
         ],
@@ -148,7 +148,7 @@ const taskPanes = (() => {
           tr("运行验证"),
           "plus",
           () => {
-            if (latest(task) && samePane(current, source))
+            if (latest(task) && adeModel.samePane(current, source))
               taskChecks.open(task, source);
           },
         ],

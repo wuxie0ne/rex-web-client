@@ -3,13 +3,27 @@
 import { readFileSync } from "node:fs";
 import { Linter } from "eslint";
 import globals from "globals";
+import * as model from "../frontend/index.ts";
 
 const read = (path) => readFileSync(path, "utf8");
 const html = read("static/index.html");
 const scripts = [...html.matchAll(/<script src="\/([^"]+)"><\/script>/g)]
+  .filter(([, name]) => name !== "model.bundle.js")
   .map(([, name]) => "static/" + name);
 const linter = new Linter();
 const translations = new Set();
+// Check the adapter boundary from source, even before the first build.
+const modelAPI = {
+  create(context) {
+    return {
+      MemberExpression(node) {
+        if (node.object.name !== "adeModel") return;
+        if (node.computed || !Object.hasOwn(model, node.property.name))
+          context.report({ node, message: "Unknown TypeScript model export" });
+      },
+    };
+  },
+};
 const translated = {
   create(context) {
     const uses = [];
@@ -55,16 +69,17 @@ function check(files, sourceType) {
   const classic = sourceType === "script";
   // workspace.js exposes current via a getter. Other shared APIs are
   // assigned directly on window. The fallback modules read two globals.
-  const bindings = classic ? ["current", ...Array.from(
+  const bindings = classic ? ["current", "adeModel", ...Array.from(
     source.matchAll(/\bwindow\.(\w+)\s*=(?!=)/g), ([, name]) => name,
   )] : ["prefs", "hardwareWebGL"];
   const results = linter.verify(source, {
-    plugins: { portico: { rules: { translated } } },
+    plugins: { portico: { rules: { translated, modelAPI } } },
     languageOptions: {
       sourceType,
       globals: { ...globals.browser, ...Object.fromEntries(bindings.map(name => [name, "readonly"])) },
     },
     rules: {
+      "portico/modelAPI": "error",
       "portico/translated": classic ? "error" : "off",
       "no-undef": "error",
       "no-redeclare": "error",

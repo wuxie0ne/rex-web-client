@@ -10,7 +10,7 @@ const paneStart = (() => {
     const h = machine(origin.target.host);
     if (!h?.available || h.runtime !== origin.runtime || h.address !== origin.address ||
         deniedHosts.has(h.id)) return;
-    return [...panels].find((p) => samePane(p.target, origin.target) && !p.missing);
+    return [...panels].find((p) => adeModel.samePane(p.target, origin.target) && !p.missing);
   }
 
   function bind(panel) {

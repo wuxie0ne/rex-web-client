@@ -32,7 +32,7 @@ const tabPreview = (() => {
   }
   function matches(state) {
     if (state !== shown || selectedTab !== state.owner || !available(state.tab)) return false;
-    const live = tabLeaves(state.tab.layout);
+    const live = adeModel.tabLeaves(state.tab.layout);
     return live.length === state.rows.length && state.rows.every(({ leaf, target }, i) =>
       live[i] === leaf && live[i].target === target);
   }
@@ -125,7 +125,7 @@ const tabPreview = (() => {
     box.setAttribute("aria-labelledby", tab.button.id);
     const state = { tab, title, hint, owner: selectedTab };
     shown = state;
-    state.rows = tabLeaves(tab.layout).map((leaf, index) => {
+    state.rows = adeModel.tabLeaves(tab.layout).map((leaf, index) => {
       const { target } = leaf;
       const button = element("button", "", box);
       button.type = "button";
@@ -136,7 +136,7 @@ const tabPreview = (() => {
       body.className = "tabPaneBody";
       const line = element("span", "", body);
       line.className = "tabPaneLine";
-      icon(line, target?.view ? resourceKinds[target.view.kind][1] : isAgent(target) ? "chip" : "terminal");
+      icon(line, target?.view ? resourceKinds[target.view.kind][1] : adeModel.isAgent(target) ? "chip" : "terminal");
       const name = element("bdi", "", line);
       const host = element("bdi", "", line);
       const status = element("small", "", line);

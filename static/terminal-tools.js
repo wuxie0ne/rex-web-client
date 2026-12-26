@@ -16,7 +16,7 @@ function downloadCapture(data, target) {
     message = $("#detailsMessage");
   let shown;
   function available(pane) {
-    return form.hidden && pane === active && pane?.term && isTerminal(pane.target);
+    return form.hidden && pane === active && pane?.term && adeModel.isTerminal(pane.target);
   }
   function current(view) {
     return view && view === shown && available(view.pane) &&

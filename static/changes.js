@@ -118,7 +118,7 @@
     }
   }
   function identity(target) {
-    return target && JSON.stringify([paneKey(target), window.ade.find(target)?.id]);
+    return target && JSON.stringify([adeModel.paneKey(target), window.ade.find(target)?.id]);
   }
   function reviewTarget() {
     const launch = taskStore.checkout(current);
@@ -189,8 +189,8 @@
     const pane = window.activePane();
     const editable = acceptsDraft(pane);
     const same = pane?.target && pane.target.host === items[0]?.host &&
-      !isResource(pane.target) && owner === identity(pane.target) &&
-      (editable || (isTerminal(pane.target) && !terminalInput.enabled && pane.reusable()));
+      !adeModel.isResource(pane.target) && owner === identity(pane.target) &&
+      (editable || (adeModel.isTerminal(pane.target) && !terminalInput.enabled && pane.reusable()));
     const changing = items.some(notes.editing);
     const key = changing ? "请先保存评论" : !same ? "原终端不可用" :
       editable ? "汇总到草稿" : "开启本页终端输入";
@@ -242,7 +242,7 @@
         throw Error();
       const lines = [tr("请根据以下审阅意见修改：")];
       for (const item of items) {
-        const ref = fileReference(cwd, root + "/" + item.file, item.startLine, item.endLine);
+        const ref = fileReference(cwd, adeModel.joinPath(root, item.file), item.startLine, item.endLine);
         const side = item.old ? " (" + tr("旧版行号") + ")" : "";
         lines.push("- " + ref + side + ": " + item.text);
       }
@@ -267,7 +267,7 @@
     const box = element("div", "", anchorRow.parentElement);
     box.className = "diffCommentItem";
     box.dataset.comment = comment.id;
-    const meta = (comment.old ? tr("旧版行号") + " " : "") + referenceRange(comment.startLine, comment.endLine);
+    const meta = (comment.old ? tr("旧版行号") + " " : "") + adeModel.referenceRange(comment.startLine, comment.endLine);
     notes.paint(box, comment, meta);
     anchorRow.after(box);
   }
@@ -391,58 +391,16 @@
     else input.focus();
   }
 
-  function appendWordDiff(codeEl, prefix, line, other) {
-    codeEl.append(prefix);
-    const a = line.slice(1);
-    const b = other.slice(1);
-    let p = 0;
-    const minLen = Math.min(a.length, b.length);
-    while (p < minLen && a[p] === b[p]) p++;
-    let s = 0;
-    while (s < minLen - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-    const midEnd = a.length - s;
-    if (p > 0) codeEl.append(a.slice(0, p));
-    if (midEnd > p && midEnd - p < a.length) {
-      const mark = document.createElement("mark");
-      mark.className = "diffWord";
-      mark.textContent = a.slice(p, midEnd);
-      codeEl.append(mark);
-    } else if (midEnd > p) {
-      codeEl.append(a.slice(p, midEnd));
-    }
-    if (s > 0) codeEl.append(a.slice(midEnd));
-  }
-
   function renderDiff(text, hostId, rootDir, relPath) {
     diffLines.replaceChildren();
     activeForm = null;
     const drafts = notes.anchors(reviewKey, hostId, rootDir, relPath, patchVersion());
-    const lines = text.split("\n");
-    if (lines.at(-1) === "") lines.pop();
-    const rows = patchLines(lines);
-    // Pair equal-sized adjacent blocks for word highlights.
-    for (let i = 0; i < rows.length; ) {
-      if (rows[i].kind !== "del") {
-        i++;
-        continue;
-      }
-      let d = i;
-      while (rows[d]?.kind === "del") d++;
-      let a = d;
-      while (rows[a]?.kind === "add") a++;
-      if (d - i === a - d)
-        for (let k = 0; k < d - i; k++) {
-          rows[i + k].other = rows[d + k].raw;
-          rows[d + k].other = rows[i + k].raw;
-        }
-      i = a;
-    }
-    let maxLine = 0, firstAction = true, inHunk = false;
-    const canComment = owner && current?.host === hostId && !isResource(current);
+    const rows = adeModel.reviewPatch(text);
+    let maxLine = 0, firstAction = true;
+    const canComment = owner && current?.host === hostId && !adeModel.isResource(current);
     diffLines.classList.toggle("canComment", !!canComment);
-    rows.forEach(({ raw, kind, start, count, before: oldNum, after: newNum, other }) => {
+    rows.forEach(({ raw, kind, start, count, before: oldNum, after: newNum, highlight }) => {
       if (kind === "hunk") {
-        inHunk = true;
         const head = element("div", "", diffLines);
         head.className = "diffHunk";
         element("span", raw, head);
@@ -450,13 +408,11 @@
           const btn = element("button", tr("引用到草稿"), head);
           btn.type = "button";
           btn.onclick = () => window.quoteFileToDraft?.(
-            hostId, rootDir + "/" + relPath, start, start + count - 1,
+            hostId, adeModel.joinPath(rootDir, relPath), start, start + count - 1,
           );
         }
         return;
       }
-      if (!inHunk && /^(?:diff --git |index |--- |\+\+\+ |new file |deleted file )/.test(raw))
-        return;
       const row = element("div", "", diffLines);
       row.className = "diffLine";
       if (kind) row.classList.add(kind);
@@ -472,15 +428,18 @@
         row.dataset.after = newNum;
         newCell.title = tr("跳转到编辑器对应行");
         newCell.onclick = () =>
-          window.openFileAt?.(hostId, rootDir + "/" + relPath, newNum);
+          window.openFileAt?.(hostId, adeModel.joinPath(rootDir, relPath), newNum);
         if (oldNum) {
           oldCell.title = newCell.title;
           oldCell.onclick = newCell.onclick;
         }
       } else if (oldNum) oldCell.title = tr("旧版行号");
       const code = document.createElement("code");
-      if (other) {
-        appendWordDiff(code, raw[0], raw, other);
+      if (highlight) {
+        const [from, to] = highlight;
+        code.append(raw.slice(0, from));
+        element("mark", raw.slice(from, to), code).className = "diffWord";
+        code.append(raw.slice(to));
       } else {
         code.textContent = raw;
       }
@@ -500,14 +459,14 @@
         };
         const existing = reviewComments.filter(
           (c) =>
-            c.host === hostId && c.owner === owner && !!c.old === row.classList.contains("del") &&
+            c.host === hostId && c.owner === owner && !!c.old === (kind === "del") &&
             c.root === rootDir &&
             c.file === relPath &&
             c.startLine === commentLine,
         );
         for (const comment of existing.reverse())
           insertCommentElement(row, comment);
-        const draft = drafts.get((row.classList.contains("del") ? "-" : "+") + commentLine);
+        const draft = drafts.get(((kind === "del") ? "-" : "+") + commentLine);
         if (draft) openCommentForm(row, hostId, rootDir, relPath, commentLine, false, draft);
       }
     });
@@ -565,14 +524,14 @@
       );
     diffView.hidden = false;
     diffFile.textContent = item.path;
-    diffFile.title = rootDir + "/" + item.path;
+    diffFile.title = adeModel.joinPath(rootDir, item.path);
     if (!previous) diffLines.textContent = tr("加载中…");
     syncDiffActions();
     renderReviewBar();
     $("#diffOpenFile").onclick = () =>
-      window.openFileAt?.(hostId, rootDir + "/" + item.path);
+      window.openFileAt?.(hostId, adeModel.joinPath(rootDir, item.path));
     $("#diffQuoteFile").onclick = () =>
-      window.quoteFileToDraft?.(hostId, rootDir + "/" + item.path);
+      window.quoteFileToDraft?.(hostId, adeModel.joinPath(rootDir, item.path));
     try {
       const params = new URLSearchParams({ path: rootDir, file: item.path });
       if (base) params.set("base", base);
@@ -881,7 +840,7 @@
 
   window.reviewingPane = () => scope === "pane" && owner === identity(current);
   window.inspectPaneChanges = (target) => {
-    if (!samePane(current, target) || !machine(target.host)?.files ||
+    if (!adeModel.samePane(current, target) || !machine(target.host)?.files ||
         !form.hidden || page !== "panes" || active?.missing) return;
     scope = "pane";
     window.openInspector("changes");
@@ -892,7 +851,7 @@
     else window.inspectPaneChanges(current);
   };
   window.reviewTaskChanges = (target) => {
-    if (!samePane(current, target)) return;
+    if (!adeModel.samePane(current, target)) return;
     scope = taskStore.checkout(target) ? "task" : "pane";
     window.openInspector("changes");
   };

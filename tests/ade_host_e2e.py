@@ -269,7 +269,7 @@ async def presets(pg, root):
     await expect(pg.locator("article.resourcePane")).to_have_count(1)
     await pg.wait_for_function(
         """([left, right]) => {
-          const leaves = tabLeaves(selectedTab.layout);
+          const leaves = adeModel.tabLeaves(selectedTab.layout);
           return selectedTab.layout.direction === 'vertical' && leaves.length === 3 &&
             workInfo(leaves[0].target)?.cwd === left &&
             workInfo(leaves[1].target)?.cwd === right &&

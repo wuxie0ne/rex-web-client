@@ -31,8 +31,8 @@ const taskReferences = (() => {
 
   function command(panel) {
     const target = panel?.target;
-    if (!target || !machine(target.host)?.available || isAgent(target)) return;
-    const source = isResource(target) ? resources.reference(panel) : {
+    if (!target || !machine(target.host)?.available || adeModel.isAgent(target)) return;
+    const source = adeModel.isResource(target) ? resources.reference(panel) : {
       kind: "terminal", host: target.host,
       session_id: target.session_id, block_id: target.block_id,
     };
@@ -41,7 +41,7 @@ const taskReferences = (() => {
     const currentSource = () => {
       if (!form.hidden || page !== "panes" || active !== panel ||
           panel.target !== target || panel.generation !== generation) return false;
-      if (!isResource(target)) return true;
+      if (!adeModel.isResource(target)) return true;
       const selected = resources.reference(panel);
       return selected && ["kind", "host", "path", "file", "base", "head"].every(
         (key) => selected[key] === source[key],

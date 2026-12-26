@@ -29,16 +29,16 @@ const referenceReader = (() => {
     if (kind === "terminal") {
       if (typeof session_id !== "string" || typeof block_id !== "string")
         fail("资料来源无效");
-      if (!isHostTerminal(input) || !id.test(block_id)) fail("资料来源无效");
+      if (!adeModel.isHostTerminal(input) || !id.test(block_id)) fail("资料来源无效");
       return { kind, host, session_id, block_id };
     }
     if (!endpoint.files) fail(unavailable);
-    if (!validResource("preview", path)) fail("资料来源无效");
+    if (!adeModel.validResource("preview", path)) fail("资料来源无效");
     if (["proc", "sys", "dev"].includes(path.split("/")[1])) fail("无权读取此资料");
     if (kind === "file" && path !== "/") return { kind, host, path };
     if (kind !== "diff" || typeof file !== "string" || !file ||
         file.split("/")[0] === ".git" || file.startsWith("/") ||
-        !validResource("changes", (path === "/" ? "" : path) + "/" + file, base, head))
+        !adeModel.validResource("changes", (path === "/" ? "" : path) + "/" + file, base, head))
       fail("资料来源无效");
     return { kind, host, path, file, base, ...(head && { head }) };
   }
@@ -80,7 +80,7 @@ const referenceReader = (() => {
       if (kind !== "diff" || !head) fail("资料来源无效");
       const list = await (await get(url + "git-status?" + params, signal)).json();
       check();
-      if (!resources.matchesComparison(list, source)) fail(changed);
+      if (!adeModel.matchesComparison(list, source)) fail(changed);
       if (!list.items.some((item) => item.path === file))
         fail(list.truncated ? "送审文件列表不完整，无法核对此路径" : "送审变更中没有此文件");
       params.set("file", file);
@@ -90,14 +90,12 @@ const referenceReader = (() => {
     const data = await response.json();
     check();
     if (kind === "diff") {
-      if (data.repo !== true || data.root !== path || data.file !== file) fail(changed);
-      if (!Object.hasOwn(data, "base")) fail("主机未返回比较起点，请升级该主机后重试");
-      if (head !== data.head || !data.base || !validResource("changes", path, data.base, head) ||
-          (base && base !== data.base) || typeof data.diff !== "string" ||
-          typeof data.truncated !== "boolean") fail(changed);
-      if (data.diff.length > 256 << 10) fail("资料过大无法预览");
-      source.base = data.base;
-      return { format: "diff", partial: data.truncated, text: data.diff };
+      const patch = adeModel.readPatchReference(source, data);
+      if (patch === "changed") fail(changed);
+      if (patch === "unsupported") fail("主机未返回比较起点，请升级该主机后重试");
+      if (patch === "large") fail("资料过大无法预览");
+      source.base = patch.base;
+      return { format: "diff", partial: patch.partial, text: patch.text };
     }
     if (data.image) {
       const blob = await resources.imageBlob(host, path, data, signal);

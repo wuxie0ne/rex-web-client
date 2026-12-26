@@ -13,6 +13,8 @@ The current development target is **desktop browsers**. Prioritize keyboard work
 3. **Make pending decisions easy to find.** Surface a question, a permission request, a failed check or a review without taking keyboard focus. On a phone, show one target clearly enough to read, decide and reply. Returning to the desktop should preserve its splits and terminal size.
 4. **Make delegation inspectable.** Show the host, directory, recipient, requested action and result. The user must be able to review changes, stop work and distinguish a failed action from one whose result is unknown.
 
+Keep local navigation and drafting responsive when a live link slows down. Prioritize the focused terminal during competing transfers. Measure time to correct visible echo and time to resume work after a stall. Preserve ordered terminal output and never guess what a remote program will echo.
+
 ## How the workspace fits together
 
 | Concept | What the user controls |
@@ -59,7 +61,7 @@ Record a change in priorities here when there is a product decision. Keep implem
 
 ## Next desktop workflow
 
-Start with two terminals and a change several screens into a file. Use the file finder to jump to a line, select three lines and locate that selection in the working diff. Today the user has to find the file and lines again. The inspector and Git panes now share [line coordinates](../static/patch-lines.js) and the [passage check](../tests/review_passage_e2e.py) covers navigation from a diff back to the working file.
+Start with two terminals and a change several screens into a file. Use the file finder to jump to a line, select three lines and locate that selection in the working diff. Today the user has to find the file and lines again. The inspector and Git panes now share [line coordinates](../frontend/files/patch.ts) and the [passage check](../tests/review_passage_e2e.py) covers navigation from a diff back to the working file.
 
 The next step is the reverse direction. Check that the host, repository, saved text and new-side rows still match. Keep the selection in Files if they do not. A matching passage should be ready for a range comment or an explicit draft quotation. Returning should preserve the selection, comment and both terminal grids. Switching hosts during the lookup must cancel the jump.
 

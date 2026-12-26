@@ -115,25 +115,6 @@ function storedJSON(raw) {
     return null;
   }
 }
-function agentTarget(host, id, label) {
-  return { host, session_id: "agent:" + id, block_id: id, label };
-}
-function isAgent(target) {
-  return !!target && target.session_id === "agent:" + target.block_id;
-}
-function isHostTerminal(target) {
-  return !!target && target.session_id === "term:" + target.block_id;
-}
-function validTarget(t) {
-  return (
-    t &&
-    ["host", "session_id", "block_id"].every(
-      (key) => typeof t[key] === "string" && t[key].length > 0,
-    ) &&
-    ((!t.view && !t.session_id.startsWith("view:")) || isResource(t)) &&
-    (t.label == null || typeof t.label === "string")
-  );
-}
 for (let i = 11; i <= 24; i++) $("#fontSize").add(new Option(i + " px", i));
 for (let i = 10; i <= 16; i++)
   $("#leading").add(new Option((i / 10).toFixed(1), i / 10));
@@ -379,7 +360,7 @@ function focusPane(p) {
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
   if (p.target) saveActiveTarget(p.target);
-  if (changed && (isAgent(p.target) || (p.target && p.term && p.socket?.readyState === 1)))
+  if (changed && (adeModel.isAgent(p.target) || (p.target && p.term && p.socket?.readyState === 1)))
     rememberPane(p.target);
   updateLayoutControls();
   highlight();
@@ -422,7 +403,7 @@ function splitPane(p, direction, showChoices = true, before = false, ratio = 1) 
     return;
   const blank = {};
   if (showChoices) paneStart.remember(blank, p.target);
-  selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
+  selectedTab.layout = adeModel.mapLayout(selectedTab.layout, (item) =>
     item !== p.leaf
       ? item
       : {
@@ -478,7 +459,7 @@ function focusAfterClose(p) {
   if (p !== active) return active.leaf;
   const live = [...panels].filter((q) => q !== p && q.target && !q.missing);
   const source = resourceOpeners.get(p.target);
-  const opener = live.find((q) => samePane(q.target, source));
+  const opener = live.find((q) => adeModel.samePane(q.target, source));
   if (opener) return opener.leaf;
 
   // The panels are in layout order. Take the nearest occupied sibling
@@ -498,7 +479,7 @@ function closePane(p) {
   if (panels.size === 1) return closeTab(selectedTab);
   if (p.target) rememberClosedView(p);
   const focus = focusAfterClose(p);
-  selectedTab.layout = mapLayout(selectedTab.layout, (item) =>
+  selectedTab.layout = adeModel.mapLayout(selectedTab.layout, (item) =>
     item === p.leaf ? null : item,
   );
   selectTab(selectedTab, { rebuild: true, focus });
@@ -507,26 +488,13 @@ function closePane(p) {
 const template = $("article");
 template.querySelectorAll("[id]").forEach((el) => (el.dataset.part = el.id));
 const original = template.cloneNode(true);
-function samePane(a, b) {
-  return (
-    !!a &&
-    !!b &&
-    a.host === b.host &&
-    a.session_id === b.session_id &&
-    a.block_id === b.block_id &&
-    a.view?.kind === b.view?.kind &&
-    a.view?.path === b.view?.path &&
-    a.view?.base === b.view?.base &&
-    a.view?.head === b.view?.head
-  );
-}
 // Only an explicit desktop launch can move an existing view into a blank
 // split. Links and the phone session list follow the view to its workspace.
 function openPane(target) {
   return visitPane(target, { fillSplit: !small.matches });
 }
 function visitPane(target, { fillSplit = false } = {}) {
-  const match = [...panels].find((p) => samePane(p.target, target));
+  const match = [...panels].find((p) => adeModel.samePane(p.target, target));
   // selectTab handles navigation and inspector sync for every tab switch.
   if (!match) {
     const owner = workspaceOf(target);

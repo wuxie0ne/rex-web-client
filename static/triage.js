@@ -6,7 +6,7 @@
   function next(step = 1) {
     const pending = window.waitingPanes?.() || [];
     if (!pending.length) return;
-    const index = pending.findIndex((t) => samePane(t, current));
+    const index = pending.findIndex((t) => adeModel.samePane(t, current));
     if (index < 0) return visitPane(step < 0 ? pending.at(-1) : pending[0]);
     visitPane(pending[(index + step + pending.length) % pending.length]);
   }
@@ -101,9 +101,9 @@
     const name = element("b", "", body);
     const summary = element("small", "", body);
     const item = group.urgent[0];
-    if (!group.multiple && isAgent(item) && item.state === "blocked")
+    if (!group.multiple && adeModel.isAgent(item) && item.state === "blocked")
       window.agents.permissionButton(wrap, activityTarget(item), true);
-    const cancel = item && !group.multiple && !isAgent(item)
+    const cancel = item && !group.multiple && !adeModel.isAgent(item)
       ? addPeek(wrap, item)
       : null;
     return { wrap, row, badge, name, summary, cancel };
@@ -138,7 +138,7 @@
     };
     const peek = wrap.querySelector(".attentionPeek");
     if (peek) {
-      peek.title = tr(isAgent(item) ? "核对授权" : "预览终端尾部");
+      peek.title = tr(adeModel.isAgent(item) ? "核对授权" : "预览终端尾部");
       peek.setAttribute("aria-label", peek.title);
     }
   }

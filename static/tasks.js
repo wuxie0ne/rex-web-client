@@ -66,7 +66,7 @@ window.ade = (() => {
   const recovering = new Set();
 
   function canAddGoal(task) {
-    return task?.goal && (isAgent(current) || samePane(task.targets[0], current));
+    return task?.goal && (adeModel.isAgent(current) || adeModel.samePane(task.targets[0], current));
   }
 
   // Removing the strip on focus changes resizes every live PTY in a split.
@@ -93,7 +93,7 @@ window.ade = (() => {
       if (button.title !== title) {
         button.title = title;
         button.replaceChildren();
-        icon(button, isAgent(target) ? "chip" : "terminal");
+        icon(button, adeModel.isAgent(target) ? "chip" : "terminal");
         element("bdi", title, button);
       }
       button.onclick = () => {
@@ -149,7 +149,7 @@ window.ade = (() => {
   function review(target) {
     if (!machine(target.host)?.files) return;
     visitPane(target);
-    if (!samePane(current, target)) return;
+    if (!adeModel.samePane(current, target)) return;
     window.reviewTaskChanges(target);
   }
 
@@ -194,14 +194,14 @@ window.ade = (() => {
     // Only a terminal can signal completion. An ACP process can end manually.
     else if (
       task.stage === "review" ||
-      (isTerminal(targets[0]) && items[0]?.state === "done")
+      (adeModel.isTerminal(targets[0]) && items[0]?.state === "done")
     )
       state = "review";
     else if (items.some((i) => i?.state === "working")) state = "working";
     else if (!targets.length) state = "plan";
     else
       state = first ? (first.state === "idle" ? "idle" : "active") : "offline";
-    const id = task?.id || paneKey(targets[0]);
+    const id = task?.id || adeModel.paneKey(targets[0]);
     const title =
       task?.title ||
       first.conversation || first.session || first.work;
@@ -218,7 +218,7 @@ window.ade = (() => {
       context = [
         ...new Set(targets.map((t) => displayHost(t.host))),
         targets.length && workspaceOf(targets[0]).name,
-        task?.launches?.find((l) => samePane(l.target, targets[0]))?.branch ||
+        task?.launches?.find((l) => adeModel.samePane(l.target, targets[0]))?.branch ||
           first?.program,
       ];
     const caption = context.filter(Boolean).join(" · ");
@@ -236,7 +236,7 @@ window.ade = (() => {
       !urgent.length && !runs.alerts.length ? state : null,
       runs.alerts.map((r) => [r.id, r.state]),
       items.filter((i) => i?.waitSince).map((i) => [
-        paneKey(i), i.waitRevision ?? [i.state, i.waitSince],
+        adeModel.paneKey(i), i.waitRevision ?? [i.state, i.waitSince],
       ]),
     ]);
     const reasons = urgent.length + runs.alerts.length;
@@ -316,7 +316,7 @@ window.ade = (() => {
     output.tabIndex = 0;
     const controller = new AbortController(),
       { signal } = controller;
-    preview = { key: paneKey(target), node, controller };
+    preview = { key: adeModel.paneKey(target), node, controller };
     action(tools, "刷新", "refresh", () =>
       capture(target, node.parentElement, true),
     );
@@ -345,7 +345,7 @@ window.ade = (() => {
     const box = element("div", "", parent);
     box.className = "taskTerminal";
     box.dataset.block = target.block_id;
-    box.dataset.pane = paneKey(target);
+    box.dataset.pane = adeModel.paneKey(target);
     if (info?.waitSince && !archived) {
       box.classList.add("taskPending");
       box.dataset.state = info.state;
@@ -358,7 +358,7 @@ window.ade = (() => {
     const name = info?.session || target.label;
     const label = draft ? "#" + target.block_id.slice(0, 8) + " · " + name : name;
     element("bdi", displayHost(target.host) + " / " + label, head);
-    if (!index) element("small", tr(isAgent(target) ? "主 Agent" : "主终端"), head);
+    if (!index) element("small", tr(adeModel.isAgent(target) ? "主 Agent" : "主终端"), head);
     const description = info
       ? [info.program, info.cwd].filter(Boolean).join(" · ")
       : tr("暂时不可用");
@@ -371,7 +371,7 @@ window.ade = (() => {
       element("strong", window.activityLabel(record), status);
       element(
         "span",
-        isAgent(target) ? [record.title, record.msg].filter(Boolean).join(" · ")
+        adeModel.isAgent(target) ? [record.title, record.msg].filter(Boolean).join(" · ")
           : window.activityDetail(record),
         status,
       );
@@ -392,7 +392,7 @@ window.ade = (() => {
       return;
     }
     const live = { ...target, label: info.session };
-    if (isAgent(target)) {
+    if (adeModel.isAgent(target)) {
       if (info.state !== "review")
         action(buttons, "打开对话", "chip", () => visitPane(live), "primary");
       if (info.state === "blocked") window.agents.permissionButton(buttons, live);
@@ -431,7 +431,7 @@ window.ade = (() => {
       terminalInput.enabled ? "pencil" : "unlock",
       () => {
         visitPane(live);
-        if (!samePane(current, live)) return;
+        if (!adeModel.samePane(current, live)) return;
         terminalInput.set(true);
         active.reply();
       },
@@ -441,7 +441,7 @@ window.ade = (() => {
     if (machine(target.host)?.files)
       action(buttons, "审阅变更", "code", () => review(live), "taskReview");
     action(buttons, "预览", "eye", () => capture(live, box), "taskPeek");
-    if (preview?.key === paneKey(target)) box.append(preview.node);
+    if (preview?.key === adeModel.paneKey(target)) box.append(preview.node);
   }
 
   async function change(task, fields) {
@@ -557,7 +557,7 @@ window.ade = (() => {
     // primary designation stay attached to one target. Never mutate task order.
     const shown = new Set();
     for (const item of urgent) {
-      const index = targets.findIndex((t) => samePane(t, item));
+      const index = targets.findIndex((t) => adeModel.samePane(t, item));
       shown.add(index);
       terminal(targets[index], index, detail, false);
     }
@@ -625,7 +625,7 @@ window.ade = (() => {
       action(
         buttons,
         !targets.length ? "启动新终端或 Agent" :
-          agentStore.hosts.size || targets.some(isAgent) ? "添加窗格" : "添加终端",
+          agentStore.hosts.size || targets.some(adeModel.isAgent) ? "添加窗格" : "添加终端",
         "plus",
         () => window.taskForm.open(task, task.targets[0] || current, true),
         "taskStart",

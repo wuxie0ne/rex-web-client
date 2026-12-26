@@ -129,7 +129,7 @@
           ),
         ];
         const title = info?.work || t.label;
-        const tab = opened.get(paneKey(t));
+        const tab = opened.get(adeModel.paneKey(t));
         const context = [
           window.ade.find(t)?.title,
           workspaceOf(t).name,
@@ -149,8 +149,8 @@
         ]
           .filter(Boolean)
           .join("  /  ");
-        const index = recent.findIndex((other) => samePane(other, t));
-        const isCurrent = samePane(t, current);
+        const index = recent.findIndex((other) => adeModel.samePane(other, t));
+        const isCurrent = adeModel.samePane(t, current);
         const rank = isCurrent
           ? 100
           : info?.state === "blocked"
@@ -180,8 +180,8 @@
       if (!info || info.state === "done") continue;
       const title = paneLabel(t, info);
       const detail = [displayHost(t.host), info.program, info.cwd].join("  /  ");
-      const index = recent.findIndex((other) => samePane(other, t));
-      const here = samePane(t, current);
+      const index = recent.findIndex((other) => adeModel.samePane(other, t));
+      const here = adeModel.samePane(t, current);
       all.push({
         target: t, title, detail, programDetail: detail,
         programs: [info.program], state: info.state, hint: info.status,
@@ -195,7 +195,7 @@
       const title = target.label;
       all.push({
         target, title, detail, programs: [], text: [title, detail, target.host],
-        recentIndex: -1, rank: samePane(target, current) ? 100 : 10,
+        recentIndex: -1, rank: adeModel.samePane(target, current) ? 100 : 10,
         run: () => {
           if (locatePane(target)) openPane(target);
         },
@@ -205,8 +205,8 @@
   }
   function previous() {
     const rows = sessions();
-    if (current && (isResource(previousTarget) || isResource(current))) {
-      const row = rows.find((r) => samePane(r.target, previousTarget));
+    if (current && (adeModel.isResource(previousTarget) || adeModel.isResource(current))) {
+      const row = rows.find((r) => adeModel.samePane(r.target, previousTarget));
       if (row) return row;
     }
     return rows
@@ -215,7 +215,7 @@
   }
   function visitPrevious(row = previous()) {
     // A peer may have closed a resource while the palette was open.
-    if (!row || (isResource(row.target) && !locatePane(row.target))) return;
+    if (!row || (adeModel.isResource(row.target) && !locatePane(row.target))) return;
     visitPane(row.target);
   }
   function commands() {
@@ -383,7 +383,7 @@
         add(
           "重新连接",
           "refresh",
-          isTerminal(target) && (() => pane.target === target && pane.open(target)),
+          adeModel.isTerminal(target) && (() => pane.target === target && pane.open(target)),
           target.label,
         );
       }
@@ -512,7 +512,7 @@
       if (row.hint)
         element(actions ? "kbd" : "span", row.hint, option).className =
           row.state || "";
-      if (samePane(row.target, current)) {
+      if (adeModel.samePane(row.target, current)) {
         const check = element("i", "", option);
         icon(check, "check");
         check.title = tr("当前窗格");
@@ -535,7 +535,7 @@
       ? rows.findIndex(
           (r) =>
             (files && r.path === selected.path) ||
-            samePane(r.target, selected.target) ||
+            adeModel.samePane(r.target, selected.target) ||
             (actions &&
               r.title === selected.title &&
               r.detail === selected.detail),

@@ -81,13 +81,12 @@ window.resources = (() => {
     });
   }
 
-  const join = (folder, file) => folder === "/" ? "/" + file : folder + "/" + file;
 
   // Only the mounted selection is eligible for a reference. A remembered
   // reading position may refer to a file that has since changed or vanished.
   const selections = new WeakMap();
   function reference(panel) {
-    if (!panels.has(panel) || !isResource(panel.target)) return null;
+    if (!panels.has(panel) || !adeModel.isResource(panel.target)) return null;
     const { host, view } = panel.target;
     const source = view.kind === "preview"
       ? { kind: "file", host, path: view.path }
@@ -182,7 +181,7 @@ window.resources = (() => {
       local.replaceChildren();
       if (state.inline.path !== file) state.inline = { path: file, wrap: state.inline.wrap };
       if (!file) return hint();
-      if (!validResource("preview", file)) return note(local, "无法打开此路径");
+      if (!adeModel.validResource("preview", file)) return note(local, "无法打开此路径");
       reading = new AbortController();
       const bar = node(local, "div", "resourceBar");
       node(bar, "bdi", "resourceName", file.split("/").pop()).title = file;
@@ -242,7 +241,7 @@ window.resources = (() => {
           offset += page.length;
           if (offset > 100) state.pages.set(folder, offset);
           for (const item of page) {
-            const child = join(folder, item.name);
+            const child = adeModel.joinPath(folder, item.name);
             const dir = item.kind === "dir";
             const row = node(parent, "button", "resourceEntry");
             row.type = "button";
@@ -343,32 +342,25 @@ window.resources = (() => {
 
   function patch(parent, data, state, signal) {
     if (!data.diff) return note(parent, "无文本差异");
-    const lines = data.diff.split("\n");
-    if (lines.at(-1) === "") lines.pop();
-    // The file and repository are already labeled. Keep metadata for binary
-    // and mode-only changes, where it can be the only meaningful result.
-    const start = state ? Math.max(0, lines.findIndex((line) => line.startsWith("@@ "))) : 0;
+    const patchData = adeModel.resourcePatch(data.diff, !!state);
     const pre = node(parent, "pre", "resourcePatch");
     if (state) position(pre, state, "diffScroll", signal);
     pre.tabIndex = 0;
     pre.role = "region";
     pre.setAttribute("aria-label", tr("文件差异"));
     pre.dataset.msgAriaLabel = "文件差异";
-    // Bound DOM work even for a 256 KiB diff made up of very short lines.
-    // The reference reader fingerprints the entire response, including Git
-    // headers. Fall back to a single text node there for very large patches.
-    if (!state && lines.length > 4000) {
+    if (!patchData) {
       pre.dataset.plain = "";
       pre.textContent = data.diff;
       return pre;
     }
-    for (const { raw, kind, before, after } of patchLines(lines.slice(start, start + 4000))) {
+    for (const { raw, kind, before, after } of patchData.rows) {
       const row = node(pre, "span", kind, raw + "\n");
       if (before || after) row.dataset.line = after || before;
       if (before) row.dataset.before = before;
       if (after) row.dataset.after = after;
     }
-    if (data.truncated || lines.length - start > 4000)
+    if (data.truncated || patchData.truncated)
       note(parent, "差异过长，已截断显示");
     return pre;
   }
@@ -380,21 +372,6 @@ window.resources = (() => {
     501: "请在执行主机上为 ADE 配置 Git 2.41 或更高版本。",
     503: "无法比较提交，请检查主机上的 Git 版本和仓库",
   };
-
-  function comparisonItem(item) {
-    return ["A", "D", "M", "T"].includes(item?.status) &&
-      typeof item.path === "string" && item.path && !/^\.git(?:\/|$)/.test(item.path) &&
-      validResource("preview", "/" + item.path);
-  }
-
-  // Older hosts can ignore an unknown query parameter and return working
-  // changes. Require both immutable endpoints on the list and every patch.
-  function matchesComparison(data, { path, base, head }, file) {
-    return data?.repo === true && data.root === path && data.base === base && data.head === head &&
-      typeof data.truncated === "boolean" && (file
-        ? data.file === file && typeof data.diff === "string"
-        : Array.isArray(data.items) && data.items.every(comparisonItem));
-  }
 
   // Persist the reference alongside the local reading position. A remount
   // verifies both commits again before marking a line in the new response.
@@ -414,7 +391,7 @@ window.resources = (() => {
   // the location over, and the destination verifies the comparison afresh.
   function compare(area, host, { source: path, base, head }, signal) {
     if (signal.aborted) return { open() {} };
-    if (!head || !validResource("changes", path, base, head)) {
+    if (!head || !adeModel.validResource("changes", path, base, head)) {
       setMessage(node(area, "div", "resourceNote resourceError"), comparisonErrors[400]);
       return { open() {} };
     }
@@ -466,7 +443,7 @@ window.resources = (() => {
     }
 
     function verify(data, file) {
-      if (!matchesComparison(data, { path, base, head }, file))
+      if (!adeModel.matchesComparison(data, { path, base, head }, file))
         throw Object.assign(Error(), { status: 400 });
     }
     loading(area, signal, async () => {
@@ -537,7 +514,7 @@ window.resources = (() => {
         if (panel) row.scrollIntoView({ block: "nearest" });
         detail.replaceChildren();
         const bar = node(detail, "div", "resourceBar");
-        const file = join(root, item.path);
+        const file = adeModel.joinPath(root, item.path);
         node(bar, "bdi", "resourceName", item.path).title = file;
         if (location) {
           const side = location.side === "before" ? "基准版本" : "评审版本";
@@ -567,7 +544,7 @@ window.resources = (() => {
           } else if (!diff.repo || diff.root !== root || diff.file !== item.path ||
               diff.head !== undefined ||
               (diff.base !== undefined &&
-                (!validResource("changes", root, diff.base) || (base && base !== diff.base))))
+                (!adeModel.validResource("changes", root, diff.base) || (base && base !== diff.base))))
             throw Error();
           const pre = patch(detail, diff, state, current);
           if (location && (diff.truncated || !reportLocations.mark(pre, location, location.side, !state.diffScroll)))
@@ -590,8 +567,8 @@ window.resources = (() => {
           : /[A?]/.test(status) ? "added" : "modified";
         node(row, "span", "gitBadge " + style, status.trim());
         node(row, "bdi", "", item.path);
-        row.title = join(root, item.path);
-        if (!head && item.stamp !== "missing" && validResource("preview", row.title)) {
+        row.title = adeModel.joinPath(root, item.path);
+        if (!head && item.stamp !== "missing" && adeModel.validResource("preview", row.title)) {
           row.dataset.path = row.title;
           files.push(row);
         }
@@ -803,10 +780,10 @@ window.resources = (() => {
     const controls = node(bar, "div", "resourceControls");
     const area = node(kind === "files" ? node(body, "div", "treeBrowser") : body, "div", "resourceArea");
     area.tabIndex = 0;
-    const key = paneKey(target);
+    const key = adeModel.paneKey(target);
     const saved = dormant.get(key);
     dormant.delete(key);
-    const state = samePane(saved?.target, target)
+    const state = adeModel.samePane(saved?.target, target)
       ? saved.state : { expanded: new Set(), pages: new Map() };
     let task;
     function refresh() {
@@ -835,5 +812,5 @@ window.resources = (() => {
     const kept = Array.from(readers, (flush) => flush()).filter(Boolean);
     return () => kept.forEach((restore) => restore());
   }
-  return { mount, reference, imageBlob, patch, matchesComparison, compare, openLocation, openFile, savePositions, clear: () => dormant.clear() };
+  return { mount, reference, imageBlob, patch, compare, openLocation, openFile, savePositions, clear: () => dormant.clear() };
 })();

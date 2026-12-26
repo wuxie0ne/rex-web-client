@@ -88,7 +88,7 @@ async def members(pg, count):
         currentWorkspace.members.length === count &&
         currentWorkspace.members.every(m => m.host === 'studio' &&
           m.session_id.startsWith('view:') &&
-          currentWorkspace.tabs.some(t => tabLeaves(t.layout).some(l => sameSession(l.target, m)))) &&
+          currentWorkspace.tabs.some(t => adeModel.tabLeaves(t.layout).some(l => adeModel.sameSession(l.target, m)))) &&
         workspaces.filter(w => w !== currentWorkspace).every(w => !w.members.length)""",
         count,
     )
@@ -424,7 +424,7 @@ async def presets(browser):
         await expect(pg.locator("article.resourcePane")).to_have_count(3)
         assert await pg.evaluate(shape) == original
         assert await pg.evaluate(
-            """() => new Set(terminalTabs.flatMap(t => tabLeaves(t.layout)
+            """() => new Set(terminalTabs.flatMap(t => adeModel.tabLeaves(t.layout)
             .map(item => item.target.session_id))).size === 6"""
         )
         # Only the raw view descriptor is shared. Another locale can restore it.

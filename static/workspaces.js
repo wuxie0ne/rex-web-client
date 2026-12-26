@@ -1,53 +1,12 @@
-// Membership is per session or view. A split may span several sessions, so a
-// transfer partitions the tree and collapses only the now-empty branches.
-function appendWorkspaceTab(group, tab) {
-  const only = group.tabs[0];
-  if (
-    group.tabs.length === 1 &&
-    !only.name &&
-    !only.layout.children &&
-    !only.layout.target
-  )
-    removeTab(only, group);
-  group.tabs.push(tab);
-}
 function transferSession(target, destination) {
-  const source = workspaceOf(target);
-  if (
-    !layoutReady ||
-    source === destination ||
-    !workspaces.includes(destination)
-  )
-    return;
-  destination.collapsed = false;
-  assignSession(destination, target);
-  const belongs = (t) => sameSession(t, target);
-  for (const tab of [...source.tabs]) {
-    const moving = mapLayout(tab.layout, (item) =>
-      belongs(item.target) ? item : null,
-    );
-    if (!moving) continue;
-    const remaining = mapLayout(tab.layout, (item) =>
-      belongs(item.target) ? null : item,
-    );
-    if (remaining) {
-      tab.layout = remaining;
-      appendWorkspaceTab(destination, { layout: moving });
-    } else {
-      removeTab(tab, source);
-      appendWorkspaceTab(destination, tab);
-    }
-  }
-  ensureSelection(source);
-  ensureSelection(destination);
-  return source;
+  if (layoutReady) return workspaceModel.transfer(target, destination);
 }
 function moveToWorkspace(target, destination) {
   const source = transferSession(target, destination);
   if (!source) return;
   // Follow the moved block even when the source tab was split or closed.
   let tab = tabForTarget(target, destination);
-  if (!tab && validTarget(target)) {
+  if (!tab && adeModel.validTarget(target)) {
     tab = { layout: { target: { ...target } } };
     appendWorkspaceTab(destination, tab);
   }
@@ -61,7 +20,7 @@ function deleteWorkspace(group) {
       appendWorkspaceTab(unassigned, tab);
   }
   workspaces.splice(workspaces.indexOf(group), 1);
-  ensureSelection(unassigned);
+  adeModel.ensureSelection(unassigned);
   if (currentWorkspace === group) {
     if (unassigned.tabs.includes(selectedTab))
       unassigned.selected = selectedTab;
@@ -147,7 +106,7 @@ function workspaceDialog(group, target, initialSession) {
       return;
     }
     const added = { name: label, members: [], tabs: [] };
-    ensureSelection(added);
+    adeModel.ensureSelection(added);
     workspaces.push(added);
     showWorkspaceList(true);
     if (initialSession) moveToWorkspace(initialSession, added);
@@ -267,11 +226,10 @@ function workspaceRow(target) {
 }
 // Use one membership snapshot for the sidebar and Git badges. An inspector
 // request builds its own snapshot, independent of sidebar visibility or search.
-const sessionKey = (t) => JSON.stringify([t.host, t.session_id]);
 function workspaceOwners() {
   const owners = new Map();
   for (const group of workspaces)
-    for (const t of group.members) owners.set(sessionKey(t), group);
+    for (const t of group.members) owners.set(adeModel.sessionKey(t), group);
   return owners;
 }
 function workspaceDirectories(owners = workspaceOwners(), views = openResources()) {
@@ -282,7 +240,7 @@ function workspaceDirectories(owners = workspaceOwners(), views = openResources(
     const host = target.host;
     const h = machine(host);
     if (!h?.available || !h.files || deniedHosts.has(host)) return;
-    const group = owners.get(sessionKey(target)) || unassigned;
+    const group = owners.get(adeModel.sessionKey(target)) || unassigned;
     const key = JSON.stringify([group.id, host, cwd]);
     if (seen.has(key)) return;
     seen.add(key);
@@ -391,20 +349,20 @@ function renderWorkspaces() {
       block_id: source.dataset.block,
       label: btn.dataset.label,
     };
-    if (isAgent(t) && window.agents.info(t)?.state === "ended" && !opened.has(paneKey(t))) continue;
-    const key = paneKey(t);
-    const ui = groups.get(owners.get(sessionKey(t)) || unassigned);
-    ui.ids.add(sessionKey(t));
+    if (adeModel.isAgent(t) && window.agents.info(t)?.state === "ended" && !opened.has(adeModel.paneKey(t))) continue;
+    const key = adeModel.paneKey(t);
+    const ui = groups.get(owners.get(adeModel.sessionKey(t)) || unassigned);
+    ui.ids.add(adeModel.sessionKey(t));
     const item = groupedRows.get(key) ?? workspaceRow(t);
     groupedRows.set(key, item);
     seen.add(key);
     const { row, open, title, detail, target } = item;
-    item.more.title = tr(isResource(t) ? "管理视图" : "管理会话");
+    item.more.title = tr(adeModel.isResource(t) ? "管理视图" : "管理会话");
     item.more.setAttribute("aria-label", item.more.title);
     target.label = t.label;
     row.hidden =
       source.hidden || ui.toggle.getAttribute("aria-expanded") === "false";
-    row.classList.toggle("active", samePane(t, current));
+    row.classList.toggle("active", adeModel.samePane(t, current));
     row.classList.toggle("opened", opened.has(key));
     const info = window.workInfo?.(t);
     row.dataset.state = info?.state || "";
@@ -469,8 +427,8 @@ function renderWorkspaces() {
   // Migrate presets saved before the two formats were separated.
   if (storedPresets("rexWorkspacePresets").some(pinnedPreset)) savePresets(loadPresets());
   function currentSlots() {
-    const layout = mapLayout(selectedTab.layout, (item) =>
-      item.target && !isAgent(item.target) ? item : null,
+    const layout = adeModel.mapLayout(selectedTab.layout, (item) =>
+      item.target && !adeModel.isAgent(item.target) ? item : null,
     );
     if (!layout) return [];
     // Each split creates its right/bottom child first, then the two sides
@@ -486,7 +444,7 @@ function renderWorkspaces() {
       }
       const t = node.target;
       slots[index].host = t.host;
-      if (isResource(t)) slots[index].view = t.view;
+      if (adeModel.isResource(t)) slots[index].view = t.view;
       else slots[index].cwd = workInfo(t)?.cwd || "";
     }
     collect(layout, 0);
@@ -496,7 +454,7 @@ function renderWorkspaces() {
     dialog.close();
     if (!preset?.slots?.length || small.matches || !layoutReady) return;
     if (preset.slots.some(({host, view}) => !machine(host)?.available ||
-      (view && (!machine(host).files || !validResource(view.kind, view.path, view.base, view.head)))))
+      (view && (!machine(host).files || !adeModel.validResource(view.kind, view.path, view.base, view.head)))))
       return undoNotice(tr("预设中的机器或路径不可用"), null, 4000);
     const group = currentWorkspace, opened = [];
     for (const [index, slot] of preset.slots.entries()) {
@@ -506,7 +464,7 @@ function renderWorkspaces() {
       const split = index ? slot.split || "horizontal" : undefined;
       if (index) {
         const parent = opened[slot.parent ?? index - 1];
-        const panel = [...panels].find((p) => samePane(p.target, parent));
+        const panel = [...panels].find((p) => adeModel.samePane(p.target, parent));
         if (!panel || panels.size >= 4) return;
         focusPane(panel);
       }

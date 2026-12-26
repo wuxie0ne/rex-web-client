@@ -70,8 +70,8 @@ const agentFixedReview = (() => {
     const r = m.review;
     const author = panel.target;
     if (!r || !r.base || !r.head || r.worker !== m.cwd ||
-        !validResource("changes", r.worker) || r.source === r.worker ||
-        !validResource("changes", r.source, r.base, r.head) ||
+        !adeModel.validResource("changes", r.worker) || r.source === r.worker ||
+        !adeModel.validResource("changes", r.source, r.base, r.head) ||
         author?.host !== host.id || host.rows.get(author.block_id)?.cwd !== r.source) return;
     // Reviewers can be retired as soon as their reports arrive. Both commits
     // were verified on the author’s host and remain readable from that checkout.
@@ -252,7 +252,7 @@ const agentFixedReview = (() => {
             text, base, ...(followup && { followup: origin.report }), ...(head && { head }) };
           const { review, prompt, preview } = await agentStore.post(host,
             { action: "preview_review", ...args }, controller.signal);
-          if (!review?.head || !validResource("changes", peer.cwd, base, review.head) ||
+          if (!review?.head || !adeModel.validResource("changes", peer.cwd, base, review.head) ||
               review.base !== base || review.source !== lead.cwd || review.worker !== peer.cwd ||
               !sameOrigin(review.followup, origin) || (head && review.head !== head) ||
               !prompt || typeof prompt !== "string" || !/^[0-9a-f]{64}$/.test(preview) ||

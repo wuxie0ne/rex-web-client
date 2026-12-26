@@ -1,76 +1,43 @@
-// Plan against the two split trees first. A canceled drag or a full tab must
-// leave both the views and the session's workspace untouched.
 const positions = {
   left: ["向左分屏", "left"],
   top: ["向上分屏", "up"],
   right: ["向右分屏", "left"],
   bottom: ["向下分屏", "down"],
 };
-function layoutFocus(layout) {
-  const leaves = tabLeaves(layout);
-  return leaves.find((item) => item.active) || leaves[0];
-}
+
 function paneSource(panel) {
   return { panel, target: panel.target };
 }
 function planPlacement(source, tab, anchor, side) {
   if (!layoutReady || !form.hidden || !terminalTabs.includes(tab)) return;
   const { panel, target } = source;
-  if (!source.tab && (!validTarget(target) || !machine(target.host)?.available))
+  if (!source.tab && (!adeModel.validTarget(target) || !machine(target.host)?.available))
     return;
   if (panel && (!panels.has(panel) || panel.target !== target)) return;
   if (
     source.tab &&
     (!terminalTabs.includes(source.tab) ||
       source.tab === tab ||
-      !tabLeaves(source.tab.layout).some((item) => item.target))
+      !adeModel.tabLeaves(source.tab.layout).some((item) => item.target))
   )
     return;
   const owner = target && workspaceOf(target);
   const existing = target && locatePane(target, owner);
   const from = source.tab || existing?.tab;
   const moving = source.tab?.layout || existing?.leaf || { target };
-  const focus = layoutFocus(moving);
   if (side === "detach") {
     if (!panel || !from || panels.size === 1) return;
-    return { label: "移至新标签页", from, moving, focus, side };
+    return { label: "移至新标签页", from, moving, focus: adeModel.layoutFocus(moving), side };
   }
-  if (!tabLeaves(tab.layout).includes(anchor) || anchor === moving) return;
-  if (!anchor.target) side = "center";
-  else if (source.tab && side === "center") side = "right";
-  // A title dragged onto a pane trades positions. A session from the list
-  // replaces just the destination view, keeping the old session alive.
-  const swap = side === "center" && anchor.target && (panel || from === tab);
-  let insert = moving;
-  if (side !== "center") {
-    const horizontal = side === "left" || side === "right";
-    const before = side === "left" || side === "top";
-    insert = {
-      direction: horizontal ? "horizontal" : "vertical",
-      ratio: 1,
-      children: before ? [moving, anchor] : [anchor, moving],
-    };
-  }
-  const edit = (item) =>
-    item === anchor ? insert : item === moving ? (swap ? anchor : null) : item;
-  const layout = mapLayout(tab.layout, edit);
-  const label =
-    positions[side]?.[0] ||
-    (!anchor.target ? "填入窗格" : swap ? "交换窗格" : "替换当前视图");
-  if (tabLeaves(layout).length > 4)
-    return { label, error: "每个标签页最多四个窗格" };
-  return {
-    from,
-    moving,
-    focus,
-    layout,
-    label,
-    side,
-    remaining:
-      from && from !== tab && !source.tab ? mapLayout(from.layout, edit) : null,
-    transfer: owner && owner !== currentWorkspace,
-    replaced: side === "center" && !swap && anchor.target,
-  };
+  const plan = adeModel.planSplit({
+    from, moving, tab, anchor, side,
+    wholeTab: !!source.tab, fromPanel: !!panel,
+  });
+  if (!plan) return;
+  const label = positions[plan.operation]?.[0] ??
+    { fill: "填入窗格", swap: "交换窗格", replace: "替换当前视图" }[plan.operation];
+  return { ...plan, label, error: plan.error && "每个标签页最多四个窗格",
+    transfer: owner && owner !== currentWorkspace };
 }
 
 function placeView(source, tab, anchor, side, confirmed = false) {
@@ -106,14 +73,14 @@ function placeView(source, tab, anchor, side, confirmed = false) {
     return;
   }
   if (side === "detach") {
-    from.layout = mapLayout(from.layout, (item) =>
+    from.layout = adeModel.mapLayout(from.layout, (item) =>
       item === moving ? null : item,
     );
     tab = { layout: moving };
     terminalTabs.splice(terminalTabs.indexOf(from) + 1, 0, tab);
   } else {
     if (replaced) {
-      const displaced = [...panels].find((p) => samePane(p.target, replaced));
+      const displaced = [...panels].find((p) => adeModel.samePane(p.target, replaced));
       if (displaced) rememberClosedView(displaced);
     }
     if (from && from !== tab) {
@@ -138,8 +105,8 @@ function arrangeView(source) {
   destination.replaceChildren();
   for (const tab of terminalTabs) {
     if (tab === source.tab || (!source.panel && tab !== selectedTab)) continue;
-    for (const item of tabLeaves(tab.layout)) {
-      if (samePane(item.target, source.target)) continue;
+    for (const item of adeModel.tabLeaves(tab.layout)) {
+      if (adeModel.samePane(item.target, source.target)) continue;
       const title = item.target ? routeName(item.target) : tr("空窗格");
       const opt = new Option(
         terminalTabs.indexOf(tab) +
@@ -198,7 +165,7 @@ function sessionPlacementAction(target) {
     small.matches ||
     page !== "panes" ||
     !$("#panes").offsetWidth ||
-    samePane(active.target, target)
+    adeModel.samePane(active.target, target)
   )
     return;
   return [tr("移入当前标签页…"), "split", () => arrangeView({ target })];
@@ -262,11 +229,11 @@ function fillEmptySplit(target, owner, location) {
     if (source.tab || !e.target.closest("#tabBar")) return;
     const tab = terminalTabs.find((t) => t.row.contains(e.target));
     if (tab) {
-      const leaves = tabLeaves(tab.layout);
-      if (leaves.some((item) => samePane(item.target, source.target))) return;
+      const leaves = adeModel.tabLeaves(tab.layout);
+      if (leaves.some((item) => adeModel.samePane(item.target, source.target))) return;
       return {
         tab,
-        item: leaves.find((item) => !item.target) || layoutFocus(tab.layout),
+        item: leaves.find((item) => !item.target) || adeModel.layoutFocus(tab.layout),
         side: "right",
         rect: tab.row.getBoundingClientRect(),
       };

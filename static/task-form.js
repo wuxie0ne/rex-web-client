@@ -100,7 +100,7 @@ window.taskForm = (() => {
   function sameAuthor() {
     const { target, connection } = reviewer;
     const live = agentStore.hosts.get(target.host);
-    return sameView(source) && samePane(target, active?.target) &&
+    return sameView(source) && adeModel.samePane(target, active?.target) &&
       live?.online && live.connection === connection &&
       live.rows.get(target.block_id)?.cwd === reviewer.cwd &&
       taskStore.find(target)?.id === entry.id && reviewer.current();
@@ -122,7 +122,7 @@ window.taskForm = (() => {
 
   function checkoutProblem(data) {
     if (data.root !== reviewer.cwd || !data.base || !reviewer.base ||
-        !validResource("changes", data.root, reviewer.base, data.base))
+        !adeModel.validResource("changes", data.root, reviewer.base, data.base))
       return "作者工作树已变化或不可用，请核对目录。";
     if (reviewer.head !== undefined && data.base !== reviewer.head)
       return "提交已变化。请重新查看后续变更，并核对评审者的提交。";
@@ -300,7 +300,7 @@ window.taskForm = (() => {
       const owner = taskStore.find(t);
       if (owner && owner.id !== entry.id) continue;
       if (!owner && taskStore.checkFor(t)) continue;
-      const key = paneKey(t);
+      const key = adeModel.paneKey(t);
       if (choices.has(key)) continue;
       const { host, session_id, block_id } = t;
       const label = workInfo(t)?.session || t.label;
@@ -310,7 +310,7 @@ window.taskForm = (() => {
       const name = [
         displayHost(host),
         label,
-        isAgent(t)
+        adeModel.isAgent(t)
           ? ["ACP", info?.program !== label && info?.program, info?.cwd].filter(Boolean).join(" · ")
           : info?.conversation || info?.work || tr("暂时不可用"),
       ].join(" · ");
@@ -319,11 +319,11 @@ window.taskForm = (() => {
       const box = element("input", "", row);
       box.type = "checkbox";
       box.value = key;
-      box.checked = entry.targets.some((other) => samePane(other, t));
+      box.checked = entry.targets.some((other) => adeModel.samePane(other, t));
       element("span", name, row);
     }
-    if (preferred && choices.has(paneKey(preferred)))
-      primary.value = paneKey(preferred);
+    if (preferred && choices.has(adeModel.paneKey(preferred)))
+      primary.value = adeModel.paneKey(preferred);
     else if (!entry.version && choices.size === 1) primary.selectedIndex = 1;
     updateLinks();
   }
@@ -336,7 +336,7 @@ window.taskForm = (() => {
         null,
         4000,
       );
-    if (reviewerSource && (!task || !adding || !isAgent(target) || !reviewerSource.current()))
+    if (reviewerSource && (!task || !adding || !adeModel.isAgent(target) || !reviewerSource.current()))
       return;
     directory?.abort();
     reviewer = reviewerSource && {
@@ -491,9 +491,9 @@ window.taskForm = (() => {
       // link, checkout and author before returning the new conversation.
       if (request) {
         if (!dialog.open || request !== reviewer) return;
-        if (!linked || saved.id !== original.id || !isAgent(started) ||
+        if (!linked || saved.id !== original.id || !adeModel.isAgent(started) ||
             result.host !== launch.host || started.host !== launch.host ||
-            samePane(started, request.target) ||
+            adeModel.samePane(started, request.target) ||
             result.program !== "acp" || result.profile !== launch.profile ||
             result.source !== request.cwd || result.base !== launch.base ||
             result.branch !== launch.branch || result.cwd !== request.cwd + "-" + result.label) {
@@ -524,7 +524,7 @@ window.taskForm = (() => {
         if (document.hidden || !sameView(view)) return;
         if (
           linked &&
-          isAgent(started) &&
+          adeModel.isAgent(started) &&
           started.host === launch.host &&
           result.profile === launch.profile &&
           workspaceOf(started) === group &&

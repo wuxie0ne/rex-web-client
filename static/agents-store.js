@@ -19,23 +19,7 @@ const agentStore = (() => {
     if (!signal.aborted && res.headers.get("X-ADE-Error") === "credentials")
       setHostDenied(host.id, true);
     if (!res.ok) throw Error();
-    const snapshot = await res.json();
-    if (snapshot.detail?.append != null) {
-      const { base, append, ...detail } = snapshot.detail;
-      if (base !== detailSince || last?.kind !== "agent" ||
-          detail.id !== previous.id || typeof append !== "string") throw Error();
-      // Keep the exact base immutable for concurrent readers and cancelled polls.
-      detail.messages = previous.messages.slice();
-      detail.messages[detail.messages.length - 1] = { ...last, text: last.text + append };
-      snapshot.detail = detail;
-    }
-    if (snapshot.detail) {
-      // A second pane's GET can already include tokens newer than the list
-      // poll. Pair the text with its own response's offset key, or the next
-      // append could repeat those tokens.
-      snapshot.detail.revision = snapshot.agents.find((a) => a.id === id)?.revision;
-    }
-    return snapshot;
+    return adeModel.agentSnapshot(await res.json(), id, previous);
   }
 
   function refresh(host, delay = 0) {
@@ -83,10 +67,7 @@ const agentStore = (() => {
       // An open conversation and its permission dialog can observe the
       // same agent. Use one detail read per revision in this poll.
       const reads = new Map();
-      if (snapshot.detail) {
-        if (!primary || snapshot.detail.id !== primary.id) throw Error();
-        reads.set(primary.id, snapshot);
-      }
+      if (snapshot.detail) reads.set(primary.id, snapshot);
       const details = await Promise.all(
         views.map(async (view) => {
           const row = rows.get(view.id);
@@ -95,21 +76,11 @@ const agentStore = (() => {
             return view.detail;
           if (!reads.has(view.id)) reads.set(view.id, read(host, view, signal));
           const { detail } = await reads.get(view.id);
-          if (detail && detail.id !== view.id) throw Error();
           return detail;
         }),
       );
       if (controller.signal.aborted) return;
-      // A stream token changes revision, but task pickers only depend on
-      // the list, metadata, permissions and state of each agent.
-      const summariesChanged =
-        rows.size !== host.rows.size ||
-        snapshot.agents.some((row) => {
-          const old = host.rows.get(row.id);
-          return !old || Object.keys(old).length !== Object.keys(row).length || Object.keys(row).some(
-            (key) => key !== "revision" && row[key] !== old[key],
-          );
-        });
+      const summariesChanged = adeModel.agentSummariesChanged(host.rows, snapshot.agents);
       const capabilities = snapshot.capabilities || {};
       redraw = !host.online || summariesChanged ||
         JSON.stringify(host.profiles) !== JSON.stringify(snapshot.profiles) ||
@@ -140,16 +111,6 @@ const agentStore = (() => {
       // A host with no live agents can still offer launch profiles.
       window.dispatchEvent(new Event("ade-agents-changed"));
     } else for (const view of dirty) view.render();
-  }
-
-  function lookupFor(action, capabilities) {
-    if (capabilities.action_receipts &&
-        ["prompt", "delegate", "request_report", "reply"].includes(action))
-      return "lookup_" + action;
-    if (capabilities.review_receipts) {
-      if (action === "request_review") return "lookup_review";
-      if (action === "summarize_checked") return "lookup_summary";
-    }
   }
 
   // Key each user gesture once. A lost acknowledgement does not tell us
@@ -191,7 +152,7 @@ const agentStore = (() => {
       return await request(action.action);
     } catch (err) {
       if (err.message !== "unconfirmed") throw err;
-      const kind = lookupFor(action.action, host.capabilities);
+      const kind = adeModel.agentReceiptLookup(action.action, host.capabilities);
       if (!kind) throw err;
       // Only the exact same payload and key can identify this recipient.
       // Missing receipts never authorize a second turn.

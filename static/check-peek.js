@@ -32,7 +32,7 @@ window.checkPeek = (() => {
     const target = panel?.target, generation = panel?.generation, origin = page;
     const destination = target && taskStore.find(target)?.id === task.id;
     const same = () => page === "panes" && active === panel &&
-      panel?.generation === generation && samePane(current, target);
+      panel?.generation === generation && adeModel.samePane(current, target);
     const canAppend = () => destination && same() && acceptsDraft(panel) &&
       taskStore.find(target)?.id === task.id;
     const card = element("section", "", $("main"));

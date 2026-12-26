@@ -147,7 +147,7 @@ async def assert_page_input(pg, enabled, count=None):
     await until(
         pg,
         """([on, count]) => {
-        const terminals = [...panels].filter(p => isTerminal(p.target));
+        const terminals = [...panels].filter(p => adeModel.isTerminal(p.target));
         return terminals.length > 0 && (count === null || terminals.length === count) &&
             terminals.every(p => p.reusable() && p.term.options.disableStdin === !on);
     }""",

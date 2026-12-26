@@ -22,7 +22,7 @@ function filterSessions(opened) {
         !showAll &&
         !group?.name?.toLowerCase().includes(q) &&
         !window.ade?.find(target)?.title.toLowerCase().includes(q) &&
-        !opened?.get(paneKey(target))?.toLowerCase().includes(q) &&
+        !opened?.get(adeModel.paneKey(target))?.toLowerCase().includes(q) &&
         !row.textContent.toLowerCase().includes(q) &&
         !row.querySelector("button")?.dataset.cwd?.toLowerCase().includes(q);
     }
@@ -78,7 +78,7 @@ async function terminalSnapshot(target, signal) {
   return response;
 }
 async function terminalDirectory(target, signal) {
-  if (!isTerminal(target)) {
+  if (!adeModel.isTerminal(target)) {
     const cwd = workInfo(target)?.cwd;
     if (!cwd || signal?.aborted) throw Error(tr("无法获取当前目录"));
     return cwd;
@@ -239,7 +239,7 @@ async function changeSession(host, session, label, destroy = false) {
 // A view can disappear while the confirmation is open. Never substitute
 // the newly focused pane, even if its display name is identical.
 async function endTerminal(target, anchor) {
-  if (!isHostTerminal(target)) return;
+  if (!adeModel.isHostTerminal(target)) return;
   const original = { ...target };
   const info = workInfo(original);
   const details = [original.label, info?.program, info?.cwd].filter(Boolean);
@@ -410,8 +410,8 @@ function sessionActions(
   { target, host = target.host, session = target, order = [] },
 ) {
   const actions = [];
-  const resource = isResource(target);
-  const agent = isAgent(target);
+  const resource = adeModel.isResource(target);
+  const agent = adeModel.isAgent(target);
   const [label, glyph] = resource
     ? ["打开视图", resourceKinds[target.view.kind][1]]
     : agent ? ["打开对话", "chip"] : ["打开终端", "terminal"];
@@ -420,7 +420,7 @@ function sessionActions(
     [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
   );
   if (!resource && !agent) actions.push(null);
-  if (isHostTerminal(target))
+  if (adeModel.isHostTerminal(target))
     actions.push([tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)]);
   actions.push(sessionPlacementAction(target));
   if (!small.matches)
@@ -515,7 +515,7 @@ function rememberClosedView(pane) {
       undoNotice(tr("无法恢复，请刷新会话列表"), null, 3500);
       return;
     }
-    const owner = isResource(target) && workspaces.includes(originalGroup)
+    const owner = adeModel.isResource(target) && workspaces.includes(originalGroup)
       ? originalGroup : workspaceOf(target);
     if (
       split &&
@@ -535,17 +535,17 @@ function rememberClosedView(pane) {
       !tabForTarget(target)
     ) {
       const pane =
-        [...panels].find((p) => samePane(p.target, sibling)) || active;
+        [...panels].find((p) => adeModel.samePane(p.target, sibling)) || active;
       const restored = splitPane(pane, direction, false, before);
       const parent = restored.root.parentElement;
       parent.firstElementChild.style.flexGrow = ratio;
       parent.lastElementChild.style.flexGrow = 2 - ratio;
     }
-    if (isResource(target)) assignSession(owner, target);
+    if (adeModel.isResource(target)) assignSession(owner, target);
     visitPane({ ...target, label: info?.session ?? target.label });
   };
   const remove = undoNotice(
-    tr(isHostTerminal(target) && !missing ? "已隐藏 · " : "已关闭视图 · ") + target.label,
+    tr(adeModel.isHostTerminal(target) && !missing ? "已隐藏 · " : "已关闭视图 · ") + target.label,
     restore, 5200,
   );
   closedViews.unshift({ target, missing, restore });

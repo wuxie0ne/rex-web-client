@@ -1,11 +1,11 @@
 // The browser can leave a disconnected WebSocket OPEN after network loss.
 // Use the same probes for visible panes even when latency is hidden.
-function paneFeedback(ws, badge, draft, stalled) {
-  const interval = 12000;
+function paneFeedback(host, ws, badge, draft, stalled) {
+  const link = adeModel.terminalNetwork.watch(host);
   const pane = badge.closest("article");
-  let slow = 0, pulse;
+  let pulse;
   function showLink() {
-    const show = slow === 2 && !badge.hidden;
+    const show = link.slow && !badge.hidden;
     if (pane.classList.contains("slowLink") === show) return;
     pane.classList.toggle("slowLink", show);
     draft.update();
@@ -19,21 +19,17 @@ function paneFeedback(ws, badge, draft, stalled) {
     visible = false,
     disposed = false,
     seq = 0,
-    next = 0,
-    unanswered = 0,
-    interactive = false,
     probe,
     sent,
     timer,
     expiry;
   function resetSilence() {
-    unanswered = 0;
-    interactive = false;
+    link.received();
     clearTimeout(probe);
     probe = null;
   }
   function stop() {
-    slow = 0;
+    link.stop();
     showLink();
     clearTimeout(pulse);
     clearPulse();
@@ -44,16 +40,11 @@ function paneFeedback(ws, badge, draft, stalled) {
     sent = undefined;
     badge.textContent = "—";
   }
-  function sample() {
+  function sample(afterInput = false) {
     if (ws.readyState > 1 || document.hidden || !visible) return stop();
     const now = performance.now();
-    // A suspended event loop can run timers before queued socket events.
-    // Give it a fresh set of probes after a late wake-up.
-    if (now > next + 6000) unanswered = 0;
-    if (unanswered === 3) return stalled();
-    unanswered++;
-    const delay = interactive ? 4000 : interval;
-    next = now + delay;
+    const delay = link.sample(afterInput);
+    if (delay === null) return stalled();
     timer = setTimeout(sample, delay);
     // Count silence during attachment too, but the host accepts no pings
     // until the initial screen and input modes have been restored.
@@ -63,6 +54,7 @@ function paneFeedback(ws, badge, draft, stalled) {
     ws.send(JSON.stringify({ type: "ping", seq: ++seq }));
     expiry = setTimeout(() => {
       sent = undefined;
+      showLink();
       badge.textContent = "—";
     }, Math.min(delay, 6000));
   }
@@ -75,7 +67,7 @@ function paneFeedback(ws, badge, draft, stalled) {
     );
     if (!visible || document.hidden) stop();
     else if (!timer)
-      timer = setTimeout(sample, Math.max(0, next - performance.now()));
+      timer = setTimeout(sample, link.dueIn);
   }
   const observer = new IntersectionObserver((entries) => {
     visible = entries.at(-1).isIntersecting;
@@ -91,28 +83,25 @@ function paneFeedback(ws, badge, draft, stalled) {
     start() {
       stop();
       started = true;
-      // Let the initial snapshot and focus/resize work settle first.
-      next = performance.now() + 600;
+      link.attached();
       configure();
     },
     input(userEdit) {
       cursor?.input();
       // Local send feedback only. Neither PTY output nor pong acknowledges
       // a particular key. Never delay, repeat or simulate terminal input.
-      if (userEdit && slow === 2 && !badge.hidden && !pulse) {
+      if (userEdit && link.slow && !badge.hidden && !pulse) {
         pane.classList.add("inputSent");
         pulse = setTimeout(clearPulse, 260);
       }
       // A silent TUI may simply have echo disabled. Probe the connection
       // after a quiet second, without sending a ping for every key.
-      if (!userEdit || !timer || probe || interactive) return;
+      if (!userEdit || !timer || probe || link.interactive) return;
       probe = setTimeout(() => {
         probe = null;
         if (ws.bufferedAmount) return;
         clearTimeout(timer);
-        interactive = true;
-        unanswered = 0;
-        sample();
+        sample(true);
       }, 1000);
     },
     received() {
@@ -122,10 +111,7 @@ function paneFeedback(ws, badge, draft, stalled) {
     pong(id) {
       if (id !== seq || sent === undefined) return;
       const ms = Math.round(performance.now() - sent);
-      // Require two slow samples. Hysteresis avoids toggling the hint
-      // whenever a link hovers around the threshold.
-      if (ms >= 120) slow = Math.min(2, slow + 1);
-      else if (ms < 90) slow = 0;
+      link.pong(ms);
       showLink();
       badge.textContent = ms ? ms + " ms" : "<1 ms";
       sent = undefined;

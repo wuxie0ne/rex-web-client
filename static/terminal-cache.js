@@ -83,14 +83,14 @@ const terminalCache = (() => {
     panel.root.classList.remove("focused");
     live.set(panel, {
       timer: setTimeout(() => drop(panel), lifetime),
-      bytes: preserveHistory ? null : { normal: 0, alternate: 0 },
+      exhausted: preserveHistory ? null : adeModel.terminalNetwork.parkedBudget(panel.target.host),
     });
     panel.setParked(true);
   }
 
   function restore(target) {
     for (const panel of live.keys()) {
-      if (!samePane(panel.target, target)) continue;
+      if (!adeModel.samePane(panel.target, target)) continue;
       if (!panel.reusable()) {
         drop(panel);
         return;
@@ -110,12 +110,9 @@ const terminalCache = (() => {
   }
 
   function retireOnOutput(panel, length) {
-    const bytes = live.get(panel)?.bytes;
-    if (!bytes) return false;
-    const screen = panel.term.buffer.active.type;
-    const limit = screen === "alternate" ? 128 * 1024 : 512 * 1024;
-    bytes[screen] += length;
-    if (bytes[screen] < limit || !panel.reusable()) return false;
+    const exhausted = live.get(panel)?.exhausted;
+    if (!exhausted || !exhausted(panel.term.buffer.active.type, length) || !panel.reusable())
+      return false;
     // Never skip bytes in a live VT parser. Retire the whole hidden viewer.
     evict(panel);
     return true;

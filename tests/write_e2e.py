@@ -45,9 +45,20 @@ async def run(pg, root):
 
     # Hold the first four chunk replies. A stop-and-wait sender would stall.
     held = []
+    lose_commit_reply = False
 
     def delay_acks(ws):
         peer = ws.connect_to_server()
+        if lose_commit_reply:
+
+            async def disconnect(message):
+                if json.loads(message).get("done"):
+                    await ws.close()
+                else:
+                    ws.send(message)
+
+            peer.on_message(disconnect)
+            return
         if held:
             return
 
@@ -107,6 +118,15 @@ async def run(pg, root):
     await expect(pg.locator("#result")).to_contain_text("已永久删除", timeout=15000)
     assert not any(base.iterdir())
     print("Local permanent file removal OK")
+    # An empty upload goes directly from the initial acknowledgement to commit.
+    # Lose only its final receipt, after the host has created the file.
+    lose_commit_reply = True
+    await upload("unknown.bin", b"")
+    await expect(pg.locator(".transferItem").first).to_contain_text(
+        "连接中断，请刷新核对结果", timeout=12000
+    )
+    assert (base / "unknown.bin").read_bytes() == b""
+    lose_commit_reply = False
     png = io.BytesIO()
     Image.new("RGB", (57, 18), "blue").save(png, "PNG")
     await upload("preview.png", png.getvalue())

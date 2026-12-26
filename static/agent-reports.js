@@ -52,10 +52,7 @@ const agentReports = (() => {
     return tr(Object.hasOwn(reasons, reason) ? reasons[reason] : "评审中断，未收到完整报告。");
   }
 
-  function remaining(lead) {
-    const pending = lead?.manual_pending || 0;
-    return Math.min(3, 6 - (lead?.reports || 0) - (lead?.review_issues || 0)) - pending;
-  }
+  const remaining = adeModel.remainingReviews;
 
   function reviewers(host, lead) {
     if (!lead?.manual_pending) return [];
@@ -137,7 +134,7 @@ const agentReports = (() => {
     node(heading, "bdi", "", reviewer);
     const r = report.review;
     const fixed = r?.base && r.head && r.source === lead.cwd && r.worker === report.cwd &&
-      r.source !== r.worker && validResource("changes", r.source, r.base, r.head);
+      r.source !== r.worker && adeModel.validResource("changes", r.source, r.base, r.head);
     if (fixed) {
       const range = node(heading, "bdi", "fixedRange", resourceRevision(r.base, r.head));
       range.title = r.base + " → " + r.head;

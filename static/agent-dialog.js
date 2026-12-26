@@ -71,19 +71,9 @@ const agentUI = (() => {
   const failure = (error) =>
     tr(errors[error] || "结果未确认，请先核对对话，避免重复操作");
   const destination = (host, agent) =>
-    agentTarget(host.id, agent.id, agent.name);
+    adeModel.agentTarget(host.id, agent.id, agent.name);
 
-  // Names are user-editable at creation. Keep the canonical target untouched
-  // and put the distinguishing prefix first, even in a clipped sidebar.
-  function displayName(host, id, label) {
-    const row = host?.rows.get(id);
-    if (!row) return label && id ? "#" + id.slice(0, 8) + " · " + label : label;
-    label ??= row.name;
-    for (const other of host.rows.values())
-      if (other.id !== id && other.name === row.name)
-        return "#" + id.slice(0, 8) + " · " + label;
-    return label;
-  }
+  const displayName = adeModel.agentDisplayName;
 
   function node(parent, tag, cls, text = "") {
     const child = element(tag, text, parent);

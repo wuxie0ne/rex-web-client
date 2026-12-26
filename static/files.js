@@ -470,7 +470,7 @@
     // directory read and invalidate its tree, selection and write destination.
     const request = ++fileRequest, target = window.current;
     lastPane = target;
-    if (host !== hostId || !folder) openPath(parent(filePath), hostId);
+    if (host !== hostId || !folder) openPath(adeModel.parentPath(filePath), hostId);
     syncFiles();
     if (!small.matches) focusInspectorTab();
     await select(filePath, hostId);
@@ -613,9 +613,9 @@
         if (t.host === host) {
           for (const body of tree.querySelectorAll("[data-listing]")) {
             const listing = listings.get(body);
-            if (listing?.path === parent(t.path)) {
+            if (listing?.path === adeModel.parentPath(t.path)) {
               const entry = listing.items.find(
-                (e) => join(listing.path, e.name) === t.path,
+                (e) => adeModel.joinPath(listing.path, e.name) === t.path,
               );
               if (entry) entry.identity = saved.identity;
             }
@@ -853,7 +853,7 @@
         delete rows.dataset.msg;
         rows.replaceChildren();
         for (const entry of filtered.slice(offset, offset + pageSize)) {
-          const child = join(path, entry.name);
+          const child = adeModel.joinPath(path, entry.name);
           const directory = entry.kind === "dir";
           const button = element("button", entry.name, rows);
           button.dataset.kind = entry.kind;
@@ -1044,7 +1044,7 @@
       notifyFile(tr("名称不能包含路径"));
       return;
     }
-    const path = join(folder, filename);
+    const path = adeModel.joinPath(folder, filename);
     const id = host,
       branch = box,
       dest = folder;
@@ -1092,27 +1092,13 @@
     };
   }
   const address = $("#target");
-  const join = (dir, name) => (dir === "/" ? "/" : dir + "/") + name;
-  const parent = (path) => path.slice(0, path.lastIndexOf("/")) || "/";
   let home, request;
-  function resolvePath(value) {
-    if (!value || value === "~") return "~";
-    if (value.startsWith("~/") && home) value = join(home, value.slice(2));
-    if (!value.startsWith("/") && !value.startsWith("~/"))
-      value = join(folder || "~", value);
-    const parts = [];
-    for (const part of value.split("/")) {
-      if (part === "..") parts.pop();
-      else if (part && part !== ".") parts.push(part);
-    }
-    return (value.startsWith("/") ? "/" : "") + parts.join("/");
-  }
   address.onfocus = () => address.select();
   address.onkeydown = (e) => {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      openPath(resolvePath(address.value));
+      openPath(adeModel.resolveFilePath(address.value, folder, home));
       address.blur();
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -1131,7 +1117,7 @@
       address.oninput();
     }
   };
-  $("#rootTarget").onclick = () => openPath(parent(folder));
+  $("#rootTarget").onclick = () => openPath(adeModel.parentPath(folder));
   $("#followFolder").onclick = () => openPath(null);
   $("#filterFiles").onclick = () => {
     const search = box.querySelector(":scope > div > input");
@@ -1162,7 +1148,7 @@
   function namePopup(anchor, original, apply) {
     const popup = $("#newFolder"),
       id = host,
-      parentPath = folder;
+      originalFolder = folder;
     const label = original ? "重命名" : "新建目录";
     popup.setAttribute("aria-label", tr(label));
     dir.placeholder = tr(original ? "新名称" : "新目录名称");
@@ -1176,7 +1162,7 @@
         !dir.value ||
         id !== host ||
         !anchor.isConnected ||
-        folder !== parentPath
+        folder !== originalFolder
       )
         return;
       const value = dir.value;
@@ -1241,7 +1227,7 @@
       }
       if (data.kind === "file") {
         file = data.path;
-        data = await read("tree", parent(file), signal, id);
+        data = await read("tree", adeModel.parentPath(file), signal, id);
       }
       if (signal.aborted) return;
       home = data.home;

@@ -52,9 +52,9 @@ async def layout(pg, *names):
     await until(pg, "[...panels].every(p=>p.reusable())")
     assert await pg.evaluate("[...panels].map(p=>p.target.label)") == list(names)
     assert await pg.evaluate("""()=>{
-        const targets = workspaces.flatMap(w=>w.tabs.flatMap(tab=>tabLeaves(tab.layout)))
+        const targets = workspaces.flatMap(w=>w.tabs.flatMap(tab=>adeModel.tabLeaves(tab.layout)))
           .map(item=>item.target).filter(Boolean);
-        return targets.every((t,i)=>targets.findIndex(q=>samePane(t,q))===i) &&
+        return targets.every((t,i)=>targets.findIndex(q=>adeModel.samePane(t,q))===i) &&
           [...panels].every(p=>p.root.isConnected && p.leaf.target===p.target) &&
           active.root.classList.contains("focused");
     }""")
@@ -398,11 +398,6 @@ async def move_to_tab(pg, ids):
     await drag(pg, pg.locator(".paneTitle"), tabs.first, "Move into tab")
     await layout(pg, "build", "logs")
     await expect(tabs).to_have_count(1)
-    # Restore a pre-workspace snapshot with an extra copy of a live view.
-    await pg.evaluate("""()=>{
-        const duplicate=selectedTab.layout.children[0];
-        sessionStorage.layout=JSON.stringify({tabs:[{layout:duplicate},{layout:selectedTab.layout}],selected:1});
-    }""")
     await pg.reload()
     await ready(pg, ids["logs"], False)
     await layout(pg, "build", "logs")

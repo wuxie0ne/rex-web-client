@@ -41,7 +41,7 @@ while key := os.read(0, 128):
 """
 
 
-async def exercise(pg, root, mode, hold):
+async def exercise(pg, root, mode, hold, slow_probes):
     logs = mode != "tui"
     host = HostClient(root / "host.sock")
     work = root / "busy"
@@ -85,6 +85,18 @@ async def exercise(pg, root, mode, hold):
         await until(pg, "term.buffer.active.viewportY < term.buffer.active.baseY")
     await select_session(pg, quiet, host="studio")
     await until(pg, "[...terminalCache].length === 1 && active.owner === 'self'")
+    if slow_probes:
+        # Delay only the gateway RTT signal. PTY output and input stay on
+        # loopback, so this measures policy response, not WAN performance.
+        await pg.evaluate("""() => {
+            const ws = active.socket, send = ws.send.bind(ws);
+            ws.send = data => {
+                if (typeof data === "string" && JSON.parse(data).type === "ping")
+                    setTimeout(() => ws.readyState === 1 && send(data), 160);
+                else send(data);
+            };
+        }""")
+        await pg.locator("article.slowLink").wait_for(timeout=30000)
     cdp = await pg.context.new_cdp_session(pg)
     await cdp.send("Performance.enable")
 
@@ -115,7 +127,10 @@ async def exercise(pg, root, mode, hold):
     else:
         assert await pg.evaluate("[...terminalCache].length === 0")
         limit = (512 if logs else 128) * 1024
-        assert limit <= sum(lengths) < limit + 128 * 1024
+        if slow_probes:
+            assert limit // 4 <= sum(lengths) < limit
+        else:
+            assert limit <= sum(lengths) < limit + 128 * 1024
     if hold:
         assert await pg.evaluate("""() => {
             const target = terminalTabs[0].layout.target;
@@ -163,14 +178,14 @@ async def exercise(pg, root, mode, hold):
     await received(other, b"z" * len(samples))
 
 
-async def main(mode, hold):
+async def main(mode, hold, slow_probes):
     async with (
         web_ade({}) as (root, _),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,
     ):
-        await exercise(pg, root, mode, hold)
+        await exercise(pg, root, mode, hold, slow_probes)
 
 
 if __name__ == "__main__":
@@ -179,7 +194,8 @@ if __name__ == "__main__":
     choice.add_argument("--logs", dest="mode", action="store_const", const="logs")
     choice.add_argument("--history", dest="mode", action="store_const", const="history")
     parser.add_argument("--hold", action="store_true")
+    parser.add_argument("--slow-probes", action="store_true")
     args = parser.parse_args()
     if args.mode == "history" and args.hold:
         parser.error("The history viewer stays live and has no returning dial")
-    asyncio.run(main(args.mode or "tui", args.hold))
+    asyncio.run(main(args.mode or "tui", args.hold, args.slow_probes))

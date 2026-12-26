@@ -35,7 +35,7 @@ async def exercise(pg, root, restart):
         await expect(pane.locator(".agentMeta strong")).to_have_text(
             "This conversation was removed.", timeout=20000
         )
-        assert await pg.evaluate("t => samePane(current, t)", old)
+        assert await pg.evaluate("t => adeModel.samePane(current, t)", old)
         await expect(field).to_have_value(notes)
         await expect(field).to_have_js_property("readOnly", True)
         await expect(pane.locator(".agentSend")).to_be_disabled()

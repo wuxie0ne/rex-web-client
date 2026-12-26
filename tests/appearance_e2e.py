@@ -101,20 +101,6 @@ async def desktop(pg, lists, remote):
     await pg.evaluate("window.dispatchEvent(new Event('online'))")
     await pg.wait_for_function("active.generation === 2", timeout=1000)
     assert not lists, "a pane disconnect should not refresh a healthy activity feed"
-    await pg.evaluate("""() => {
-      const delays = [];
-      const original = window.setTimeout;
-      try {
-        window.setTimeout = (_, ms) => delays.push(ms);
-        for (const attempt of [0,1,2,10]) {
-          const cancel = scheduleReconnect(attempt, () => {throw Error("stale retry")});
-          cancel();
-        }
-      } finally { window.setTimeout = original; }
-      window.dispatchEvent(new Event("online"));
-      if (!(delays[0] < delays[1] && delays[1] < delays[2] && delays[3] <= 30000))
-        throw Error("unexpected retry schedule");
-    }""")
     await pg.keyboard.press("Control+Shift+p")
     await pg.fill("#quickQuery", ">keyboard shortcuts")
     await pg.keyboard.press("Enter")

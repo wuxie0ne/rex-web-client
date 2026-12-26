@@ -1,18 +1,12 @@
 // Only the selected tab owns mounted panes. Other tabs retain a split tree
 // independently of the short-lived, read-only terminal cache.
 let layoutReady = false;
-let selectedTab = { layout: {} };
-let terminalTabs = [selectedTab];
-const tabStrip = $("#terminalTabs");
-const unassigned = {
-  id: "unassigned",
-  tabs: terminalTabs,
-  selected: selectedTab,
-  members: [],
-};
-const workspaces = [unassigned];
+const workspaceModel = adeModel.createWorkspaceModel((tab) => tab.row?.remove());
+const { workspaces, unassigned, workspaceOf, assignSession, appendWorkspaceTab } = workspaceModel;
 let currentWorkspace = unassigned;
-const paneKey = (t) => JSON.stringify([t.host, t.session_id, t.block_id]);
+let selectedTab = unassigned.selected;
+let terminalTabs = unassigned.tabs;
+const tabStrip = $("#terminalTabs");
 function tabTitle(tab, target) {
   if (tab.name) return tab.name;
   const info = target && window.workInfo?.(target);
@@ -22,40 +16,16 @@ function openPaneLabels() {
   const opened = new Map();
   for (const group of workspaces) {
     for (const tab of group.tabs) {
-      const leaves = tabLeaves(tab.layout);
+      const leaves = adeModel.tabLeaves(tab.layout);
       const label =
         leaves.length > 1
           ? tabTitle(tab, leaves.find((leaf) => leaf.target)?.target)
           : tab.name || "";
       for (const { target } of leaves)
-        if (target) opened.set(paneKey(target), label);
+        if (target) opened.set(adeModel.paneKey(target), label);
     }
   }
   return opened;
-}
-function sameSession(a, b) {
-  return !!a && !!b && a.host === b.host && a.session_id === b.session_id;
-}
-function workspaceOf(target) {
-  return (
-    workspaces.find((group) =>
-      group.members.some((t) => sameSession(t, target)),
-    ) || unassigned
-  );
-}
-function assignSession(group, { host, session_id }) {
-  const t = { host, session_id };
-  const owner = workspaceOf(t);
-  if (owner === group) return;
-  owner.members = owner.members.filter((item) => !sameSession(item, t));
-  if (group !== unassigned) group.members.push(t);
-}
-function emptyTab() {
-  return { layout: {} };
-}
-function ensureSelection(group) {
-  if (!group.tabs.length) group.tabs.push(emptyTab());
-  if (!group.tabs.includes(group.selected)) group.selected = group.tabs[0];
 }
 function useWorkspace(group) {
   if (currentWorkspace === group) return;
@@ -70,21 +40,9 @@ function switchWorkspace(group) {
   else navigate("panes");
 }
 
-function tabLeaves(node) {
-  return node.children ? node.children.flatMap(tabLeaves) : [node];
-}
-// Replacing a leaf with null collapses its parent, preserving the ratios
-// of all the other splits. Build a candidate tree before touching live views.
-function mapLayout(node, change) {
-  if (!node.children) return change(node);
-  const children = node.children
-    .map((child) => mapLayout(child, change))
-    .filter(Boolean);
-  return children.length === 2 ? { ...node, children } : children[0];
-}
 function locatePane(target, group = workspaceOf(target)) {
   for (const tab of group.tabs) {
-    const leaf = tabLeaves(tab.layout).find((item) => samePane(item.target, target));
+    const leaf = adeModel.tabLeaves(tab.layout).find((item) => adeModel.samePane(item.target, target));
     if (leaf) return { group, tab, leaf };
   }
 }
@@ -103,11 +61,11 @@ function updateBackgroundTabs(matches, label) {
   for (const group of workspaces) {
     for (const tab of [...group.tabs]) {
       if (tab === selectedTab) continue;
-      const layout = mapLayout(tab.layout, update);
+      const layout = adeModel.mapLayout(tab.layout, update);
       if (layout) tab.layout = layout;
       else removeTab(tab, group);
     }
-    ensureSelection(group);
+    adeModel.ensureSelection(group);
   }
   saveLayout();
 }
@@ -136,97 +94,21 @@ function saveLayout({ fromPeer = false, focusOnly = false } = {}) {
     };
   }
   selectedTab.layout = read($("#terminalPanel").firstElementChild);
-  // File views have no background process. Remove membership once their
-  // final leaf has gone, keeping terminal and agent memberships intact.
-  for (const group of workspaces) {
-    const liveViews = new Set(group.tabs.flatMap((tab) => tabLeaves(tab.layout)
-      .map((leaf) => leaf.target?.session_id)));
-    group.members = group.members.filter((m) =>
-      !m.session_id.startsWith("view:") || liveViews.has(m.session_id));
-  }
-  currentWorkspace.selected = selectedTab;
-  const snapshot = {
-    workspaces: workspaces.map((group) => ({
-      id: (group.id ??= crypto.randomUUID()),
-      name: group.name,
-      members: group.members,
-      collapsed: !!group.collapsed,
-      tabs: group.tabs.map((tab) => ({
-        id: (tab.id ??= crypto.randomUUID()),
-        layout: tab.layout,
-        name: tab.name,
-      })),
-      selected: group.tabs.indexOf(group.selected),
-    })),
-    current: workspaces.indexOf(currentWorkspace),
-  };
+  const snapshot = workspaceModel.snapshot(currentWorkspace, selectedTab);
   // Focus is device-local. Preserve the selection immediately without
   // rebuilding every tab, workspace row and shared layout on each Alt+N.
   if (focusOnly) {
     for (const { row, target } of groupedRows.values())
-      row.classList.toggle("active", samePane(target, current));
+      row.classList.toggle("active", adeModel.samePane(target, current));
   } else renderTabs();
   paneHistory.sync(fromPeer);
   if (focusOnly) layoutSync.remember(snapshot);
   else layoutSync.save(snapshot);
 }
-function validLayout(layout) {
-  let leaves = 0;
-  function valid(node, depth = 0) {
-    if (!node || depth > 3 || typeof node !== "object") return false;
-    if (!node.children) {
-      const t = node.target;
-      return ++leaves <= 4 && (!t || validTarget(t));
-    }
-    return (
-      ["horizontal", "vertical"].includes(node.direction) &&
-      Number(node.ratio) > 0 &&
-      Number(node.ratio) < 2 &&
-      Array.isArray(node.children) &&
-      node.children.length === 2 &&
-      node.children.every((child) => valid(child, depth + 1))
-    );
-  }
-  return valid(layout);
-}
 function restoreLayout(saved, live = false) {
-  if (!saved) return false;
-  const entries = Array.isArray(saved.workspaces)
-    ? saved.workspaces
-    : [Array.isArray(saved.tabs) ? saved : { tabs: [{ layout: saved }] }];
-  let initial = unassigned,
-    restored = false;
-  for (const [index, entry] of entries.entries()) {
-    if (
-      !Array.isArray(entry?.tabs) ||
-      (index && (typeof entry.name !== "string" || !entry.name.trim()))
-    )
-      continue;
-    const tabs = entry.tabs
-      .filter((tab) => validLayout(tab?.layout))
-      .map(({ id, layout, name }) => ({
-        id,
-        layout,
-        name: typeof name === "string" ? name : undefined,
-      }));
-    if (!tabs.length) continue;
-    localizeResources(tabs);
-    restored = true;
-    const group = index
-      ? { id: entry.id, name: entry.name, members: [] }
-      : unassigned;
-    if (index) workspaces.push(group);
-    group.collapsed = entry.collapsed === true;
-    group.tabs = tabs;
-    group.selected = tabs[entry.selected] || tabs[0];
-    if (index && Array.isArray(entry.members))
-      for (const t of entry.members)
-        if (typeof t?.host === "string" && typeof t.session_id === "string")
-          assignSession(group, t);
-    if (index === saved.current) initial = group;
-  }
-  if (!restored) return false;
-  if (!live) normalizeLegacyLayout();
+  const initial = workspaceModel.restore(saved, live);
+  if (!initial) return false;
+  for (const group of workspaces) localizeResources(group.tabs);
   currentWorkspace = initial;
   terminalTabs = initial.tabs;
   const previous = selectedTab;
@@ -238,36 +120,10 @@ function restoreLayout(saved, live = false) {
   return true;
 }
 
-function normalizeLegacyLayout() {
-  // Keep one location per pane even when an older layout contains
-  // repeated views. Retain the selected tab in preference to hidden copies.
-  const seen = new Set();
-  function unique(item) {
-    if (!item.target) return item;
-    const key = paneKey(item.target);
-    if (seen.has(key)) return null;
-    seen.add(key);
-    return item;
-  }
-  for (const group of workspaces) {
-    for (const tab of [
-      group.selected,
-      ...group.tabs.filter((t) => t !== group.selected),
-    ]) {
-      const layout = mapLayout(tab.layout, (item) =>
-        item.target && workspaceOf(item.target) !== group ? null : unique(item),
-      );
-      if (layout) tab.layout = layout;
-      else removeTab(tab, group);
-    }
-    ensureSelection(group);
-  }
-}
-
 // Keep the live terminal and draft together when moving a pane.
 // Only views leaving the visible layout go through the cache.
 function mountTab(tab, { target: requested, focus, closing } = {}) {
-  const leaves = tabLeaves(tab.layout);
+  const leaves = adeModel.tabLeaves(tab.layout);
   const mounted = new Map();
   const previous = [...panels];
   const container = $("#terminalPanel");
@@ -277,7 +133,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
   panels.clear();
   for (const p of previous) {
     const item = leaves.find(
-      (leaf) => leaf === p.leaf || samePane(leaf.target, p.target),
+      (leaf) => leaf === p.leaf || adeModel.samePane(leaf.target, p.target),
     );
     if (item) mounted.set(item, p);
     else if (
@@ -292,7 +148,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
   const chosen =
     focus ||
     leaves.find((item) =>
-      requested ? samePane(item.target, requested) : item.active,
+      requested ? adeModel.samePane(item.target, requested) : item.active,
     ) ||
     leaves[0];
   let next;
@@ -309,7 +165,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
     }
     if (!p) {
       const available = target && machine(target.host)?.available;
-      if (available && samePane(requested, target)) target.label = requested.label;
+      if (available && adeModel.samePane(requested, target)) target.label = requested.label;
       if (available) p = terminalCache.restore(target);
       if (!p) {
         p = makePane(clonePane());
@@ -357,16 +213,15 @@ function selectTab(tab, options = {}) {
 }
 
 function removeTab(tab, group = currentWorkspace) {
-  tab.row?.remove();
-  group.tabs.splice(group.tabs.indexOf(tab), 1);
+  workspaceModel.remove(tab, group);
 }
 function closeTab(tab) {
   const index = terminalTabs.indexOf(tab);
   if (index < 0 || !layoutReady) return;
   if (tab === selectedTab && panels.size === 1 && active.target)
     rememberClosedView(active);
-  const closed = tabLeaves(tab.layout);
-  terminalCache.invalidate(target => closed.some(item => samePane(item.target, target)));
+  const closed = adeModel.tabLeaves(tab.layout);
+  terminalCache.invalidate(target => closed.some(item => adeModel.samePane(item.target, target)));
   removeTab(tab);
   if (tab === selectedTab) {
     if (!terminalTabs.length) terminalTabs.push({ layout: {} });
@@ -382,11 +237,7 @@ function closeTab(tab) {
   }
 }
 function moveTab(tab, index) {
-  const from = terminalTabs.indexOf(tab);
-  if (from < 0 || index < 0 || index >= terminalTabs.length || index === from)
-    return;
-  terminalTabs.splice(from, 1);
-  terminalTabs.splice(index, 0, tab);
+  if (!adeModel.reorderTab(terminalTabs, tab, index)) return;
   saveLayout();
   revealTab();
 }
@@ -447,7 +298,7 @@ function tabMenu(tab) {
       },
     ],
     tab !== selectedTab &&
-      tabLeaves(tab.layout).some((item) => item.target) && [
+      adeModel.tabLeaves(tab.layout).some((item) => item.target) && [
         tr("合并到当前标签页…"),
         "split",
         () => arrangeView({ tab }),
@@ -473,8 +324,8 @@ let draggingTab,
   nextTabID = 0;
 function terminalInTab(tab) {
   const target = tab.layout.target;
-  if (tab === selectedTab && active?.missing && samePane(target, active.target)) return null;
-  return isHostTerminal(target) ? target : null;
+  if (tab === selectedTab && active?.missing && adeModel.samePane(target, active.target)) return null;
+  return adeModel.isHostTerminal(target) ? target : null;
 }
 function requestTabClose(tab) {
   // A split layout can contain several unrelated hosts and agent sessions.
@@ -560,7 +411,7 @@ function renderTabs() {
     if (!tab.row) buildTab(tab);
     const { row, button, close } = tab;
     const selected = tab === selectedTab;
-    const leaves = tabLeaves(tab.layout);
+    const leaves = adeModel.tabLeaves(tab.layout);
     const targets = leaves.map((item) => item.target).filter(Boolean);
     const title = tabTitle(tab, targets[0]);
     if (selected) {

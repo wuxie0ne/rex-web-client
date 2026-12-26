@@ -187,32 +187,18 @@ async def browse(browser):
             async with pg.expect_download() as event:
                 await pg.click("#download")
             assert (await (await event.value).path()).read_bytes() == path.read_bytes()
-            # Intercept the handoff, without creating large fixtures.
-            assert await pg.evaluate("""async () => {
-                const links = [], requests = [];
-                const click = HTMLAnchorElement.prototype.click, fetch = window.fetch;
-                try {
-                    HTMLAnchorElement.prototype.click = function(){ links.push(this.download); };
-                    window.fetch = async (url, opts) => {
-                        requests.push(url);
-                        return new Response(new ReadableStream({
-                            start(controller) {
-                                opts.signal.addEventListener("abort", () => controller.close());
-                            },
-                        }), {headers:{"Content-Length": 12 << 20}});
-                    };
-                    transfers.download("studio", "/large", 17 << 20);
-                    for (const path of ["/first","/second","/third"]) {
-                        transfers.download("studio", path, 12 << 20);
-                        await new Promise(resolve=>setTimeout(resolve,0));
-                    }
-                    return [links, requests.length];
-                } finally {
-                    HTMLAnchorElement.prototype.click = click;
-                    window.fetch = fetch;
-                    transfers.reset();
-                }
-            }""") == [["large", "third"], 2]
+            # A known oversized file goes directly to the browser. Serve a
+            # tiny attachment and check that the real download uses its URL.
+            await pg.route(
+                "**/files/download?path=%2Flarge",
+                lambda route: route.fulfill(
+                    headers={"Content-Disposition": "attachment"}, body=b"large"
+                ),
+                times=1,
+            )
+            async with pg.expect_download() as event:
+                await pg.evaluate('transfers.download("studio", "/large", 17 << 20)')
+            assert (await event.value).url.endswith("/files/download?path=%2Flarge")
             await pg.click("#fileBack")
             await pg.click("#rootTarget")
             await expect(target).to_have_value(tmp)

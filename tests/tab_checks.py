@@ -155,7 +155,7 @@ async def workspace_tabs(pg, first, second):
     await ready(pg, second, False)
     await assert_page_input(pg, True)
     await pg.evaluate(
-        "sessionStorage.rexObservers = JSON.stringify([paneKey(current)])"
+        "sessionStorage.rexObservers = JSON.stringify([adeModel.paneKey(current)])"
     )
     await pg.reload()
     await ready(pg, second, False)
@@ -182,7 +182,6 @@ async def workspace_tabs(pg, first, second):
     await ready(pg, third, False)
     await expect(tabs).to_have_count(1)
     await select_session(pg, first)
-    await ready(pg, first, False)
     print("Workspace tab migration, reorder, split focus, undo and close OK")
 
 

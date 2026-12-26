@@ -18,6 +18,10 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `server/internal/terminal` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `server/internal/disk` | Linux file operations, Git, worktrees and reviewed checks |
 | `server/internal/agent` | ACP processes, conversation recovery, permissions and delegation |
+| `frontend/index.ts`, `scripts/lint.mjs` | Typed model API and adapter checks |
+| `frontend/workspace/` | Target identity, split planning, workspace membership, shared layouts and local selection |
+| `frontend/terminal/`, `frontend/transport/` | Link sampling, background budgets, reconnects, revision feeds and transfers |
+| `frontend/agents/`, `frontend/files/` | Transcripts, tasks, review state, paths, file search and patch coordinates |
 | `static/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, plan progress and conversation |
 | `static/agent-reports.js`, `agent-fixed-review.js`, `agent-review-updates.js`, `agent-handoff.js` | Parallel reviews, follow-up comparisons, selected summaries and quoted drafts |
 | `static/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
@@ -52,7 +56,8 @@ Run `git diff --check` and choose the [local checks](docs/testing.md#local-check
 - For gateway changes, run `mise run web-build` to stage the UI, then `mise exec -- go -C server test ./internal/web... ./cmd/portico`. Add regression tests beside the Go implementation.
 - For execution server changes, run `mise exec -- go -C server test ./internal/disk` or the relevant package. Rebuild with `mise run ade-setup` before exercising the new binary through the gateway.
 - For Python, run Ruff on the touched files and select a test module or method, for example `mise run test tests.test_files`.
-- For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Use `mise run serve` to edit existing static assets locally. Rebuild with `mise run web-build` and restart when changing filenames, editor source or dependencies.
+- For frontend models, run `mise run check-ui`. Put a focused Node test next to the module. Import dependencies from their owner. Expose only the operations needed by the remaining DOM scripts through [the adapter entry](frontend/index.ts).
+- For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Use `mise run serve` to edit existing static assets locally. Rebuild with `mise run web-build` and restart when changing filenames, TypeScript, editor source or dependencies.
 - For Ghostty changes, use `mise run check host ghostty`. Add `input`, `clipboard` or `tui` for input handling and `display`, `image`, `links` or `rendering` for output.
 - For broad integration or release checks, `mise run check-local` already includes the build, ESLint, Ruff, all unit tests and the local browser and protocol suites.
 

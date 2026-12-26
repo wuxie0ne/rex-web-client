@@ -251,7 +251,7 @@ function createSessionRow(box, host, session, block) {
   row.className = "paneRow";
   row.dataset.block = block.block_id;
   row.dataset.id = host + block.block_id;
-  row.classList.toggle("active", samePane(target, current));
+  row.classList.toggle("active", adeModel.samePane(target, current));
   btn.dataset.session = session.session_id;
   element("i", "", btn).className = "tile";
   element("b", "", btn);
@@ -380,7 +380,7 @@ async function list(host) {
 // use them while the view is still open but should never reopen a file.
 let focusedTarget, previousTarget;
 function highlight() {
-  if (current && panels.has(active) && !samePane(current, focusedTarget)) {
+  if (current && panels.has(active) && !adeModel.samePane(current, focusedTarget)) {
     previousTarget = focusedTarget;
     focusedTarget = current;
   }
@@ -407,7 +407,7 @@ function workName(t) {
   return item?.work || "";
 }
 function paneLabel(t, info) {
-  if (isAgent(t)) return info?.conversation || t.label;
+  if (adeModel.isAgent(t)) return info?.conversation || t.label;
   return t.label;
 }
 function routeName(t) {
@@ -424,10 +424,10 @@ function routeName(t) {
 }
 const savedRecent = storedJSON(sessionStorage.recent);
 let recent = Array.isArray(savedRecent)
-  ? savedRecent.filter(validTarget).slice(0, 6)
+  ? savedRecent.filter(adeModel.validTarget).slice(0, 6)
   : [];
 function rememberPane(target) {
-  recent = [target, ...recent.filter((t) => !samePane(target, t))].slice(0, 6);
+  recent = [target, ...recent.filter((t) => !adeModel.samePane(target, t))].slice(0, 6);
   drawRecent();
 }
 function drawRecent() {
@@ -442,9 +442,9 @@ function drawRecent() {
   // Activity refreshes can arrive mid-click, even for closed views.
   const buttons = [...bar.children];
   for (const button of buttons)
-    if (!closed.some((t) => samePane(t, button.target))) button.remove();
+    if (!closed.some((t) => adeModel.samePane(t, button.target))) button.remove();
   closed.forEach((target, index) => {
-    let button = buttons.find((btn) => samePane(target, btn.target));
+    let button = buttons.find((btn) => adeModel.samePane(target, btn.target));
     if (!button) {
       button = element("button", "", bar);
       button.onclick = () => visitPane(button.target);
@@ -591,7 +591,7 @@ function makePane(root) {
     focus({ terminal = false } = {}) {
       if (!small.matches) {
         if (disposeView) {
-          const selector = isAgent(current) ? ".agentInput" : ".resourceArea";
+          const selector = adeModel.isAgent(current) ? ".agentInput" : ".resourceArea";
           root.querySelector(selector)?.focus({ preventScroll: true });
         } else if (term && !term.options.disableStdin) {
           if (terminal || !draft.restoreFocus()) term.focus();
@@ -624,10 +624,10 @@ function makePane(root) {
       const info = current && window.workInfo?.(current);
       const name = current ? paneLabel(current, info) : tr("终端");
       root.dataset.state = info?.state || "";
-      const owned = isHostTerminal(current) && !panel.missing;
+      const owned = adeModel.isHostTerminal(current) && !panel.missing;
       $("#hidePane").hidden = !owned;
       const close = $("#closePane");
-      close.dataset.msgTitle = owned ? "结束终端" : panel.missing || isResource(current)
+      close.dataset.msgTitle = owned ? "结束终端" : panel.missing || adeModel.isResource(current)
         ? "关闭视图" : "关闭视图，保留会话";
       close.title = tr(close.dataset.msgTitle);
       close.setAttribute("aria-label", close.title);
@@ -660,7 +660,7 @@ function makePane(root) {
             .join(" · "),
         );
       }
-      const editable = isTerminal(current) && !panel.missing;
+      const editable = adeModel.isTerminal(current) && !panel.missing;
       if (editable) {
         route.setAttribute("role", "button");
         route.tabIndex = 0;
@@ -672,7 +672,7 @@ function makePane(root) {
       }
       if (current) {
         hostBadge(root.querySelector(".paneGlyph"), machine(current.host));
-        const detail = isTerminal(current) && (info?.work || info?.conversation);
+        const detail = adeModel.isTerminal(current) && (info?.work || info?.conversation);
         const context = detail && detail !== name ? detail : "";
         // In a split, keep the actual name ahead of a shared directory.
         // A single tab that already shows the name can omit it in CSS.
@@ -767,7 +767,7 @@ function makePane(root) {
     heading.hidden = false;
   }
   route.onclick = () => {
-    if (!isTerminal(current) || panel.missing || rename.disabled) return;
+    if (!adeModel.isTerminal(current) || panel.missing || rename.disabled) return;
     const target = current;
     rename.value = target.label;
     heading.hidden = true;
@@ -818,7 +818,7 @@ function makePane(root) {
   root.querySelector(".paneGlyph").onclick = () => showQuick(">");
   $("#hidePane").onclick = () => closePane(panel);
   $("#closePane").onclick = () =>
-    isHostTerminal(current) && !panel.missing ? endTerminal(current, $("#closePane")) : closePane(panel);
+    adeModel.isHostTerminal(current) && !panel.missing ? endTerminal(current, $("#closePane")) : closePane(panel);
   contextActions(
     root,
     (e) => {
@@ -885,20 +885,20 @@ function makePane(root) {
           () => terminal === term && terminal.selectAll(),
         ],
         historyTools && [tr("搜索终端"), "search", historyTools.open],
-        target && !isResource(target) && [
+        target && !adeModel.isResource(target) && [
           tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"),
           "tasks",
           () => valid() && window.ade.forPane(target),
         ],
         reference && [tr(reference.label), "paperclip", reference.run],
         ...directoryCommands(panel).map(([label, glyph, run]) => [tr(label), glyph, run]),
-        isHostTerminal(target) && [
+        adeModel.isHostTerminal(target) && [
           tr("在当前目录新建 Agent"), "chip",
           () => valid() && window.agents.create(target.host, workInfo(target)?.cwd),
         ],
         terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
         writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
-        isTerminal(target) && [tr("重新连接"), "refresh", () => valid() && connect(target)],
+        adeModel.isTerminal(target) && [tr("重新连接"), "refresh", () => valid() && connect(target)],
         null,
         !small.matches &&
           writable && [
@@ -908,14 +908,14 @@ function makePane(root) {
           ],
         !screen &&
           !small.matches &&
-          isTerminal(target) && [
+          adeModel.isTerminal(target) && [
             tr("上传到当前目录"),
             "upload",
             () => valid() && panel.transfer.upload(),
           ],
         !screen &&
           !small.matches &&
-          isTerminal(target) && [
+          adeModel.isTerminal(target) && [
             tr("从当前目录下载"),
             "download",
             () => valid() && panel.transfer.download(),
@@ -928,7 +928,7 @@ function makePane(root) {
           ],
         null,
         !small.matches &&
-          isTerminal(target) && [tr("重命名"), "pencil", () => route.click()],
+          adeModel.isTerminal(target) && [tr("重命名"), "pencil", () => route.click()],
         (screen || small.matches) && [
           tr("命令面板"),
           "command",
@@ -957,9 +957,9 @@ function makePane(root) {
             "external",
             () => valid() && detachPane(panel),
           ],
-        isHostTerminal(target) && !panel.missing && [tr("隐藏，保持后台运行"), "minus",
+        adeModel.isHostTerminal(target) && !panel.missing && [tr("隐藏，保持后台运行"), "minus",
           () => valid() && closePane(panel)],
-        isHostTerminal(target) && !panel.missing
+        adeModel.isHostTerminal(target) && !panel.missing
           ? [tr("结束终端…"), "x", () => valid() && !panel.missing && endTerminal(target, $("#paneMenu")), true]
           : [tr("关闭视图"), "x", () => valid() && closePane(panel)],
       ];
@@ -1060,7 +1060,7 @@ function makePane(root) {
   function connect(target, { attempt = 0 } = {}) {
     disposeView?.();
     disposeView = null;
-    const same = samePane(target, current);
+    const same = adeModel.samePane(target, current);
     if (!same) {
       sentInput = false;
     }
@@ -1079,7 +1079,7 @@ function makePane(root) {
     cancelRetry = null;
     socket?.close();
     socket = null;
-    if (same && isHostTerminal(target)) {
+    if (same && adeModel.isHostTerminal(target)) {
       // Leave the last screen readable until a replacement actually arrives.
       // Keep its renderer out of the new connection's input and resize paths.
       if (term) {
@@ -1095,9 +1095,9 @@ function makePane(root) {
     endRename();
     program.title = program.textContent = "";
     current = target;
-    if (isTerminal(target)) draft.restore();
-    panel.transfer.bind(isTerminal(target) ? target : null);
-    if (active === panel && isTerminal(target)) window.followFiles?.();
+    if (adeModel.isTerminal(target)) draft.restore();
+    panel.transfer.bind(adeModel.isTerminal(target) ? target : null);
+    if (active === panel && adeModel.isTerminal(target)) window.followFiles?.();
     saveLayout();
     if (active === panel) saveActiveTarget(target);
     highlight();
@@ -1105,13 +1105,13 @@ function makePane(root) {
     panel.title();
     $("#pasteStatus").textContent = "";
     panel.hostAccessChanged = null;
-    if (isHostTerminal(target)) {
+    if (adeModel.isHostTerminal(target)) {
       panel.hostAccessChanged = () => {
         if (id === generation) connect(target);
       };
     }
-    const denied = isHostTerminal(target) && deniedHosts.has(host);
-    if (!isTerminal(target) || denied) {
+    const denied = adeModel.isHostTerminal(target) && deniedHosts.has(host);
+    if (!adeModel.isTerminal(target) || denied) {
       panel.busy = () => false;
       if (denied) {
         resumeDraft.delete(target);
@@ -1122,11 +1122,11 @@ function makePane(root) {
         return;
       }
       status("");
-      const provider = isAgent(target) ? window.agents :
+      const provider = adeModel.isAgent(target) ? window.agents :
         machine(target.host)?.files && window.resources;
       disposeView = provider?.mount?.(panel, target);
       if (!disposeView) status("机器已停用或移除");
-      else if (isAgent(target) && active === panel) rememberPane(target);
+      else if (adeModel.isAgent(target) && active === panel) rememberPane(target);
       return;
     }
     status("同步中");
@@ -1150,7 +1150,7 @@ function makePane(root) {
       failed = false,
       ended = false,
       chain = Promise.resolve();
-    feedback = paneFeedback(ws, $("#latency"), draft, () => {
+    feedback = paneFeedback(host, ws, $("#latency"), draft, () => {
       if (id !== generation || ended || failed) return;
       resumeDraft.delete(target);
       if (terminalCache.drop(panel)) return;
@@ -1678,7 +1678,7 @@ function makePane(root) {
           connect(target, { attempt: attempt + 1 });
       }
       recovery.show("reconnecting", retry);
-      cancelRetry = scheduleReconnect(attempt, retry);
+      cancelRetry = adeModel.scheduleReconnect(attempt, retry);
     };
   }
 
@@ -1723,12 +1723,12 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!small.matches) toggleSidebar(localStorage.showSessions !== "false");
     return;
   }
-  if (validTarget(saved) && machine(saved.host)?.available) openPane(saved);
+  if (adeModel.validTarget(saved) && machine(saved.host)?.available) openPane(saved);
   else if (small.matches) toggleSidebar(true);
   else navigate("panes");
   saveLayout();
   if (!small.matches)
-    toggleSidebar(!validTarget(saved) || localStorage.showSessions !== "false");
+    toggleSidebar(!adeModel.validTarget(saved) || localStorage.showSessions !== "false");
 });
 
 window.addEventListener("portico-language", () => {

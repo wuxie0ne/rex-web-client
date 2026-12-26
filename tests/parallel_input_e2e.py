@@ -121,7 +121,7 @@ async def exercise(a, b, root):
     # A label change does not replace a live hidden PTY or reset its renderer.
     assert await a.evaluate("""async () => {
         const target = terminalTabs.at(-1).layout.target;
-        const viewer = [...terminalCache].find(p => samePane(p.target, target));
+        const viewer = [...terminalCache].find(p => adeModel.samePane(p.target, target));
         const stream = viewer.socket;
         await changeSession(target.host, target, "Renamed while hidden");
         terminalTabs.at(-1).button.click();

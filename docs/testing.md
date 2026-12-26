@@ -14,6 +14,8 @@ Identify the failure a change could cause and which component can observe it. If
 
 | Question | Where to check |
 | --- | --- |
+| What happens if a peer notification overtakes a local save? | Use the [layout journal](../frontend/workspace/sync.test.ts) with explicit revisions. Reserve `sync` for two pages and real storage. |
+| Which uploads can start, and how does an active upload respond to a smaller window? | Use [transfer tests](../frontend/transport/upload.test.ts). Keep real WebSocket cancellation and on-disk checks in `write`. |
 | Is a resource path valid? Can a pinned comparison mix commit lengths? | Table cases in [Go layout tests](../server/internal/web/layout_test.go). |
 | Can two writers both commit the same revision? | Concurrent Go tests with the race detector. Verify the public conflict response and revision notification through the [HTTP client](../tests/test_workspaces.py). |
 | Will a deployed page load its assets? | Follow the embedded HTML, check load order and fetch the referenced files. Bundle counts and generated comments can change. |
@@ -49,7 +51,7 @@ mise run test tests.test_files tests.test_git_evidence tests.test_sessions
 mise run check host pairing host-return
 ```
 
-Run `mise exec -- npm run lint` to check the browser sources. ESLint checks classic scripts together in page order, then checks each local ES module separately. It also checks literal translation calls and Chinese template labels against the English catalog. Dynamic messages still need browser coverage.
+Run `mise run check-ui` for the frontend without building either service. It checks strict TypeScript, validates classic callers against exported names, runs the translation checks and exercises the model tests with Node. For one module use `mise exec -- node --test frontend/workspace/sync.test.ts`. Production code type-checks without Node globals. The separate test configuration adds Node types. ESLint checks classic scripts together in page order, then checks each local ES module separately. It also checks literal translation calls and Chinese template labels against the English catalog. Dynamic messages still need browser coverage.
 
 Use `mise run check-local` for broad changes and release verification. The [scenario registry](../tests/local_checks.py) maps each name to its fixture. Keep scenarios independent of earlier selections and share browser interactions in [tests/ui.py](../tests/ui.py). Tests must never target a live user's socket, checkout, paired gateway or model account. Use the [disposable server fixture](../tests/ade_fixture.py) and simulated ACP programs.
 
@@ -70,7 +72,8 @@ Use the private ADE runtime for these measurements. Run one at a time on an othe
 | `mise exec -- python -m tests.ade_upload_latency` | Upload two 10 MiB files over a private TLS fixture and verify their contents. |
 | `mise exec -- python -m tests.ade_startup` | Chromium opens a shared terminal with a cold cache and reloads the page at 2 Mbit/s. |
 | `mise exec -- python -m tests.ade_panes` | Fit a four-pane terminal tab, switch keyboard focus with a populated tab strip and return from another tab. |
-| `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. Use `--logs` for regular output or `--history` to leave a scrolled viewer attached. Add `--hold` to the default or `--logs` run to pause reattachment and verify the inert preview. |
+| `mise exec -- python -m tests.ade_weak_link` | Compare compression on a rate-limited terminal. Add `--browser` for Chromium echo and reconnect or `--slowdown` for a 500 ms slowdown at each burst. They can be combined. |
+| `mise exec -- python -m tests.ade_parked` | A hidden full-screen program repaints while a foreground PTY records keys. Counts decoded bytes on loopback. Use `--logs` for regular output or `--history` to leave a scrolled viewer attached. Add `--hold` to the default or `--logs` run to pause reattachment and verify the inert preview. Add `--slow-probes` to delay only foreground pings and observe the background budget. |
 | `mise exec -- python -m tests.ade_agent_stream` | A disposable ACP adapter streams a long reply over a throttled Chromium connection. Add `--split` to verify two concurrent tail readers on one host. |
 
 Keep the workload and network settings fixed across builds. Record interaction latency, resource use and measurement limitations in [results](results.md).

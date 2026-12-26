@@ -121,7 +121,7 @@ function setFleet(data) {
   // the pairing. A verified credential rotation also keeps the same host.
   forgetTerminalDrafts((target) => {
     const host = machine(target.host);
-    if (!isHostTerminal(target)) return !host?.available;
+    if (!adeModel.isHostTerminal(target)) return !host?.available;
     const prior = priorHosts.find((h) => h.id === target.host);
     if (prior?.runtime !== host?.runtime)
       return true;

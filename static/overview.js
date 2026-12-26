@@ -56,7 +56,7 @@ function activityTarget({ host, session_id, block_id, session }) {
   const readFailures = new Set(Array.isArray(savedFailures) ? savedFailures : []);
   window.acknowledgeAgentFailure = (target) => {
     if (window.agents.info(target)?.state !== "failed") return;
-    readFailures.add(paneKey(target));
+    readFailures.add(adeModel.paneKey(target));
     try {
       sessionStorage.rexReadAgentFailures = JSON.stringify([...readFailures].slice(-512));
     } catch {
@@ -75,7 +75,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     if (a.plan_total)
       record.progress = Math.floor(100 * a.plan_done / a.plan_total);
     if (a.state === "ended") record.kind = "ended";
-    const key = paneKey(target);
+    const key = adeModel.paneKey(target);
     const urgent = state === "blocked" || (state === "error" && !readFailures.has(key));
     // A manual report survives the lead's turn and even its process. Keep
     // lifecycle details visible while permissions and failures take priority.
@@ -104,8 +104,8 @@ function activityTarget({ host, session_id, block_id, session }) {
     };
   }
   window.workInfo = (target) => {
-    if (isAgent(target)) return agentActivity(target);
-    if (isResource(target)) return resourceInfo(target);
+    if (adeModel.isAgent(target)) return agentActivity(target);
+    if (adeModel.isResource(target)) return resourceInfo(target);
     const item = cache.get(target.host)?.get(target.block_id);
     return item?.session_id === target.session_id ? item : null;
   };
@@ -213,9 +213,9 @@ function activityTarget({ host, session_id, block_id, session }) {
   }
   window.addEventListener("ade-agents-changed", () => {
     if (!form.hidden) return;
-    const ids = new Set(window.agents.targets().map(paneKey));
+    const ids = new Set(window.agents.targets().map(adeModel.paneKey));
     for (const key of agentWait.keys()) if (!ids.has(key)) agentWait.delete(key);
-    for (const pane of panels) if (isAgent(pane.target)) pane.title();
+    for (const pane of panels) if (adeModel.isAgent(pane.target)) pane.title();
     renderTabs();
     renderView();
   });
@@ -419,7 +419,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     try {
       const res = await terminalSnapshot(target, signal);
       const text = await res.text();
-      if (signal.aborted || !samePane(previewTarget, target)) return;
+      if (signal.aborted || !adeModel.samePane(previewTarget, target)) return;
       const lines = text.split("\n");
       pre.textContent =
         lines.length > 80
@@ -471,7 +471,7 @@ function activityTarget({ host, session_id, block_id, session }) {
     records.forEach((record, index) => renderRecord(record, button, lines[index]));
     for (let i = records.length; i < lines.length; i++) lines[i].remove();
     let side = wrap.querySelector(".overviewActions");
-    if (small.matches || isAgent(item)) {
+    if (small.matches || adeModel.isAgent(item)) {
       side?.remove();
       return;
     }
@@ -492,13 +492,13 @@ function activityTarget({ host, session_id, block_id, session }) {
     const focused = box.contains(document.activeElement) && document.activeElement;
     const old = new Map();
     for (const child of [...box.children]) {
-      if (child.item) old.set(paneKey(child.item), child);
+      if (child.item) old.set(adeModel.paneKey(child.item), child);
       else child.remove();
     }
     const offset = heading.childElementCount;
     box.prepend(heading);
     const rows = items.map((item) => {
-      const key = paneKey(item);
+      const key = adeModel.paneKey(item);
       const row = old.get(key) || createItemRow(box);
       old.delete(key);
       renderItemRow(item, row);
@@ -574,7 +574,7 @@ function activityTarget({ host, session_id, block_id, session }) {
   }
   function openActivity(item) {
     const target = activityTarget(item);
-    if (item.state === "review" && isAgent(item)) {
+    if (item.state === "review" && adeModel.isAgent(item)) {
       if (item.records[0]?.kind === "delivery") return window.agents.showDelivery(target);
       return window.agents.showReport(target);
     }

@@ -97,8 +97,8 @@ const agentReviewUpdates = (() => {
     return result?.id === lead.id && result.report === report.id &&
       range?.source === lead.cwd && range.source === r.source &&
       range.start === (r.followup?.start || r.base) && range.previous === r.head &&
-      validResource("changes", range.source, range.start, range.head) &&
-      validResource("changes", range.source, range.previous, range.head) &&
+      adeModel.validResource("changes", range.source, range.start, range.head) &&
+      adeModel.validResource("changes", range.source, range.previous, range.head) &&
       [range.dirty, range.incremental, range.full].every((v) => typeof v === "boolean") &&
       (!range.incremental || range.head !== range.previous) &&
       (!range.full || range.head !== range.start);

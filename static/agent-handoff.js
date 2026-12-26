@@ -53,7 +53,7 @@ const agentHandoff = (() => {
   function open(source, report, drafts, body, current) {
     const task = taskStore.find(source);
     const originHost = hosts.get(source.host);
-    const targets = (task?.targets || []).filter((t) => isAgent(t) && !samePane(t, source));
+    const targets = (task?.targets || []).filter((t) => adeModel.isAgent(t) && !adeModel.samePane(t, source));
     const dialog = node($("main"), "dialog", "agentDialog agentHandoff");
     title(dialog, "引用到其他对话");
     const header = node(dialog, "header");
@@ -223,7 +223,7 @@ const agentHandoff = (() => {
       selected = null;
       if (target) {
         const host = hosts.get(target.host);
-        const key = paneKey(target);
+        const key = adeModel.paneKey(target);
         selected = { target, host, key, label: labels[choose.value],
           row: host?.rows.get(target.block_id), text: drafts.get(key)?.text || "" };
       }

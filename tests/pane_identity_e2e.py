@@ -97,8 +97,8 @@ async def conversations(pg, cwd):
     assert await pg.evaluate("id => current.block_id === id", first)
     assert await pg.evaluate("""() => {
         const targets = JSON.parse(sessionStorage.layout).workspaces
-          .flatMap(g => g.tabs).flatMap(t => tabLeaves(t.layout))
-          .map(n => n.target).filter(isAgent);
+          .flatMap(g => g.tabs).flatMap(t => adeModel.tabLeaves(t.layout))
+          .map(n => n.target).filter(adeModel.isAgent);
         return targets.length === 2 && targets.every(t => t.label === 'Logic');
     }""")
 

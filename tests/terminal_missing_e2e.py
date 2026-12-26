@@ -55,8 +55,8 @@ async def open_split(pg, endpoints, studio, build):
 async def inspect_missing(pg, recovery):
     await expect(recovery).to_have_attribute("data-state", "missing", timeout=10000)
     await expect(recovery).to_be_visible()
-    assert await pg.evaluate("""samePane(active.target, editorTarget) && !active.reusable() &&
-        tabLeaves(selectedTab.layout).some(p => samePane(p.target, editorTarget))""")
+    assert await pg.evaluate("""adeModel.samePane(active.target, editorTarget) && !active.reusable() &&
+        adeModel.tabLeaves(selectedTab.layout).some(p => adeModel.samePane(p.target, editorTarget))""")
     await pg.keyboard.press("x")
     await recovery.locator(".recoveryDraft").click()
     text = pg.locator(".recoveryPreview textarea")
@@ -89,7 +89,7 @@ async def exercise(pg, endpoints, studio, build):
             return new Set(new Uint32Array(pixels.buffer)).size > 1;
         }""")
         assert await pg.evaluate(
-            "!editor.reusable() && samePane(editor.target, editorTarget)"
+            "!editor.reusable() && adeModel.samePane(editor.target, editorTarget)"
         )
         await pg.keyboard.press("x")
         await pg.keyboard.press("Alt+2")

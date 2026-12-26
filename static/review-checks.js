@@ -240,7 +240,7 @@ const reviewChecks = (() => {
   }
 
   function attach(dialog, host, lead, current, refresh) {
-    const target = agentTarget(host.id, lead.id, lead.name);
+    const target = adeModel.agentTarget(host.id, lead.id, lead.name);
     const taskId = taskStore.find(target)?.id;
     if (!taskId) return;
     const area = node(dialog, "section", "reviewChecks");
@@ -298,10 +298,10 @@ const reviewChecks = (() => {
     function update(rows, enabled) {
       const range = rows[0]?.review;
       const task = taskStore.find(target);
-      const source = task?.targets.find((t) => samePane(t, target));
+      const source = task?.targets.find((t) => adeModel.samePane(t, target));
       const visible = task?.id === taskId && source && range?.source === lead.cwd &&
         range.base && range.head &&
-        validResource("changes", range.source, range.base, range.head) &&
+        adeModel.validResource("changes", range.source, range.base, range.head) &&
         rows.every((r) => same(r.review, range) && r.review.worker === r.cwd);
       const mixed = rows.length > 1 && rows.some((r) => r.review) &&
         !rows.every((r) => same(r.review, range));
@@ -317,7 +317,7 @@ const reviewChecks = (() => {
       }
       const { base, head } = range;
       const runs = taskStore.checks(task.id).filter((r) =>
-        samePane(r.source, target) && same(r.review, range));
+        adeModel.samePane(r.source, target) && same(r.review, range));
       selection = { task, target: source, turn: lead.turn, range: { base, head, source: range.source },
         rows, ids: rows.map((r) => r.id), runs };
       const completed = runs.filter((r) => ["passed", "failed"].includes(r.state) &&

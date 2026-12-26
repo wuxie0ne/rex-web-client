@@ -1,21 +1,3 @@
-// One retry belongs to one pane generation. Input waits for attachment.
-// Cancel the browser listener together with the timer on reset, switch or disposal.
-function scheduleReconnect(attempt, reconnect) {
-  const delay =
-    Math.min(24000, 1500 * 2 ** attempt) * (0.8 + Math.random() * 0.4);
-  const timer = setTimeout(run, delay);
-  window.addEventListener("online", run);
-  function cancel() {
-    clearTimeout(timer);
-    window.removeEventListener("online", run);
-  }
-  function run() {
-    cancel();
-    reconnect();
-  }
-  return cancel;
-}
-
 // A lost connection and a host that has lost the PTY both leave the
 // original view in place. Neither can receive input through this surface.
 function terminalRecovery(panel) {
@@ -713,7 +695,7 @@ function terminalDraft(pane, writableTerminal) {
     attach: addFiles,
     restore() {
       const index = detachedDrafts.findIndex(({ target }) =>
-        samePane(target, pane.target),
+        adeModel.samePane(target, pane.target),
       );
       if (index < 0) return;
       const [saved] = detachedDrafts.splice(index, 1);

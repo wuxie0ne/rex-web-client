@@ -105,25 +105,16 @@ async def mismatches(pg, root):
         times=1,
     )
     await reject(pg, dict(source, head="d" * 40), changed)
-    for update in (
-        {},
-        {"base": "0" * 40},
-        {"base": base, "head": "d" * 40},
-        {"base": base, "file": "other.py"},
-        {"base": base, "root": str(root.parent)},
-    ):
-        await pg.route(
-            "**/files/git-diff?*",
-            lambda route, _request, data=legacy | update: route.fulfill(json=data),
-            times=1,
-        )
-        await reject(
-            pg,
-            source,
-            changed
-            if update
-            else "The host did not report the Git base. Upgrade that host and try again.",
-        )
+    await pg.route(
+        "**/files/git-diff?*",
+        lambda route: route.fulfill(json=legacy),
+        times=1,
+    )
+    await reject(
+        pg,
+        source,
+        "The host did not report the Git base. Upgrade that host and try again.",
+    )
 
     image = {"kind": "file", "host": "studio", "path": str(root / "image.png")}
     # The file changed format between preview and download without changing size.

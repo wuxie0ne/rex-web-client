@@ -10,7 +10,7 @@ const paneHistory = (() => {
   let here;
 
   function push(stack, target) {
-    if (!target || samePane(stack.list.at(-1), target)) return;
+    if (!target || adeModel.samePane(stack.list.at(-1), target)) return;
     stack.list.push(target);
     if (stack.list.length > 32) stack.list.shift();
   }
@@ -23,12 +23,12 @@ const paneHistory = (() => {
   }
 
   function go(stack, expected) {
-    if (!layoutReady || !form.hidden || !samePane(expected, stack.list.at(-1))) return;
+    if (!layoutReady || !form.hidden || !adeModel.samePane(expected, stack.list.at(-1))) return;
     const found = locate(expected);
-    if (!found || samePane(current, expected)) return sync();
+    if (!found || adeModel.samePane(current, expected)) return sync();
     const { tab, group, leaf } = found;
     const pane = tab === selectedTab &&
-      [...panels].find((p) => samePane(p.target, leaf.target));
+      [...panels].find((p) => adeModel.samePane(p.target, leaf.target));
     if (!pane && tab === selectedTab) return;
     push(stack === back ? forward : back, current);
     here = stack.list.pop();
@@ -66,7 +66,7 @@ const paneHistory = (() => {
   function sync(fromPeer = false) {
     // Called after the final layout is assembled. Hover previews, cached
     // connections and background events are not new user visits.
-    if (!samePane(current, here)) {
+    if (!adeModel.samePane(current, here)) {
       if (!fromPeer && locate(here)) {
         push(back, here);
         forward.list.length = 0;
@@ -75,7 +75,7 @@ const paneHistory = (() => {
     }
     for (const stack of [back, forward]) {
       stack.list = stack.list.filter(locate);
-      while (samePane(stack.list.at(-1), current)) stack.list.pop();
+      while (adeModel.samePane(stack.list.at(-1), current)) stack.list.pop();
     }
     paint();
   }

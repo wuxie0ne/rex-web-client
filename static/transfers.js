@@ -117,20 +117,7 @@ const transfers = (() => {
     };
   }
   function pump() {
-    const running = jobs.filter((j) => !j.done && j.running);
-    for (const j of jobs) {
-      if (running.length >= 3) break;
-      if (j.done || j.running) continue;
-      if (
-        running.some(
-          (other) =>
-            other.host === j.host &&
-            other.path === j.path &&
-            (other.file || j.file),
-        )
-      )
-        continue;
-      running.push(j);
+    for (const j of adeModel.nextTransfers(jobs, constrained)) {
       j.running = true;
       j.row.dataset.state = "running";
       show(j, "连接中…");
@@ -161,69 +148,14 @@ const transfers = (() => {
         ? (speed / 1024).toFixed(1) + " MiB/s"
         : speed.toFixed(1) + " KiB/s");
   }
+  const constrained = (host) => adeModel.terminalNetwork.isConstrained(host);
   function socketTransfer(j) {
-    return new Promise((resolve, reject) => {
-      const url = new URL(
-        j.base + "files/write",
-        location.href,
-      );
-      url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(url);
-      j.signal.addEventListener("abort", () => ws.close(), { once: true });
-      const file = j.file;
-      // Count unacknowledged bytes, including the browser's socket buffer.
-      // Only one reader advances sent, even when replies arrive mid-slice.
-      const chunkSize = 262144;
-      let sent = 0, acknowledged = null, reading = false;
-      async function fillWindow() {
-        if (reading) return;
-        reading = true;
-        try {
-          while (sent < file.size && sent - acknowledged < 4 * chunkSize) {
-            const chunk = await file.slice(sent, sent + chunkSize).arrayBuffer();
-            if (j.done || ws.readyState !== WebSocket.OPEN) return;
-            if (chunk.byteLength !== Math.min(chunkSize, file.size - sent))
-              throw Error();
-            ws.send(chunk);
-            sent += chunk.byteLength;
-          }
-        } finally {
-          reading = false;
-        }
+    return adeModel.uploadFile(j, constrained, (received) => {
+      progress(j, "upload", received, j.file.size);
+      if (received === j.file.size) {
+        j.cancel.disabled = true;
+        show(j, "正在提交…");
       }
-      ws.onopen = () =>
-        ws.send(
-          JSON.stringify({
-            action: "upload",
-            path: j.path,
-            size: file.size,
-          }),
-        );
-      ws.onclose = () => reject();
-      ws.onmessage = async (event) => {
-        if (j.done) return;
-        try {
-          if (typeof event.data !== "string") throw Error();
-          const m = JSON.parse(event.data);
-          if (m.error) throw m.error;
-          if (m.done) return resolve();
-          const expected = acknowledged === null
-            ? 0 : Math.min(file.size, acknowledged + chunkSize);
-          if (m.received !== expected || m.received > sent || acknowledged === file.size)
-            throw Error();
-          acknowledged = m.received;
-          progress(j, "upload", m.received, file.size);
-          if (m.received === file.size) {
-            j.cancel.disabled = true;
-            show(j, "正在提交…");
-            ws.send("commit");
-            return;
-          }
-          await fillWindow();
-        } catch (err) {
-          reject(err);
-        }
-      };
     });
   }
   function append(j, part) {
@@ -235,11 +167,7 @@ const transfers = (() => {
   // Include completed Blob URLs until the browser has had time to start saving.
   let blobBytes = 0;
   function fitsInMemory(size) {
-    const limit = (small.matches ? 16 : 64) * 1024 * 1024;
-    if (!Number.isSafeInteger(size) || size < 0 || size > limit) return false;
-    let used = blobBytes;
-    for (const job of jobs) if (!job.done && !job.file) used += job.total || 0;
-    return used + size <= limit * 2;
+    return adeModel.fitsDownload(size, small.matches, blobBytes, jobs);
   }
   function handOff(j, url) {
     if (j.done) return;
@@ -299,6 +227,7 @@ const transfers = (() => {
       finish(
         j,
         {
+          unconfirmed: "连接中断，请刷新核对结果",
           400: "请输入绝对路径或 ~/ 路径，不支持通配符",
           403: "路径或权限不允许",
           404: "未找到文件",

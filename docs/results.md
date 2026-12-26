@@ -336,6 +336,29 @@ Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind th
 
 CPU covers the Python client, proxy, gateway and host together. The proxy handles fewer chunks with compression, so these numbers cannot isolate server CPU. This run used the local Unix host link and an aiohttp client. It excludes browser paint, packet loss, TLS and jitter. Repeated log text compresses well. Expect smaller gains for images and little change for an idle terminal.
 
+#### Temporary slowdown · 2026-12-26
+
+Repeating the same ABBA workload against the Go gateway gave median busy echoes of 1,218 ms plain and 257 ms compressed. Idle echoes were about 121 ms either way. With `--slowdown`, the first 500 ms from each burst trigger doubled each direction's propagation delay to 120 ms and reduced downstream capacity to 0.5 Mbit/s. The proxy accounted for capacity changes during queued transfers and preserved delivery order. Median busy echoes rose to 1,621 ms plain and 662 ms compressed.
+
+Each busy median covers four samples. The Python client and proxy already see the delay without running a browser. This isolates a transport cost for compressible logs. It does not measure WebAssembly performance, visible echo, competing connections or the remote host leg.
+
+#### Foreground and background traffic
+
+Compare `b6eed5b` and the TypeScript migration on Linux arm64. Use the same disposable PTY workload and Chromium. Run `mise exec -- python -m tests.ade_weak_link --browser` twice with a fixed profile and twice with `--slowdown`, in fixed, slow, slow, fixed order for each version. Only the terminal WebSocket takes the delayed path. Time from DOM keydown through the first animation frame after Ghostty reports the expected cursor line. This approximates a paint opportunity and excludes display scanout.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Idle per-run median after warm-up | 125–126 ms | 125–128 ms |
+| Fixed profile, median of four bursts | 299 ms | 278 ms |
+| Slowdown, median of four bursts | 684 ms | 686 ms |
+| Forced TCP close to fresh key echo, four runs | 1.62–1.88 s | 1.61–1.82 s |
+
+The disconnect follows the slowdown. Results include randomized reconnect delay and browser automation. The small sample, concurrent checks and absence of competing traffic do not support a claim of lower foreground latency.
+
+With `mise exec -- python -m tests.ade_parked --slow-probes`, delaying only the foreground ping by 160 ms reduced hidden alternate-screen traffic from 131,712 to 32,928 decoded bytes. Chromium task time was 165 and 125 ms respectively. Foreground key-to-file p95 was 14.0 and 8.8 ms. Returning took 219 and 110 ms. These are single loopback runs. The budget reduced background bytes by 75%. The normal profile still allowed 131,718 bytes and a scrolled history viewer retained 1,014,017 bytes. The probe does not measure shared WAN bandwidth.
+
+Without a competing terminal, the [upload probe](../tests/ade_upload_latency.py) verified two 10 MiB files in 2.08 and 1.94 s before, and 2.06 and 1.87 s after. Python CPU was about 0.20 s per transfer. The probe exercises the normal four-frame window. The smaller window deliberately trades throughput for fewer queued bytes.
+
 ## Ghostty default · 2026-12-23
 
 The [Ghostty adapter](architecture.md#control-and-rendering) restored a live Rex snapshot with the title, application cursor keys and bracketed paste intact. Writing `✅C` and overwriting column three produced `✅X` after reconnect. Chromium, WebKit and Firefox on Linux passed the same checks for a delayed engine import, isolated PTY input, read-only recovery, split panes and wrapped file links. The default connection fetched no legacy engine assets.

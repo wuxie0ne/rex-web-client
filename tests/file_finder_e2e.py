@@ -73,10 +73,6 @@ async def exercise(pg, root):
     await expect(items).to_have_count(3)
     await query.press("ArrowDown")
     await expect(items.nth(1)).to_have_attribute("aria-selected", "true")
-    await query.fill("#token-")
-    await expect(items).to_have_count(1)
-    await query.fill("#token")
-    await expect(items).to_have_count(3)
     await query.fill("#auth/token:42")
     await expect(items).to_have_count(1)
     await expect(items).to_contain_text("src/security/auth/handlers/local/")
@@ -116,11 +112,7 @@ async def exercise(pg, root):
     assert all(path.startswith("/api/studio/files/") for path in calls)
     assert [s for s, _ in activity(paths)] == [s for s, _ in before]
 
-    # A literal colon wins over a line suffix. A delayed reply from this
-    # search cannot replace another mode or read any file after dismissal.
-    await palette(pg, "#消息:12")
-    await expect(editor).to_have_text("literal")
-    await pg.keyboard.press("Escape")
+    # A delayed reply cannot replace another mode after dismissal.
     calls.clear()
     async with delayed(pg, "**/files/git-files?*") as held:
         await pg.keyboard.press("Control+Shift+K")
@@ -157,8 +149,8 @@ async def exercise(pg, root):
     await pg.click("#terminalInputToggle")
     await ready(pg, sessions[0], True)
     locked = activity(paths)
-    await palette(pg, "#auth/token:52")
-    await expect(line).to_have_text("studio = 52")
+    await palette(pg, "#消息:12")
+    await expect(editor).to_have_text("literal")
     await pg.keyboard.press("Escape")
     await ready(pg, sessions[0], True)
     assert activity(paths) == locked

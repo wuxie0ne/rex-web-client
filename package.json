@@ -28,12 +28,17 @@
     "markdown-it": "15.1.1"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
-    "globals": "17.15.1"
+    "globals": "17.15.1",
+    "typescript": "5.9.3"
   },
   "scripts": {
-    "build": "esbuild editor.js --bundle --format=esm --minify --splitting --outdir=static --entry-names=editor.bundle --chunk-names=editor-chunk-[hash]",
-    "lint": "node scripts/lint.mjs"
+    "build": "npm run typecheck && esbuild frontend/index.ts --bundle --minify --format=iife --global-name=adeModel --outfile=static/model.bundle.js && npm run build:editor",
+    "lint": "npm run typecheck && node scripts/lint.mjs",
+    "build:editor": "esbuild editor.js --bundle --format=esm --minify --splitting --outdir=static --entry-names=editor.bundle --chunk-names=editor-chunk-[hash]",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "tsc -p frontend/tsconfig.tests.json && node --test \"frontend/**/*.test.ts\""
   }
 }

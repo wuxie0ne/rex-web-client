@@ -1,29 +1,14 @@
 // Path references never leave their source host. Quotes are for POSIX shells,
 // and go through the same bracketed-paste path as text typed into a draft.
+function checkedPath(value) {
+  if (value === null) throw Error(tr("此路径包含控制字符，无法粘贴"));
+  return value;
+}
 function quotePath(path) {
-  if (/[\x00-\x1f\x7f-\x9f]/.test(path))
-    throw Error(tr("此路径包含控制字符，无法粘贴"));
-  return /^[\p{L}\p{N}._/@:+,-]+$/u.test(path)
-    ? path
-    : "'" + path.replaceAll("'", "'\\''") + "'";
-}
-function relativePath(base, path) {
-  const source = base.split("/").filter(Boolean);
-  const dest = path.split("/").filter(Boolean);
-  let same = 0;
-  while (same < source.length && source[same] === dest[same]) same++;
-  const relative =
-    [...source.slice(same).map(() => ".."), ...dest.slice(same)].join("/") ||
-    ".";
-  return relative.startsWith("-") ? "./" + relative : relative;
-}
-function referenceRange(start, end) {
-  if (!Number.isInteger(start) || start < 1) return "";
-  return "#L" + start + (Number.isInteger(end) && end > start ? "-L" + end : "");
+  return checkedPath(adeModel.shellPath(path));
 }
 function fileReference(cwd, path, start, end) {
-  const name = path.startsWith("/") ? relativePath(cwd, path) : path;
-  return "@" + quotePath(name) + referenceRange(start, end);
+  return checkedPath(adeModel.draftReference(cwd, path, start, end));
 }
 function addPaths(pane, paths, draft) {
   if (!canTypeInTerminal(pane)) return false;
@@ -43,7 +28,7 @@ function pathActions(id, path) {
     target = pane.target,
     generation = pane.generation;
   if (!acceptsDraft(pane) || target.host !== id) return [];
-  if (isAgent(target))
+  if (adeModel.isAgent(target))
     return [[tr("插入到输入框"), "pencil", () => {
       if (active === pane && pane.generation === generation && pane.target === target)
         window.quoteFileToDraft?.(id, path);
@@ -222,7 +207,7 @@ function bindPathDrop(pane) {
     if (!entries.length) element("p", tr(q ? "没有匹配文件" : "空目录"), list);
     function more(start) {
       for (const { name, kind } of entries.slice(start, start + 100)) {
-        const path = folderPath.replace(/\/$/, "") + "/" + name;
+        const path = adeModel.joinPath(folderPath, name);
         const row = element("div", "", list);
         const check = element("button", "", row);
         check.dataset.path = path;
@@ -343,7 +328,7 @@ function bindPathDrop(pane) {
   };
   folder.onclick = () => toggle(folderPath);
   up.onclick = () =>
-    browse(folderPath.slice(0, folderPath.lastIndexOf("/")) || "/");
+    browse(adeModel.parentPath(folderPath));
   home.onclick = () => browse();
   format.onchange = cancelVerification;
   apply.onclick = async () => {
@@ -358,7 +343,7 @@ function bindPathDrop(pane) {
         if (verify.signal.aborted || !live(operation)) return;
         if (!base || cwd !== base)
           throw Error(tr("目录已变化，请重新选择或使用绝对路径"));
-        paths = paths.map((path) => relativePath(base, path));
+        paths = paths.map((path) => adeModel.relativePath(base, path));
       }
       paths.forEach(quotePath);
       close();

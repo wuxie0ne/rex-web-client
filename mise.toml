@@ -134,12 +134,24 @@ set -f
 python -m tests.local_checks --only $usage_checks
 """
 
+[tasks.check-ui]
+description = "Check frontend contracts, translations and models without a gateway or browser"
+run = """
+npm run lint
+npm test
+"""
+
 [tasks.check-local]
 description = "Build and run unit, browser and terminal checks with disposable local ADE servers"
 depends = ["server-build", "web-build"]
 run = """
+git --attr-source=HEAD --version >/dev/null 2>&1 || {
+  echo "Full review checks need Git 2.41+ on PATH. Use mise run check-ui for frontend models." >&2
+  exit 1
+}
 ruff check .
 npm run lint
+npm test
 (cd server && go test ./...)
 python -m unittest
 python -m tests.local_checks
@@ -154,8 +166,8 @@ depends = ["server-build", "web-build"]
 run = "python -m tests.image_e2e"
 
 [tasks.build]
-sources = ["editor.js", "markdown.js", "package.json", "package-lock.json"]
-outputs = ["static/editor.bundle.js"]
+sources = ["frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.js", "markdown.js", "package.json", "package-lock.json"]
+outputs = ["static/editor.bundle.js", "static/model.bundle.js"]
 run = "npm run build"
 
 [tasks.motion-test]

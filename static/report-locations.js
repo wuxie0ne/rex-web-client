@@ -37,7 +37,7 @@ const reportLocations = (() => {
       } else if (file.startsWith("./")) file = file.slice(2);
       if (!/[./]/.test(file) && !/^(?:Dockerfile|Makefile|Rakefile|Gemfile|LICENSE|README)$/.test(file))
         continue;
-      if (!validResource("preview", "/" + file) || file.split("/").includes(".git")) continue;
+      if (!adeModel.validResource("preview", "/" + file) || file.split("/").includes(".git")) continue;
       result.push({ index: match.index + Number(quoted), label, file, start, end });
       if (result.length === 64) break;
     }

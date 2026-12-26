@@ -87,7 +87,7 @@ function draftSuggestions(pane, dialog, text, menu, writable, update) {
         if (!valid(job)) return;
         if (cwd !== job.base)
           throw Error(tr("目录已变化，请重新选择或使用绝对路径"));
-        path = relativePath(cwd, path);
+        path = adeModel.relativePath(cwd, path);
       }
       const folder = entry.kind === "dir";
       if (folder) path += "/";
@@ -109,7 +109,7 @@ function draftSuggestions(pane, dialog, text, menu, writable, update) {
   function add(job, item) {
     if (job.items.length >= 12 || job.items.some((i) => i.path === item.path))
       return;
-    const name = job.relative ? relativePath(job.base, item.path) : item.path;
+    const name = job.relative ? adeModel.relativePath(job.base, item.path) : item.path;
     if (!name.toLowerCase().includes(job.query.toLowerCase()) && !item.listed)
       return;
     job.items.push({ ...item, name });

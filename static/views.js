@@ -1,32 +1,14 @@
-// Terminals, conversations and host resources share layout and focus. Only
-// terminal targets may ever open the terminal stream or request an input grant.
 const resourceKinds = {
   files: ["文件树", "folder"],
   changes: ["Git 变更", "branch"],
   preview: ["文件预览", "eye"],
 };
-// Match the host file API and the shared layout validator. One unsupported
-// filename must not prevent every subsequent workspace update from syncing.
-function validResource(kind, path, base, head) {
-  const commit = (id) => typeof id === "string" && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(id);
-  return Object.hasOwn(resourceKinds, kind) &&
-    (base === undefined ? head === undefined : kind === "changes" && commit(base) &&
-      (head === undefined || (commit(head) && head.length === base.length))) &&
-    typeof path === "string" && path.startsWith("/") &&
-    !/[\\\0]/.test(path) && new TextEncoder().encode(path).length <= 4095 &&
-    (path === "/" || path.slice(1).split("/").every((part) =>
-      part && part !== "." && part !== ".."));
-}
-function isResource(t) {
-  return !!t && t.session_id === "view:" + t.block_id && !!t.view &&
-    validResource(t.view.kind, t.view.path, t.view.base, t.view.head);
-}
-function isTerminal(t) {
-  return !!t && !isAgent(t) && !isResource(t);
-}
+
+// Terminals, conversations and host resources share layout and focus. Only
+// terminal targets may ever open the terminal stream or request an input grant.
 function resourceInfo(t) {
   const { path, kind } = t.view;
-  const cwd = kind === "preview" ? path.slice(0, path.lastIndexOf("/")) || "/" : path;
+  const cwd = kind === "preview" ? adeModel.parentPath(path) : path;
   return { ...t, cwd, session: t.label, records: [], state: "unknown" };
 }
 function resourceRevision(base, head) {
@@ -41,16 +23,16 @@ function resourceLabel({ kind, path, base, head }, fullPath = false) {
 }
 function localizeResources(tabs) {
   for (const tab of tabs)
-    for (const { target } of tabLeaves(tab.layout))
-      if (isResource(target)) target.label = resourceLabel(target.view);
+    for (const { target } of adeModel.tabLeaves(tab.layout))
+      if (adeModel.isResource(target)) target.label = resourceLabel(target.view);
 }
 
 function openResources() {
   const rows = [];
   for (const group of workspaces) {
     for (const tab of group.tabs) {
-      for (const { target } of tabLeaves(tab.layout)) {
-        if (!isResource(target) || !machine(target.host)?.available) continue;
+      for (const { target } of adeModel.tabLeaves(tab.layout)) {
+        if (!adeModel.isResource(target) || !machine(target.host)?.available) continue;
         const detail = [displayHost(target.host), group.name, target.view.path]
           .filter(Boolean).join("  /  ");
         rows.push({ target, detail });
@@ -74,7 +56,7 @@ function resourceRows(grouped) {
     const { target, detail } = row;
     row.hidden = ![target.label, detail].join(" ").toLowerCase().includes(query);
     if (grouped || row.hidden) continue;
-    const key = paneKey(target);
+    const key = adeModel.paneKey(target);
     live.add(key);
     let button = phoneViews.get(key);
     if (!button) {
@@ -85,7 +67,7 @@ function resourceRows(grouped) {
       button.onclick = () => openPane(button.target);
     }
     button.target = target;
-    button.classList.toggle("active", samePane(target, current));
+    button.classList.toggle("active", adeModel.samePane(target, current));
     button.querySelector("b").textContent = target.label;
     button.querySelector("small").textContent = detail;
     if (section.children[live.size - 1] !== button)
@@ -110,7 +92,7 @@ function placeResource(panel, kind) {
   const { width, height } = panel.root.getBoundingClientRect();
   const files = kind === "files";
   const tree = panel.target?.view?.kind === "files";
-  const oldMin = tree ? 240 : isTerminal(panel.target) ? 420 : 316;
+  const oldMin = tree ? 240 : adeModel.isTerminal(panel.target) ? 420 : 316;
   const newMin = files ? 244 : 332;
   if (height >= 600 && (width < oldMin + newMin || width < height * 0.9))
     return splitPane(panel, "vertical", false);
@@ -132,13 +114,13 @@ function resourceTarget(host, kind, path, base, head) {
 function openResource(panel, kind, path, host = panel?.target?.host, base, head) {
   if (!layoutReady || !form.hidden || !panels.has(panel) || !machine(host)?.files)
     return;
-  if (!validResource(kind, path, base, head))
+  if (!adeModel.validResource(kind, path, base, head))
     return undoNotice(tr("无法打开此路径"), null, 3500);
   // Focus the same file in this workspace without replacing any other
   // user's view, in-progress editor, terminal, or pending permission request.
   for (const tab of terminalTabs) {
-    for (const { target } of tabLeaves(tab.layout)) {
-      if (isResource(target) && target.host === host &&
+    for (const { target } of adeModel.tabLeaves(tab.layout)) {
+      if (adeModel.isResource(target) && target.host === host &&
           target.view.kind === kind && target.view.path === path &&
           target.view.base === base && target.view.head === head)
         return visitPane(target);
