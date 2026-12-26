@@ -72,7 +72,7 @@ If Vim, tmux or another program uses the same combination, select **Disable work
 
 If you previously used Ctrl+Shift+P, open **Quick switch** and type `>` for commands. For paths, use **Insert remote path** in the pane menu. The former path shortcut, Ctrl+Shift+Period, opens Quick switch on Windows and Linux. Ctrl+Shift+K (Command+Shift+K on Mac) is unassigned by default. The editor also disables its delete-line action on that combination to protect unsaved work.
 
-![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
+![Quick switch lists Atlas sessions and Git changes across Studio and Build](assets/quick-switch.png)
 
 ## Organize sessions in workspaces
 
@@ -122,7 +122,7 @@ Use **×** or Delete to close a tab. Ending a managed agent takes a separate act
 
 ### Group sessions by project
 
-![Portico with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
+![API logs and a Git diff on Studio alongside integration tests on Build](assets/workspaces.png)
 
 1. In the desktop sidebar, select **Workspaces → New workspace** and enter a name. You can also keep using **Unassigned** without creating any workspaces. **Hosts** shows the original list and its host-specific ordering.
 2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
@@ -177,7 +177,7 @@ Leave the page open to recover unsent drafts after sign-in. Remote programs keep
 
 <p>
   <img src="assets/phone-overview.png" width="220" alt="Activity overview with a waiting task and a running task at 67%">
-  <img src="assets/phone-terminal.png" width="220" alt="A single terminal with a progress indicator and Write a message at the bottom">
+  <img src="assets/phone-terminal.png" width="220" alt="Release check asking which test suite to run with input locked">
   <img src="assets/phone-reply.png" width="220" alt="Draft addressed to a specific host and terminal with Insert only and Send with Enter actions">
 </p>
 

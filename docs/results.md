@@ -15,11 +15,29 @@ These comparisons document decisions on particular builds. Rerun the same worklo
 
 ### Limited link echo
 
-Run `mise exec -- python -m tests.ade_weak_link` for a private raw PTY behind the ADE gateway and a loopback TCP proxy. The proxy schedules 60 ms each way and limits downstream traffic to 2 Mbit/s. Two connections per setting in ABBA order each skip one warm-up, measure nine idle echoes and twice send a key immediately after triggering 4,096 colored log lines (273,581 bytes).
+Measured on `7294a6b` on 2026-12-27. After [test setup](setup.md#prepare-the-checkout), run the [isolated terminal probe](../tests/ade_weak_link.py) from the checkout root.
 
-The Go gateway recorded median busy echoes of 1,218 ms plain and 257 ms compressed. Idle echoes were about 121 ms either way. With `--slowdown`, the first 500 ms from each burst trigger doubled each direction's propagation delay to 120 ms and reduced downstream capacity to 0.5 Mbit/s. The proxy accounted for capacity changes during queued transfers and preserved delivery order. Median busy echoes rose to 1,621 ms plain and 662 ms compressed.
+```sh
+mise run browser-build
+mise exec -- python -m tests.ade_weak_link
+mise exec -- python -m tests.ade_weak_link --slowdown
+mise exec -- python -m tests.ade_weak_link --browser --slowdown
+```
 
-Each busy median covers four samples. The Python client and proxy already see the delay without running a browser. This isolates a transport cost for compressible logs. It does not measure WebAssembly performance, visible echo, competing connections or the remote host leg.
+A loopback proxy between the client and gateway adds 60 ms each way and limits downstream traffic to 2 Mbit/s. With `--slowdown`, each burst starts with 500 ms at 120 ms each way and 0.5 Mbit/s downstream. The execution host runs locally.
+
+The Python client alternates plain and compressed WebSocket connections in A–B–B–A order. Each connection skips a warm-up, measures nine idle echoes and triggers two bursts of 4,096 colored log lines (273,581 bytes) in a private raw PTY. The client sends a key immediately after triggering each burst and times its return. Each burst median below covers four samples.
+
+| Measurement | Plain | WebSocket deflate |
+| --- | ---: | ---: |
+| Idle echo on the fixed link | 121 ms | 121 ms |
+| Echo behind logs on the fixed link | 1,217 ms | 256 ms |
+| Downstream bytes per burst on the fixed link | 273,797 | 33,422 |
+| Echo behind logs with slowdown | 1,621 ms | 660 ms |
+
+The repeated lines compress well. The 88% reduction in downstream bytes describes this workload. It excludes other connections and any additional delay between the gateway and a remote execution host.
+
+**Browser check.** One separate Chromium run with compression and slowdown measured 125 ms median idle echo and 709 ms and 689 ms behind the two bursts. Timing starts at keydown and ends at the first animation frame after Ghostty reports the expected line. It excludes display scanout. After a forced TCP disconnect, a fresh key echoed after 1.91 s including reconnect jitter. This run checks the browser path without comparing compression settings.
 
 #### Foreground and background traffic
 
