@@ -75,3 +75,19 @@ func TestConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyCoreNamespaceAndRelativePaths(t *testing.T) {
+	env := Config{State: "/tmp/example"}.CoreEnv()
+	if env[len(env)-2] != "HC_SESSION=ade-f33aa9244af53b88" {
+		t.Fatal("changed legacy core name")
+	}
+	base := t.TempDir()
+	file := filepath.Join(base, "host.json")
+	if err := os.WriteFile(file, []byte(`{"state_dir":"data","hc_socket":"core.sock","agent_profiles":{"sample":["./tool"]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(file)
+	if err != nil || c.State != filepath.Join(base, "data") || c.Socket != filepath.Join(base, "core.sock") || c.Profiles["sample"][0] != filepath.Join(base, "tool") {
+		t.Fatalf("expected config-relative paths: %v", err)
+	}
+}

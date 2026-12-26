@@ -68,6 +68,7 @@ type request struct {
 	conn   net.Conn
 }
 type Access struct {
+	HostID       string
 	stopping     bool
 	wg           sync.WaitGroup
 	mu           sync.Mutex
@@ -128,6 +129,10 @@ func (a *Access) Handler(remote bool, next http.Handler) http.Handler {
 			}
 		} else if !equal(auth, a.token) {
 			w.WriteHeader(401)
+			return
+		}
+		if id := r.Header.Get("X-ADE-Host"); id != "" && id != a.HostID {
+			api.Error(w, 409, "host_changed")
 			return
 		}
 		if r.URL.Path == "/v1/pair/admin" && !remote {

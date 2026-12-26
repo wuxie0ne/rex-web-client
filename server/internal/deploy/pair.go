@@ -16,20 +16,66 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"ade/server/internal/access"
 	"ade/server/internal/host"
+	"golang.org/x/sys/unix"
 )
 
+// Check the actual Unix peer on the very connection used for the request.
+// A remote socket alone returning 401 is insufficient evidence for Serve.
+func checkPeer(conn net.Conn, expected *int) error {
+	raw, err := conn.(syscall.Conn).SyscallConn()
+	if err != nil {
+		return err
+	}
+	var cred *unix.Ucred
+	var readErr error
+	err = raw.Control(func(fd uintptr) {
+		cred, readErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	})
+	if err != nil || readErr != nil || cred.Uid != uint32(os.Getuid()) || cred.Pid <= 0 {
+		return errors.New("cannot verify execution account on Unix listener")
+	}
+	if expected != nil {
+		if *expected != 0 && *expected != int(cred.Pid) {
+			return errors.New("listeners belong to different processes")
+		}
+		*expected = int(cred.Pid)
+	}
+	return nil
+}
+
 func Request(c host.Config, remote bool, path string, body, output any) error {
+	return request(c, remote, path, body, output, nil)
+}
+
+func request(c host.Config, remote bool, path string, body, output any, pid *int) error {
 	socket := "host"
 	if remote {
 		socket = "remote"
 	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 6 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
-		return d.DialContext(ctx, "unix", c.SocketPath(socket))
+		path := c.SocketPath(socket)
+		st, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if st.Mode()&os.ModeSocket == 0 || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+			return nil, errors.New("expected a private Unix listener owned by this account")
+		}
+		conn, err := d.DialContext(ctx, "unix", path)
+		if err != nil {
+			return nil, err
+		}
+		if err = checkPeer(conn, pid); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
 	}}}
 	method := "GET"
 	var payload io.Reader
@@ -116,7 +162,21 @@ func (s serveConfig) needed(authority, target string) (bool, error) {
 	return false, conflict
 }
 
-func Tailnet(c host.Config) (string, error) {
+func CheckListeners(c host.Config, pid *int) error {
+	if err := host.Private(c.State, true); err != nil {
+		return err
+	}
+	var info host.Info
+	if err := request(c, false, "info", nil, &info, pid); err != nil {
+		return err
+	}
+	if info.Protocol != host.Protocol {
+		return errors.New("unsupported server protocol")
+	}
+	return request(c, true, "info", nil, nil, pid)
+}
+
+func tailnet(c host.Config, pid *int) (string, error) {
 	var status struct {
 		BackendState string
 		Self         struct{ DNSName string }
@@ -144,12 +204,22 @@ func Tailnet(c host.Config) (string, error) {
 		return "", err
 	}
 	if needed {
+		if err = CheckListeners(c, pid); err != nil {
+			return "", err
+		}
 		cmd := exec.Command("sudo", "tailscale", "serve", "--bg", "--https=8443", target)
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err = cmd.Run(); err != nil {
 			return "", err
+		}
+		var applied serveConfig
+		if err = tailscaleStatus(&applied, "serve"); err != nil {
+			return "", err
+		}
+		if missing, e := applied.needed(u.Host, target); e != nil || missing {
+			return "", errors.New("could not verify the new private Tailscale Serve mapping")
 		}
 	}
 	return origin, nil
@@ -158,25 +228,16 @@ func Pair(c host.Config, tail bool, origin string) error {
 	if os.Getuid() == 0 {
 		return errors.New("pair as the execution account, not root")
 	}
-	if err := host.Private(c.State, true); err != nil {
-		return err
-	}
-	var info host.Info
-	if err := Request(c, false, "info", nil, &info); err != nil {
-		return err
-	}
-	if info.Protocol != host.Protocol {
-		return errors.New("unsupported server protocol")
-	}
+	pid := 0
 	if tail == (origin != "") {
 		return errors.New("choose exactly one of --tailscale or --url")
 	}
-	if err := Request(c, true, "info", nil, nil); err != nil {
+	if err := CheckListeners(c, &pid); err != nil {
 		return err
 	}
 	var err error
 	if tail {
-		origin, err = Tailnet(c)
+		origin, err = tailnet(c, &pid)
 	} else {
 		origin, err = access.Origin(origin)
 	}
@@ -184,7 +245,7 @@ func Pair(c host.Config, tail bool, origin string) error {
 		return err
 	}
 	var reply struct{ Code string }
-	if err = Request(c, false, "pair/admin", map[string]string{"origin": origin}, &reply); err != nil {
+	if err = request(c, false, "pair/admin", map[string]string{"origin": origin}, &reply, &pid); err != nil {
 		return err
 	}
 	fmt.Println("Paste this private invitation into Settings → Hosts within 5 minutes.")

@@ -373,7 +373,7 @@ func (v *viewer) inputs() error {
 			if !v.visible {
 				v.clip.cancel()
 			}
-		case !v.visible || m.Type == "ports" || m.Type == "theme":
+		case !v.visible:
 			continue
 		case m.Type == "release":
 			v.h.mu.Lock()

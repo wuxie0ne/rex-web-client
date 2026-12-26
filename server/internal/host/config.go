@@ -64,6 +64,27 @@ func Load(config string) (Config, error) {
 			return c, errors.New("invalid host configuration")
 		}
 	}
+	if config != "" {
+		base, err := filepath.Abs(filepath.Dir(Path(config)))
+		if err != nil {
+			return c, err
+		}
+		resolve := func(path string) string {
+			if path == "" || filepath.IsAbs(Path(path)) {
+				return Path(path)
+			}
+			return filepath.Join(base, path)
+		}
+		c.State = resolve(c.State)
+		c.Socket = resolve(c.Socket)
+		c.TokenFile = resolve(c.TokenFile)
+		c.Core = resolve(c.Core)
+		for _, argv := range c.Profiles {
+			if len(argv) > 0 && strings.Contains(argv[0], "/") {
+				argv[0] = resolve(argv[0])
+			}
+		}
+	}
 	if c.State == "" {
 		return c, errors.New("empty state directory")
 	}
@@ -116,5 +137,6 @@ func (c Config) CoreEnv() []string {
 			env = append(env, s)
 		}
 	}
-	return append(env, fmt.Sprintf("HC_SESSION=ade-%x", sha256.Sum256([]byte(c.State)))[:31], "HC_SOCKET="+c.SocketPath("hc"))
+	digest := sha256.Sum256([]byte(c.State))
+	return append(env, fmt.Sprintf("HC_SESSION=ade-%x", digest[:8]), "HC_SOCKET="+c.SocketPath("hc"))
 }

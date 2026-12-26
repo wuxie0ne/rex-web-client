@@ -255,7 +255,7 @@ func TestSharedInputAndSize(t *testing.T) {
 	if f.receive(b, "exit")["code"] != float64(17) {
 		t.Fatal("parked input or missing keystrokes")
 	}
-	if f.request("/"+id+"/capture", nil, 200)["scope"] != "history" {
+	if f.request("/"+id+"/snapshot", nil, 200)["scope"] != "history" {
 		t.Fatal("missing final history")
 	}
 }

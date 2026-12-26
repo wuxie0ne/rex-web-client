@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"ade/server/internal/access"
 	"ade/server/internal/agent"
 	"ade/server/internal/bundle"
 	"ade/server/internal/deploy"
@@ -54,17 +55,46 @@ func run(args []string) error {
 		return nil
 	}
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	path := flags.String("config", "", "host configuration file")
-	remote := flags.Bool("remote", false, "enable authenticated remote.sock")
-	tail := flags.Bool("tailscale", false, "configure private Tailscale Serve")
-	origin := flags.String("url", "", "private HTTPS proxy origin")
+	var path, origin string
+	var remote, tail bool
+	switch name {
+	case "install", "update", "rollback", "uninstall":
+	case "serve", "pair", "devices", "revoke", "doctor", "status":
+		flags.StringVar(&path, "config", "", "host configuration file")
+	default:
+		return errors.New("unknown command")
+	}
+	if name == "serve" || name == "doctor" || name == "status" {
+		flags.BoolVar(&remote, "remote", false, "enable or check authenticated remote.sock")
+	}
+	if name == "pair" || name == "install" {
+		flags.BoolVar(&tail, "tailscale", false, "configure private Tailscale Serve")
+		flags.StringVar(&origin, "url", "", "private HTTPS proxy origin")
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 && name != "revoke" {
 		return errors.New("unexpected arguments")
 	}
-	config := *path
+	var invalid error
+	flags.Visit(func(f *flag.Flag) {
+		if (f.Name == "config" || f.Name == "url") && f.Value.String() == "" {
+			invalid = fmt.Errorf("empty --%s", f.Name)
+		}
+	})
+	if invalid != nil {
+		return invalid
+	}
+	if tail && origin != "" || (name == "pair" && !tail && origin == "") {
+		return errors.New("choose exactly one of --tailscale or --url")
+	}
+	if origin != "" {
+		if _, err := access.Origin(origin); err != nil {
+			return err
+		}
+	}
+	config := path
 	if config == "" {
 		config = deploy.ManagedConfig()
 	}
@@ -74,22 +104,19 @@ func run(args []string) error {
 	}
 	switch name {
 	case "install", "update", "rollback", "uninstall":
-		if *path != "" {
-			return errors.New("use ~/.config/ade-server/host.json for the managed service")
-		}
-		if *tail && *origin != "" {
-			return errors.New("choose --tailscale or --url")
+		if (name == "install" || name == "update") && c.Socket == "" && c.Core == "" && !bundle.Embedded() {
+			return errors.New("install a distribution build with an embedded core")
 		}
 		if err = deploy.Install(name, c); err != nil {
 			return err
 		}
-		if name == "install" && (*tail || *origin != "") {
-			return deploy.Pair(c, *tail, *origin)
+		if name == "install" && (tail || origin != "") {
+			return deploy.Pair(c, tail, origin)
 		}
 		return nil
 	case "serve":
 		if c.Core == "" && c.Socket == "" {
-			if dev := os.Getenv("ADE_HC_BIN"); dev != "" {
+			if dev := os.Getenv("ADE_HC_BIN"); dev != "" && !bundle.Embedded() {
 				c.Core = dev
 			} else {
 				if err = os.MkdirAll(c.State, 0700); err != nil {
@@ -106,9 +133,9 @@ func run(args []string) error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return host.Run(ctx, c, *remote, register)
+		return host.Run(ctx, c, remote, register)
 	case "pair":
-		return deploy.Pair(c, *tail, *origin)
+		return deploy.Pair(c, tail, origin)
 	case "devices":
 		var reply struct{ Devices []string }
 		if err := deploy.Request(c, false, "pair/admin", map[string]bool{"list": true}, &reply); err != nil {
@@ -133,9 +160,12 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("ADE Server %s · %s · API %d\n", info.Version, info.Arch, info.Protocol)
-		if name == "doctor" || *remote {
-			if *remote {
-				if err := deploy.Request(c, true, "info", nil, nil); err != nil {
+		if name == "doctor" && path == "" {
+			deploy.WarnLinger()
+		}
+		if name == "doctor" || remote {
+			if remote {
+				if err := deploy.CheckListeners(c, new(int)); err != nil {
 					return err
 				}
 				fmt.Println("Remote authentication OK")

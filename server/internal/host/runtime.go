@@ -79,6 +79,24 @@ func listen(path string) (net.Listener, error) {
 
 type Services func(*http.ServeMux, Config) (func(), error)
 
+// The installer holds this lock exclusively across the final agent list
+// check, service restart and recovery. In-flight ACP requests keep it shared.
+func MaintenanceLock(dir string, exclusive bool) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "maintenance.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	mode := syscall.LOCK_SH
+	if exclusive {
+		mode = syscall.LOCK_EX
+	}
+	if err = syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, errors.New("agent operation or server maintenance in progress")
+	}
+	return f, nil
+}
+
 func Run(ctx context.Context, c Config, remote bool, register Services) error {
 	if err := os.MkdirAll(c.State, 0700); err != nil {
 		return err
@@ -132,10 +150,16 @@ func Run(ctx context.Context, c Config, remote bool, register Services) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/info", func(w http.ResponseWriter, r *http.Request) { api.JSON(w, 200, info) })
 	c.Instance = info.Instance
+	acl.HostID = info.HostID
+	mux.HandleFunc("GET /v1/diagnostics", diagnostics(c))
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id := r.Header.Get("X-ADE-Host"); id != "" && id != info.HostID {
-			api.Error(w, 409, "host_changed")
-			return
+		if r.Method == "POST" && (r.URL.Path == "/v1/agents" || r.URL.Path == "/v1/review-summary") {
+			f, err := MaintenanceLock(c.State, false)
+			if err != nil {
+				api.Error(w, 503, "maintenance")
+				return
+			}
+			defer f.Close()
 		}
 		mux.ServeHTTP(w, r)
 	})
