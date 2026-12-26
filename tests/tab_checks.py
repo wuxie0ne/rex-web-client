@@ -105,6 +105,7 @@ async def workspace_tabs(pg, first, second):
     stream = await pg.evaluate_handle("active.socket")
     await mode.click()
     await expect(sidebar).to_be_hidden()
+    await expect(pg.locator("#tabBar #machineOpen")).to_be_visible()
     await expect(mode).to_have_accessible_name("Exit focus mode")
     await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
     await assert_page_input(pg, True, 2)

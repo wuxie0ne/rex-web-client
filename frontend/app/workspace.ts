@@ -146,8 +146,18 @@ function applyPrefs() {
   renderWorkspaces?.();
   syncFiles?.();
 }
+export function placeSettings() {
+  const button = $("#machineOpen");
+  const inBar = !small.matches && ($("aside").hidden ||
+    (page === "panes" && $("main").classList.contains("immersive")));
+  const parent = $(inBar ? "#tabBar" : "#sessionSidebar .brand");
+  if (button.parentElement !== parent)
+    parent.insertBefore(button, inBar ? $("#paneHistory") : null);
+}
+
 export function toggleSidebar(show) {
   $("aside").hidden = !show;
+  placeSettings();
   $("#sidebar").setAttribute("aria-expanded", show);
   if (!small.matches) localStorage.showSessions = String(show);
   if (small.matches && show) {
@@ -190,7 +200,8 @@ export function navigate(id) {
     .querySelectorAll<HTMLElement>(".page")
     .forEach((el) => (el.hidden = el.id !== id));
   if (small.matches) $("aside").hidden = true;
-  else if (id !== "panes") $("aside").hidden = false;
+  else if (id !== "panes" && id !== "machines") $("aside").hidden = false;
+  placeSettings();
   $("#sidebar").setAttribute("aria-expanded", !$("aside").hidden);
   for (const [button, view] of Object.entries({
     machineOpen: "machines",

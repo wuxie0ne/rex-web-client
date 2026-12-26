@@ -14,17 +14,17 @@ let syncInspectorActions;
 export function inspectorLayout(panel, close) {
   const work = $("#work"), panes = $("#panes"), grid = $("#terminalPanel");
   const dock = $("#inspectorDock"), caption = $("#inspectorOrigin");
-  const actions = $("#inspectorActions"), files = $("#filesButton"), git = $("#paneChanges");
-  const side = $("#sessionSidebar .brand"), settings = $("#machineOpen");
+  const files = $("#filesButton"), git = $("#paneChanges");
   let preferred, floating = false, origin, target;
 
-  // Keep one Files control and its live transfer badge. Outside the
-  // desktop tab bar the sidebar is still the way to open the inspector.
+  // Keep the live transfer badge on one button. Only phones use the
+  // sidebar for Files. Settings has no inspector, so leave it in the tab bar.
   syncInspectorActions = () => {
-    const desktop = page === "panes" && !small.matches;
-    const parent = desktop ? actions : side;
-    if (files.parentElement !== parent)
-      parent.insertBefore(files, desktop ? git : settings);
+    const anchor = small.matches ? $("#machineOpen")
+      : page === "overview" ? $("#notifyToggle")
+      : page === "taskBoard" ? $("#taskNew")
+      : git;
+    if (files.nextElementSibling !== anchor) anchor.before(files);
     const tab = !panel.hidden && panel.dataset.inspector;
     files.classList.toggle("selected", tab === "files");
     files.setAttribute("aria-pressed", String(tab === "files"));

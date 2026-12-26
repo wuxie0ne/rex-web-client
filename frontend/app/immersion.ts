@@ -1,7 +1,7 @@
 import { $, icons } from "./dom.ts";
 import { tr } from "./i18n.ts";
 import { paneHistory } from "./pane-history.ts";
-import { active, contextActions, page, small } from "./workspace.ts";
+import { active, contextActions, page, placeSettings, small } from "./workspace.ts";
 
 // This is a local presentation choice. Keep the sidebar preference, split
 // tree, maximized pane, and live views intact when changing the chrome.
@@ -21,6 +21,7 @@ function render() {
 export function toggleImmersive() {
   if (small.matches || page !== "panes") return;
   $("main").classList.toggle("immersive");
+  placeSettings();
   render();
   active?.focus();
 }
