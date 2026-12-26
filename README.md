@@ -10,7 +10,7 @@ Run a terminal, review a diff and respond to an agent from the same browser work
 
 ## Quick start
 
-Portico ships as two standalone Linux executables for ARM64 and x86-64. Run both on one machine or connect the gateway to multiple hosts over private HTTPS. A gateway restart leaves the execution hosts and their terminals running.
+Portico ships as two standalone Linux executables for ARM64 and x86-64. Run both on one machine or connect the gateway to multiple hosts over private HTTPS or [OpenSSH](docs/ssh.md). A gateway restart leaves the execution hosts and their terminals running.
 
 | Component | Install | Build from source |
 | --- | --- | --- |

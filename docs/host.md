@@ -2,7 +2,7 @@
 
 [Gateway setup](setup.md) · [Managed agents](agents.md) · [Protocol](protocol.md)
 
-Run one ADE Server as the account that owns the work on each Linux execution machine. The Web gateway connects to the server over a local Unix socket or private HTTPS and WSS. The browser stays on the [gateway address](setup.md#private-https-for-ade-web). A connected gateway can run commands, approve agent actions and delete files with that account's privileges.
+Run one ADE Server as the account that owns the work on each Linux execution machine. The Web gateway connects to the server over a local Unix socket, an [OpenSSH socket forward](ssh.md) or private HTTPS and WSS. The browser stays on the [gateway address](setup.md#private-https-for-ade-web). A connected gateway can run commands, approve agent actions and delete files with that account's privileges.
 
 ## Install an execution host
 

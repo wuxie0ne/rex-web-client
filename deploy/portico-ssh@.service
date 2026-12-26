@@ -1,0 +1,17 @@
+[Unit]
+Description=Portico connection over OpenSSH (%i)
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/portico/ssh/%i.conf
+RuntimeDirectory=portico-ssh-%i
+RuntimeDirectoryMode=0700
+ExecStart=%h/.local/bin/portico-ssh %i ${REMOTE_SOCKET}
+Restart=always
+RestartSec=10
+RestartPreventExitStatus=64
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

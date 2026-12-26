@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Foreground transport only. OpenSSH owns authentication and host verification.
+set -eu
+export LC_ALL=C
+if [[ $# != 2 || ! $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ || $2 != /* || $2 == *[:%$]* ]]; then
+  echo 'Usage: portico-ssh SSH_ALIAS /absolute/path/to/host.sock' >&2
+  exit 64
+fi
+dir=${XDG_RUNTIME_DIR:?Run as the gateway user}/portico-ssh-$1
+socket=$dir/host.sock
+if [[ $dir != /* || $dir == *[:%$]* || ${#socket} -ge 108 || ${#2} -ge 108 ]]; then
+  echo 'Use short absolute Linux socket paths without :, % or $.' >&2
+  exit 64
+fi
+umask 077
+mkdir -p -- "$dir"
+if [[ -L $dir || ! -O $dir || $(stat -c %a -- "$dir") != 700 ]]; then
+  echo 'The local socket directory must be private (0700) and owned by this user.' >&2
+  exit 64
+fi
+# Never unlink a listener. systemd owns the directory across restarts.
+if [[ -e $socket || -L $socket ]]; then
+  echo "Local listener path already occupied." >&2
+  exit 73
+fi
+exec ssh -NT -S none -o ControlMaster=no -o ForkAfterAuthentication=no \
+  -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no \
+  -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=no -o StreamLocalBindMask=0177 \
+  -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -L "$socket:$2" "$1"
