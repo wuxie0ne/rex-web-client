@@ -1,10 +1,11 @@
-$("#search").oninput = () => {
-  filterSessions();
-  renderWorkspaces();
-};
+$("#search").oninput = () => renderWorkspaces();
 function filterSessions(opened) {
   const q = $("#search").value.toLowerCase().trim();
-  if (q) opened ??= openPaneLabels();
+  if (!q) {
+    for (const row of document.querySelectorAll("#hosts .paneRow[hidden]"))
+      row.hidden = false;
+    return;
+  }
   for (const section of document.querySelectorAll("#hosts section")) {
     const showAll = section
       .querySelector("h3")
@@ -16,7 +17,7 @@ function filterSessions(opened) {
         session_id: row.dataset.sessionId,
         block_id: row.dataset.block,
       };
-      const group = q && workspaceOf(target);
+      const group = workspaceOf(target);
       row.hidden =
         !showAll &&
         !group?.name?.toLowerCase().includes(q) &&
@@ -67,19 +68,14 @@ function terminalURL(target, action, args = {}) {
 }
 Object.assign(messages, {
   "屏幕摘录": "Screen excerpt",
-  "请升级 ADE 主机以只读方式获取终端输出。":
-    "Update the ADE host to read terminal output without sending input.",
 });
 async function terminalSnapshot(target, signal) {
-  const response = await fetch(terminalURL(target, "terminal/capture", { format: "text" }), {
+  const response = await fetch(terminalURL(target, "terminal/capture"), {
     signal, cache: "no-store", redirect: "error",
   });
   if (response.status === 401 && !signal.aborted) login();
   if (response.status !== 200) throw response;
   return response;
-}
-function snapshotFailure(error, fallback = "读取失败，请重试") {
-  return tr(error?.status === 501 ? "请升级 ADE 主机以只读方式获取终端输出。" : fallback);
 }
 async function terminalDirectory(target, signal) {
   if (!isTerminal(target)) {
@@ -214,7 +210,6 @@ async function changeSession(host, session, label, destroy = false) {
   if (destroy) assignSession(unassigned, { host, session_id });
   if (destroy) recent = recent.filter((t) => !matches(t));
   else for (const t of recent) if (matches(t)) t.label = label;
-  for (const p of parked.keys()) if (matches(p.target)) dropParked(p);
   for (const p of panels)
     if (matches(p.target)) {
       if (destroy) {

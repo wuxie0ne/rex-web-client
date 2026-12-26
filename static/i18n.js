@@ -414,7 +414,6 @@ const messages = {
     "Send canceled. Uploaded files remain on the target.",
   "终端已变化，未发送": "Terminal changed. Nothing sent.",
   "上传完成，请确认后发送": "Uploaded. Confirm to send.",
-  "此主机不支持该功能": "This host does not support this feature",
   工作目录: "Working directory",
   终端尺寸: "Terminal size",
   本窗格控制: "This pane controls size",

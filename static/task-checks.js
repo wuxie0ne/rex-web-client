@@ -459,7 +459,7 @@ const taskChecks = (() => {
         taskStore.check(task.id, { action: operation, id: run.id });
       if (run.target && !run.closed) {
         const live = workInfo(run.target);
-        if (live && supportsTerminal(run.source.host, "format")) {
+        if (live) {
           btn("查看输出", "eye", () => capture(run.target, box), "checkPeek");
         }
         if (live && run.state === "running")

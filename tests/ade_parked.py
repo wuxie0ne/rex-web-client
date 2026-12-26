@@ -84,7 +84,7 @@ async def exercise(pg, root, mode, hold):
         await pg.mouse.wheel(0, -540)
         await until(pg, "term.buffer.active.viewportY < term.buffer.active.baseY")
     await select_session(pg, quiet, host="studio")
-    await until(pg, "parked.size === 1 && active.owner === 'self'")
+    await until(pg, "[...terminalCache].length === 1 && active.owner === 'self'")
     cdp = await pg.context.new_cdp_session(pg)
     await cdp.send("Performance.enable")
 
@@ -110,16 +110,16 @@ async def exercise(pg, root, mode, hold):
         f"p95={statistics.quantiles(samples, n=20)[18]:.1f} ms"
     )
     if mode == "history":
-        assert await pg.evaluate("parked.size === 1")
+        assert await pg.evaluate("[...terminalCache].length === 1")
         assert sum(lengths) > 900 * 1024
     else:
-        assert await pg.evaluate("parked.size === 0")
+        assert await pg.evaluate("[...terminalCache].length === 0")
         limit = (512 if logs else 128) * 1024
         assert limit <= sum(lengths) < limit + 128 * 1024
     if hold:
         assert await pg.evaluate("""() => {
             const target = terminalTabs[0].layout.target;
-            return parkedFrames.has(target) && !takeParkedFrame({...target});
+            return terminalCache.hasFrame(target) && !terminalCache.takeFrame({...target});
         }""")
         # Hold only the returning dial. No snapshot or access grant has
         # arrived when the first key is pressed.
@@ -155,7 +155,7 @@ async def exercise(pg, root, mode, hold):
     )
     elapsed = (time.perf_counter() - start) * 1000
     assert not await pg.locator(".parkedFrame").count()
-    assert await pg.evaluate("parkedFrames.size === 0")
+    assert await pg.evaluate("!terminalCache.hasFrame(terminalTabs[0].layout.target)")
     if not hold:
         print(f"return={elapsed:.0f} ms")
     await pg.keyboard.press("ArrowUp")

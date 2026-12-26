@@ -265,6 +265,60 @@ function workspaceRow(target) {
   status.className = "phoneState";
   return { row, open, title, detail, target, more, status };
 }
+// Use one membership snapshot for the sidebar and Git badges. An inspector
+// request builds its own snapshot, independent of sidebar visibility or search.
+const sessionKey = (t) => JSON.stringify([t.host, t.session_id]);
+function workspaceOwners() {
+  const owners = new Map();
+  for (const group of workspaces)
+    for (const t of group.members) owners.set(sessionKey(t), group);
+  return owners;
+}
+function workspaceDirectories(owners = workspaceOwners(), views = openResources()) {
+  const byGroup = new Map();
+  const seen = new Set();
+  function add(target, cwd) {
+    if (!cwd) return;
+    const host = target.host;
+    const h = machine(host);
+    if (!h?.available || !h.files || deniedHosts.has(host)) return;
+    const group = owners.get(sessionKey(target)) || unassigned;
+    const key = JSON.stringify([group.id, host, cwd]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (!byGroup.has(group)) byGroup.set(group, []);
+    byGroup.get(group).push({ host, cwd });
+  }
+  for (const item of terminalActivity()) add(item, item.cwd);
+  for (const target of agents.targets()) add(target, agents.info(target)?.cwd);
+  for (const { target } of views) add(target, resourceInfo(target).cwd);
+  return byGroup;
+}
+
+const primed = new WeakMap();
+function primeWorkspaceGit(group, directories) {
+  if (!form.hidden || !directories?.length ||
+      Date.now() - (primed.get(group) || 0) < 30000) return;
+  primed.set(group, Date.now());
+  Promise.allSettled(
+    directories.slice(0, 3).map(({ host, cwd }) => gitStatus.read(host, cwd)),
+  );
+}
+function paintGitBadge(ui) {
+  const git = gitStatus.summary(ui.directories);
+  ui.gitBadge.hidden = !git;
+  if (!git) return;
+  const text = git.branch + (git.count ? " · " + git.count : "");
+  if (ui.gitBadge.textContent !== text) {
+    ui.gitBadge.textContent = text;
+    ui.gitBadge.title = text;
+  }
+}
+window.addEventListener("ade-git-status", () => {
+  if (!form.hidden || workspaceList.hidden) return;
+  for (const { ui } of workspaces) if (ui?.directories) paintGitBadge(ui);
+});
+
 const groupedRows = new Map();
 function renderWorkspaces() {
   if (!layoutReady || movingSession) return;
@@ -287,9 +341,11 @@ function renderWorkspaces() {
   workspacePicker.selectedIndex = workspaces.indexOf(currentWorkspace);
   workspacePicker.title = workspaceLabel(currentWorkspace);
   const opened = show || $("#search").value ? openPaneLabels() : undefined;
-  if ($("#search").value) filterSessions(opened);
+  filterSessions(opened);
   const views = resourceRows(show);
   if (!show) return;
+  const owners = workspaceOwners();
+  const directories = workspaceDirectories(owners, views);
   const groups = new Map();
   for (const group of [...workspaces.slice(1), unassigned]) {
     const ui = (group.ui ??= groupSection(group));
@@ -314,15 +370,8 @@ function renderWorkspaces() {
     }
     ui.label.textContent = workspaceLabel(group);
     ui.open.title = workspaceLabel(group);
-    const git = window.workspaceGitSummary?.(group);
-    if (git) {
-      ui.gitBadge.hidden = false;
-      ui.gitBadge.textContent =
-        git.branch + (git.count ? " · " + git.count : "");
-      ui.gitBadge.title = ui.gitBadge.textContent;
-    } else {
-      ui.gitBadge.hidden = true;
-    }
+    ui.directories = directories.get(group) || [];
+    paintGitBadge(ui);
     if (group !== unassigned) {
       const more = ui.open.nextElementSibling;
       more.title = tr("管理工作区");
@@ -332,10 +381,6 @@ function renderWorkspaces() {
   }
   while (workspaceList.childElementCount > groups.size)
     workspaceList.lastElementChild.remove();
-  const sessionKey = (t) => JSON.stringify([t.host, t.session_id]);
-  const owners = new Map();
-  for (const group of workspaces)
-    for (const t of group.members) owners.set(sessionKey(t), group);
   const seen = new Set();
   const sources = [...document.querySelectorAll("#hosts .paneRow,#agents .agentRow"), ...views];
   for (const source of sources) {
@@ -388,7 +433,7 @@ function renderWorkspaces() {
       groupedRows.delete(key);
     }
   for (const ui of groups.values()) ui.count.textContent = ui.ids.size;
-  if (!small.matches) window.primeWorkspaceGit?.(currentWorkspace);
+  if (!small.matches) primeWorkspaceGit(currentWorkspace, directories.get(currentWorkspace));
 }
 
 (() => {

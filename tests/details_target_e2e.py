@@ -62,8 +62,7 @@ async def downloaded(pg):
 
 async def history(pg, path):
     message = pg.locator("#detailsMessage")
-    # Without any local scrollback we can ask a new host for its passive
-    # screen. An older live host must fall back to the loaded buffer.
+    # Without local scrollback, the host supplies a passive screen sample.
     assert await copied(pg) == "Waiting"
     await expect(message).to_contain_text("Current screen only")
     requests = []
@@ -71,9 +70,12 @@ async def history(pg, path):
         "request",
         lambda req: requests.append(req) if "/terminal/capture?" in req.url else None,
     )
-    await pg.route(CAPTURE, lambda route: route.fulfill(status=501), times=1)
-    assert await copied(pg) == "Waiting"
-    await expect(message).to_contain_text("Current screen only")
+    # A failed capture must not silently copy a different source.
+    before = await pg.evaluate("copies.length")
+    await pg.route(CAPTURE, lambda route: route.fulfill(status=502), times=1)
+    await pg.click("#detailsPane [data-capture=copy]")
+    await expect(message).to_contain_text("Export failed")
+    assert await pg.evaluate("copies.length") == before
 
     (path / "history").touch()
     await until(

@@ -84,7 +84,7 @@ window.checkPeek = (() => {
     const tools = element("div", "", card);
     const caption = element("small", "", tools);
     const download = button(tools, "下载输出", "download", () =>
-      downloadCapture(data, run.target, "text"), true);
+      downloadCapture(data, run.target), true);
     download.hidden = true;
     const refresh = button(tools, "刷新", "refresh", read, true);
     const acknowledge = button(tools, "标记已读", "check", async () => {
@@ -137,8 +137,8 @@ window.checkPeek = (() => {
         output.scrollTop = output.scrollHeight;
         caption.textContent = latest.caption || tr("验证输出");
         download.hidden = false;
-      } catch (error) {
-        if (!signal.aborted) output.textContent = snapshotFailure(error, "无法读取验证输出");
+      } catch {
+        if (!signal.aborted) output.textContent = tr("无法读取验证输出");
       } finally {
         if (!signal.aborted) refresh.disabled = false;
       }
@@ -171,7 +171,7 @@ window.checkPeek = (() => {
     window.addEventListener("resize", place);
     place();
     output.focus({ preventScroll: true });
-    if (run.target && !run.closed && supportsTerminal(run.source.host, "format")) read();
+    if (run.target && !run.closed) read();
     else {
       output.textContent = tr("此验证没有可用的输出");
       refresh.hidden = true;

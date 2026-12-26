@@ -93,12 +93,10 @@ function tabForTarget(target, group = currentWorkspace) {
 }
 // Session actions can target an unmounted tab even after cache eviction.
 function updateBackgroundTabs(matches, label) {
+  if (label == null) terminalCache.invalidate(matches);
   function update(item) {
     if (!matches(item.target)) return item;
-    if (label == null) {
-      takeParkedFrame(item.target);
-      return null;
-    }
+    if (label == null) return null;
     item.target.label = label;
     return item;
   }
@@ -288,7 +286,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
       p.reusable() &&
       tabForTarget(p.target, workspaceOf(p.target))
     )
-      park(p);
+      terminalCache.park(p);
     else p.dispose();
   }
   const chosen =
@@ -310,20 +308,12 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
       p.title();
     }
     if (!p) {
-      const cached = [...parked.keys()].find((q) => samePane(q.target, target));
-      if (cached && !cached.reusable()) dropParked(cached);
-      if (parked.has(cached)) {
-        clearTimeout(parked.get(cached));
-        parked.delete(cached);
-        p = cached;
-      } else p = makePane(clonePane());
-      if (target && machine(target.host)?.available) {
-        if (samePane(requested, target)) target.label = requested.label;
-        if (p === cached) {
-          p.target.label = target.label;
-          p.title();
-          p.setParked(false);
-        } else p.open(target);
+      const available = target && machine(target.host)?.available;
+      if (available && samePane(requested, target)) target.label = requested.label;
+      if (available) p = terminalCache.restore(target);
+      if (!p) {
+        p = makePane(clonePane());
+        if (available) p.open(target);
       }
     }
     panels.add(p);
@@ -340,7 +330,7 @@ function mountTab(tab, { target: requested, focus, closing } = {}) {
   restorePositions?.();
   for (const p of panels) if (p.term) p.term.refresh?.(0, p.term.rows - 1);
   focusPane(next);
-  trimParked(previous.length);
+  terminalCache.trim(previous.length);
 }
 function openNewTab(target) {
   const added = { layout: { target, active: true } };
@@ -375,7 +365,8 @@ function closeTab(tab) {
   if (index < 0 || !layoutReady) return;
   if (tab === selectedTab && panels.size === 1 && active.target)
     rememberClosedView(active);
-  for (const leaf of tabLeaves(tab.layout)) takeParkedFrame(leaf.target);
+  const closed = tabLeaves(tab.layout);
+  terminalCache.invalidate(target => closed.some(item => samePane(item.target, target)));
   removeTab(tab);
   if (tab === selectedTab) {
     if (!terminalTabs.length) terminalTabs.push({ layout: {} });
@@ -387,9 +378,6 @@ function closeTab(tab) {
       toggleSidebar(true);
     }
   } else {
-    for (const p of parked.keys())
-      if (tabLeaves(tab.layout).some((item) => samePane(item.target, p.target)))
-        dropParked(p);
     saveLayout();
   }
 }

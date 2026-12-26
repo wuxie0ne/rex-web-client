@@ -32,11 +32,10 @@ const taskReferences = (() => {
   function command(panel) {
     const target = panel?.target;
     if (!target || !machine(target.host)?.available || isAgent(target)) return;
-    const source = isResource(target) ? resources.reference(panel) :
-      supportsTerminal(target.host, "format") && {
-        kind: "terminal", host: target.host,
-        session_id: target.session_id, block_id: target.block_id,
-      };
+    const source = isResource(target) ? resources.reference(panel) : {
+      kind: "terminal", host: target.host,
+      session_id: target.session_id, block_id: target.block_id,
+    };
     if (!source || !availableTasks().length) return;
     const generation = panel.generation;
     const currentSource = () => {

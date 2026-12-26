@@ -1,9 +1,8 @@
-function downloadCapture(data, target, format) {
+function downloadCapture(data, target) {
   const link = document.createElement("a");
   link.download =
     (target.label || "terminal").replace(/[\\/:\x00-\x1f*?"<>|]/g, "_") +
-    "." +
-    (format === "text" ? "txt" : format);
+    ".txt";
   link.href = URL.createObjectURL(data);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -101,24 +100,16 @@ function downloadCapture(data, target, format) {
   }
   async function capture(pane, signal, current) {
     const { target, term } = pane;
-    const ghostty = term.engine === "ghostty";
-    const buffer = ghostty ? term.buffer.active : null;
+    const buffer = term.engine === "ghostty" ? term.buffer.active : null;
     if (
       buffer?.type === "alternate" ||
       (buffer?.baseY && workInfo(target)?.live !== false)
     )
       return loadedOutput(pane, current);
-    const response = await fetch(
-      terminalURL(target, "terminal/capture", { format: "text" }),
-      { signal },
-    );
-    if (response.status === 401) return login();
+    const response = await terminalSnapshot(target, signal);
     if (!current()) return;
     if (buffer && buffer !== term.buffer.active)
       throw Error(tr("输出已变化，请重新导出"));
-    if (ghostty && response.status === 501) return loadedOutput(pane, current);
-    if (!response.ok)
-      throw Error(tr(response.status === 413 ? "输出超过限制" : "导出失败"));
     const scope = response.headers.get("X-Capture-Scope") === "screen"
       ? tr("仅当前屏幕") : "";
     return { data: await response.blob(), scope };
@@ -153,11 +144,11 @@ function downloadCapture(data, target, format) {
         const value = await data.text();
         if (current()) await copy(pane, value, suffix);
       } else {
-        downloadCapture(data, target, "text");
+        downloadCapture(data, target);
         report(pane, tr("已交给浏览器") + suffix, "check");
       }
     } catch (e) {
-      if (current()) report(pane, e.message || tr("导出失败"), "error");
+      if (current()) report(pane, e.status === 413 ? tr("输出超过限制") : e.message || tr("导出失败"), "error");
     } finally {
       if (pane.exporting === task) pane.exporting = null;
     }
@@ -176,7 +167,7 @@ function downloadCapture(data, target, format) {
     if (!small.matches) field("主机", displayHost(pane.target.host));
     field("会话名称", pane.target.label);
     if (item?.cwd) field("工作目录", item.cwd);
-    const git = window.gitSummary?.(pane.target.host, item?.cwd);
+    const git = gitStatus.summary([{ host: pane.target.host, cwd: item?.cwd }]);
     if (git)
       field(
         "Git 分支",
@@ -223,10 +214,6 @@ function downloadCapture(data, target, format) {
     message.replaceChildren();
     hostBadge(dialog.querySelector("header i"), machine(target.host));
     dialog.querySelector("header small").textContent = displayHost(target.host);
-    for (const button of detailsContent.querySelectorAll(
-      "[data-capture]:not([data-capture=screen])",
-    ))
-      button.hidden = !supportsTerminal(target.host, "format");
     drawFacts(pane);
     if (container === dialog) dialog.showModal();
   }

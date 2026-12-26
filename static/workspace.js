@@ -92,8 +92,6 @@ const small = matchMedia(
   ),
   dark = matchMedia("(prefers-color-scheme: dark)");
 const panels = new Set();
-const parked = new Map();
-const parkedFrames = new Map();
 let active,
   page = "panes";
 const defaults = {
@@ -168,7 +166,7 @@ function loadTerminalIcons() {
     .then((faces) => {
       if (!faces.length) return;
       iconsReady = true;
-      for (const pane of [...panels, ...parked.keys()]) {
+      for (const pane of [...panels, ...terminalCache]) {
         if (pane.term) pane.term.options.fontFamily = terminalFontFamily();
       }
     })
@@ -221,7 +219,7 @@ function appearance() {
   };
 }
 function applyPrefs() {
-  clearParked();
+  terminalCache.invalidate();
   const opt = appearance();
   document.body.dataset.placement = prefs.placement;
   document.body.dataset.density = prefs.density;
@@ -509,83 +507,6 @@ function closePane(p) {
 const template = $("article");
 template.querySelectorAll("[id]").forEach((el) => (el.dataset.part = el.id));
 const original = template.cloneNode(true);
-// A cache eviction can make even a quick return wait for a new paint.
-// Cache only pixels against the exact in-memory target, never VT state.
-function takeParkedFrame(target) {
-  const frame = parkedFrames.get(target);
-  if (!frame) return;
-  clearTimeout(frame.timer);
-  parkedFrames.delete(target);
-  if (Date.now() < frame.expires) return frame.canvas;
-}
-function rememberParkedFrame(p) {
-  const source = p.term.grid?.querySelector("canvas");
-  if (!source?.width || !source.height) return;
-  const canvas = document.createElement("canvas");
-  // At most four megapixels across the desktop cache, one on mobile.
-  const scale = Math.min(1, Math.sqrt(1e6 / (source.width * source.height)));
-  canvas.width = Math.floor(source.width * scale);
-  canvas.height = Math.floor(source.height * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  try {
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-  } catch {
-    // A discarded canvas must not interrupt WebSocket processing.
-    return;
-  }
-  canvas.className = "parkedFrame";
-  canvas.setAttribute("aria-hidden", "true");
-  const target = p.target;
-  takeParkedFrame(target);
-  while (parkedFrames.size >= (small.matches ? 1 : 4))
-    takeParkedFrame(parkedFrames.keys().next().value);
-  parkedFrames.set(target, {
-    canvas,
-    expires: Date.now() + 90000,
-    timer: setTimeout(() => takeParkedFrame(target), 90000),
-  });
-}
-
-// Keep a bounded set of live read-only terminals outside the layout.
-// Disconnected panes are discarded, never restored from stale screen bytes.
-function dropParked(p) {
-  if (!parked.has(p)) return;
-  clearTimeout(parked.get(p));
-  parked.delete(p);
-  p.dispose();
-}
-function clearParked() {
-  for (const target of parkedFrames.keys()) takeParkedFrame(target);
-  for (const p of parked.keys()) dropParked(p);
-}
-function park(p) {
-  if (p.draft.editingDraft()) resumeDraft.add(p.target);
-  else resumeDraft.delete(p.target);
-  // An attach restores only the last 1,000 rows. Keep the usual time and
-  // count limits when the user left a selection, search or scrolled view.
-  const limitOutput = isHostTerminal(p.target) && !p.term.hasSelection() &&
-    !p.root.querySelector('[data-part="historyBottom"]:not([hidden]), .terminalFind:not([hidden])');
-  p.parkedBytes = limitOutput ? { normal: 0, alternate: 0 } : null;
-  p.term.blur();
-  p.root.remove();
-  p.root.classList.remove("focused");
-  parked.set(
-    p,
-    setTimeout(() => dropParked(p), 90000),
-  );
-  p.setParked(true);
-}
-function trimParked(previousCount) {
-  // The maximum split is four panes. Do not evict one of them just
-  // because the user briefly visited another tab.
-  const limit = small.matches ? 1 : Math.max(3, previousCount);
-  while (parked.size > limit) {
-    const oldest = parked.keys().next().value;
-    if (isHostTerminal(oldest.target)) rememberParkedFrame(oldest);
-    dropParked(oldest);
-  }
-}
 function samePane(a, b) {
   return (
     !!a &&

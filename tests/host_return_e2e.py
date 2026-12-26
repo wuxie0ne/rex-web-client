@@ -50,7 +50,7 @@ async def exercise(pg, registry, studio, build, core):
                 await pg.keyboard.press("Escape")
         await expect(tabs).to_have_count(6)
         assert (
-            await pg.evaluate("[...parked.keys()].map(p => p.target.session_id)")
+            await pg.evaluate("[...terminalCache].map(p => p.target.session_id)")
             == sessions[2:5]
         )
         # A routine refresh deliberately replaces the feed. It must not
@@ -67,7 +67,7 @@ async def exercise(pg, registry, studio, build, core):
         pg.on("response", response)
 
     await asyncio.wait_for(offline.wait(), 8)
-    await until(pg, "[...parked.keys()].every(p => p.target.host === 'build')")
+    await until(pg, "[...terminalCache].every(p => p.target.host === 'build')")
     await tabs.nth(3).click()
     await ready(pg, sessions[3], False)
     await pg.keyboard.press("b")
@@ -111,7 +111,7 @@ async def exercise(pg, registry, studio, build, core):
             await tabs.nth(i).click()
             await ready(pg, sessions[i], False)
         assert await pg.evaluate(
-            "[...parked.keys()].every(p => p.target.host === 'build')"
+            "[...terminalCache].every(p => p.target.host === 'build')"
         )
         await pg.evaluate("""() => {
             Object.defineProperty(document, "hidden", {value: true, configurable: true});

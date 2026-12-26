@@ -14,7 +14,13 @@ async def links(pg, base):
     folder.mkdir()
     (folder / "示例.py").write_text("one\ntwo\nthree\n")
     screen = pg.locator("article.focused .terminalGrid")
-    await until(pg, "cwd=>term.cols>80 && workInfo(current)?.cwd===cwd", str(base))
+    # Calculate the wrapped path after the browser has replaced the headless grid.
+    await until(
+        pg,
+        """cwd => active.owner === "self" && term.cols > 80 &&
+            term.cols === term.proposeDimensions()?.cols && workInfo(current)?.cwd === cwd""",
+        str(base),
+    )
     cols, rows = await pg.evaluate("[term.cols,term.rows]")
     prefix = "报告 " + "x" * (cols - 14) + " "
     await pg.evaluate("s=>term.input(s)", prefix + "src/示例.py:2:1 done\r")
@@ -330,7 +336,7 @@ async def evicted_draft(pg, first, second):
     await ready(pg, second, False)
     await expect(pg.locator(".terminalDraft textarea")).to_have_value("")
     # Use the actual timeout cleanup without keeping the test idle for 90 s.
-    await pg.evaluate("clearParked()")
+    await pg.evaluate("terminalCache.invalidate()")
     await palette(pg, "fixture-a")
     await ready(pg, first, False)
     await part(pg, "draftOpen").click()

@@ -19,7 +19,7 @@ function login(keepDrafts = true) {
   window.stopReview?.();
   resumeDraft = new WeakSet();
   transfers.reset();
-  clearParked();
+  terminalCache.invalidate();
   window.stopActivity?.();
   deniedHosts.clear();
   window.clearUndo?.();
@@ -251,6 +251,7 @@ function createSessionRow(box, host, session, block) {
   row.className = "paneRow";
   row.dataset.block = block.block_id;
   row.dataset.id = host + block.block_id;
+  row.classList.toggle("active", samePane(target, current));
   btn.dataset.session = session.session_id;
   element("i", "", btn).className = "tile";
   element("b", "", btn);
@@ -298,9 +299,15 @@ function syncSessionRows(box, host, sessions) {
   });
 }
 
-async function list(host, rows) {
+function sessionHeader(host, reuse = false) {
   const box = hostSection(host);
   if (!box || !machine(host)?.available) return;
+  // Keep keyboard focus and a pending pointer gesture on the host controls
+  // when a program only changed its title. A manual refresh replaces the
+  // header, so outstanding HTTP responses can still detect obsolescence.
+  const online = reuse && box.querySelector("h3 .online");
+  if (online && !deniedHosts.has(host))
+    return { box, h: online.parentElement, tag: online };
   const h = document.createElement("h3");
   h.textContent = machine(host).label;
   // Keep the old rows in place until the refreshed list is ready.
@@ -329,22 +336,36 @@ async function list(host, rows) {
     [tr("新建会话"), "plus", () => createSession(host)],
     [tr("刷新会话"), "refresh", () => list(host)],
   ]);
-  try {
-    if (rows === null) return;
-    if (!rows) {
-      const res = await fetch("/api/" + host + "/sessions");
-      if (res.status === 401) return login();
-      if (!res.ok) throw Error();
-      rows = await res.json();
-      if (!h.isConnected) return;
-      h.firstChild.textContent = JSON.parse(res.headers.get("X-Host-Label"));
-    }
+  return { box, h, tag };
+}
+
+// Session metadata can change without a focus change. A feed update paints
+// activity after the tree and status both represent the same snapshot.
+function renderSessionTree(host, rows, header = sessionHeader(host, true)) {
+  if (!header) return;
+  const { box, tag } = header;
+  if (tag.className !== "online") {
     tag.dataset.msgTitle = "在线";
     tag.title = tr("在线");
     setMessage(tag, "在线");
     tag.className = "online";
-    syncSessionRows(box, host, rows);
-    highlight();
+  }
+  syncSessionRows(box, host, rows);
+  paneStart.refresh();
+}
+
+async function list(host) {
+  const header = sessionHeader(host);
+  if (!header) return;
+  const { box, h, tag } = header;
+  try {
+    const res = await fetch("/api/" + host + "/sessions");
+    if (res.status === 401) return login();
+    if (!res.ok) throw Error();
+    const rows = await res.json();
+    if (!h.isConnected) return;
+    h.firstChild.textContent = JSON.parse(res.headers.get("X-Host-Label"));
+    renderSessionTree(host, rows, header);
     window.paintActivity?.(host);
   } catch {
     if (h.isConnected) box.replaceChildren(h);
@@ -676,19 +697,7 @@ function makePane(root) {
       }
     },
     reset(message = "") {
-      disposeView?.();
-      disposeView = null;
-      panel.transfer.bind(null);
-      generation++;
-      cancelRetry?.();
-      cancelRetry = null;
-      clearTimeout(fitTimer);
-      clearTimeout(noticeTimer);
-      socket?.close();
-      resetControls();
-      recovery.clear();
-      clearScreen();
-      current = socket = null;
+      releaseView();
       panel.title();
       saveLayout();
       $("#welcome").hidden = false;
@@ -707,8 +716,8 @@ function makePane(root) {
       }
     },
     dispose() {
-      panel.reset();
       observer.disconnect();
+      releaseView();
     },
   };
   const draft = (panel.draft = terminalDraft(panel, () =>
@@ -893,8 +902,7 @@ function makePane(root) {
         isTerminal(target) && [tr("重新连接"), "refresh", () => valid() && connect(target)],
         null,
         !small.matches &&
-          writable &&
-          supportsTerminal(target.host, "list_dir") && [
+          writable && [
             tr("插入远程路径"),
             "folder",
             () => pickPaths(panel),
@@ -1018,6 +1026,21 @@ function makePane(root) {
       line.replaceChildren();
     }, duration);
   }
+  function releaseView() {
+    disposeView?.();
+    disposeView = null;
+    panel.transfer.bind(null);
+    generation++;
+    cancelRetry?.();
+    cancelRetry = null;
+    clearTimeout(fitTimer);
+    clearTimeout(noticeTimer);
+    socket?.close();
+    resetControls();
+    recovery.clear();
+    clearScreen();
+    current = socket = null;
+  }
   function resetControls(keepDraft = false) {
     attached = false;
     panel.syncInput = panel.cancelInput = panel.setParked = null;
@@ -1108,7 +1131,7 @@ function makePane(root) {
       return;
     }
     status("同步中");
-    const preview = takeParkedFrame(target);
+    const preview = terminalCache.takeFrame(target);
     if (preview) {
       $("#screen").append(preview);
       recovery.show("syncing");
@@ -1131,7 +1154,7 @@ function makePane(root) {
     feedback = paneFeedback(ws, $("#latency"), draft, () => {
       if (id !== generation || ended || failed) return;
       resumeDraft.delete(target);
-      if (parked.has(panel)) return dropParked(panel);
+      if (terminalCache.drop(panel)) return;
       // Retire this generation immediately. Waiting for a close handshake
       // on a silent connection could leave the pane accepting keystrokes.
       connect(target, { attempt: attempt + 1 });
@@ -1151,7 +1174,7 @@ function makePane(root) {
     };
     panel.busy = () => panel.transfer.busy || pasting || !$("#rename").hidden;
     function send(msg) {
-      if (id !== generation || ws.readyState !== 1 || parked.has(panel)) return;
+      if (id !== generation || ws.readyState !== 1 || terminalCache.has(panel)) return;
       if (msg.type === "automatic" && attached) {
         ws.send(JSON.stringify(msg));
         return;
@@ -1314,8 +1337,7 @@ function makePane(root) {
     }
     function finishPane(code, missing = false) {
       panel.hostAccessChanged = null;
-      if (parked.has(panel)) {
-        dropParked(panel);
+      if (terminalCache.drop(panel)) {
         list(host);
         return;
       }
@@ -1420,7 +1442,7 @@ function makePane(root) {
     }
     panel.syncInput = (initial = false) => {
       if (!attached || id !== generation || ended || failed || ws.readyState !== 1) return;
-      const next = terminalInput.enabled && !parked.has(panel);
+      const next = terminalInput.enabled && !terminalCache.has(panel);
       const changed = initial || next !== ready;
       if (changed) {
         if (!next) panel.cancelInput();
@@ -1443,7 +1465,7 @@ function makePane(root) {
       if (initial && ready) {
         if (!small.matches) {
           requestAnimationFrame(() => {
-            if (id === generation && ready && !parked.has(panel)) resize();
+            if (id === generation && ready && !terminalCache.has(panel)) resize();
           });
         } else queueFit();
       }
@@ -1575,17 +1597,7 @@ function makePane(root) {
       let job;
       if (typeof data !== "string" && new Uint8Array(data)[0] === 68) {
         const view = new Uint8Array(data, 1);
-        // Retire the entire hidden viewer instead of skipping bytes in
-        // a live VT parser. Give logs more room than full-screen redraws.
-        if (parked.has(panel) && panel.parkedBytes) {
-          const screen = term.buffer.active.type;
-          const limit = screen === "alternate" ? 128 * 1024 : 512 * 1024;
-          panel.parkedBytes[screen] += view.length;
-          if (panel.parkedBytes[screen] >= limit && panel.reusable()) {
-            rememberParkedFrame(panel);
-            return dropParked(panel);
-          }
-        }
+        if (terminalCache.retireOnOutput(panel, view.length)) return;
         pendingBytes += view.length;
         if (pendingBytes > 16 * 1024 * 1024) {
           overloaded = true;
@@ -1642,7 +1654,7 @@ function makePane(root) {
       if (id === generation) {
         resumeDraft.delete(target);
       }
-      if (id === generation && parked.has(panel)) return dropParked(panel);
+      if (id === generation && terminalCache.drop(panel)) return;
       await chain;
       if (id !== generation || failed || ended) return;
       if (event?.code === 4403) {
@@ -1723,7 +1735,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 window.addEventListener("rex-language", () => {
   if (!form.hidden) return;
   updateNewSession();
-  for (const p of parked.keys()) {
+  for (const p of terminalCache) {
     localizeTemplate(p.root);
     p.localize();
   }

@@ -109,8 +109,6 @@ function activityTarget({ host, session_id, block_id, session }) {
     const item = cache.get(target.host)?.get(target.block_id);
     return item?.session_id === target.session_id ? item : null;
   };
-  window.supportsTerminal = (host, method) =>
-    meta.get(host)?.capabilities?.includes(method) ?? true;
   function updateText(el, value) {
     if (el.textContent !== value) el.textContent = value;
   }
@@ -175,7 +173,6 @@ function activityTarget({ host, session_id, block_id, session }) {
         p.title();
         window.refreshTerminalSize?.(p);
       }
-    filterSessions();
     renderTabs();
   };
   let cycle = 0,
@@ -206,13 +203,13 @@ function activityTarget({ host, session_id, block_id, session }) {
       return tr(kinds[kind]);
     return tr(labels[record?.state] || "未知");
   }
+  window.terminalActivity = () => activeHosts().flatMap(({ id }) => [
+    ...(cache.get(id)?.values() || []),
+  ]);
   function allActivity() {
-    const terminals = activeHosts().flatMap(({ id }) => [
-      ...(cache.get(id)?.values() || []),
-    ]);
     const agents = (window.agents?.targets?.() || [])
       .map(agentActivity).filter((a) => a && a.state !== "done");
-    return terminals.concat(agents);
+    return terminalActivity().concat(agents);
   }
   window.addEventListener("ade-agents-changed", () => {
     if (!form.hidden) return;
@@ -419,10 +416,6 @@ function activityTarget({ host, session_id, block_id, session }) {
     const pre = element("pre", tr("加载中…"), frag);
     pre.className = "overviewSnapshot";
     detail.replaceChildren(frag);
-    if (!supportsTerminal(item.host, "format")) {
-      pre.textContent = tr("此主机不支持该功能");
-      return;
-    }
     try {
       const res = await terminalSnapshot(target, signal);
       const text = await res.text();
@@ -433,8 +426,8 @@ function activityTarget({ host, session_id, block_id, session }) {
           ? "…\n" + lines.slice(-80).join("\n")
           : text || tr("无输出");
       pre.scrollTop = pre.scrollHeight;
-    } catch (error) {
-      if (!signal.aborted) pre.textContent = snapshotFailure(error);
+    } catch {
+      if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
     }
   }
   function createItemRow(box) {
@@ -709,12 +702,9 @@ function activityTarget({ host, session_id, block_id, session }) {
       setHostDenied(host, true);
       return;
     }
-    // A manual HTTP refresh has no event stream. Retain live progress,
-    // notification stamps and optional methods from this host's feed.
-    const events = pushed || feeds.get(host)?.data;
     // A feed restart or a failed refresh alone is not an outage. Require
     // the HTTP fallback after a lost feed to fail on the same ADE host.
-    if (disconnected && !events && data.error === "unavailable")
+    if (disconnected && !feeds.get(host)?.data && data.error === "unavailable")
       clearHostPreviews(host);
     const items = new Map(
       (data.blocks || []).map((b) => [
@@ -723,12 +713,9 @@ function activityTarget({ host, session_id, block_id, session }) {
       ]),
     );
     transitions(cache.get(host), items);
-    meta.set(host, {
-      version: data.version,
-      error: data.error,
-      capabilities: events?.capabilities,
-    });
+    meta.set(host, { version: data.version, error: data.error });
     cache.set(host, items);
+    if (pushed?.tree) paintTree(host, feeds.get(host));
     paintActivity(host);
     renderView(host);
   }
@@ -749,20 +736,24 @@ function activityTarget({ host, session_id, block_id, session }) {
   };
 
   function paintTree(host, feed) {
-    if (feeds.get(host) !== feed || !feed.data) return;
-    const signature = JSON.stringify([machine(host).label, feed.data.tree]);
+    if (!feed?.data || feeds.get(host) !== feed || !machine(host)?.available) return;
     const box = hostSection(host);
+    if (!box) return;
+    const signature = JSON.stringify([machine(host).label, feed.data.tree]);
     if (signature === feed.tree && box.querySelector("h3 .online")) return;
     clearTimeout(feed.defer);
     if (
       box.querySelector(".rowRename, .confirmation, .dragging") ||
       !$("#contextActions").hidden
     ) {
-      feed.defer = setTimeout(() => paintTree(host, feed), 300);
+      feed.defer = setTimeout(() => {
+        if (paintTree(host, feed)) paintActivity(host);
+      }, 300);
       return;
     }
     feed.tree = signature;
-    list(host, feed.data.tree);
+    renderSessionTree(host, feed.data.tree);
+    return true;
   }
 
   function watch(host, delay = 1000) {
@@ -775,7 +766,6 @@ function activityTarget({ host, session_id, block_id, session }) {
       if (feeds.get(host) !== feed || !machine(host)?.available) return;
       delay = 1000;
       feed.data = JSON.parse(data);
-      paintTree(host, feed);
       update(host, cycle, { ...feed.data, label: displayHost(host) });
     };
     ws.onclose = (event) => {
@@ -859,7 +849,6 @@ function activityTarget({ host, session_id, block_id, session }) {
           return update(id, serial);
         }
         if (feed?.data && !polling) {
-          paintTree(id, feed);
           return update(id, serial, { ...feed.data, label: displayHost(id) });
         }
       }),

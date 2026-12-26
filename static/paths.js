@@ -281,14 +281,7 @@ function bindPathDrop(pane) {
         { signal },
       );
       if (res.status === 401) return login();
-      if (!res.ok)
-        throw Error(
-          tr(
-            res.status === 501
-              ? "此主机不支持该功能"
-              : "读取失败，请重试",
-          ),
-        );
+      if (!res.ok) throw Error(tr("读取失败，请重试"));
       const data = await res.json();
       if (signal.aborted || !live(operation)) return;
       if (!data.items) throw Error(tr("读取失败，请重试"));
@@ -379,13 +372,7 @@ function bindPathDrop(pane) {
     }
   };
   window.pickPaths = (pane, draft = null) => {
-    if (
-      dialog.open ||
-      pane !== active ||
-      !canTypeInTerminal(pane) ||
-      !supportsTerminal(pane.target.host, "list_dir")
-    )
-      return;
+    if (dialog.open || pane !== active || !canTypeInTerminal(pane)) return;
     job = {
       pane,
       draft,

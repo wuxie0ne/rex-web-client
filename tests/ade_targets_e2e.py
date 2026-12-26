@@ -115,8 +115,55 @@ async def workspace_changes(pg, studio):
             "main · project (2)"
         )
     await expect(changes).to_have_attribute("data-count", "4")
-    summary = await pg.evaluate("() => workspaceGitSummary(currentWorkspace)")
-    assert summary["repos"] == 2 and summary["count"] == 4
+    # Showing the sidebar reuses the inspector reads. Changing both hosts
+    # invalidates both badges, even if the last event is from the other pane.
+    requests = []
+
+    def capture(request):
+        if "/files/git-status?" in request.url:
+            requests.append(request.url)
+
+    pg.on("request", capture)
+    await pg.evaluate("showWorkspaceList(true)")
+    badge = pg.locator(".workspaceGit")
+    await expect(badge).to_have_text("main · 4")
+    extra = studio / "extra.txt"
+    extra.touch()
+    await pg.evaluate("""() => {
+        notifyWorkChanged("build");
+        notifyWorkChanged("studio");
+    }""")
+    await expect(badge).to_be_hidden()
+    await expect(changes).to_have_attribute("data-count", "6")
+    await expect(badge).to_have_text("main · 6")
+    # The build agent also has its own non-repository directory.
+    assert len(requests) == len(set(requests)) == 3
+    pg.remove_listener("request", capture)
+    extra.unlink()
+    await pg.evaluate('notifyWorkChanged("studio")')
+    await expect(changes).to_have_attribute("data-count", "4")
+    await expect(badge).to_have_text("main · 4")
+    await pg.evaluate("showWorkspaceList(false)")
+    # Later status reads at the root must also update suggestions from a
+    # subdirectory on that host. Build still has the older snapshot.
+    sub = studio / "src"
+    sub.mkdir(exist_ok=True)
+    await pg.evaluate(
+        'path => gitStatus.read("studio", path, new AbortController().signal)',
+        str(sub),
+    )
+    extra.touch()
+    await pg.click("#changesRefresh")
+    await expect(changes).to_have_attribute("data-count", "6")
+    extra.unlink()
+    await pg.evaluate(
+        'path => gitStatus.read("studio", path, new AbortController().signal)',
+        str(studio),
+    )
+    assert await pg.evaluate(
+        """path => ["studio", "build"].map(h => gitStatus.recent(h, path).length)""",
+        str(sub),
+    ) == [2, 3]
     await pg.click("#changesList [data-host=studio][data-file='app.py']")
     viewed = pg.locator("#diffViewed")
     await viewed.click()

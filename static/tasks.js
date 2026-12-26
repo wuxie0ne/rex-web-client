@@ -331,11 +331,11 @@ window.ade = (() => {
         tools,
         "下载输出",
         "download",
-        () => downloadCapture(blob, target, "text"),
+        () => downloadCapture(blob, target),
         "taskExport",
       );
-    } catch (error) {
-      if (!signal.aborted) output.textContent = snapshotFailure(error);
+    } catch {
+      if (!signal.aborted) output.textContent = tr("读取失败，请重试");
     }
   }
 
@@ -440,8 +440,7 @@ window.ade = (() => {
     reply.title = tr(terminalInput.enabled ? "打开输入框" : "开启本页终端输入并打开草稿");
     if (machine(target.host)?.files)
       action(buttons, "审阅变更", "code", () => review(live), "taskReview");
-    if (supportsTerminal(target.host, "format"))
-      action(buttons, "预览", "eye", () => capture(live, box), "taskPeek");
+    action(buttons, "预览", "eye", () => capture(live, box), "taskPeek");
     if (preview?.key === paneKey(target)) box.append(preview.node);
   }
 

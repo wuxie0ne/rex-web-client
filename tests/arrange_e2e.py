@@ -69,9 +69,9 @@ async def dragging(pg, ids):
     await select("build")
     await select("logs")
     await select("build")
-    await until(pg, "[...parked.keys()].some(p=>p.reusable())")
+    await until(pg, "[...terminalCache].some(p=>p.reusable())")
     await pg.evaluate("""window.initialSockets = new Map(
-        [...panels,...parked.keys()].map(p=>[p.target.label,p.socket]))""")
+        [...panels,...terminalCache].map(p=>[p.target.label,p.socket]))""")
     await drag(pg, session_button(pg, ids["logs"]), panes.first, "Split right", x=0.93)
     await layout(pg, "build", "logs")
     await expect(tabs).to_have_count(1)

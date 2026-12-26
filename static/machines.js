@@ -8,9 +8,7 @@ const hostSection = (id) => document.querySelector(
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
 function clearHostPreviews(id) {
-  for (const target of parkedFrames.keys())
-    if (target.host === id) takeParkedFrame(target);
-
+  terminalCache.clearFrames(target => target.host === id);
 }
 
 // A rejected credential pauses this page's automatic connections. Disabling
@@ -21,11 +19,10 @@ function setHostDenied(id, denied) {
   if (!form.hidden || !h?.available || h.runtime !== "ade" || deniedHosts.has(id) === denied) return;
   if (denied) {
     deniedHosts.add(id);
-    clearHostPreviews(id);
-    for (const p of parked.keys()) if (p.target.host === id) dropParked(p);
+    terminalCache.invalidate(target => target.host === id);
   } else deniedHosts.delete(id);
   for (const p of panels) if (p.target?.host === id) p.hostAccessChanged?.();
-  list(id, null);
+  sessionHeader(id);
   const card = machineCard(id);
   if (card) paintCredentials(card, h);
   window.dispatchEvent(new CustomEvent("ade-host-access", { detail: id }));
@@ -82,7 +79,7 @@ function setFleet(data) {
     if (root.children[index] !== box)
       root.insertBefore(box, root.children[index] || null);
     box.dataset.host = h.id;
-    if (h.available) list(h.id, null);
+    if (h.available) sessionHeader(h.id);
     else {
       box.replaceChildren();
       const title = element("h3", h.label, box);
@@ -93,8 +90,6 @@ function setFleet(data) {
     }
   }
   for (const el of previous.values()) el.remove();
-  for (const p of parked.keys())
-    if (!machine(p.target.host)?.available) dropParked(p);
   for (const p of panels) {
     if (p.target && !machine(p.target.host)?.available)
       p.reset("机器已停用或移除");
@@ -105,7 +100,6 @@ function setFleet(data) {
     const next = machine(prior.id);
     if (prior.runtime === "ade" && (next?.runtime !== prior.runtime)) {
       reviewNotes.forgetHost(prior.id);
-      clearHostPreviews(prior.id);
     }
   }
   // Resetting the pane above detaches its draft. A temporary disable keeps

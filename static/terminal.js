@@ -520,7 +520,6 @@ function terminalDraft(pane, writableTerminal) {
     ]
       .filter(Boolean)
       .join(" · ");
-    picker.hidden = !supportsTerminal(pane.target.host, "list_dir");
     title.title = title.textContent;
     update();
     if (!dialog.open) dialog.show();

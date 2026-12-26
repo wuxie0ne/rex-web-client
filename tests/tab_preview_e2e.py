@@ -155,7 +155,7 @@ async def exercise(pg, root):
     # sibling first, so the later grant cannot move focus to the draft.
     await tabs.first.click()
     await ready(pg, readonly, False)
-    await pg.evaluate("clearParked()")
+    await pg.evaluate("terminalCache.invalidate()")
     await tabs.last.hover()
     await rows.first.click()
     await ready(pg, local, False)

@@ -200,11 +200,29 @@ async def desktop(browser, pg, root):
         pg,
         f"while [ ! -f {go} ]; do sleep .02; done; printf '\\033]2;changed-title\\007'",
     )
+    # A feed snapshot should decorate its changed tree once, with the new
+    # activity, and leave unrelated host controls attached.
+    await first.evaluate("""button => {
+      const paint = window.paintActivity;
+      const header = button.closest("section").querySelector("h3");
+      window.titlePaints = 0;
+      window.paintActivity = host => {
+        if (host === "studio" && button.dataset.detail === "changed-title") {
+          window.titlePaints++;
+          queueMicrotask(() => {
+            window.paintActivity = paint;
+            window.keptHeader = header.isConnected;
+          });
+        }
+        paint(host);
+      };
+    }""")
     await second.hover()
     await pg.mouse.down()
     try:
         go.touch()
         await expect(first).to_have_attribute("data-detail", "changed-title")
+        assert await pg.evaluate("titlePaints === 1 && keptHeader")
     finally:
         await pg.mouse.up()
     await ready(pg, other, False)

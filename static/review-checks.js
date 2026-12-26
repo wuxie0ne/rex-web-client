@@ -235,7 +235,7 @@ const reviewChecks = (() => {
       status.textContent = [caption, !note && tr("输出仅供查看。要摘录文字，请先选择验证结果。")]
         .filter(Boolean).join(" · ");
       text.focus();
-    }, (error) => status.textContent = snapshotFailure(error, "输出已关闭或暂时不可用。"));
+    }, () => status.textContent = tr("输出已关闭或暂时不可用。"));
     return dialog;
   }
 

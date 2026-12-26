@@ -470,7 +470,7 @@ async def restore(pg, second, errors, created, sockets):
         if h == other:
             await until(
                 pg,
-                "parked.has(oldPane) && oldPane.term.options.disableStdin",
+                "terminalCache.has(oldPane) && oldPane.term.options.disableStdin",
             )
         else:
             assert await pg.evaluate("active===oldPane && socket.readyState===1")
@@ -481,13 +481,13 @@ async def restore(pg, second, errors, created, sockets):
           const hasMarker=t=>Array.from({length:t.rows},(_,i)=>
             t.buffer.active.getLine(t.buffer.active.baseY+i)?.translateToString(true)
           ).some(line=>line?.includes("rwSwitchCheck"));
-          return hasMarker(term) && !hasMarker([...parked.keys()][0].term);
+          return hasMarker(term) && !hasMarker([...terminalCache][0].term);
         }""",
     )
     await pg.evaluate(
-        "window.parkedSocket=[...parked.keys()][0].socket; parkedSocket.close()"
+        "window.parkedSocket=[...terminalCache][0].socket; parkedSocket.close()"
     )
-    await until(pg, "parked.size===0 && socket.readyState===1")
+    await until(pg, "[...terminalCache].length===0 && socket.readyState===1")
     print("Same-pane focus, warm return, background lock and eviction on disconnect OK")
     for h, (sid, old) in list(created.items()):
         menu = pg.locator(

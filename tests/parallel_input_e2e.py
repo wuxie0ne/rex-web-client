@@ -55,10 +55,10 @@ async def exercise(a, b, root):
     tabs = tab_buttons(a)
     await expect(tabs).to_have_count(5)
     assert not await a.evaluate(
-        "id => [...parked.keys()].some(p => p.target.session_id === id)", sid
+        "id => [...terminalCache].some(p => p.target.session_id === id)", sid
     )
 
-    assert await a.evaluate("parkedFrames.has(terminalTabs[0].layout.target)")
+    assert await a.evaluate("terminalCache.hasFrame(terminalTabs[0].layout.target)")
 
     await sign_in(b, "en")
     await select_session(b, sid, host="studio")
@@ -118,6 +118,20 @@ async def exercise(a, b, root):
     assert not access
     assert not any((root / str(i) / "keys").exists() for i in range(1, 5))
 
+    # A label change does not replace a live hidden PTY or reset its renderer.
+    assert await a.evaluate("""async () => {
+        const target = terminalTabs.at(-1).layout.target;
+        const viewer = [...terminalCache].find(p => samePane(p.target, target));
+        const stream = viewer.socket;
+        await changeSession(target.host, target, "Renamed while hidden");
+        terminalTabs.at(-1).button.click();
+        return active.socket === stream && current.label === "Renamed while hidden"
+          && !term.options.disableStdin;
+    }""")
+    await tabs.first.click()
+    await ready(a, sid, False)
+    assert dials == [*sessions, sid]
+
     dials.clear()
     await a.reload()
     await a.wait_for_function("window.activePane && layoutReady")
@@ -125,13 +139,27 @@ async def exercise(a, b, root):
     await tabs.last.click()
     await ready(a, sessions[-1], False)
     await until(
-        a, "[...parked.keys()].every(p => p.reusable() && p.term.options.disableStdin)"
+        a, "[...terminalCache].every(p => p.reusable() && p.term.options.disableStdin)"
     )
     assert not access
     assert dials == [sid, sessions[-1]]
     await a.keyboard.press("z")
     await received(root / "4", b"z")
     assert (path / "keys").read_bytes() == typed
+
+    # Releasing background viewers cannot save, change or redraw the layout.
+    assert await a.evaluate("""() => {
+        const save = saveLayout;
+        let writes = 0;
+        const [hidden] = terminalCache;
+        try {
+            saveLayout = () => writes++;
+            terminalCache.invalidate();
+            return hidden && !hidden.socket && !hidden.term && writes === 0;
+        } finally {
+            saveLayout = save;
+        }
+    }""")
 
 
 async def main():

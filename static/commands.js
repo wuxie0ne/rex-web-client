@@ -312,9 +312,7 @@
         add(
           "插入远程路径",
           "folder",
-          writable &&
-            supportsTerminal(target.host, "list_dir") &&
-            (() => pickPaths(pane)),
+          writable && (() => pickPaths(pane)),
           cwd,
           commandModifier + ".",
         );
@@ -331,19 +329,17 @@
           "copy",
           connected && (() => captureTerminal(pane, "screen")),
         );
-        if (supportsTerminal(target.host, "format")) {
-          add(
-            "复制历史输出",
-            "copy",
-            connected && (() => captureTerminal(pane, "copy")),
-          );
-          add(
-            "导出终端历史",
-            "download",
-            connected && (() => showTerminalDetails(pane, true)),
-            "TXT",
-          );
-        }
+        add(
+          "复制历史输出",
+          "copy",
+          connected && (() => captureTerminal(pane, "copy")),
+        );
+        add(
+          "导出终端历史",
+          "download",
+          connected && (() => showTerminalDetails(pane, true)),
+          "TXT",
+        );
         add(
           "搜索终端",
           "search",
@@ -684,16 +680,8 @@
       )
         return;
       if (
-        composer &&
+        (composer || paths) &&
         (dialog.open || page !== "panes" || !canTypeInTerminal(active))
-      )
-        return;
-      if (
-        paths &&
-        (dialog.open ||
-          page !== "panes" ||
-          !canTypeInTerminal(active) ||
-          !supportsTerminal(active.target.host, "list_dir"))
       )
         return;
       // A conversation is focused like a terminal. Reserve explicit workspace

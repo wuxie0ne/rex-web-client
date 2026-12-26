@@ -32,7 +32,7 @@ const terminalInput = (() => {
     sessionStorage.rexTerminalInput = String(enabled);
     render();
     for (const pane of panels) pane.syncInput?.();
-    for (const pane of parked.keys()) pane.syncInput?.();
+    for (const pane of terminalCache) pane.syncInput?.();
     window.updateQuick?.();
     if (page === "taskBoard") window.ade.refresh();
   }

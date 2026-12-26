@@ -69,11 +69,7 @@ read end"""
         await expect(badge).to_have_text("47%")
         async with pg.expect_response("**/api/studio/overview"):
             await pg.click("#overviewRefresh")
-        await until(
-            pg,
-            """() => !supportsTerminal('studio','nonexistent') &&
-            document.querySelector('#overviewGrid').textContent.includes('47%')""",
-        )
+        await expect(pg.locator("#overviewGrid")).to_contain_text("47%")
         await expect(badge).to_have_text("47%")
         await advance()
         await expect(badge).to_have_text("Blocked")

@@ -76,10 +76,6 @@
       }
       const pre = element("pre", tr("加载中…"), wrap);
       pre.className = "attentionSnippet";
-      if (!supportsTerminal(item.host, "format")) {
-        pre.textContent = tr("此主机不支持该功能");
-        return;
-      }
       controller = new AbortController();
       const { signal } = controller;
       try {
@@ -88,8 +84,8 @@
         if (signal.aborted) return;
         const lines = text.split("\n").filter((line) => line.trim().length > 0);
         pre.textContent = lines.length ? lines.slice(-6).join("\n") : tr("无输出");
-      } catch (error) {
-        if (!signal.aborted) pre.textContent = snapshotFailure(error);
+      } catch {
+        if (!signal.aborted) pre.textContent = tr("读取失败，请重试");
       }
     };
     return () => controller?.abort();

@@ -12,8 +12,7 @@
     reviewCount = $("#reviewCount"),
     reviewClear = $("#reviewClear"),
     reviewSend = $("#reviewSend");
-  const statusCache = new Map();
-  const CACHE_TTL = 15000;
+  const changedHosts = new Set();
   let changesController = null,
     diffController = null,
     changesState = null,
@@ -666,27 +665,6 @@
     }
   }
 
-  async function fetchStatus(targetHost, targetPath, signal, commit) {
-    const res = await fetch(
-      "/api/" +
-        targetHost +
-        "/files/git-status?" +
-        new URLSearchParams({ path: targetPath, ...(commit ? { base: commit } : {}) }),
-      { signal },
-    );
-    if (res.status === 401) {
-      login();
-      return null;
-    }
-    if (!res.ok) throw Error();
-    const data = await res.json();
-    if (!commit && !signal?.aborted) statusCache.set(targetHost + ":" + targetPath, {
-      ...data,
-      at: Date.now(),
-    });
-    return data;
-  }
-
   function renderStatusList(targetHost, data) {
     const top = changesList.scrollTop;
     changesList.replaceChildren();
@@ -728,7 +706,7 @@
 
   async function refreshWorkspaceChanges(quiet) {
     const group = currentWorkspace;
-    const targets = workspaceDirectories(group);
+    const targets = workspaceDirectories().get(group) || [];
     changesNotice.hidden = true;
     if (!targets.length) {
       changesList.replaceChildren();
@@ -744,7 +722,7 @@
     if (!quiet) changesBranch.textContent = tr("读取中…");
     const results = await Promise.allSettled(
       targets.map(async ({ host: h, cwd }) => {
-        const data = await fetchStatus(h, cwd, signal);
+        const data = await gitStatus.read(h, cwd, signal);
         return { host: h, data };
       }),
     );
@@ -855,7 +833,7 @@
     try {
       const directory = commit ? launch.cwd : cwd || (current && await terminalDirectory(current,signal));
       if (!directory) throw Error();
-      const data = await fetchStatus(targetHost, directory, signal, commit);
+      const data = await gitStatus.read(targetHost, directory, signal, commit);
       if (!data || signal.aborted || owner !== identity(current)) return;
       if (commit && data.root !== directory) throw Error();
       renderStatusList(targetHost, data);
@@ -871,118 +849,34 @@
     }
   };
 
+  // Invalidate each host immediately and refresh the affected UI once per burst.
   window.notifyWorkChanged = (hostId) => {
+    gitStatus.invalidate(hostId);
+    changedHosts.add(hostId);
     clearTimeout(notifyTimer);
     notifyTimer = setTimeout(async () => {
-      for (const key of statusCache.keys())
-        if (key.startsWith(hostId + ":")) statusCache.delete(key);
+      const { host, cwd } = activeTarget();
+      const focused = changedHosts.has(host);
+      const workspaceChanged = scope === "workspace" &&
+        workspaceDirectories().get(currentWorkspace)?.some((d) => changedHosts.has(d.host));
+      changedHosts.clear();
+      if (!form.hidden) return;
       window.checkExternalChanges?.();
-      if (!machine(hostId)?.files || !form.hidden) return;
-      const { host: targetHost, cwd } = activeTarget();
-      if (targetHost !== hostId) return;
       if (window.inspectorTab?.() === "changes" && !$("#filesDialog").hidden) {
-        window.refreshChanges(true);
+        if (focused || workspaceChanged) window.refreshChanges(true);
         return;
       }
+      if (!focused || !cwd || !machine(host)?.files) return;
       try {
-        const data = await fetchStatus(hostId, cwd);
-        if (data?.repo) updateBadge(data.items.length);
-        else updateBadge(0);
+        const data = await gitStatus.read(host, cwd);
+        const now = activeTarget();
+        if (data && now.host === host && now.cwd === cwd && form.hidden &&
+            ($("#filesDialog").hidden || window.inspectorTab?.() !== "changes"))
+          updateBadge(data.repo ? data.items.length : 0);
       } catch {
         // Passive background badge refresh ignores errors.
       }
     }, 400);
-  };
-
-  function cachedFor(hostId, cwd) {
-    if (!hostId) return null;
-    const direct = statusCache.get(hostId + ":" + (cwd || ""));
-    if (direct && Date.now() - direct.at < CACHE_TTL * 4) return direct;
-    if (!cwd) return null;
-    for (const [key, value] of statusCache) {
-      if (!key.startsWith(hostId + ":") || !value.repo) continue;
-      if (
-        cwd &&
-        value.root &&
-        (cwd === value.root || cwd.startsWith(value.root + "/"))
-      )
-        return value;
-    }
-    return null;
-  }
-
-  window.recentChanges = (hostId, cwd) => {
-    const entry = cachedFor(hostId, cwd);
-    if (!entry?.repo || !entry.items?.length) return [];
-    return entry.items.map((item) => {
-      const abs = entry.root + "/" + item.path;
-      return {
-        path: abs,
-        kind: "file",
-        status: item.status.trim() || "M",
-        source: "git",
-      };
-    });
-  };
-
-  window.gitSummary = (hostId, cwd) => {
-    const entry = cachedFor(hostId, cwd);
-    if (!entry?.repo) return null;
-    return {
-      branch: entry.branch || tr("游离 HEAD"),
-      count: entry.items?.length || 0,
-      root: entry.root,
-    };
-  };
-
-  const primeTimestamps = new Map();
-  function workspaceDirectories(group) {
-    const targets = new Map();
-    function add(target, cwd) {
-      if (cwd && machine(target.host)?.files && workspaceOf(target) === group)
-        targets.set(target.host + ":" + cwd, { host: target.host, cwd });
-    }
-    for (const row of document.querySelectorAll("#hosts .paneRow")) {
-      const btn = row.querySelector("button[data-session]");
-      add({ host: row.parentElement.dataset.host, session_id: btn.dataset.session }, btn.dataset.cwd);
-    }
-    for (const target of window.agents.targets()) add(target, workInfo(target)?.cwd);
-    for (const { target } of openResources()) add(target, resourceInfo(target).cwd);
-    return [...targets.values()];
-  }
-
-  window.workspaceGitSummary = (group) => {
-    if (!group) return null;
-    const repos = new Map();
-    for (const { host: h, cwd } of workspaceDirectories(group)) {
-      const entry = cachedFor(h, cwd);
-      if (entry?.repo && entry.root) repos.set(h + ":" + entry.root, entry);
-    }
-    if (!repos.size) return null;
-    const first = [...repos.values()][0];
-    let count = 0;
-    for (const r of repos.values()) count += r.items?.length || 0;
-    return {
-      branch: first.branch || tr("游离 HEAD"),
-      count,
-      repos: repos.size,
-    };
-  };
-
-  window.primeWorkspaceGit = (group) => {
-    if (!group || !form.hidden) return;
-    const key = group.id || group.name || "unassigned";
-    const last = primeTimestamps.get(key) || 0;
-    if (Date.now() - last < 30000) return;
-    const targets = workspaceDirectories(group).slice(0, 3);
-    if (!targets.length) return;
-    primeTimestamps.set(key, Date.now());
-    Promise.allSettled(
-      targets.map(({ host: h, cwd }) => fetchStatus(h, cwd)),
-    ).then((results) => {
-      if (results.some((r) => r.status === "fulfilled" && r.value?.repo))
-        window.renderWorkspaces?.();
-    });
   };
 
   window.reviewingPane = () => scope === "pane" && owner === identity(current);
@@ -1033,6 +927,8 @@
   window.stopReview = () => {
     changesController?.abort();
     clearTimeout(notifyTimer);
+    changedHosts.clear();
+    gitStatus.invalidate();
     snapshots.clear();
     notes.clear();
     positions.clear();

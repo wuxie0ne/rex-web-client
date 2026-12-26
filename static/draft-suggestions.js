@@ -138,7 +138,7 @@ function draftSuggestions(pane, dialog, text, menu, writable, update) {
         }
         path = "/" + parts.join("/");
         const displayed = workInfo(target)?.cwd;
-        for (const item of window.recentChanges?.(target.host, displayed) || [])
+        for (const item of gitStatus.recent(target.host, displayed))
           add(job, { ...item, tag: item.status });
         for (const name of window.openFilePaths?.(target.host) || [])
           add(job, {
@@ -149,8 +149,7 @@ function draftSuggestions(pane, dialog, text, menu, writable, update) {
           });
         if (job.items.length) render(job);
       }
-      if (!supportsTerminal(target.host, "list_dir") || job.items.length === 12)
-        return;
+      if (job.items.length === 12) return;
       const res = await fetch(
         terminalURL(target, "terminal/tree", { path, prefix }),
         { signal },
