@@ -199,7 +199,6 @@
                   title="下一个待处理"
                   hidden
                 ></button>
-                <button id="access" hidden></button>
                 <button
                   id="copy"
                   hidden
@@ -285,24 +284,6 @@
                 <div id="screen"></div>
                 <div id="hint" role="status" hidden></div>
               </div>
-              <div id="inputGuard" hidden>
-                <span data-icon="lock">只读模式</span>
-                <button
-                  class="lockedSearch"
-                  data-icon="search"
-                  title="搜索终端"
-                ></button>
-                <button
-                  class="lockedReply"
-                  type="button"
-                  data-icon="pencil"
-                >写消息</button>
-                <button
-                  id="unlock"
-                  type="button"
-                  aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
-                >开启输入</button>
-              </div>
               <span id="pasteStatus" role="status"></span>
               <dialog class="terminalDraft" aria-label="终端输入">
                 <div class="draftGrip" title="拖动调整输入框高度"></div>
@@ -342,6 +323,7 @@
               <div id="keys" hidden>
                 <div class="quickChips" role="group" aria-label="快捷按键" hidden></div>
                 <div class="replyBar">
+                  <button class="lockedSearch" data-icon="search" hidden>搜索终端</button>
                   <button
                     id="toggleKeys"
                     data-icon="keyboard"
@@ -1050,7 +1032,7 @@
         <footer>
           <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
           <span><kbd>Enter</kbd><span id="quickVerb"></span></span>
-          <button id="quickWrite"><kbd>Shift Enter</kbd><span>开启输入</span></button>
+          <button id="quickOpenInPane"><kbd>Shift Enter</kbd><span>在窗格中打开</span></button>
         </footer>
       </dialog>
       <dialog id="checkDialog" aria-labelledby="checkHeading">
@@ -1143,6 +1125,8 @@
     <script src="/transfers.js"></script>
     <script src="/draft-suggestions.js"></script>
     <script src="/terminal.js"></script>
+    <script src="/page-input.js"></script>
+    <script src="/draft-target.js"></script>
     <script src="/paths.js"></script>
     <!-- /bundle -->
     <!-- bundle -->

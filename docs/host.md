@@ -70,7 +70,7 @@ If the command warns about logout, check `loginctl show-user "$(id -u)" -p Linge
 
 The current page can retain recent unsent terminal drafts and their local attachments during a temporary disable. After enabling the same pairing, reopen the original terminal in that page. Nothing is sent automatically. Reloading the page, signing out, removing the pairing or changing its address clears the saved drafts.
 
-**Credentials rejected** pauses automatic reconnection to that host in the current page. Your Web login, other hosts and unsent drafts remain available. Open **Hosts** from the disconnected terminal and select **Test** after correcting the gateway or host configuration. A successful check reconnects terminals read-only. If the host revoked the pairing, save any drafts and attachments before removing the connection and pairing again. A temporary network interruption still retries automatically.
+**Credentials rejected** pauses automatic reconnection to that host in the current page. Your Web login, other hosts and unsent drafts remain available. Open **Hosts** from the disconnected terminal and select **Test** after correcting the gateway or host configuration. A successful check reconnects terminals using the page input setting. If the host revoked the pairing, save any drafts and attachments before removing the connection and pairing again. A temporary network interruption still retries automatically.
 
 If revocation cannot be confirmed or a gateway has lost its credentials, `mise run ade-remote -- --revoke` on the execution machine invalidates **all** paired gateways and outstanding codes. Existing remote streams close. Other local clients and manually configured tokens are unaffected. Each disconnected gateway needs a fresh pairing.
 
@@ -148,7 +148,7 @@ Run `mise run ade-doctor` and check for `OK` beside the remote ID. Restart the g
 | End a terminal | Confirm the displayed host and terminal. The host ends its PTY and removes the retained terminal. Detached services and files may remain. |
 | Stop the Web gateway | Terminals and agents continue on their hosts. Use a new login code when the gateway starts again. |
 | Stop the ADE host | Managed agents end and in-memory transcripts disappear. Restarting with the same state directory and live core restores the registered terminals. |
-| Lose the remote connection | Restore HTTPS access and reconnect read-only. Check prior work before retrying a failed launch, edit, prompt or permission decision. |
+| Lose the remote connection | Restore HTTPS access and check the page input setting. Check prior work before retrying a failed launch, edit, prompt or permission decision. |
 | Stop the underlying core or reboot | The gateway layout and launch registry alone cannot recover a PTY. Inspect the actual sessions and files before starting replacements. |
 
 Stopping the gateway or the host leaves the dedicated core available. To retire the default core, first end its terminals and stop the ADE host. Inspect the correct private socket. Only when you intend to stop that core, run `HC_SOCKET="$HOME/.local/state/rex-web-ade/host/hc.sock" .venv/bin/ade-hc server stop` from this checkout. For an externally managed core, use its own operator procedure.

@@ -188,15 +188,16 @@
       }
     }
     const pane = window.activePane();
+    const editable = acceptsDraft(pane);
     const same = pane?.target && pane.target.host === items[0]?.host &&
       !isResource(pane.target) && owner === identity(pane.target) &&
-      (!isAgent(pane.target) || acceptsDraft(pane));
+      (editable || (isTerminal(pane.target) && !terminalInput.enabled && pane.reusable()));
     const changing = items.some(notes.editing);
     const key = changing ? "请先保存评论" : !same ? "原终端不可用" :
-      acceptsDraft(pane) ? "汇总到草稿" : "开启输入";
+      editable ? "汇总到草稿" : "开启本页终端输入";
     reviewSend.disabled = !same || changing;
     reviewSend.replaceChildren(tr(key));
-    icon(reviewSend, acceptsDraft(pane) ? "pencil" : "unlock");
+    icon(reviewSend, editable ? "pencil" : "unlock");
     reviewSend.title = reviewSend.disabled ? tr(key) : [displayHost(pane.target.host), pane.target.label].join(" / ");
   }
   window.updateReviewPermission = () => {
@@ -217,11 +218,6 @@
     renderReviewBar();
   }
 
-  function formatRange(start, end) {
-    if (!start) return "";
-    return end && end > start ? "#L" + start + "-L" + end : "#L" + start;
-  }
-
   async function compileReviewToDraft() {
     const root = targetRootForReview();
     const items = commentsForRoot(root);
@@ -230,7 +226,7 @@
     if (!target || !items.length || owner !== identity(target) ||
         items.some((item) => item.host !== target.host || notes.editing(item))) return;
     if (!acceptsDraft(pane)) {
-      if (pane.reusable()) pane.enableInput();
+      if (pane.reusable()) terminalInput.set(true);
       return;
     }
     const key = owner, generation = pane.generation;
@@ -247,8 +243,7 @@
         throw Error();
       const lines = [tr("请根据以下审阅意见修改：")];
       for (const item of items) {
-        const rel = relativePath(cwd, root + "/" + item.file);
-        const ref = "@" + quotePath(rel) + formatRange(item.startLine, item.endLine);
+        const ref = fileReference(cwd, root + "/" + item.file, item.startLine, item.endLine);
         const side = item.old ? " (" + tr("旧版行号") + ")" : "";
         lines.push("- " + ref + side + ": " + item.text);
       }
@@ -273,7 +268,7 @@
     const box = element("div", "", anchorRow.parentElement);
     box.className = "diffCommentItem";
     box.dataset.comment = comment.id;
-    const meta = (comment.old ? tr("旧版行号") + " " : "") + formatRange(comment.startLine, comment.endLine);
+    const meta = (comment.old ? tr("旧版行号") + " " : "") + referenceRange(comment.startLine, comment.endLine);
     notes.paint(box, comment, meta);
     anchorRow.after(box);
   }

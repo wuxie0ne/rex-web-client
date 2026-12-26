@@ -56,7 +56,6 @@ async def inspect_missing(pg, recovery):
     await expect(recovery).to_be_visible()
     assert await pg.evaluate("""samePane(active.target, editorTarget) && !active.reusable() &&
         tabLeaves(selectedTab.layout).some(p => samePane(p.target, editorTarget))""")
-    await expect(part(pg, "access")).to_be_hidden()
     await pg.keyboard.press("x")
     await recovery.locator(".recoveryDraft").click()
     text = pg.locator(".recoveryPreview textarea")
@@ -98,14 +97,11 @@ async def exercise(pg, registry, studio, build):
         await received(monitor, b"b")
 
         async with host_at(studio, core, {}):
-            await until(pg, "editor.reusable() && editor.term.options.disableStdin")
+            await until(pg, "editor.reusable() && !editor.term.options.disableStdin")
             await expect(recovery).to_be_hidden()
             assert await pg.evaluate("""active === monitor && monitor.socket === siblingStream &&
                 document.activeElement === monitor.term.textarea""")
             await pg.keyboard.press("Alt+1")
-            await ready(pg, first, True)
-            await pg.keyboard.press("x")
-            await pg.keyboard.press("Control+Shift+Enter")
             await ready(pg, first, False)
             await pg.keyboard.press("c")
             await received(editor, b"ac")

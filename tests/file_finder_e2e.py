@@ -163,7 +163,7 @@ async def exercise(pg, root):
     await ready(pg, sessions[0], True)
     assert activity(paths) == locked
     assert "/api/workspaces" not in calls
-    await palette(pg, "#auth/token:92", enable=True)
+    await palette(pg, "#auth/token:92", shift=True)
     await expect(pg.locator("article.focused .cm-activeLine")).to_have_text(
         "studio = 92"
     )

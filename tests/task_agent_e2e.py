@@ -173,8 +173,7 @@ async def switch_host(browser):
         )
         await expect(pg.locator(".taskTerminal")).to_have_count(1)
 
-        # A terminal added to the same task retains the normal read-only
-        # opening behavior and the primary-terminal restriction on goals.
+        # Linked terminals follow page input. Only the primary one gets the goal.
         await pg.click(".taskStart")
         await pg.select_option("#taskProgram", "custom")
         await pg.fill("#taskCommand", "/bin/cat")
@@ -182,7 +181,7 @@ async def switch_host(browser):
         await expect(pg.locator(".taskTerminal")).to_have_count(2)
         sid = await pg.evaluate("taskStore.all()[0].targets[1].session_id")
         await pg.locator(".taskTerminal .primary").last.click()
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         await expect(pg.locator("#contextGoal")).to_be_hidden()
     assert not errors, errors
 

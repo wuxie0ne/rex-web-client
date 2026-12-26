@@ -10,7 +10,6 @@ from tests.arrange_e2e import drag
 from tests.git_fixture import repository
 from tests.ui import (
     browser_env,
-    observe_current,
     pane_action,
     ready,
     sign_in,
@@ -53,9 +52,8 @@ async def exercise(pg, cwd):
     assert marker.read_text() == "tests"
 
     # The preview occupies a separate tab here. Back in the split, move the
-    # original read-only requester away from the Git pane before closing it.
-    await observe_current(pg)
-    await ready(pg, tests, True)
+    # original requester away from the Git pane before closing it.
+    await ready(pg, tests, False)
     await pane_action(pg, "Open Git changes in pane")
     await pg.locator(".resourceEntry").filter(has_text="app.py").click()
     await pg.get_by_role("button", name="Preview in pane").click()
@@ -66,7 +64,7 @@ async def exercise(pg, cwd):
     await drag(pg, panes.nth(1).locator(".paneTitle"), panes.first, "Swap panes")
     await pg.keyboard.press("Alt+3")
     await pane_action(pg, "Close view")
-    await ready(pg, tests, True)
+    await ready(pg, tests, False)
     assert await pg.evaluate("active.socket === testStream")
 
     # A background removal must leave the tree focused. Its opener has now
@@ -90,9 +88,7 @@ async def exercise(pg, cwd):
     await shell("logs", "vertical")
     await pane_action(pg, "Hide and keep running")
     await ready(pg, lint, False)
-    assert await pg.evaluate(
-        "[...panels].every(p => p.term.options.disableStdin === (p.socket === testStream))"
-    )
+    assert await pg.evaluate("[...panels].every(p => !p.term.options.disableStdin)")
 
 
 async def main():

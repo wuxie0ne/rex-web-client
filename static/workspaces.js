@@ -256,7 +256,7 @@ function workspaceRow(target) {
       .forEach((el) => el.classList.remove("dropHere"));
     renderWorkspaces();
   };
-  open.onclick = () => chooseSession(target);
+  open.onclick = () => openPane(target);
   const more = element("button", "", row);
   more.title = tr("管理会话");
   icon(more, "more");
@@ -470,7 +470,7 @@ function renderWorkspaces() {
         const target = resourceTarget(host, view.kind, view.path, view.base, view.head);
         assignSession(group, target);
         if (split) splitPane(active, split, false, false, ratio);
-        if (!index && panels.size > 1) openNewTab(target, false);
+        if (!index && panels.size > 1) openNewTab(target);
         else openPane(target);
         opened.push(target);
       } else {

@@ -331,7 +331,7 @@ async def evicted_draft(pg, first, second):
     await expect(pg.locator(".terminalDraft textarea")).to_have_value("")
     # Use the actual timeout cleanup without keeping the test idle for 90 s.
     await pg.evaluate("clearParked()")
-    await palette(pg, "fixture-a", True)
+    await palette(pg, "fixture-a")
     await ready(pg, first, False)
     await part(pg, "draftOpen").click()
     await expect(text).to_have_value("keep this draft")

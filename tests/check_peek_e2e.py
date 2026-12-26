@@ -133,6 +133,7 @@ async def exercise(pg, root):
     await ready(pg, sid, True)
     await button.click()
     await expect(peek.locator(".primary")).to_be_disabled()
+    await expect(peek.locator("footer")).to_contain_text("Enable input on this page")
     await pg.keyboard.press("Escape")
     await ready(pg, sid, True)
     # A capture returned after switching to the remote agent cannot affect its draft.

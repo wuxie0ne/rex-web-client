@@ -19,8 +19,7 @@ const taskPanes = (() => {
 
   function place(task, group) {
     const targets = task.targets.map(destination);
-    // Use fresh targets so a new view cannot inherit another tab's stored
-    // input intent. mountTab keeps a visible pane's live grant and draft.
+    // Layout labels can change independently of the shared task record.
     const leaves = targets.map((target) => ({ target }));
     const pair = (direction, a, b) =>
       b ? { direction, ratio: 1, children: [a, b] } : a;
@@ -90,8 +89,7 @@ const taskPanes = (() => {
       taskStore.find(target)?.id !== task.id
     )
       return;
-    if (!acceptsDraft(active))
-      return active.notice(tr(isAgent(target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用"), "lock", 3000);
+    if (!requireDraft(active)) return;
     const runs = taskChecks.summary(task).latest;
     if (runs.length) addToDraft(active, taskChecks.digest(task, runs));
   }

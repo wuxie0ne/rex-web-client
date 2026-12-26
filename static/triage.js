@@ -3,15 +3,6 @@
 (() => {
   Object.assign(messages, { "待回复": "Awaiting reply" });
 
-  function targetOf(item) {
-    return {
-      host: item.host,
-      session_id: item.session_id,
-      block_id: item.block_id,
-      label: item.session,
-    };
-  }
-
   function next(step = 1) {
     const pending = window.waitingPanes?.() || [];
     if (!pending.length) return;
@@ -92,7 +83,7 @@
       controller = new AbortController();
       const { signal } = controller;
       try {
-        const res = await terminalSnapshot(targetOf(item), signal);
+        const res = await terminalSnapshot(activityTarget(item), signal);
         const text = await res.text();
         if (signal.aborted) return;
         const lines = text.split("\n").filter((line) => line.trim().length > 0);
@@ -115,7 +106,7 @@
     const summary = element("small", "", body);
     const item = group.urgent[0];
     if (!group.multiple && isAgent(item) && item.state === "blocked")
-      window.agents.permissionButton(wrap, targetOf(item), true);
+      window.agents.permissionButton(wrap, activityTarget(item), true);
     const cancel = item && !group.multiple && !isAgent(item)
       ? addPeek(wrap, item)
       : null;
@@ -143,11 +134,11 @@
       !item && !alert && label,
     ].filter(Boolean).join("\n");
     row.onmousedown = !multiple && alert ? window.checkPeek.keepFocus : null;
-    row.onclick = (event) => {
+    row.onclick = () => {
       if (multiple || (!alert && !item)) return window.ade.open("inbox", group.id);
       if (alert)
         return window.checkPeek.show(task, alert, page === "panes" ? active : null, row);
-      window.openActivity(item, event.shiftKey);
+      window.openActivity(item);
     };
     const peek = wrap.querySelector(".attentionPeek");
     if (peek) {

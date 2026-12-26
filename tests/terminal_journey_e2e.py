@@ -219,19 +219,16 @@ async def exercise(pg, work):
         oldStream.close();
     }""")
     await until(pg, "editor.socket !== oldStream && editor.reusable()")
-    assert await pg.evaluate("""editor.term.options.disableStdin && editor.owner === "free" &&
+    assert await pg.evaluate("""!editor.term.options.disableStdin &&
         active.socket === monitorStream && active.owner === "self" &&
         document.activeElement === active.term.textarea""")
     await pg.keyboard.press("c")
     await received(monitor, b"bc")
     await pg.keyboard.press("Alt+1")
-    await ready(pg, first, True)
+    await ready(pg, first, False)
     await expect(draft(pg)).to_have_count(0)
     assert await pg.evaluate("active.draft.read().value") == "d\nxft"
     assert await pg.evaluate("[term.cols, term.rows]") == original[0]
-    await pg.keyboard.press("x")
-    await pg.keyboard.press("Control+Shift+Enter")
-    await ready(pg, first, False)
     await pg.keyboard.press("ArrowRight")
     # Include the 100 ms debounced auto-fit following an input grant.
     await pg.wait_for_timeout(200)
@@ -256,7 +253,7 @@ async def main():
         pg.set_default_timeout(7500)
         await exercise(pg, work)
     assert not errors, errors
-    print("Multi-frame paste, moves, draft focus, read-only reconnect and PTY grids OK")
+    print("Multi-frame paste, moves, draft focus, writable reconnect and PTY grids OK")
 
 
 if __name__ == "__main__":

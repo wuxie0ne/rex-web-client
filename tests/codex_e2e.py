@@ -5,14 +5,14 @@ import os
 import re
 import secrets
 
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import async_playwright
 
 import server
 from attachments import recipient
 from machines import Machines
 from rexapi import Rex, attach
 from tests.isolated import workspace
-from tests.ui import browser_env, select_session, sign_in
+from tests.ui import browser_env, ready, select_session, sign_in
 
 SCREEN = """()=>Array.from({length:term.rows},(_,i)=>term.buffer.active.getLine(i+term.buffer.active.baseY)?.translateToString(true)).join('\\n')"""
 
@@ -100,7 +100,7 @@ async def run(pg, sid, host, endpoint, agent):
         raise AssertionError("Visual marker not returned")
     await pg.click("#terminalInputToggle")
     await pg.reload()
-    await expect(pg.locator("#unlock")).to_be_visible()
+    await ready(pg, sid, True)
     assert await pg.evaluate("term.options.disableStdin")
 
 

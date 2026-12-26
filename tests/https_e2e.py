@@ -207,7 +207,6 @@ async def native_attachment(pg, host):
                 ),
             )
 
-    await pg.click("#unlock")
     await until(pg, "!term.options.disableStdin")
     await part(pg, "draftOpen").click()
     dialog = draft(pg)
@@ -324,7 +323,9 @@ async def revoke_image(pg):
                     term.buffer.active.getLine(i)?.translateToString(true)).join("").includes("test-during-paste")""",
                 )
                 await pg.click("#terminalInputToggle")
-                await expect(pg.locator("#inputGuard")).to_be_visible()
+                await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+                    "aria-pressed", "false"
+                )
             finally:
                 resume.set()
             await destroyed.wait()
@@ -452,11 +453,12 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                 writer.transport.abort()
             await until(
                 pg,
-                "g=>generation>g && term && term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
+                "g=>generation>g && term && !term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
                 arg=old,
             )
-            await expect(pg.locator("#inputGuard")).to_be_visible()
-            await pg.click("#unlock")
+            await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+                "aria-pressed", "true"
+            )
             await ready(pg, sid, False)
             await part(pg, "draftOpen").click()
             await pg.fill(".terminalDraft textarea", "expires-unsent")
@@ -466,10 +468,13 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             await expect(pg.locator("#login")).to_be_visible()
             await pg.fill("#login input", next(iter(server.codes)))
             await pg.click("#login button")
-            await expect(pg.locator("#inputGuard")).to_be_visible()
+            await ready(pg, sid, False)
+            await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+                "aria-pressed", "true"
+            )
             await until(
                 pg,
-                "term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
+                "!term.options.disableStdin && term.buffer.active.getLine(0).translateToString(true).includes('wss-marker')",
             )
             await expect(pg.locator(".terminalDraft textarea")).to_have_value(
                 "expires-unsent"
@@ -633,7 +638,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             assert not registry.available(h)
             assert not errors, errors
             print(
-                "TLS identity, WSS snapshot, input, disconnect, read-only return, capability isolation and mobile disable OK"
+                "TLS identity, WSS snapshot, input, disconnect, writable return, capability isolation and mobile disable OK"
             )
             await pg.close()
     finally:

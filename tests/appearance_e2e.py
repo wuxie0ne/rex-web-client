@@ -137,12 +137,12 @@ async def exercise(browser, state):
     summary = pg.locator("#shortcutHelp summary")
     await expect(summary).to_be_focused()
     await expect(summary).to_have_text("Keyboard shortcuts")
-    await expect(pg.locator("#shortcutGroups")).to_contain_text("Enable input")
+    await expect(pg.locator("#shortcutGroups")).not_to_contain_text(
+        "Toggle terminal input on this page"
+    )
     await expect(pg.locator("#shortcutGroups")).to_contain_text("Ctrl+Shift+V")
     await expect(pg.locator("#shortcutGroups")).to_contain_text("Shift+Insert")
-    await expect(pg.locator("#shortcutGroups")).to_contain_text(
-        await pg.evaluate("unlockShortcut")
-    )
+    await expect(pg.locator("#shortcutGroups")).not_to_contain_text("Ctrl+Shift+Enter")
     await pg.keyboard.press("Enter")
     await expect(pg.locator("#shortcutGroups")).to_be_hidden()
     await expect(pg.locator(".fontPreview")).to_contain_text("Nerd Fonts")
@@ -198,7 +198,9 @@ async def exercise(browser, state):
     await mobile.click("#shortcutHelp summary")
     await mobile.select_option("#language", "zh-CN")
     await expect(mobile.locator("#shortcutHelp summary")).to_have_text("键盘快捷键")
-    await expect(mobile.locator("#shortcutGroups")).to_contain_text("开启输入")
+    await expect(mobile.locator("#shortcutGroups")).not_to_contain_text(
+        "切换本页终端输入"
+    )
     await expect(mobile.locator(".fontPreview")).to_contain_text("内置 Nerd Fonts")
     await expect(mobile.locator("#engineHint")).to_contain_text("重新连接")
     assert await mobile.locator(".settingsBody").evaluate(
@@ -221,8 +223,7 @@ async def exercise(browser, state):
         "data-badge", "teal-cloud"
     )
     await mobile.evaluate("""() => {
-        for(const id of ["access","copy","latency"]) document.getElementById(id).hidden=false;
-        document.getElementById("access").textContent="Disable input";
+        for(const id of ["copy","latency"]) document.getElementById(id).hidden=false;
         document.getElementById("latency").textContent="456 ms";
     }""")
     for width in (360, 390, 430):

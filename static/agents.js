@@ -157,7 +157,7 @@ window.agents = (() => {
         if (!row) {
           row = action(list, "agentRow", "", "", () => {
             if (list.popover) list.hidePopover();
-            visitPane(row.target);
+            openPane(row.target);
           });
           node(row, "i");
           node(row, "bdi");

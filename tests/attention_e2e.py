@@ -6,7 +6,7 @@ import shlex
 from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import web_ade
-from tests.ui import browser_env, part, ready, select_session, sign_in, until
+from tests.ui import browser_env, ready, select_session, sign_in, until
 
 
 async def terminal(pg, root, name):
@@ -107,8 +107,6 @@ async def attention(browser):
         await expect(pg.locator(".taskRow")).to_have_count(2)
         await pg.keyboard.press("Alt+n")
         await until(pg, "sid => current?.session_id === sid", question)
-        await ready(pg, question, True)
-        await part(pg, "unlock").click()
         await ready(pg, question, False)
         await pg.evaluate("term.input('next\\r')")
         await until(pg, "workInfo(current)?.records[0]?.progress === 15")

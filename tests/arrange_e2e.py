@@ -9,6 +9,7 @@ from probe import cli
 from tests.isolated import run_scenarios
 from tests.local_checks import ARRANGE, scenarios
 from tests.ui import (
+    assert_page_input,
     create_workspace,
     draft,
     pane_action,
@@ -85,8 +86,8 @@ async def dragging(pg, ids):
     await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
     await layout(pg, "logs", "build")
     await ready(pg, ids["logs"], True)
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    await pg.click("#unlock")
+    await assert_page_input(pg, False, 2)
+    await pg.click("#terminalInputToggle")
     await ready(pg, ids["logs"], False)
     await expect(panes.first.locator(".terminalDraft textarea")).to_have_value(
         "keep this draft"
@@ -149,7 +150,7 @@ async def dragging(pg, ids):
     await pg.reload()
     await ready(pg, ids["tests"], True)
     await layout(pg, "build", "tests", "logs", "tasks")
-    await expect(pg.locator("article.inputLocked")).to_have_count(4)
+    await assert_page_input(pg, False, 4)
     await expect(panes.nth(2).locator(".terminalDraft textarea")).to_have_value("")
     await until(
         pg,
@@ -209,7 +210,9 @@ async def phone_layout(pg, ids):
     await expect(pg.locator("article:visible")).to_have_count(1)
     await expect(phone_back(pg)).to_contain_text("logs")
     await expect(pg.locator("[data-part=draftMobile]:visible")).to_have_count(0)
-    await part(pg, "unlock").click()
+    toggle = pg.locator("article.focused .replyBar #terminalInputToggle")
+    await expect(toggle).to_be_visible()
+    await toggle.click()
     await ready(pg, ids["logs"], False)
     await part(pg, "draftMobile").click()
     dialog = draft(pg)
@@ -226,7 +229,7 @@ async def phone_layout(pg, ids):
     await pg.set_viewport_size({"width": 1280, "height": 800})
     await layout(pg, "build", "tests", "logs", "tasks")
     await expect(pg.locator("article:visible")).to_have_count(4)
-    await expect(pg.locator("article.inputLocked")).to_have_count(0)
+    await assert_page_input(pg, True)
     await expect(pg.locator("#tabBar #terminalInputToggle")).to_have_attribute(
         "aria-pressed", "true"
     )
@@ -357,9 +360,9 @@ async def transfer(pg, ids):
     await confirmation.get_by_role("button", name="Move", exact=True).click()
     await layout(pg, "tests", "logs")
     await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
-    await ready(pg, ids["build"], True)
+    await ready(pg, ids["build"], False)
     await expect(panes).to_have_count(3)
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await assert_page_input(pg, True)
     print(
         "Cross-workspace confirmation, cancellation, partial transfer and view undo OK"
     )
@@ -416,16 +419,13 @@ async def move_to_tab(pg, ids):
         await pg.evaluate("renderTabs()")
     finally:
         await pg.mouse.up()
-    await ready(pg, ids["logs"], True)
-    await expect(pg.locator("#recent")).to_be_hidden()
-    await pg.click("#unlock")
     await ready(pg, ids["logs"], False)
+    await expect(pg.locator("#recent")).to_be_hidden()
     await pg.click("#splitX")
-    # An explicit read-only request for an already visible terminal should
-    # lock and focus it, leaving the empty split available for another task.
+    # Opening a visible terminal keeps the empty split available.
     await session_button(pg, ids["logs"]).click(button="right")
-    await pg.get_by_role("menuitem", name="Open read-only").click()
-    await ready(pg, ids["logs"], True)
+    await pg.get_by_role("menuitem", name="Open terminal", exact=True).click()
+    await ready(pg, ids["logs"], False)
     await expect(pg.locator(".emptySplit:visible")).to_have_count(1)
     await expect(pg.locator("article")).to_have_count(2)
     await drag(
@@ -435,7 +435,7 @@ async def move_to_tab(pg, ids):
         "Move into tab",
     )
     await layout(pg, "logs", "tasks")
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await assert_page_input(pg, True)
     await pg.click("#byWorkspace")
     tasks = pg.locator(".workspaceSession").filter(has_text="tasks")
     await expect(tasks.locator("small")).to_have_text("Studio · logs")
@@ -443,10 +443,8 @@ async def move_to_tab(pg, ids):
     await layout(pg, "build", "tasks")
     await expect(tasks.locator("small")).to_have_text("Studio · build")
     await tabs.last.click()
-    await ready(pg, ids["logs"], True)
-    print(
-        "Recovery, explicit lock and session drops onto active and background tabs OK"
-    )
+    await ready(pg, ids["logs"], False)
+    print("Recovery, shared input and session drops onto active and background tabs OK")
 
 
 async def native_blocks(pg, sid, build):
@@ -456,10 +454,11 @@ async def native_blocks(pg, sid, build):
     await expect(rows.last).to_contain_text("#2 Logs")
     await rows.first.click()
     await ready(pg, sid, False)
-    await rows.first.click(button="right")
-    await pg.get_by_role("menuitem", name="Open read-only").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await rows.last.click()
+    await ready(pg, sid, True)
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, False)
     await expect(tabs).to_have_text(["native #1", "native #2 Logs"])
     await expect(pg.locator("#route")).to_contain_text("native #2 Logs")
@@ -475,7 +474,7 @@ async def native_blocks(pg, sid, build):
     await groups.first.locator(".workspaceSession button").first.click()
     await ready(pg, build, False)
     # Move the requested block into the split, bringing its sibling tab
-    # into the same workspace without enabling the read-only sibling.
+    # into the same workspace with the same page input setting.
     second = groups.last.locator(".workspaceSession").filter(has_text="native #2 Logs")
     await drag(
         pg, second.locator("button").first, pg.locator("article"), "Split right", x=0.9
@@ -492,7 +491,7 @@ async def native_blocks(pg, sid, build):
     await expect(groups.first.locator(".workspaceOpen span")).to_have_text("2")
     await expect(groups.last).not_to_contain_text("native")
     await tabs.last.click()
-    await ready(pg, sid, True)
+    await ready(pg, sid, False)
     await tabs.first.click()
     await ready(pg, sid, False)
     await expect(part(pg, "route")).to_contain_text("native #2 Logs")
@@ -501,9 +500,9 @@ async def native_blocks(pg, sid, build):
     await layout(pg, "build", "native")
     await expect(tabs).to_have_text(["build", "native #1"])
     await tabs.last.click()
-    await ready(pg, sid, True)
+    await ready(pg, sid, False)
     await expect(part(pg, "route")).to_contain_text("native #1")
-    print("Distinct native block titles, group membership and read-only view OK")
+    print("Distinct native block titles, group membership and shared input setting OK")
 
 
 async def overflowing_tabs(pg, ids):

@@ -4,6 +4,7 @@ from playwright.async_api import expect
 
 from rexapi import TERM, Rex, attach
 from tests.ui import (
+    assert_page_input,
     create_workspace,
     draft,
     palette,
@@ -102,23 +103,31 @@ async def workspace_tabs(pg, first, second):
     await ready(pg, second, False)
     await pg.click("#terminalInputToggle")
     await ready(pg, second, True)
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    shortcut = "Control+Shift+Enter"
-    await pg.locator("#search").press(shortcut)
-    await expect(pg.locator("#quickQuery")).to_be_focused()
-    await pg.keyboard.press("Escape")
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    await pg.evaluate("""()=>{
-        window.unlockBytes = 0;
-        term.onData(data => window.unlockBytes += data.length);
-    }""")
-    await tabs.first.press(shortcut)
+    await assert_page_input(pg, False, 2)
+    toggle = pg.locator("#terminalInputToggle")
+    assert await toggle.get_attribute("aria-keyshortcuts") is None
+    await tabs.first.press("Control+Shift+Enter")
+    await assert_page_input(pg, False, 2)
+    await toggle.click()
     await ready(pg, second, False)
     await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
-    await pg.keyboard.press(shortcut)
-    await expect(pg.locator("article.inputLocked")).to_have_count(0)
-    assert await pg.evaluate("window.unlockBytes === 0")
-    await pg.click("#terminalInputToggle")
+    await assert_page_input(pg, True, 2)
+    screen = part(pg, "screen")
+    bounds = await screen.bounding_box()
+    await toggle.click()
+    await assert_page_input(pg, False, 2)
+    assert await screen.bounding_box() == bounds
+    await toggle.click()
+    await assert_page_input(pg, True, 2)
+    await part(pg, "draftOpen").click()
+    await draft(pg).locator("textarea").fill("never submit on lock")
+    await pg.keyboard.press("Control+Shift+Enter")
+    await assert_page_input(pg, True, 2)
+    await pg.keyboard.press("Escape")
+    await toggle.click()
+    await assert_page_input(pg, False, 2)
+    await expect(draft(pg)).to_have_count(0)
+    assert await pg.evaluate("active.draft.read().value") == "never submit on lock"
     await ready(pg, second, True)
     await tabs.first.dblclick()
     field = pg.locator("#tabBar input")
@@ -140,31 +149,38 @@ async def workspace_tabs(pg, first, second):
     await tabs.first.click()
     await ready(pg, third, False)
     await session_button(pg, second).click(button="right")
-    await pg.get_by_role("menuitem", name="Open read-only").click()
-    await ready(pg, second, True)
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await expect(pg.get_by_role("menuitem", name="Open read-only")).to_have_count(0)
+    await pg.get_by_role("menuitem", name="Open terminal", exact=True).click()
+    await ready(pg, second, False)
+    await assert_page_input(pg, True)
+    await pg.evaluate(
+        "sessionStorage.rexObservers = JSON.stringify([paneKey(current)])"
+    )
     await pg.reload()
-    await ready(pg, second, True)
+    await ready(pg, second, False)
+    assert await pg.evaluate("sessionStorage.getItem('rexObservers') === null")
+    await expect(
+        pg.locator('article [data-part="unlock"], article [data-part="access"]')
+    ).to_have_count(0)
     await expect(tabs.last).to_have_text("Build & logs")
     await tabs.first.click()
     await ready(pg, third, False)
     await select_session(pg, first)
     await expect(tabs).to_have_count(2)
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await assert_page_input(pg, True)
     await expect(pg.locator("article:visible")).to_have_count(2)
     await part(pg, "closePane").click()
-    await ready(pg, second, True)
+    await ready(pg, second, False)
     await tabs.first.click()
     await ready(pg, third, False)
     await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
-    await ready(pg, first, True)
+    await ready(pg, first, False)
     await expect(pg.locator("article:visible")).to_have_count(2)
     await tabs.last.focus()
     await pg.keyboard.press("Delete")
     await ready(pg, third, False)
     await expect(tabs).to_have_count(1)
-    await select_session(pg, first, locked=True)
-    await part(pg, "unlock").click()
+    await select_session(pg, first)
     await ready(pg, first, False)
     print("Workspace tab migration, reorder, split focus, undo and close OK")
 
@@ -183,9 +199,11 @@ async def navigation(pg, first, second):
     await part(pg, "screen").click()
     await pg.keyboard.press("q")
     await expect(part(pg, "pasteStatus")).to_contain_text(
-        await pg.evaluate("unlockShortcut")
+        "Click the lock in the tab bar"
     )
     await pg.keyboard.press("Meta+Shift+Enter")
+    await assert_page_input(pg, False)
+    await pg.click("#terminalInputToggle")
     await ready(pg, second, False)
     await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
     await pg.click("#terminalInputToggle")
@@ -194,7 +212,9 @@ async def navigation(pg, first, second):
     await ready(pg, first, True)
     await pg.keyboard.press("Alt+Backquote")
     await ready(pg, second, True)
-    await palette(pg, "fixture-a", True)
+    await palette(pg, "fixture-a", shift=True)
+    await ready(pg, first, True)
+    await pg.click("#terminalInputToggle")
     await ready(pg, first, False)
     await pg.keyboard.press("Control+Shift+p")
     await expect(pg.locator("#quickQuery")).to_have_value(">")
@@ -203,7 +223,20 @@ async def navigation(pg, first, second):
         "aria-activedescendant", "quickResult1"
     )
     await pg.keyboard.press("Escape")
-    print("Switcher, program filter, keyboard, focus and read-only backtracking OK")
+    # A task link navigates to an existing view without moving it. The
+    # sidebar can then deliberately fill the same empty desktop split.
+    linked = await pg.evaluate("current")
+    await select_session(pg, second)
+    await pg.click("#splitX")
+    await pg.evaluate("target => visitPane(target)", linked)
+    await ready(pg, first, False)
+    await expect(tab_buttons(pg)).to_have_count(2)
+    await tab_buttons(pg).last.click()
+    await expect(pg.locator(".emptySplit:visible")).to_have_count(1)
+    await select_session(pg, first)
+    await expect(tab_buttons(pg)).to_have_count(1)
+    await expect(pg.locator("article:visible")).to_have_count(2)
+    print("Switcher, keyboard focus, linked views and explicit split placement OK")
 
 
 async def sessions(pg, path, first, base):
@@ -232,7 +265,7 @@ async def sessions(pg, path, first, base):
     await part(pg, "closePane").click()
     await ready(pg, first, False)
     await pg.locator("#undoNotices").get_by_text("Undo", exact=True).click()
-    await ready(pg, t["session_id"], True)
+    await ready(pg, t["session_id"], False)
     assert await pg.evaluate("panels.size===2")
     await expect(pg.locator("article.focused .terminalDraft textarea")).to_have_value(
         "undo-draft"
@@ -242,7 +275,7 @@ async def sessions(pg, path, first, base):
     ).to_have_value("")
     await part(pg, "closePane").click()
     await ready(pg, first, False)
-    print("Same-directory shell, isolated split and read-only view undo OK")
+    print("Same-directory shell, isolated split and view undo OK")
     session_id = t["session_id"]
     row = session_button(pg, session_id)
     await expect(row).to_have_count(1)
@@ -265,8 +298,6 @@ async def sessions(pg, path, first, base):
     )
     assert after == order
     await row.click()
-    await ready(pg, session_id, True)
-    await part(pg, "unlock").click()
     await ready(pg, session_id, False)
     await expect(pg.locator(".terminalDraft textarea")).to_have_value("undo-draft")
     print("Rex close lease and restore with original ID and order OK")

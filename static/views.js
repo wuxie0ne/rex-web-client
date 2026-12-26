@@ -82,7 +82,7 @@ function resourceRows(grouped) {
       element("b", "", button);
       element("small", "", button);
       phoneViews.set(key, button);
-      button.onclick = () => chooseSession(button.target);
+      button.onclick = () => openPane(button.target);
     }
     button.target = target;
     button.classList.toggle("active", samePane(target, current));
@@ -153,7 +153,7 @@ function openResource(panel, kind, path, host = panel?.target?.host, base, head)
     if (panel.target) resourceOpeners.set(target, panel.target);
     destination.open(target);
     destination.focus();
-  } else openNewTab(target, false);
+  } else openNewTab(target);
 }
 
 // The menu and the palette must agree about the comparison they will open.

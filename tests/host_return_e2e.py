@@ -1,4 +1,4 @@
-"""An ADE host outage invalidates input on its hidden tabs, even after eviction."""
+"""Evicted terminals follow page input after visible and missed host outages."""
 
 import asyncio
 import json
@@ -13,7 +13,6 @@ from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
     browser_env,
     draft,
-    enable_restored,
     part,
     ready,
     select_session,
@@ -64,9 +63,7 @@ async def exercise(pg, registry, studio, build, core):
             times=1,
         )
         await pg.locator("#overviewRefresh").evaluate("button => button.onclick()")
-        assert await pg.evaluate(
-            "terminalTabs.slice(0, 5).every(t => resumeInput.has(t.layout.target))"
-        )
+        assert await pg.evaluate("terminalInput.enabled")
         pg.on("response", response)
 
     await asyncio.wait_for(offline.wait(), 8)
@@ -84,7 +81,7 @@ async def exercise(pg, registry, studio, build, core):
         def sent(data):
             if isinstance(data, str):
                 kind = json.loads(data)["type"]
-                if kind in ("access", "fit", "take", "input"):
+                if kind in ("access", "take", "input"):
                     writes.append(kind)
 
         pg.on(
@@ -95,25 +92,20 @@ async def exercise(pg, registry, studio, build, core):
         )
         for i in (0, 2):
             await tabs.nth(i).click()
-            await ready(pg, sessions[i], True)
-            await expect(part(pg, "unlock")).to_be_visible()
+            await ready(pg, sessions[i], False)
             assert await pg.evaluate("active.draft.read().value") == f"draft {i}"
-            await pg.keyboard.press("x")
-
         # Build's evicted tab still returns writable on the same host instance.
         await tabs.nth(1).click()
         await ready(pg, sessions[1], False)
         await pg.keyboard.press("c")
         await received(build / "1", b"c")
         assert not writes, writes
-        assert not any((studio / str(i) / "keys").exists() for i in (0, 2))
         await tabs.first.click()
-        await enable_restored(pg, sessions[0])
         await part(pg, "draftOpen").click()
         await expect(draft(pg).locator("textarea")).to_have_value("draft 0")
 
         # Evict the unlocked tab again. While this page is hidden it stops
-        # watching the host, so no offline event can invalidate the grant.
+        # watching the host, so the host restart can be missed.
         original = await pg.evaluate_handle("active.target")
         for i in (1, 3, 4, 5):
             await tabs.nth(i).click()
@@ -139,21 +131,15 @@ async def exercise(pg, registry, studio, build, core):
             }""")
         assert not offline.is_set()
         assert await pg.evaluate(
-            "t => t === terminalTabs[0].layout.target && resumeInput.has(t)", original
+            "t => t === terminalTabs[0].layout.target && resumeDraft.has(t)", original
         )
         await tabs.first.click()
-        await until(
-            pg, "id => current?.session_id === id && active.reusable()", sessions[0]
-        )
+        await ready(pg, sessions[0], False)
         assert not writes, writes
-        await expect(part(pg, "unlock")).to_be_visible()
-        await pg.keyboard.press("x")
-        # Cover the auto-fit debounce after a possible stale grant.
-        await pg.wait_for_timeout(180)
-        assert not writes, writes
-        assert not (studio / "0/keys").exists()
-        assert await pg.evaluate("active.owner === 'free' && term.options.disableStdin")
-        await enable_restored(pg, sessions[0])
+        await expect(draft(pg).locator("textarea")).to_have_value("draft 0")
+        await expect(draft(pg).locator("textarea")).to_be_focused()
+        await pg.keyboard.press("Escape")
+        await expect(pg.locator("article.focused .terminalInput")).to_be_focused()
         await pg.keyboard.press("d")
         await received(studio / "0", b"d")
         assert "access" not in writes

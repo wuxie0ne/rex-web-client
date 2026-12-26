@@ -52,7 +52,7 @@ window.ade = (() => {
     stopped: "启动已中止，请核对工作目录",
     worktree: "工作树创建未确认，请检查分支和目录。未启动终端。",
     unknown: "启动结果未确认，请检查会话列表与目录，避免重复启动。",
-    directory: "新终端的工作目录未确认，请核对后再开启输入",
+    directory: "新终端的工作目录未确认，请在输入前核对",
   };
   const order = Object.keys(labels);
   let filter = "all",
@@ -157,11 +157,7 @@ window.ade = (() => {
   $("#contextGoal").onclick = () => {
     const task = find(current);
     if (!canAddGoal(task)) return;
-    if (isAgent(current) && !acceptsDraft(active))
-      return undoNotice(tr("此对话暂时无法编辑"), null, 3000);
-    if (!acceptsDraft(active))
-      return active.notice(tr("请先开启当前终端输入后再引用"), "lock", 3000);
-    addToDraft(active,task.goal);
+    if (requireDraft(active)) addToDraft(active, task.goal);
   };
   $("#contextCheck").onclick = (event) => {
     const task = find(current);
@@ -431,15 +427,17 @@ window.ade = (() => {
     action(buttons, "打开终端", "terminal", () => visitPane(live), "primary");
     const reply = action(
       buttons,
-      "回复",
-      "pencil",
+      terminalInput.enabled ? "回复" : "开启输入并回复",
+      terminalInput.enabled ? "pencil" : "unlock",
       () => {
-        visitPane(live, true);
-        if (samePane(current, live)) active.reply();
+        visitPane(live);
+        if (!samePane(current, live)) return;
+        terminalInput.set(true);
+        active.reply();
       },
       "taskReply",
     );
-    reply.title = tr("启用此终端输入并打开草稿");
+    reply.title = tr(terminalInput.enabled ? "打开输入框" : "开启本页终端输入并打开草稿");
     if (machine(target.host)?.files)
       action(buttons, "审阅变更", "code", () => review(live), "taskReview");
     if (supportsTerminal(target.host, "format"))
@@ -828,6 +826,7 @@ window.ade = (() => {
       JSON.stringify([
         row.id,
         row.task?.version,
+        terminalInput.enabled,
         row.task && !!taskPanes.groupOf(row.task),
         row.incident,
         row.muted,

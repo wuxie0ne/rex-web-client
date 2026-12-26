@@ -17,35 +17,16 @@ function relativePath(base, path) {
     ".";
   return relative.startsWith("-") ? "./" + relative : relative;
 }
-function acceptsPaths(pane) {
-  return (
-    !!pane?.target &&
-    pane.socket?.readyState === 1 &&
-    pane.term &&
-    !pane.term.options.disableStdin
-  );
+function referenceRange(start, end) {
+  if (!Number.isInteger(start) || start < 1) return "";
+  return "#L" + start + (Number.isInteger(end) && end > start ? "-L" + end : "");
 }
-// An ACP composer is local text. Never unlock a terminal, submit a prompt
-// or change its delegation mode when adding context from another view.
-function acceptsDraft(pane) {
-  if (!isAgent(pane?.target)) return acceptsPaths(pane);
-  return !!pane.root.querySelector(".agentComposer:not([hidden]) .agentInput:not([readonly]):enabled");
-}
-function addToDraft(pane, text, insert = false) {
-  if (!acceptsDraft(pane)) return false;
-  if (!isAgent(pane.target))
-    return insert ? pane.draft.insert(text) : pane.draft.append(text);
-  const input = pane.root.querySelector(".agentInput");
-  const end = input.value.length;
-  if (!insert && end) text = "\n" + text;
-  input.setRangeText(text, insert ? input.selectionStart : end,
-    insert ? input.selectionEnd : end, "end");
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.focus({ preventScroll: true });
-  return true;
+function fileReference(cwd, path, start, end) {
+  const name = path.startsWith("/") ? relativePath(cwd, path) : path;
+  return "@" + quotePath(name) + referenceRange(start, end);
 }
 function addPaths(pane, paths, draft) {
-  if (!acceptsPaths(pane)) return false;
+  if (!canTypeInTerminal(pane)) return false;
   const value = paths.map(quotePath).join(" ");
   if (active !== pane) focusPane(pane);
   if (page !== "panes") navigate("panes");
@@ -103,7 +84,7 @@ function bindPathDrop(pane) {
     if (!pathDrop(e) && !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     const valid =
-      acceptsPaths(pane) &&
+      canTypeInTerminal(pane) &&
       (!pathDrop(e) || draggedPath.host === pane.target.host);
     e.dataTransfer.dropEffect = valid ? "copy" : "none";
     root.classList.toggle("dropPath", !!valid);
@@ -120,7 +101,7 @@ function bindPathDrop(pane) {
       if (!drag && !files.length) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!acceptsPaths(pane)) return;
+      if (!canTypeInTerminal(pane)) return;
       if (!drag) {
         if (
           Array.from(e.dataTransfer.items).some(
@@ -176,7 +157,7 @@ function bindPathDrop(pane) {
       active === job.pane &&
       job.generation === active.generation &&
       job.target === active.target &&
-      acceptsPaths(active)
+      canTypeInTerminal(active)
     );
   }
   function cancelVerification() {
@@ -401,7 +382,7 @@ function bindPathDrop(pane) {
     if (
       dialog.open ||
       pane !== active ||
-      !acceptsPaths(pane) ||
+      !canTypeInTerminal(pane) ||
       !supportsTerminal(pane.target.host, "list_dir")
     )
       return;

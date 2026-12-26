@@ -9,7 +9,7 @@ const rexActions = (() => {
     "主机配置中的 Lua 动作可能启动程序、修改文件或影响其他会话。仅运行你信任的动作。":
       "A Lua action in the host configuration can start programs, change files or affect other sessions. Run only actions you trust.",
     "此主机没有获准的无参动作。": "This host has no allowed actions without arguments.",
-    "请先在目标终端开启输入，再打开动作。": "Enable input in this terminal before opening actions.",
+    "请先开启本页终端输入，再打开动作。": "Enable input on this page before opening actions.",
     "动作列表已过期或目标已变化，请关闭后重新检查。":
       "The action list expired or the target changed. Close and check again.",
     "无法读取动作，请检查 Rex 主机和配置。": "Could not load actions. Check the Rex host and configuration.",
@@ -36,7 +36,7 @@ const rexActions = (() => {
     return () => {
       if (!current()) return undoNotice(tr(stale), null, 4500);
       if (pane.term.options.disableStdin)
-        return pane.notice(tr("请先在目标终端开启输入，再打开动作。"), "lock", 4000);
+        return pane.notice(tr("请先开启本页终端输入，再打开动作。"), "lock", 4000);
       open(pane, target, () => current() && !pane.term.options.disableStdin);
     };
   }

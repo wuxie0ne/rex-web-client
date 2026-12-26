@@ -101,8 +101,7 @@ window.checkPeek = (() => {
     const footer = element("footer", "", card);
     const to = element("div", "", footer);
     if (destination) {
-      const hint = canAppend() ? "草稿目标"
-        : isAgent(target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用";
+      const hint = canAppend() ? "草稿目标" : draftUnavailable(panel);
       element("small", tr(hint), to);
       const info = workInfo(target);
       const name = terminalName(info?.conversation || info?.work || info?.session || target.label, info);

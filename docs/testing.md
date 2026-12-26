@@ -19,7 +19,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow, native blocks | `drag`, `keyboard`, `transfer`, `move`, `overflow`, `blocks` |
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
-| Ghostty startup, snapshot and title, glyph widths, raw input, read-only recovery and pane isolation | `ghostty` |
+| Ghostty startup, snapshot and title, glyph widths, raw input, recovery under the page input setting and pane isolation | `ghostty` |
 | Terminal file links, paths, attachments and drafts, export, port discovery, notifications | `links`, `paths`, `drafts`, `history`, `ports`, `notifications` |
 | Terminal input, silent WebSocket loss, Rex connection recovery, output across reloads, theme sync, session events | `input`, `stall`, `reconnect`, `sequence`, `theme`, `activity` |
 | Appearance, password, idle locking, file browser, local writes, native transfers, HTTPS bridge | `appearance`, `password`, `idle`, `files`, `write`, `native-files`, `https` |
@@ -64,7 +64,7 @@ mise run check independent
 
 The tests start private cores, hosts and a Web gateway in temporary directories. They use a disposable Git repository and [Echo](agents.md#try-without-a-model) over stdio. The HTTPS test uses a local test CA. The `host` scenario also checks Vim when available. For a compatible development build set `HC_TEST_BIN` to its absolute path. The full runner skips the independent browser group and the mixed check if no compatible executable can be found. Explicitly requesting the group fails in that case.
 
-Use `mise run check terminal-journey` for a desktop paste across frames, tab moves and a read-only reconnect with real PTY size and input assertions. On a core upgrade, try this scenario with immediate writer detach before keeping the [disconnect workaround](architecture.md#independent-host).
+Use `mise run check terminal-journey` for a desktop paste across frames, tab moves and a reconnect with input enabled with real PTY size and input assertions. On a core upgrade, try this scenario with immediate writer detach before keeping the [disconnect workaround](architecture.md#independent-host).
 
 Run `mise run check reflow` with the pinned executable and again with `HC_TEST_BIN` pointing at a candidate. It copies full-width rows, an intentional line break and a space followed by wide characters. A negotiated observer must preserve all three after a read-only reload. The legacy run reports the soft-wrap limitation separately. Clipboard writes are intercepted inside Chromium.
 
@@ -80,9 +80,9 @@ Run `mise run check agent-draft-recovery` to restart a private host and reopen a
 
 With Rex on PATH, run `mise run check mixed` to verify that the two runtimes coexist and recover independently. For a headless measurement of PTY echo latency, burst throughput and Python CPU, use [the relay probe](results.md#relay-cost).
 
-For [pairing](host.md#connect-a-remote-host-over-https), run `mise run test tests.test_pairing tests.test_host_bundle` and `mise run check pairing`. The [browser case](../tests/pairing_e2e.py) uses a private CA and two disposable execution hosts. It verifies desktop keyboard and paste handling, a real terminal, read-only reload, phone access, disabling and re-enabling the same host and revoking the grant. The [bundle case](../tests/test_host_bundle.py) extracts the archive into an empty directory and checks that a grant survives a host restart. The CLI checks simulate the Tailscale commands and leave the system service manager alone.
+For [pairing](host.md#connect-a-remote-host-over-https), run `mise run test tests.test_pairing tests.test_host_bundle` and `mise run check pairing`. The [browser case](../tests/pairing_e2e.py) uses a private CA and two disposable execution hosts. It verifies desktop keyboard and paste handling, a real terminal, reload with input enabled, phone access, disabling and re-enabling the same host and revoking the grant. The [bundle case](../tests/test_host_bundle.py) extracts the archive into an empty directory and checks that a grant survives a host restart. The CLI checks simulate the Tailscale commands and leave the system service manager alone.
 
-For a remote smoke test, use a disposable account or private state directory, a dedicated core, a [private HTTPS endpoint](host.md#connect-a-remote-host-over-https) and an isolated gateway. Close the installation shell and check that the gateway can still reach the host. Interrupt only the test connection while a delayed command writes a unique marker. Restore it and check that the same terminal reattaches read-only with the marker present once. End only temporary terminals and remove the test endpoint before stopping the test host and its core.
+For a remote smoke test, use a disposable account or private state directory, a dedicated core, a [private HTTPS endpoint](host.md#connect-a-remote-host-over-https) and an isolated gateway. Close the installation shell and check that the gateway can still reach the host. Interrupt only the test connection while a delayed command writes a unique marker. Restore it and check that the same terminal reattaches using the page switch with the marker present once. End only temporary terminals and remove the test endpoint before stopping the test host and its core.
 
 To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart-checks), a temporary SSH forward of the test host's `host.sock` can simulate link loss. This checks recovery only. It does not exercise TLS, bearer authentication or WebSocket upgrades through the HTTPS proxy.
 
@@ -91,7 +91,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - Use `mise run check-local` for a broad integration change or a release. It includes the editor build, Ruff, all unit tests and all local scenarios. The optional `tui` check requires both `vi` backed by Vim and `tmux`.
 - For engine-specific layout issues, run the affected cases in an installed engine, for example `mise exec -- python -m tests.arrange_e2e --browser firefox drag keyboard`. WebKit uses `--browser webkit`.
 - Run `mise exec -- python -m tests.tools_e2e --browser webkit ghostty links` for the default terminal and wrapped file paths in WebKit. Use `--browser firefox` for Firefox. These checks need the corresponding Playwright browser installed.
-- The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, read-only splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
+- The `idle` scenario advances the browser clock to simulate sleep. It checks the first returning key, locked splits, lock and draft recovery across tabs, and isolation from another login. `tests.test_passwords` covers service-side expiration with a live stream.
 - The `agent-recovery` scenario uses a model-free stdio fixture to exercise explicit history lookup, pagination, cancellation, stale results, active-session exclusion and continuing a restored conversation.
 - Use `attention` to check grouped incidents, snooze and cycling between blocked panes. Use `check-peek` to inspect a failure from a second host and add a summary to a terminal or conversation draft. It also checks late capture responses, read-only input, PTY size and the run count.
 - The `reports` scenario sends a review to a disposable collaborator in a separate Git checkout, opens the current diff and verifies that only an explicit summary starts a turn on the lead.
@@ -108,16 +108,16 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - [Quote return](../tests/quote_return_e2e.py) changes the receiving conversation after the excerpt reaches the draft and again during review. It covers one-time delegation, reconnection and exact message delivery.
 - The `task-agent` scenario starts ACP from the task form, verifies the checkout and two independent unsent drafts, and closes the dialog while a response is still pending.
 - The `prompts` scenario checks Ghostty result numbering, split and cancelled OSC 133 sequences, read-only navigation, full-screen application keys and marker loss after reconnection on a private PTY.
-- The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
+- The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, recovery under the page input setting, draft retention and continued keyboard focus in the other pane.
 - The `terminal-missing` scenario restarts a host with its original core and then an empty core while another host remains active. It checks the retained frame, input isolation, draft recovery and retrying the original address.
-- The [host-return scenario](../tests/host_return_e2e.py) parks and evicts terminal views on two private hosts. It checks a verified outage, a failed refresh, a restart missed while the page is hidden and draft recovery after a manual unlock.
+- The [host-return scenario](../tests/host_return_e2e.py) parks and evicts terminal views on two private hosts. It checks a verified outage, a failed refresh, a restart missed while the page is hidden and draft focus and immediate typing after recovery.
 - [Parallel input](../tests/parallel_input_e2e.py) checks simultaneous typing, independent size control and rapid warm returns without new sockets or access requests. It also delays legacy access replies while switching. The `mixed` check toggles both transports with socket sends intercepted and verifies the local lock across reload.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 
 ### Terminal focus and IME
 
-Use `mise run check input host`. The input scenario checks cursor visibility, blink scheduling, synchronized frames, focus report bytes and the textarea position at double pixel density. The host scenario uses two live shells. It switches via the title, margin and canvas, drags the divider, types a command and checks search, lock and read-only reconnect.
+Use `mise run check input host`. The input scenario checks cursor visibility, blink scheduling, synchronized frames, focus report bytes and the textarea position at double pixel density. The host scenario uses two live shells. It switches via the title, margin and canvas, drags the divider, types a command and checks search, lock and reconnect.
 
 For native validation, open a disposable shell, run a full-screen TUI such as Pi or Codex and start Chinese composition near the bottom. Move the insertion point horizontally, resize the pane and repeat. The underlined pinyin should update as you type and stay visible near the right edge. The candidate window should follow the insertion point even if the TUI hides the hardware cursor. Cancel once, commit once and check for missing or duplicated text. Simulated composition cannot verify a particular operating system's candidate popup.
 
@@ -139,7 +139,7 @@ mise run doctor
 mise run https-live-test HOST_ID
 ```
 
-The target must be an enabled HTTPS host on the allowlist. The official Rex CLI starts a temporary Python 3 session on the target and creates a private directory in `/var/tmp`. An isolated Web instance connects over real HTTPS/WSS. Chromium checks echo, read-only recovery after disconnection, filename conflicts and downloaded bytes.
+The target must be an enabled HTTPS host on the allowlist. The official Rex CLI starts a temporary Python 3 session on the target and creates a private directory in `/var/tmp`. An isolated Web instance connects over real HTTPS/WSS. Chromium checks echo, recovery under the page input setting after disconnection, filename conflicts and downloaded bytes.
 
 The test removes the directory and checks that the session exited. If the network fails during cleanup, check the full session ID printed by the test. It does not change production host settings or verify authorization for other devices. On Linux, the browser helper can use preinstalled user libraries in `~/.local/share/rex-web/playwright/lib` and a sibling `fonts.conf`.
 

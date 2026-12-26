@@ -15,7 +15,6 @@ from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
     browser_env,
     draft,
-    observe_current,
     part,
     ready,
     select_session,
@@ -44,12 +43,10 @@ async def exercise(pg, root):
     pg.on("websocket", watch)
     await sign_in(pg, "en")
     await select_session(pg, readonly, host="studio")
-    await observe_current(pg)
-    await ready(pg, readonly, True)
     await pg.click("#splitX")
     await select_session(pg, writer, host="studio")
     await pg.keyboard.press("Alt+1")
-    await ready(pg, readonly, True)
+    await ready(pg, readonly, False)
     await select_session(pg, local, host="studio")
     await pg.click("#splitY")
     await select_session(pg, smoke, host="studio")
@@ -146,7 +143,7 @@ async def exercise(pg, root):
     await received(paths[1], b"k")
     await tabs.first.hover()
     await preview.locator(".tabPaneMap").get_by_text("1", exact=True).click()
-    await ready(pg, readonly, True)
+    await ready(pg, readonly, False)
     assert await pg.evaluate("mounts === 1")
     await tabs.last.hover()
     await rows.last.click()
@@ -157,7 +154,7 @@ async def exercise(pg, root):
     # Eviction disposes the original textarea. The next visit lands on a
     # sibling first, so the later grant cannot move focus to the draft.
     await tabs.first.click()
-    await ready(pg, readonly, True)
+    await ready(pg, readonly, False)
     await pg.evaluate("clearParked()")
     await tabs.last.hover()
     await rows.first.click()
@@ -172,7 +169,7 @@ async def exercise(pg, root):
     await part(pg, "screen").click(position={"x": 50, "y": 35})
     await expect(screen).to_be_focused()
     await tabs.first.click()
-    await ready(pg, readonly, True)
+    await ready(pg, readonly, False)
     await tabs.last.click()
     await ready(pg, smoke, False)
     await expect(screen).to_be_focused()

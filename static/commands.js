@@ -5,7 +5,7 @@
     results = $("#quickResults"),
     modes = $("#quickModes"),
     trigger = $("#quickOpen"),
-    write = $("#quickWrite");
+    openInPane = $("#quickOpenInPane");
   const modKey = appleClipboard ? "⌘" : "Ctrl+";
   const altKey = appleClipboard ? "⌥" : "Alt+";
   const keyHint = commandModifier + "K";
@@ -14,7 +14,6 @@
     [
       "终端",
       [
-        ["开启输入", unlockShortcut],
         ["命令面板", commandModifier + "P"],
         ["查找会话", keyHint],
         ["下一个待处理", altKey + "N"],
@@ -54,7 +53,7 @@
       [
         ["选择结果", "↑", "↓"],
         ["查看会话或执行命令", "Enter"],
-        ["打开会话并开启输入", "Shift+Enter"],
+        ["在窗格中打开文件", "Shift+Enter"],
         ["查找仓库文件", keyHint, "#"],
       ],
     ],
@@ -174,7 +173,7 @@
           text: [title, detail, host.id, ...programs, btn.dataset.detail],
           recentIndex: isCurrent ? -1 : index,
           rank,
-          run: (enable) => enable ? visitPane(t, true) : chooseSession(t),
+          run: () => openPane(t),
         });
       }
     }
@@ -191,7 +190,7 @@
         text: [title, detail, t.host, "ACP", window.ade.find(t)?.title],
         recentIndex: here ? -1 : index,
         rank: here ? 100 : info.state === "blocked" ? -2 : index === -1 ? 9 : index,
-        run: () => visitPane(t),
+        run: () => openPane(t),
       });
     }
     for (const { target, detail } of openResources()) {
@@ -200,7 +199,7 @@
         target, title, detail, programs: [], text: [title, detail, target.host],
         recentIndex: -1, rank: samePane(target, current) ? 100 : 10,
         run: () => {
-          if (tabForTarget(target, workspaceOf(target))) visitPane(target);
+          if (locatePane(target)) openPane(target);
         },
       });
     }
@@ -215,6 +214,11 @@
     return rows
       .filter((r) => r.recentIndex >= 0)
       .sort((a, b) => a.recentIndex - b.recentIndex)[0];
+  }
+  function visitPrevious(row = previous()) {
+    // A peer may have closed a resource while the palette was open.
+    if (!row || (isResource(row.target) && !locatePane(row.target))) return;
+    visitPane(row.target);
   }
   function commands() {
     const pane = active,
@@ -242,7 +246,7 @@
     add(
       "上一个窗格",
       "previous",
-      last && (() => last.run(false)),
+      last && (() => visitPrevious(last)),
       last?.title,
       previousHint,
       "上一个会话 Previous session",
@@ -370,15 +374,6 @@
             );
         }
         add("适应窗口", "fit", writable && (() => pane.setSizeControl("fit")));
-        add(
-          writable ? "锁定本页终端输入" : "开启输入",
-          writable ? "eye" : "terminal",
-          connected &&
-            !part("access").disabled &&
-            (() => part("access").click()),
-          "",
-          writable ? "" : unlockShortcut,
-        );
         if (!small.matches && (panels.size > 1 || terminalTabs.length > 1)) {
           add("移动窗格…", "split", () => arrangeView(paneSource(pane)));
           if (panels.size > 1) {
@@ -459,22 +454,22 @@
   function select(index, scroll = true) {
     results.children[selection]?.setAttribute("aria-selected", "false");
     if (!rows.length) {
-      write.hidden = true;
+      openInPane.hidden = true;
       input.removeAttribute("aria-activedescendant");
       return;
     }
     selection = (index + rows.length) % rows.length;
-    write.hidden = !rows[selection].path && !isTerminal(rows[selection].target);
+    openInPane.hidden = !rows[selection].path;
     const option = results.children[selection];
     option.setAttribute("aria-selected", "true");
     input.setAttribute("aria-activedescendant", option.id);
     if (scroll) option.scrollIntoView({ block: "nearest" });
   }
-  function accept(enable = false) {
+  function accept(inPane = false) {
     const row = rows[selection];
     if (!row) return;
     dialog.close();
-    row.run(enable);
+    row.run(inPane);
   }
   function render(retain = false) {
     const prefix = mode();
@@ -542,7 +537,6 @@
     modes.querySelector("small").textContent = matches?.count > rows.length
       ? rows.length + " / " + matches.count : countLabel(rows.length, " 条结果");
     $("#quickVerb").textContent = tr(files ? "预览" : actions ? "执行" : "查看");
-    setMessage(write.querySelector("span"), files ? "在窗格中打开" : "开启输入");
     const index = selected
       ? rows.findIndex(
           (r) =>
@@ -585,7 +579,7 @@
       trigger.click();
     }
   };
-  write.onclick = () => accept(true);
+  openInPane.onclick = () => accept(true);
   dialog.querySelector(".closeTool").onclick = () => dialog.close();
   dialog.onclick = (e) => {
     if (e.target !== dialog) return;
@@ -669,7 +663,6 @@
       const key = e.key.toLowerCase();
       const paths = mod && e.code === "Period";
       const composer = mod && key === "m";
-      const unlock = mod && key === "enter" && e.ctrlKey !== e.metaKey;
       if (
         !cycle &&
         !back &&
@@ -680,7 +673,6 @@
         !paneArrow &&
         !paths &&
         !composer &&
-        !unlock &&
         !["p", "k"].includes(key)
       )
         return;
@@ -690,30 +682,20 @@
         e.keyCode === 229 ||
         !form.hidden ||
         $("main").hidden ||
-        document.querySelector("dialog[open]:not(#quick):not(.terminalDraft),:popover-open") ||
+        document.querySelector("dialog[open]:not(#quick),:popover-open") ||
         !$("#contextActions").hidden
       )
         return;
       if (
-        unlock &&
-        (dialog.open ||
-          page !== "panes" ||
-          !$("#panes").offsetWidth ||
-          (e.target !== document.body &&
-            e.target !== selectedTab.button &&
-            !active.root.contains(e.target)))
-      )
-        return;
-      if (
         composer &&
-        (dialog.open || page !== "panes" || !acceptsPaths(active))
+        (dialog.open || page !== "panes" || !canTypeInTerminal(active))
       )
         return;
       if (
         paths &&
         (dialog.open ||
           page !== "panes" ||
-          !acceptsPaths(active) ||
+          !canTypeInTerminal(active) ||
           !supportsTerminal(active.target.host, "list_dir"))
       )
         return;
@@ -736,13 +718,7 @@
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (unlock) {
-        // Reserve repeats even after the grant so Enter never reaches the PTY.
-        if (!active.term || !active.reusable()) return;
-        if (e.target === selectedTab.button) e.target.blur();
-        if (active.term.options.disableStdin) active.enableInput();
-        else active.focus();
-      } else if (composer) {
+      if (composer) {
         active.draft.toggle();
       } else if (inbox) {
         if (!dialog.open) window.ade.open("inbox");
@@ -760,7 +736,7 @@
         if (!dialog.open && page === "panes")
           cycleTab(key === "pageup" ? -1 : 1);
       } else if (back) {
-        if (!dialog.open) previous()?.run(false);
+        if (!dialog.open) visitPrevious();
       } else if (paths) pickPaths(active);
       else showQuick(key === "p" ? ">" : "");
     },

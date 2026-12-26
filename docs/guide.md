@@ -35,7 +35,7 @@ Open **Tasks** in the sidebar or use the command palette. A task has a goal, an 
 1. For a new process, check the host, program and absolute working directory. Install and authenticate the CLI on that host first. It starts interactively with the account's normal permissions. Rex Web does not change the agent's approval settings. Only a shell can use a blank directory. **Other program…** accepts an executable and space-separated arguments. Use single or double quotes for spaces. Variables, redirects and pipes are literal. Start a shell for shell syntax. Keep secrets out of arguments. They can appear in the host process list even though the task record omits them.
 2. To isolate work on an independent host or the local Rex host, enable **Create a Git worktree on the selected host** and enter a new branch. **Check repository** shows the commit and sibling destination. The original uncommitted changes stay in place. Use a trusted repository. Dependencies are not copied or installed automatically.
 3. Choose **Create and start**. An **ACP** profile requires an absolute directory. Check the host and profile before starting. The program can access the host account's files and contact paid services. When the new conversation opens, the goal appears in an unsent draft on this page. A launch can succeed even if the program later fails to initialize. Check the conversation for its status. Closing the dialog does not cancel a submitted launch.
-4. **Open terminal** on a new view starts read-only. **Reply** enables input in the selected terminal and opens a draft. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
+4. **Open terminal** follows the page input setting. **Reply** opens a draft in the selected terminal. When locked, **Unlock and reply** enables page input first. **Goal** appends the goal to the primary terminal or conversation's draft. Inspect it before sending, especially in a shell. Use the original CLI's interrupt or exit command to stop work.
 5. Press **Alt+I** for the [inbox](#handle-an-interruption). It includes questions, permissions and errors even from unlinked terminals and conversations, plus failed or uncertain checks and tasks ready for review.
 6. Use **For review** to flag work or let a completion signal from the primary terminal bring it to your attention. Only you mark a task **Completed**. **Archive** hides it and releases its terminal associations. It keeps every session, branch and file. Restore it under **Archived**. To remove a worktree later, first check the path with `git worktree list`, review its changes and stop its programs. Use `git worktree remove <path>` from another checkout.
 
@@ -59,7 +59,7 @@ After you choose **Collect report only** in an [agent conversation](agents.md#de
 
 A planned task can start a program later. Open the task and choose **Start a terminal or agent**. Use **Add terminal** or **Add pane** to launch another program. Use **Edit → Link more panes** to attach an existing terminal or ACP conversation. If only Rex hosts are available, the field is called **Link more terminals**. Each additional start keeps the earlier terminals and any worktree review bases. When changing the primary terminal, uncheck the previous one to detach it.
 
-- Above the terminal, open **Linked terminals and task actions**. The number counts linked terminals and conversations. Choose a host and session to switch to that block in its own workspace. On a phone this also works across desktop splits. Switches keep the access of an already visible block. Newly opened terminals start read-only.
+- Above the terminal, open **Linked terminals and task actions**. The number counts linked terminals and conversations. Choose a host and session to switch to that block in its own workspace. On a phone this also works across desktop splits. All blocks follow the page input setting.
 - On desktop, **Open together** puts two to four linked panes from one workspace in a shared tab. Confirm the move if any are already open. Other panes, processes and drafts stay in place. Switching between different workspaces does not move sessions. To arrange those terminals together, first [move their sessions to one workspace](#organize-sessions-in-workspaces).
 - After running checks, use **Add check results to draft** from the same menu in a writable terminal or an editable ACP conversation. It inserts the latest names, destinations and statuses. Review the text before sending. The commands and logs stay out of this summary.
 
@@ -97,15 +97,15 @@ From a task comparison or a fixed two-commit comparison, choose **Open working t
 - Mark a file **Viewed**. Refresh after another edit. An amber dot indicates a newer version. **Compare with last review** compares the current file with the text you marked. **Show full diff** returns to the selected Git base. A tab remembers the latest 32 viewed UTF-8 text files up to 128 KiB each, in memory until reload or sign-out. A refresh of the page retains only the markers. Diffs stop at 256 KiB.
 - Click **+** on a line, enter a comment and press Enter. From the keyboard, Tab to a line's **+** button and use Up, Down, Home or End to move between lines. Enter opens the comment field and Esc cancels it. Click the comment count to see the queue, including comments outside the current hunk. A deletion uses the previous version’s line numbers. The queue stays with the original task, host, terminal block and repository in this browser tab.
 - You can switch to Files, another patch or a different pane while writing. Return to the same pane and review scope to resume. The page remembers recent reading positions and restores an unfinished comment on the same file version and comparison base. After a rewrite, commit or deletion, expand **Unfinished comments** to copy the text and choose a new line. Press Enter to save a comment to the queue before reloading the page or signing out. Finish editing a queued comment before collecting the review.
-- Enable input in the intended terminal and choose **Send review to draft**. Review the draft before submitting it. If the terminal has moved to a different directory, return to the repository first. No comment is submitted automatically.
+- Enable page input, focus the intended terminal and choose **Send review to draft**. Review the draft before submitting it. If the terminal has moved to a different directory, return to the repository first. No comment is submitted automatically.
 
 ## Open a terminal
 
-**Input on** and **Input locked** control terminal typing across all hosts, workspaces, tabs and splits on this page. Desktop pages start with input on. Phones start locked. Click the control in the tab bar or phone session list to switch modes. Refreshing retains the page setting. Other pages and devices can change their own settings independently. The switch leaves file editing and agent conversations alone.
+**Input on** and **Input locked** control terminal typing across all hosts, workspaces, tabs and splits on this page. Desktop pages start with input on. Phones start locked. Use the switch in the desktop tab bar. On phones it moves from the session list to the bottom of the active terminal. Refreshing retains the page setting. Other pages and devices can change their own settings independently. The switch leaves file editing and agent conversations alone.
 
-Select a terminal from the sidebar, tab strip or quick switcher. Only the focused terminal receives your keys. To watch a particular terminal, use **… → Open read-only**. This exception survives a page refresh. **Enable input** in a protected pane turns on page input and clears that pane's exception. It leaves other protected panes read-only. Locking keeps drafts and cancels pending sends. Keys pressed while locked are discarded.
+Select a terminal from the sidebar, tab strip or quick switcher. Only the focused terminal receives your keys. New, reopened and reconnected terminals all follow the same page switch. To watch without typing, select **Input on** to lock the page. Locking keeps drafts and cancels pending sends. Keys pressed while locked are discarded.
 
-Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interrupted connection or detected host restart**, check the last command and select **Enable input** in that pane to continue. Rex Web never replays uncertain input.
+Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interruption or host restart**, typing resumes automatically once connected if page input is on. Check the last command before retrying. Rex Web never replays uncertain input.
 
 On an independent host the pane keeps the last screen while reconnecting. **View draft** lets you copy unsent text or save attached files without enabling input, even after a process exits. If the host no longer lists that terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell. A process that exited normally can still show its last output and exit code.
 
@@ -114,13 +114,13 @@ On an independent host the pane keeps the last screen while reconnecting. **View
 - **Find** a session by its saved name, working directory or conversation title. When a recognized agent such as Codex or Pi publishes a title, the first line shows it and the second keeps the folder, program and saved name. The title comes from the foreground program's terminal title or status report and may depend on its settings. Without a title, the first line shows the folder and program as usual. Hover for more detail.
 - **Rename** by clicking a pane title or choosing **Rename** in the session menu. Press Enter to save or Esc to cancel. Program titles sent over OSC 0/2 do not rename the session.
 - **Independent terminals** have two actions. **×** asks to **End terminal** and removes the PTY after confirmation. Check the target first. There is no undo. Choose **−** or **Hide and keep running** to remove just the view. Reopen the terminal from the host or workspace. Closing the browser leaves it running.
-- **On Rex hosts**, **Close view** disconnects a pane and leaves its session running. Select **Undo** or run **Reopen closed view** to restore it read-only. The browser tab remembers up to eight closed views and can recreate a nearby split when there is space. The **Hosts** sidebar also offers read-only shortcuts to recently used terminals that are no longer open.
+- **On Rex hosts**, **Close view** disconnects a pane and leaves its session running. Select **Undo** or run **Reopen closed view** to restore it with the page input setting. The browser tab remembers up to eight closed views and can recreate a nearby split when there is space. The **Hosts** sidebar also offers shortcuts to recently used terminals that are no longer open.
 - **Close session…** on Rex asks for confirmation and briefly keeps the programs available for undo. Choose **Undo** in the message within about 49 seconds. Keep the page and connection open. If the connection fails before confirmation, refresh the list to check the result.
 - **Delete session…** on Rex permanently terminates every window and program in the session after confirmation.
 
 ### Run a Rex action
 
-On a [configured official Rex host](setup.md#allow-rex-actions), enable input in the intended terminal. Choose **… → Rex actions…** or search for it in the command palette. Confirm the host and session. Expand **Target IDs** for the full block and session identifiers. Select an action and check its configuration source before choosing **Run action**. A chooser expires after one minute.
+On a [configured official Rex host](setup.md#allow-rex-actions), enable page input and focus the intended terminal. Choose **… → Rex actions…** or search for it in the command palette. Confirm the host and session. Expand **Target IDs** for the full block and session identifiers. Select an action and check its configuration source before choosing **Run action**. A chooser expires after one minute.
 
 A server script can start programs, change files and affect other sessions. Inspect the result on the host. Rex Web skips any returned client commands. Closing this dialog cannot cancel an action already sent. If the result is unclear, check the affected sessions before running another action. A script can fail after creating a window.
 
@@ -136,7 +136,7 @@ Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **S
 
 | Default idle time | Effect | How to resume |
 | --- | --- | --- |
-| 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Enable input** or press Ctrl+Shift+Enter (Command+Shift+Enter on macOS) in the intended pane. |
+| 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Input locked**. |
 | 60 minutes | Rex Web hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
 
 Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
@@ -156,14 +156,13 @@ Click the shortcut at the right end of the session search field. To open the com
 | Alt+N / Alt+Shift+N | Jump to the next or previous waiting pane |
 | Alt+Shift+Arrows / Alt+1–4 | Move focus between split panes in the current tab |
 | Alt+Z | Maximize or restore the focused pane |
-| Ctrl+Shift+Enter | Enable page input and clear the focused pane’s read-only exception. Pressing it again keeps input enabled and sends no newline. |
 | Ctrl+Shift+M | Open or close the docked message composer for a writable pane |
 | Ctrl+Shift+P | Run a command in the current workspace |
 | Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
 | Alt+Backquote | Return to the previous pane, including an open resource view |
 | Ctrl+Shift+Period | Insert paths into a writable terminal |
 
-Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. Enter follows the page input setting. Shift+Enter enables page input and opens the selected terminal for typing. Focusing a terminal already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
+Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. Opening a terminal keeps the page input setting. Your browser or desktop may reserve some shortcuts.
 
 ![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
 
@@ -174,7 +173,7 @@ A workspace groups related sessions and views across directories and hosts. Its 
 ![Rex Web with two workspaces, unassigned sessions and a development tab split between a web server and API logs](assets/workspaces.png)
 
 1. In the desktop sidebar, select **Workspaces → New workspace** and enter a name. You can also keep using **Unassigned** without creating any workspaces. **Hosts** shows the original list and its host-specific ordering.
-2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. A previously closed view opens read-only. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
+2. Drag a session onto a workspace or choose **… → Move to workspace**. Each session belongs to one workspace. Its open panes move together. The browser where you made the move switches to the destination and shows the moved terminal. If a tab also contains other sessions, those stay in the original workspace. Drag back to **Unassigned** to remove the association.
 3. Click a workspace name or use the picker beside the tabs to switch workspaces. The arrow beside a name collapses its session list. Search also matches workspace and tab names. Opening a session jumps to its workspace unless you are filling an empty split. New shells join the current workspace.
 4. In **Workspaces**, the line below a session shows its host and, for named or split tabs, its tab. Use **…** on the session to rename, close or delete it.
 5. Use **…** on a workspace to rename it, manage browser-local **Layout presets…** or delete it. A preset opens fresh shells in saved directories and restores file trees, Git views, previews and split ratios. It skips agent conversations and stores no commands or credentials. Deleting moves sessions and open tabs to **Unassigned**. It leaves programs running.
@@ -189,7 +188,7 @@ Top and bottom session bars show hosts. Use side navigation for the grouped list
 
 ### Arrange tabs and panes
 
-A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. You can open an individual block read-only. Closing a view leaves the session running.
+A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. Closing a view leaves the session running.
 
 To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
 
@@ -222,15 +221,15 @@ Each terminal pane has a **…** menu for terminal details, fitting, reconnectin
 - **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
 - **Close a tab** with **×** or Delete in the tab bar. A single independent terminal asks before ending the process. Closing a split tab releases its views and keeps the programs running. Ending an agent is a separate action.
 
-Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. Visible splits retain their input settings.
+Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
 
 If you return soon after a traffic or capacity eviction, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
 
 ## Check progress and reply on a phone
 
-1. Tap **Overview** in the session list or the activity icon at the top of a terminal. An amber dot means a task needs attention. Tap a task to inspect its output. Opening a new view from Overview starts read-only.
-2. Tap the terminal name at the top left to return to the session list. Tap a session to switch to it. Terminals follow the page switch unless opened read-only. Viewing progress leaves the software keyboard closed.
-3. To reply, tap **Enable input** if locked, then **Write a message**. Check the host and terminal above the draft. **Insert only** pastes the text. **Send with Enter** also submits it and can run a shell command. Close the box to keep a draft, then tap **Continue editing draft** when you return.
+1. Tap **Overview** in the session list or the activity icon at the top of a terminal. An amber dot means a task needs attention. Tap a task to inspect its output.
+2. Tap the terminal name at the top left to return to the session list. Tap a session to switch to it. Terminals follow the page switch. Viewing progress leaves the software keyboard closed.
+3. If locked, tap **Input locked** in the bottom bar. Tap **Write a message** to open the draft. Check the host and terminal above the draft. **Insert only** pastes the text. **Send with Enter** also submits it and can run a shell command. Close the box to keep a draft, then tap **Continue editing draft** when you return.
 
 <p>
   <img src="assets/phone-overview.png" width="220" alt="Activity overview with a waiting task and a running task at 67%">
@@ -248,13 +247,13 @@ Phones show one pane at a time. Arrange workspaces, tabs and splits on desktop. 
 
 ### Compose terminal input
 
-With input enabled, click the pencil beside the input switch on desktop or tap **Write a message** on a phone. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
+With input enabled, click the pencil in the terminal toolbar on desktop or tap **Write a message** on a phone. Type, paste or dictate in the native text box. Enter adds a line. **Insert only** pastes the draft into the terminal. **Send with Enter** (Ctrl+Enter or Cmd+Enter) also presses Enter. In a shell, this can run commands. Esc closes the dialog and keeps the draft. A dot on the pencil means there is a draft to resume.
 
 Type `@` after a space or at the start of a line to find files from the terminal's host. For example, type `@src/` to browse a subdirectory. Use Up and Down to highlight a path. Tab continues into a directory without spaces. Enter or a tap replaces the lookup with a shell-quoted path. Shift+Enter adds a line while suggestions are visible. Esc dismisses suggestions first. If the directory changes during selection, pick the file again. A file reference from the inspector includes the `@` prefix and any selected line range.
 
 Drafts stay in this browser tab's memory. They follow their original host, session and pane across switches, reconnections, sign-in after expiry and undo. The browser tab keeps up to 16 drafts for disconnected panes, including the text selection and pending attachments. Sending clears that draft. Reloading the page or signing out clears them all.
 
-When you switch desktop tabs in the middle of an edit, returning to the same pane reopens the input box at your selection once input is available. Clicking the terminal itself before switching makes the next visit focus the program. A disconnection or input lock clears this focus preference. After reconnecting, enable input and choose **Continue editing draft**.
+When you switch desktop tabs in the middle of an edit, returning to the same pane reopens the input box at your selection once input is available. Clicking the terminal itself before switching makes the next visit focus the program. A disconnection or input lock clears this focus preference. After reconnecting, choose **Continue editing draft**.
 
 In the terminal itself, Shift+Enter and Ctrl+Enter insert a bracketed line break when supported. Otherwise they send an extended Shift+Enter sequence that the foreground program must recognize.
 
@@ -270,15 +269,15 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-**Ghostty** is the default terminal engine. Open **… → Terminal details** to check which engine a pane uses. Independent hosts always use Ghostty. To change the engine for Rex terminals, go to **Settings → Preferences → Terminal engine**. The choice applies to new connections. To switch an open pane, choose **… → Reconnect**, review the restored screen and select **Enable input** when ready. The program keeps running on the host.
+**Ghostty** is the default terminal engine. Open **… → Terminal details** to check which engine a pane uses. Independent hosts always use Ghostty. To change the engine for Rex terminals, go to **Settings → Preferences → Terminal engine**. The choice applies to new connections. To switch an open pane, choose **… → Reconnect** and review the restored screen. The program keeps running on the host.
 
 Ghostty draws on Canvas and sizes rows from the font. The temporary xterm.js fallback has separate renderer, line height and cursor motion controls. If Ghostty fails during initialization, Rex Web reports a fallback when available.
 
 In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
 
-On a slow link, use **Ctrl+Shift+M** (Mac **⌘⇧M**) to draft locally. Press **Ctrl+Enter** or **⌘+Enter** to submit. With the latency indicator enabled, two samples of at least 120 ms highlight the pencil button. Wide panes also show **Edit locally**. A brief underline on the input control means the browser has sent input. Check the program output for confirmation.
+On a slow link, use **Ctrl+Shift+M** (Mac **⌘⇧M**) to draft locally. Press **Ctrl+Enter** or **⌘+Enter** to submit. With the latency indicator enabled, two samples of at least 120 ms highlight the pencil button. Wide panes also show **Edit locally**. A brief underline on the pencil button means the browser has sent input. Check the program output for confirmation.
 
-The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures a round trip through the gateway to the ADE host or the official Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling. If the connection falls silent after typing, the pane checks more frequently and can start a read-only reconnect in about 13 seconds. Check the last input before trying it again.
+The latency indicator samples visible panes about every 12 seconds, including read-only panes. It measures a round trip through the gateway to the ADE host or the official Rex control connection, including scheduling. Program echo and drawing take additional time. A dash means no sample or a timeout. Hidden panes pause sampling. If the connection falls silent after typing, the pane checks more frequently and can start a reconnect in about 13 seconds. Check the last input before trying it again.
 
 ### Scrollback and full-screen apps
 
@@ -304,7 +303,7 @@ The bell in Overview enables background notifications for this browser. Allow no
 
 Visible pages and hidden pages with notifications enabled share one status control connection per host. Updates are batched for about 180 ms. After 45 seconds without relevant events, the service checks a snapshot. Host configuration is checked about every 20 seconds. If the subscription fails, the browser uses HTTP while retrying. The last subscriber leaving closes the connection. These subscriptions cannot send terminal input.
 
-Read-only panes retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Disabling input releases sizing control. Other clients can still type independently.
+Locked terminals retain the program's size and allow scrolling. Desktop input enables automatic fitting by default. On mobile or with auto-fit off, choose **… → Fit to window** on the pane. If another client owns sizing, Rex Web keeps the existing dimensions and leaves the queue. Use **Terminal details → Release control** to give up sizing control. Other clients can still type independently.
 
 ### Terminal details and history
 

@@ -16,7 +16,7 @@ from playwright.async_api import async_playwright, expect
 import server
 from machines import Machines
 from probe import cli
-from tests.ui import browser_env, until
+from tests.ui import browser_env, ready, until
 
 
 async def run(tmp, registry, sid):
@@ -35,7 +35,10 @@ async def run(tmp, registry, sid):
                 await pg.fill("#login input", next(iter(server.codes)))
                 await pg.click("#login button")
                 await pg.click(f'#local button[data-session="{sid}"]')
-                await expect(pg.locator("#access")).to_have_text("Disable input")
+                await ready(pg, sid, False)
+                await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+                    "aria-pressed", "true"
+                )
                 await pg.evaluate(r"""()=>{
       window.keys=[];
       const send=socket.send.bind(socket);

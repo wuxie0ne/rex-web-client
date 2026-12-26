@@ -27,11 +27,9 @@ function planPlacement(source, tab, anchor, side) {
   )
     return;
   const owner = target && workspaceOf(target);
-  const from = source.tab || tabForTarget(target, owner);
-  const existing =
-    from &&
-    tabLeaves(from.layout).find((item) => samePane(item.target, target));
-  const moving = source.tab?.layout || existing || { target };
+  const existing = target && locatePane(target, owner);
+  const from = source.tab || existing?.tab;
+  const moving = source.tab?.layout || existing?.leaf || { target };
   const focus = layoutFocus(moving);
   if (side === "detach") {
     if (!panel || !from || panels.size === 1) return;
@@ -72,7 +70,6 @@ function planPlacement(source, tab, anchor, side) {
       from && from !== tab && !source.tab ? mapLayout(from.layout, edit) : null,
     transfer: owner && owner !== currentWorkspace,
     replaced: side === "center" && !swap && anchor.target,
-    writable: source.writable ?? (!existing && !source.tab ? true : undefined),
   };
 }
 
@@ -90,7 +87,6 @@ function placeView(source, tab, anchor, side, confirmed = false) {
     remaining,
     transfer,
     replaced,
-    writable,
   } = plan;
   if (transfer && !confirmed) {
     const destination = currentWorkspace;
@@ -131,7 +127,7 @@ function placeView(source, tab, anchor, side, confirmed = false) {
     tab.layout = layout;
     if (transfer) transferSession(source.target, currentWorkspace);
   }
-  selectTab(tab, { rebuild: true, focus, target: focus.target, writable });
+  selectTab(tab, { rebuild: true, focus, target: focus.target });
 }
 
 // Keep the pointer and keyboard paths on the same placement rules.
@@ -210,7 +206,7 @@ function sessionPlacementAction(target) {
 function detachPane(panel) {
   placeView(paneSource(panel), selectedTab, null, "detach");
 }
-function fillEmptySplit(target, writable) {
+function fillEmptySplit(target, owner, location) {
   if (
     !layoutReady ||
     small.matches ||
@@ -220,9 +216,8 @@ function fillEmptySplit(target, writable) {
     !$("#panes").offsetWidth
   )
     return false;
-  if (workspaceOf(target) === currentWorkspace && !tabForTarget(target))
-    return false;
-  placeView({ target, writable }, selectedTab, active.leaf, "center");
+  if (owner === currentWorkspace && !location) return false;
+  placeView({ target }, selectedTab, active.leaf, "center");
   return true;
 }
 

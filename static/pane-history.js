@@ -19,11 +19,7 @@ const paneHistory = (() => {
   // In particular, two revisions of the same path are different views.
   function locate(target) {
     if (!target || !machine(target.host)?.available) return;
-    const group = workspaceOf(target);
-    const tab = tabForTarget(target, group);
-    if (!tab) return;
-    const leaf = tabLeaves(tab.layout).find((item) => samePane(item.target, target));
-    return { group, tab, leaf };
+    return locatePane(target);
   }
 
   function go(stack, expected) {
@@ -36,8 +32,7 @@ const paneHistory = (() => {
     if (!pane && tab === selectedTab) return;
     push(stack === back ? forward : back, current);
     here = stack.list.pop();
-    // Visiting via the session launcher could fill a blank split or apply
-    // an explicit access override. Use the same path as selecting a tab.
+    // Select the existing location without filling a blank split.
     if (pane) {
       navigate("panes");
       focusPane(pane);

@@ -1,3 +1,7 @@
+function activityTarget({ host, session_id, block_id, session }) {
+  return { host, session_id, block_id, label: session };
+}
+
 (() => {
   const labels = {
     unknown: "未知",
@@ -229,14 +233,6 @@
       return tr(kinds[kind]);
     return tr(labels[record?.state] || "未知");
   }
-  function targetOf(item) {
-    return {
-      host: item.host,
-      session_id: item.session_id,
-      block_id: item.block_id,
-      label: item.session,
-    };
-  }
   function allActivity() {
     const terminals = activeHosts().flatMap(({ id }) => [
       ...(cache.get(id)?.values() || []),
@@ -262,7 +258,7 @@
     allActivity()
       .filter((item) => item.state === "blocked")
       .sort((a, b) => a.waitSince - b.waitSince)
-      .map(targetOf);
+      .map(activityTarget);
   const notify = $("#notifyToggle"),
     note = $("#notificationStatus");
   function enabled() {
@@ -306,7 +302,7 @@
       const notification = new Notification("Rex · " + text, {
         tag: "rex-" + item.host + "-" + item.block_id,
       });
-      const target = targetOf(item);
+      const target = activityTarget(item);
       notification.onclick = () => {
         notification.close();
         window.focus();
@@ -354,7 +350,7 @@
       const changedSignal = (key) =>
         item.signal?.[key] && item.signal[key] !== before.signal?.[key];
       if (changedSignal("details"))
-        window.refreshTerminalDetails?.(targetOf(item));
+        window.refreshTerminalDetails?.(activityTarget(item));
       if (changedSignal("bell") || changedSignal("desktop_notification")) {
         const row = Array.from(
           hostSection(item.host)?.querySelectorAll(".paneRow") ||
@@ -435,7 +431,7 @@
   async function openPreview(item) {
     const detail = $("#overviewDetail");
     if (!detail || small.matches) return;
-    const target = targetOf(item);
+    const target = activityTarget(item);
     previewController?.abort();
     previewController = new AbortController();
     const { signal } = previewController;
@@ -464,13 +460,10 @@
       renderRecord(record, metaRow);
     const actions = element("div", "", frag);
     actions.className = "overviewDetailActions";
-    const viewBtn = element("button", tr("只读查看"), actions);
-    icon(viewBtn, "eye");
-    viewBtn.onclick = () => visitPane(target, false);
-    const writeBtn = element("button", tr("开启输入"), actions);
-    writeBtn.className = "primary";
-    icon(writeBtn, "terminal");
-    writeBtn.onclick = () => visitPane(target, true);
+    const open = element("button", tr("打开终端"), actions);
+    open.className = "primary";
+    icon(open, "terminal");
+    open.onclick = () => visitPane(target);
     const pre = element("pre", tr("加载中…"), frag);
     pre.className = "overviewSnapshot";
     detail.replaceChildren(frag);
@@ -545,13 +538,8 @@
       preview.className = "overviewPreview";
       icon(preview, "eye");
       preview.onclick = () => openPreview(wrap.item);
-      const write = element("button", "", side);
-      write.className = "overviewWrite";
-      icon(write, "terminal");
-      write.onclick = () => visitPane(targetOf(wrap.item), true);
     }
     side.firstElementChild.title = tr("预览");
-    side.lastElementChild.title = tr("开启输入");
   }
 
   // Keep both the row and its action buttons attached across status frames.
@@ -612,7 +600,7 @@
     // The first member of each group determines its priority.
     const buckets = new Map();
     for (const item of filtered) {
-      const group = groupBy === "priority" ? null : workspaceOf(targetOf(item));
+      const group = groupBy === "priority" ? null : workspaceOf(activityTarget(item));
       if (!buckets.has(group)) buckets.set(group, []);
       buckets.get(group).push(item);
     }
@@ -640,13 +628,13 @@
     grid.hidden = empty;
     $("#activityEmpty").hidden = !empty;
   }
-  function openActivity(item, writable = false) {
-    const target = targetOf(item);
+  function openActivity(item) {
+    const target = activityTarget(item);
     if (item.state === "review" && isAgent(item)) {
       if (item.records[0]?.kind === "delivery") return window.agents.showDelivery(target);
       return window.agents.showReport(target);
     }
-    visitPane(target, writable);
+    visitPane(target);
   }
   window.openActivity = openActivity;
 
@@ -777,7 +765,7 @@
     // A feed restart or a failed refresh alone is not an outage. Require
     // the HTTP fallback after a lost feed to fail on the same ADE host.
     if (disconnected && !events && data.error === "unavailable" && machine(host).runtime === "ade")
-      forgetHostInput(host);
+      clearHostPreviews(host);
     const items = new Map(
       (data.blocks || []).map((b) => [
         b.block_id,

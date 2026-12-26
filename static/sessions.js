@@ -169,10 +169,10 @@ async function createSession(
       if (split) splitPane(pane, split, false, false, ratio);
       // The tab bar + always starts a separate layout, even from an empty split.
       const open = newTab && panels.size > 1 ? openNewTab : openPane;
-      open({ host, ...item }, cwd_verified !== false);
+      open({ host, ...item });
       if (cwd_verified === false)
         undoNotice(
-          tr("新终端的工作目录未确认，请核对后再开启输入"),
+          tr("新终端的工作目录未确认，请在输入前核对"),
           null,
           8000,
         );
@@ -422,36 +422,30 @@ function sessionActions(
   trigger,
   { target, host = target.host, session = target, order = [] },
 ) {
-  if (isResource(target)) return [
-    [tr("打开视图"), resourceKinds[target.view.kind][1], () => visitPane(target)],
-    [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
-    sessionPlacementAction(target),
-    !small.matches && [tr("移至工作区"), "folder", () => workspaceDialog(null, target)],
-  ];
-  if (isAgent(target)) return [
-    [tr("打开对话"), "chip", () => visitPane(target)],
-    [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
-    sessionPlacementAction(target),
-    !small.matches && [tr("移至工作区"), "folder", () => workspaceDialog(null, target)],
-    [tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"), "tasks", () => window.ade.forPane(target)],
-  ];
+  const actions = [];
+  if (target) {
+    const resource = isResource(target);
+    const agent = isAgent(target);
+    const [label, glyph] = resource
+      ? ["打开视图", resourceKinds[target.view.kind][1]]
+      : agent ? ["打开对话", "chip"] : ["打开终端", "terminal"];
+    actions.push(
+      [tr(label), glyph, () => openPane(target)],
+      [tr("在当前目录新建终端"), "folderTerm", () => createHere(target)],
+    );
+    if (!resource && !agent) actions.push(null);
+    if (isHostTerminal(target))
+      actions.push([tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)]);
+    actions.push(sessionPlacementAction(target));
+    if (!small.matches)
+      actions.push([tr("移至工作区"), "folder", () => workspaceDialog(null, target)]);
+    if (agent)
+      actions.push([tr(window.ade?.find(target) ? "任务详情" : "关联到新任务"), "tasks", () => window.ade.forPane(target)]);
+    if (resource || agent) return actions;
+  }
+  // An ended Rex session still supports lifecycle actions without a live block.
   return [
-    target && [tr("打开终端"), "terminal", () => openPane(target, true)],
-    target && [tr("只读打开"), "eye", () => openPane(target, false)],
-    target && [
-      tr("在当前目录新建终端"),
-      "folderTerm",
-      () => createHere(target),
-    ],
-    null,
-    isHostTerminal(target) && [tr("在当前目录新建 Agent"), "chip", () => window.agents.create(host, workInfo(target)?.cwd)],
-    sessionPlacementAction(target),
-    !small.matches &&
-      target && [
-        tr("移至工作区"),
-        "folder",
-        () => workspaceDialog(null, target),
-      ],
+    ...actions,
     ...order,
     [tr("重命名"), "pencil", () => renameSession(row, trigger, host, session)],
     [tr("新建会话"), "plus", () => createSession(host)],
@@ -507,7 +501,7 @@ function renameSession(row, trigger, host, session) {
   );
 }
 
-// View history is tab-local. A restored pane must negotiate input again.
+// View history stays local to this page.
 const closedViews = [];
 const leases = new Set();
 // A host restart can remove the conversation before or after its pane is
@@ -557,7 +551,7 @@ function undoNotice(message, undo, ms, onDismiss) {
 function rememberClosedView(pane) {
   const originalTab = selectedTab, originalGroup = currentWorkspace;
   // A missing terminal has no row in the host listing. Reopen its address
-  // read-only so the user can still recover a draft after closing the view.
+  // so the user can still recover a draft after closing the view.
   const missing = pane.missing;
   const target = { ...pane.target },
     group = pane.root.parentElement;

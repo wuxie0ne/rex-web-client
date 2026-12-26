@@ -29,13 +29,16 @@ async def open_test(browser, sid, errors, *, restored=False):
     await sign_in(pg, "zh-CN")
     toggle = pg.locator("#terminalInputToggle")
     await expect(toggle).to_have_attribute("aria-pressed", "false")
-    if restored:
-        await pg.wait_for_selector("article.inputLocked")
-    else:
+    if not restored:
         await expect(toggle).to_be_visible()
         await session_button(pg, sid, "C").tap()
     await ready(pg, sid, True)
-    await part(pg, "unlock").tap()
+    await expect(toggle).to_have_count(1)
+    await expect(pg.locator("article.focused .lockedSearch")).to_be_visible()
+    initial = await toggle.bounding_box()
+    assert initial["width"] >= 44 and initial["height"] >= 44
+    await toggle.tap()
+    assert await toggle.bounding_box() == initial
     await ready(pg, sid, False)
     await expect(toggle).to_have_attribute("aria-pressed", "true")
     return pg
@@ -156,10 +159,10 @@ async def overview(pg, sid, reported):
     await expect(pg.locator("#overviewC")).to_contain_text("API 31")
     await block.tap()
     await until(
-        pg, "s=>current.session_id===s && term && term.options.disableStdin", reported
+        pg, "s=>current.session_id===s && term && !term.options.disableStdin", reported
     )
     await expect(phone_back(pg)).to_contain_text("37%")
-    await expect(pg.locator("#keys")).to_be_hidden()
+    await expect(pg.locator("#keys")).to_be_visible()
     await phone_back(pg).tap()
     await pg.tap("#machineOpen")
     await pg.select_option("#language", "en")
@@ -199,10 +202,10 @@ async def reply(pg, sid, reported):
     await expect(pg.locator(".terminalInput")).not_to_be_focused()
     await pg.tap(".phoneOverview")
     await pg.locator(f'#overviewB button[data-session="{reported}"]').tap()
-    await ready(pg, reported, True)
+    await ready(pg, reported, False)
     await expect(phone_back(pg)).to_contain_text("37%")
     await expect(pg.locator("article.focused .phoneNextWaiting")).to_be_visible()
-    await pg.locator("article.focused .lockedReply").tap()
+    await part(pg, "draftMobile").tap()
     await ready(pg, reported, False)
     await expect(draft(pg)).to_be_visible()
     chips = pg.locator("article.focused .quickChips")
@@ -222,11 +225,8 @@ async def reply(pg, sid, reported):
     await expect(chips.get_by_text("y", exact=True)).to_be_enabled()
     await pg.tap(".phoneOverview")
     await pg.locator(f'#overviewC button[data-session="{sid}"]').tap()
-    await ready(pg, sid, True)
-    await expect(pg.locator("#inputGuard")).to_be_visible()
-    await pg.tap("#unlock")
     await ready(pg, sid, False)
-    await expect(pg.locator("#inputGuard")).to_be_hidden()
+    await expect(pg.locator("article.focused .lockedSearch")).to_be_hidden()
     await part(pg, "draftMobile").tap()
     await expect(draft(pg).locator("textarea")).to_have_value("收到")
     await draft(pg).locator(".primary").tap()
@@ -248,7 +248,7 @@ async def resize(browser, pg, sid, errors):
     await pane_action(other, "适应窗口")
     await expect(other.locator("#pasteStatus")).to_contain_text("其他客户端")
     assert await other.evaluate("term.cols") == old
-    await pg.tap("#access")
+    await pg.tap("#terminalInputToggle")
     await until(pg, "term.options.disableStdin")
     assert await pg.evaluate("active.owner === 'self'")
     await pane_action(pg, "终端详情")

@@ -51,7 +51,7 @@ async def phone_reply(browser, pg, sid, root):
         await ready(phone, sid, True)
         await until(phone, 'active.owner==="other"')
         assert await phone.evaluate("[term.cols,term.rows]") == grid
-        await part(phone, "unlock").tap()
+        await phone.tap("#terminalInputToggle")
         await ready(phone, sid, False)
         path = root / "phone"
         await phone.evaluate(
@@ -108,7 +108,7 @@ async def split_focus(pg, left, right):
     await ready(pg, right, True)
     assert await pg.evaluate("[...panels].every(p => p.term.options.disableStdin)")
     await cursors(False)
-    await part(pg, "unlock").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, right, False)
     await cursors(True)
     await other.locator(".ghostty canvas").click(position={"x": 60, "y": 30})
@@ -154,7 +154,7 @@ async def desktop(browser, pg, root):
     await vim(pg, root)
     await phone_reply(browser, pg, sid, root)
 
-    # A dropped viewer is retried as an observer. Dropping the old input
+    # A dropped viewer follows the page switch. Dropping the old input
     # grant cannot replay a command already received by the PTY.
     path = root / "count"
     await command(pg, f"printf x >>{path}")
@@ -162,12 +162,8 @@ async def desktop(browser, pg, root):
     old = await pg.evaluate("generation")
     await pg.evaluate("socket.close()")
     await until(pg, "n => generation>n", old)
-    await ready(pg, sid, True)
+    await ready(pg, sid, False)
     assert path.read_text() == "x"
-    assert await pg.evaluate(
-        "!term.renderer.lastCursorShown && !Number.isFinite(term.renderer.nextCursorBlink)"
-    )
-    await part(pg, "unlock").click()
     await ready(pg, sid, False)
     await command(pg, "printf 'LEFT-%s\\n' PANE")
     await until(pg, "visible().includes('LEFT-PANE')")

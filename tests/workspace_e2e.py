@@ -7,7 +7,7 @@ from playwright.async_api import expect
 import server
 from probe import cli
 from tests.local_checks import DESKTOP
-from tests.ui import draft, part, session_button, sign_in, until
+from tests.ui import assert_page_input, draft, part, session_button, sign_in, until
 
 
 async def cursor_modes(pg):
@@ -225,7 +225,7 @@ async def settings(pg, label):
     )
     await pg.select_option("#latencyMode", "show")
     await pg.click(".paneRow.active .more")
-    await expect(pg.get_by_role("menuitem", name="Open read-only")).to_be_visible()
+    await expect(pg.get_by_role("menuitem", name="Open read-only")).to_have_count(0)
     await pg.keyboard.press("Escape")
     await pg.select_option("#language", "zh-CN")
     assert await pg.evaluate("testSocket===socket && !term.options.disableStdin")
@@ -443,12 +443,11 @@ async def restore(pg, second, errors, created, sockets):
     await toggle.click()
     await pg.reload()
     await expect(pg.locator("#cursorMotion")).to_have_value("spring")
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
-    locked = part(pg, "inputGuard")
-    await expect(locked).to_be_visible()
+    await assert_page_input(pg, False, 2)
+    await expect(pg.locator('[data-part="inputGuard"]')).to_have_count(0)
     await pg.evaluate("term.focus()")
     await pg.keyboard.press("q")
-    await expect(part(pg, "pasteStatus")).to_contain_text("开启输入")
+    await expect(part(pg, "pasteStatus")).to_contain_text("点击顶部的锁形按钮")
     assert await pg.evaluate("term.options.disableStdin")
     await expect(pg.locator("html")).to_have_attribute("lang", "zh-CN")
     await until(
@@ -506,7 +505,7 @@ async def restore(pg, second, errors, created, sockets):
         if h == other:
             await until(
                 pg,
-                "parked.has(oldPane) && oldPane.root.classList.contains('inputLocked')",
+                "parked.has(oldPane) && oldPane.term.options.disableStdin",
             )
         else:
             assert await pg.evaluate("active===oldPane && socket.readyState===1")

@@ -149,9 +149,9 @@ sys.exit(7)
     await pg.evaluate(
         "() => createSession('local',{cwd:'/tmp/missing-'+crypto.randomUUID()})"
     )
-    await until(pg, "active.reusable() && term.options.disableStdin")
+    await until(pg, "active.reusable() && !term.options.disableStdin")
     await expect(pg.locator("#undoNotices")).to_contain_text("Check the new terminal")
-    print("Missing directory falls back read-only with a warning OK")
+    print("Missing directory falls back with a warning OK")
 
 
 async def check_theme(pg):
@@ -254,8 +254,6 @@ async def network(pg, path, sid):
     notice = pg.locator("#pasteStatus")
     with patch.object(Rex, "stream", stream):
         await pane_action(pg, "Reconnect")
-        await ready(pg, sid, True)
-        await pg.click("#unlock")
         await ready(pg, sid, False)
         rex = streams[-1][0]
         generation = await pg.evaluate("generation")
@@ -264,16 +262,36 @@ async def network(pg, path, sid):
         await pg.keyboard.press("Escape")
         for n in range(2):
             if n:
-                await pg.click("#unlock")
                 await ready(pg, sid, False)
                 await pg.evaluate("term.input('prior-data-key')")
                 await exactly_once("prior-data-key")
+            if not n:
+                # Delay the recovery acknowledgement until the user locks the page.
+                await pg.evaluate("""() => {
+                    const receive = socket.onmessage;
+                    socket.onmessage = event => {
+                        if (typeof event.data !== "string" ||
+                            JSON.parse(event.data).type !== "access") return receive(event);
+                        socket.onmessage = receive;
+                        window.finishResume = () => receive(event);
+                    };
+                }""")
             abort(rex.data)
             async with asyncio.timeout(5):
                 while len(streams) < n + 2:
                     await asyncio.sleep(0.03)
             assert streams[-1][1] and streams[-1][0] is rex
-            await ready(pg, sid, True)
+            if not n:
+                await until(pg, "!!window.finishResume")
+                assert await pg.evaluate(
+                    "term.options.disableStdin && !active.reusable()"
+                )
+                await pg.evaluate("term.input('offline-key')")
+                await pg.click("#terminalInputToggle")
+                await pg.evaluate("finishResume()")
+                await ready(pg, sid, True)
+                await pg.click("#terminalInputToggle")
+            await ready(pg, sid, False)
             assert await pg.evaluate("generation") == generation
             await expect(notice).to_contain_text(
                 "Check your last input" if n else "Output restored"
@@ -283,7 +301,8 @@ async def network(pg, path, sid):
                 ref = await attach(sender, sid)
                 await sender.call(TERM + ".write", **ref, args={"data": marker})
             await exactly_once(marker)
-        await pg.click("#unlock")
+            assert await pg.evaluate("""!Array.from({length:term.buffer.active.length},(_,i)=>
+                term.buffer.active.getLine(i)?.translateToString(true)).join("").includes("offline-key")""")
         await ready(pg, sid, False)
         await pg.evaluate("term.input('prior-control-key')")
         await exactly_once("prior-control-key")
@@ -303,20 +322,19 @@ async def network(pg, path, sid):
             abort(rex.ws)
             await until(pg, "old=>generation>old && active.reusable()", generation)
         assert dial_failed
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         assert streams[-1][1] is None and streams[-1][0].resumed
         assert streams[-1][0].client_id == rex.client_id
         await expect(notice).to_contain_text("Check your last input")
         for marker in ("prior-data-key", "prior-control-key"):
             await exactly_once(marker)
         await pg.evaluate("value=>prefs.autoFit=value", auto_fit)
-        await pg.click("#unlock")
         await ready(pg, sid, False)
         await part(pg, "draftOpen").click()
         await expect(pg.locator(".terminalDraft textarea")).to_have_value("not sent")
         await pg.keyboard.press("Escape")
         print(
-            "Two data resumptions, fresh control snapshot, identity, draft and read-only return OK"
+            "Two data resumptions, fresh control snapshot, identity, draft and writable return OK"
         )
 
 
@@ -423,17 +441,17 @@ read end"""
             await expect(pg.locator("#overviewGrid")).to_contain_text("49%")
         finally:
             await pg.mouse.up()
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         await pg.click("#overviewOpen")
         await pg.click("#nextWaiting")
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         await expect(pg.locator("#triageWaiting")).to_be_visible()
         await pg.keyboard.press("Control+Shift+k")
         await pg.fill("#quickQuery", "!")
         await expect(pg.locator("#quickResults [role=option]")).to_have_count(1)
         await pg.keyboard.press("Escape")
         await pg.keyboard.press("Alt+n")
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         await advance()
         await expect(badge).to_have_text("Done")
         await advance()
@@ -482,8 +500,8 @@ async def history(pg, path):
         "import sys;print('\\n'.join(f'{i:04d}-'+sys.argv[1] for i in range(4400)));print('history-ready');input()",
         line,
     )
-    await session_button(pg, sid).click(button="right")
-    await pg.get_by_role("menuitem", name="Open read-only").click()
+    await pg.click("#terminalInputToggle")
+    await session_button(pg, sid).click()
     await ready(pg, sid, True)
     await until(
         pg,

@@ -54,12 +54,6 @@ async def select_session(pg, sid, *, host="local", locked=False):
     await ready(pg, sid, locked)
 
 
-async def observe_current(pg):
-    """Open just the active terminal read-only, leaving the page switch on."""
-    await pg.locator("#hosts .paneRow.active .more").click()
-    await pg.get_by_role("menuitem", name="Open read-only").click()
-
-
 async def create_workspace(pg, name):
     await pg.click("#createWorkspace")
     await pg.fill("#workspaceName", name)
@@ -128,12 +122,12 @@ async def terminal_page(browser, width=1340, lang="en"):
     assert not errors, errors
 
 
-async def palette(pg, query, enable=False):
+async def palette(pg, query, shift=False):
     await pg.keyboard.press("Control+Shift+k")
     await expect(pg.locator("#quickQuery")).to_be_focused()
     await pg.fill("#quickQuery", query)
     await expect(pg.locator("#quick [aria-selected=true]")).to_have_count(1)
-    await pg.keyboard.press("Shift+Enter" if enable else "Enter")
+    await pg.keyboard.press("Shift+Enter" if shift else "Enter")
     await expect(pg.locator("#quick")).to_be_hidden()
 
 
@@ -146,8 +140,22 @@ async def ready(pg, sid, read_only):
     )
 
 
+async def assert_page_input(pg, enabled, count=None):
+    toggle = pg.locator("#terminalInputToggle")
+    await expect(toggle).to_have_count(1)
+    await expect(toggle).to_have_attribute("aria-pressed", str(enabled).lower())
+    await until(
+        pg,
+        """([on, count]) => {
+        const terminals = [...panels].filter(p => isTerminal(p.target));
+        return terminals.length > 0 && (count === null || terminals.length === count) &&
+            terminals.every(p => p.reusable() && p.term.options.disableStdin === !on);
+    }""",
+        [enabled, count],
+    )
+
+
 async def enable_restored(pg, sid):
-    await pg.wait_for_selector("article.inputLocked")
     await ready(pg, sid, True)
-    await part(pg, "unlock").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, False)

@@ -115,10 +115,7 @@
       notifyFile(tr("请先在目标机器上打开终端"));
       return;
     }
-    if (!acceptsDraft(pane)) {
-      pane.notice(tr(isAgent(pane.target) ? "此对话暂时无法编辑" : "请先开启当前终端输入后再引用"), "lock", 2600);
-      return;
-    }
+    if (!requireDraft(pane)) return;
     quoteRequest?.abort();
     quoteRequest = new AbortController();
     const { signal } = quoteRequest;
@@ -134,16 +131,10 @@
       // process change. Never use it to compute a relative file reference.
       const cwd = await terminalDirectory(target, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
       if (!live()) return;
-      const safe = quotePath(filePath.startsWith("/") ? relativePath(cwd, filePath) : filePath);
-      const range =
-        Number.isInteger(startLine) && startLine > 0
-          ? endLine && endLine > startLine
-            ? "#L" + startLine + "-L" + endLine
-            : "#L" + startLine
-          : "";
+      const reference = fileReference(cwd, filePath, startLine, endLine);
       if (page !== "panes") navigate("panes");
       window.revealTerminal?.();
-      addToDraft(pane, "@" + safe + range + " ", true);
+      addToDraft(pane, reference + " ", true);
     } catch (e) {
       if (live()) pane.notice(e.message || tr("无法获取当前目录"), "error", 3000);
     }

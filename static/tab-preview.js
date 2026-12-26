@@ -43,8 +43,6 @@ const tabPreview = (() => {
     const { tab, rows } = state;
     const { leaf } = rows[index];
     hide();
-    // Keep each pane's existing input intent. Visiting a session via the
-    // launcher would apply an explicit read-only or writable override.
     if (tab !== selectedTab) selectTab(tab, { focus: leaf });
     else if (rows.length === 1) active.focus();
     else focusPaneIndex(index);

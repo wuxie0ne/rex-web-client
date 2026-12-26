@@ -10,7 +10,6 @@ from tests.agents_e2e import chat, start
 from tests.arrange_e2e import drag
 from tests.ui import (
     browser_env,
-    observe_current,
     pane_action,
     part,
     ready,
@@ -27,9 +26,6 @@ async def terminals(pg, cwd):
         )
         await ready(pg, target["session_id"], False)
         await command(pg, f"role={label}")
-        if not split:
-            await observe_current(pg)
-            await ready(pg, target["session_id"], True)
     await until(
         pg,
         "cwd => [...panels].every(p => workInfo(p.target)?.cwd === cwd)",
@@ -63,7 +59,7 @@ async def terminals(pg, cwd):
     )
     assert await pg.evaluate("""[...panels].every(p =>
         p.socket === originalStreams.get(p.target.session_id) &&
-        p.term.options.disableStdin === (p.target.label === 'server'))""")
+        !p.term.options.disableStdin)""")
     # Do not refocus after the swap. Ask the receiving shell for its own marker.
     await pg.keyboard.type('printf %s "$role" > received')
     await pg.keyboard.press("Enter")
@@ -87,14 +83,14 @@ async def conversations(pg, cwd):
     await pg.click("#quickOpen")
     query = pg.locator("#quickQuery")
     results = pg.locator("#quickResults [role=option]")
-    write = pg.locator("#quickWrite")
+    open_in_pane = pg.locator("#quickOpenInPane")
     await query.fill("Logic")
     await expect(results).to_have_count(2)
     for key in (first, second):
         await expect(results.filter(has_text=key[:8])).to_have_count(1)
     await query.fill(first[:8])
     await expect(results).to_have_count(1)
-    await expect(write).to_be_hidden()
+    await expect(open_in_pane).to_be_hidden()
     await query.press("Enter")
     await expect(part(pg, "route")).to_contain_text(first[:8], use_inner_text=True)
     await expect(part(pg, "route")).not_to_have_attribute("role", "button")
@@ -110,17 +106,13 @@ async def conversations(pg, cwd):
     await expect(pg.locator("article.focused .resourceArea")).to_be_visible()
     await expect(part(pg, "route")).not_to_have_attribute("role", "button")
     await pg.keyboard.press("Control+Shift+k")
-    # Moving the highlight alone must update the available actions.
+    # Switching sessions never offers to change input mode.
     await query.fill("Studio")
     await expect(results).to_have_count(5)
     for index in range(5):
         row = results.nth(index)
         await expect(row).to_have_attribute("aria-selected", "true")
-        name = await row.locator("b").inner_text()
-        if "Logic" in name or "File tree" in name:
-            await expect(write).to_be_hidden()
-        else:
-            await expect(write).to_be_visible()
+        await expect(open_in_pane).to_be_hidden()
         await query.press("ArrowDown")
     await query.press("Escape")
 

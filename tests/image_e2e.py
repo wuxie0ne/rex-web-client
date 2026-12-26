@@ -70,7 +70,7 @@ async def run(browser, url, sid):
     )
     await pg.click("#terminalInputToggle")
     await pg.reload()
-    await pg.wait_for_selector("#unlock")
+    await until(pg, "active.reusable() && term.options.disableStdin")
     assert await pg.evaluate("term.options.disableStdin")
     await verify(pg, "canvas")
     print("C read-only GHOSTSNP image position and pixels OK", flush=True)

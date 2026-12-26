@@ -109,10 +109,8 @@ async def exercise(pg, root):
     }""")
     await pg.clock.run_for(38000)
     await until(pg, "left.generation === 2")
-    await ready(pg, first, True)
-    assert "Check your last input" not in await part(pg, "pasteStatus").inner_text()
-    await part(pg, "unlock").click()
     await ready(pg, first, False)
+    assert "Check your last input" not in await part(pg, "pasteStatus").inner_text()
     await button.click()
     assert await pg.evaluate("generation === 2")
     assert (2, "access") not in messages
@@ -180,7 +178,7 @@ async def exercise(pg, root):
         old.onmessage({data: JSON.stringify({type:"access",writable:true})});
         old.onclose();
     }""")
-    assert await pg.evaluate("""left.term.options.disableStdin &&
+    assert await pg.evaluate("""!left.term.options.disableStdin &&
         active.socket === sibling && active.owner === "self" &&
         document.activeElement === active.term.textarea""")
     # Use the current keyboard focus, without refocusing either pane.
@@ -193,10 +191,8 @@ async def exercise(pg, root):
     assert count.read_bytes() == b"x"
     assert (4, "access") not in messages and (4, "input") not in messages
     await pg.locator("article:not(.focused) .paneHost").click()
-    await ready(pg, first, True)
-    await expect(part(pg, "pasteStatus")).to_contain_text("Check your last input")
-    await part(pg, "unlock").click()
     await ready(pg, first, False)
+    await expect(part(pg, "pasteStatus")).to_contain_text("Check your last input")
     await part(pg, "draftOpen").click()
     await expect(draft(pg).locator("textarea")).to_have_value("keep this")
     assert (4, "input") not in messages and count.read_bytes() == b"x"

@@ -1,4 +1,4 @@
-// One retry belongs to one pane generation. A fresh connection starts read-only.
+// One retry belongs to one pane generation. Input waits for attachment.
 // Cancel the browser listener together with the timer on reset, switch or disposal.
 function scheduleReconnect(attempt, reconnect) {
   const delay =
@@ -14,6 +14,67 @@ function scheduleReconnect(attempt, reconnect) {
     reconnect();
   }
   return cancel;
+}
+
+// One channel per WebSocket. The page owns the input preference. A reply
+// only changes what the stream can accept, never what the user has chosen.
+function terminalInputChannel(socket, target) {
+  const { host, session_id, block_id } = target;
+  const ade = isHostTerminal(target);
+  let attached = false, pending = true, local = false, granted = false, epoch = 0;
+
+  function request(enabled) {
+    pending = true;
+    socket.send(JSON.stringify({
+      type: "access", enabled, epoch, target: { host, session_id, block_id },
+    }));
+  }
+
+  return {
+    get attached() {
+      return attached;
+    },
+    // A repeated click can wait for either the initial paint or an access reply.
+    get pending() {
+      return pending;
+    },
+    get automaticReplies() {
+      return attached && ade && local;
+    },
+    attach(message) {
+      attached = true;
+      pending = false;
+      granted = message.writable === true;
+      local = message.local_input === true && granted;
+    },
+    acknowledge(message) {
+      if (!attached || !pending) return false;
+      pending = false;
+      granted = message.writable === true;
+      return true;
+    },
+    interrupt() {
+      attached = pending = granted = false;
+    },
+    resume(nextEpoch) {
+      attached = true;
+      epoch = nextEpoch;
+      // Rex discards queued keys from the interrupted stream before replying
+      // to this barrier. Keep user input blocked until that reply arrives.
+      if (local) request(true);
+    },
+    setParked(hidden) {
+      if (local && ade)
+        socket.send(JSON.stringify({ type: "visibility", visible: !hidden }));
+      else if (hidden && granted && !ade)
+        socket.send(JSON.stringify({ type: "release" }));
+    },
+    sync(allowed) {
+      // Only legacy endpoints negotiate every change in local intent.
+      if (!local && !pending && granted !== allowed) request(allowed);
+      return allowed && granted && !pending;
+    },
+  };
 }
 
 // A lost connection and a host that has lost the PTY both leave the
@@ -329,6 +390,7 @@ function bindTerminalPaste(term, pasteText, pasteImage) {
 }
 
 const appleClipboard = /Mac|iPad|iPhone/.test(navigator.platform);
+const commandModifier = appleClipboard ? "⌘⇧" : "Ctrl+Shift+";
 function selectionHint(term) {
   return appleClipboard && term.engine !== "ghostty"
     ? tr("按住 Option 拖选")
@@ -674,7 +736,7 @@ function terminalDraft(pane, writableTerminal) {
   };
   text.onkeydown = (e) => {
     if (e.isComposing || e.keyCode === 229 || suggestions.handle(e)) return;
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       if (!e.repeat) submit(true);
     }
@@ -685,8 +747,8 @@ function terminalDraft(pane, writableTerminal) {
     // A tab can resume several writers. Reopen the editor only when this
     // pane is focused, even if the access reply arrives much later.
     returning =
-      writable && !small.matches && resumeInput.get(pane.target)?.surface === "draft";
-    if (writable) resumeInput.delete(pane.target);
+      writable && !small.matches && resumeDraft.has(pane.target);
+    if (writable) resumeDraft.delete(pane.target);
     open.hidden = mobile.hidden = !writable;
     if (!writable) {
       suggestions.close();
@@ -700,9 +762,8 @@ function terminalDraft(pane, writableTerminal) {
     cancelSend,
     show,
     update,
-    surface() {
-      return !small.matches && !sending && (returning || (editing && dialog.open))
-        ? "draft" : "terminal";
+    editingDraft() {
+      return !small.matches && !sending && (returning || (editing && dialog.open));
     },
     restoreFocus() {
       if (returning) return show();

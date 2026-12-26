@@ -100,6 +100,7 @@ async def exercise(pg, first, second, base):
     await pg.select_option("#fontSize", "16")
     await pg.click("#machineClose")
     assert await pg.evaluate("term.options.fontSize===16")
+    await pg.click("#terminalInputToggle")
     await pane_action(pg, "Reconnect")
     await ready(pg, first, True)
     await pg.evaluate(r"""() => {
@@ -107,7 +108,7 @@ async def exercise(pg, first, second, base):
         term.paste("no");
         term.write("\x1b[6n");
     }""")
-    await part(pg, "unlock").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, first, False)
     await pg.keyboard.press("Enter")
     async with asyncio.timeout(5):

@@ -18,7 +18,7 @@ function login(keepDrafts = true) {
   window.agents?.stop?.();
   window.stopReview?.();
   rexActions.stop();
-  resumeInput = new WeakMap();
+  resumeDraft = new WeakSet();
   transfers.reset();
   clearParked();
   window.stopActivity?.();
@@ -31,7 +31,6 @@ function login(keepDrafts = true) {
     dialog.close();
   for (const p of panels) p.reset();
   terminalInput.reset();
-  observeOnly.clear();
   window.resources?.clear();
   focusedTarget = previousTarget = null;
   paneHistory.clear();
@@ -150,7 +149,7 @@ async function resumeLogin(res) {
   }
   if (!form.hidden) return;
   for (const [panel, target] of previous)
-    if (target && machine(target.host)?.available) panel.open(target, false);
+    if (target && machine(target.host)?.available) panel.open(target);
   layoutReady = true;
   layoutSync.watch();
   window.ade.watch();
@@ -269,7 +268,7 @@ function createSessionRow(box, host, session, block) {
   menu.className = "more";
   icon(menu, "more");
   btn.onclick = () => {
-    if (!window.ade?.openResult(target)) chooseSession(target);
+    if (!window.ade?.openResult(target)) openPane(target);
   };
   sessionMenu(row, menu, host, session, target);
   return row;
@@ -460,8 +459,6 @@ contextActions($("aside"), () => [
   [tr("项目文件"), "folder", () => $("#filesButton").click()],
   [tr("设置"), "settings", () => $("#machineOpen").click()],
 ]);
-const commandModifier = appleClipboard ? "⌘⇧" : "Ctrl+Shift+";
-const unlockShortcut = commandModifier + "Enter";
 function makePane(root) {
   const $ = (selector) =>
     root.querySelector('[data-part="' + selector.slice(1) + '"]');
@@ -469,6 +466,7 @@ function makePane(root) {
     disposeView,
     feedback,
     socket,
+    inputChannel,
     cancelRetry,
     current,
     generation = 0,
@@ -496,24 +494,6 @@ function makePane(root) {
     statusLine.dataset.key = key;
     statusLine.dataset.suffix = suffix;
     statusLine.textContent = tr(key) + suffix;
-  }
-  function showAccess(writable, pending = false) {
-    const access = $("#access"), unlock = $("#unlock");
-    const action = pending
-      ? writable ? "正在关闭输入…" : "正在开启输入…"
-      : writable ? "关闭输入" : "开启输入";
-    access.dataset.writable = String(writable);
-    access.setAttribute("aria-busy", String(pending));
-    unlock.disabled = pending;
-    setMessage(unlock, pending ? action : "开启输入");
-    setMessage(access, action);
-    access.title = tr(writable ? "可输入" : "只读") + " · " + tr(action);
-    if (!writable) {
-      if (!pending) access.title += " · " + unlockShortcut;
-      $("#unlock").title = access.title;
-    }
-    icon(access, writable ? "unlock" : "lock");
-    access.setAttribute("aria-label", tr(action));
   }
   let graphics, historyTools, retained;
   function clearScreen() {
@@ -591,6 +571,9 @@ function makePane(root) {
     get missing() {
       return recovery.missing;
     },
+    get pendingWrite() {
+      return inputChannel?.pending ?? false;
+    },
     open: connect,
     setSizeControl(action) {
       if (!term || socket?.readyState !== 1 ||
@@ -605,13 +588,12 @@ function makePane(root) {
     },
     reusable({ allowPending = false } = {}) {
       if (disposeView) return true;
-      const access = $("#access");
       return (
         !!current &&
         !!term &&
         socket?.readyState === 1 &&
-        !access.hidden &&
-        (!access.disabled || (allowPending && panel.pendingWrite)) &&
+        !!inputChannel?.attached &&
+        (allowPending || !inputChannel.pending) &&
         !panel.busy()
       );
     },
@@ -619,19 +601,6 @@ function makePane(root) {
       if (disposeView) return panel.focus();
       if (panel.reusable() && !term.options.disableStdin) draft.show();
       else openDraftOnUnlock = true;
-    },
-    enableInput() {
-      if (!term || !current) return;
-      observeOnly.delete(current);
-      terminalInput.set(true);
-      panel.syncInput?.();
-      panel.focus();
-    },
-    permission(writable) {
-      if (!term || writable === undefined) return;
-      if (writable) observeOnly.delete(current);
-      else observeOnly.add(current);
-      panel.syncInput?.();
     },
     focus({ terminal = false } = {}) {
       if (!small.matches) {
@@ -664,9 +633,6 @@ function makePane(root) {
       feedback?.configure();
       if (statusLine.dataset.key)
         status(statusLine.dataset.key, statusLine.dataset.suffix);
-      const access = $("#access");
-      if (!access.hidden)
-        showAccess(access.dataset.writable === "true", access.getAttribute("aria-busy") === "true");
       panel.title();
     },
     title() {
@@ -761,7 +727,7 @@ function makePane(root) {
       panel.title();
       saveLayout();
       $("#welcome").hidden = false;
-      $("#hint").hidden = $("#access").hidden = true;
+      $("#hint").hidden = true;
       endRename();
       program.title = program.textContent = "";
       hostBadge(root.querySelector(".paneGlyph"), null);
@@ -777,8 +743,6 @@ function makePane(root) {
     },
     dispose() {
       panel.reset();
-      for (const type of guardEvents)
-        document.removeEventListener(type, warnLocked, true);
       observer.disconnect();
     },
   };
@@ -972,15 +936,6 @@ function makePane(root) {
         ],
         terminal && [tr("终端详情"), "info", () => showTerminalDetails(panel)],
         writable && [tr("适应窗口"), "fit", () => panel.setSizeControl("fit")],
-        screen &&
-          writable && [
-            tr("锁定本页终端输入"),
-            "lock",
-            () => {
-              if (terminal === term && !terminal.options.disableStdin)
-                $("#access").click();
-            },
-          ],
         isTerminal(target) && [tr("重新连接"), "refresh", () => valid() && connect(target)],
         null,
         !small.matches &&
@@ -1050,22 +1005,20 @@ function makePane(root) {
     },
     $("#paneMenu"),
   );
-  function inputGuard(locked) {
-    root.classList.toggle("inputLocked", locked);
-    $("#inputGuard").hidden = !locked;
-    if (locked || small.matches) historyTools?.revealCursor();
+  function syncInputTools(ready, locked) {
+    $("#keys").hidden = !ready && !locked;
+    $("#toggleKeys").hidden = !ready;
+    root.querySelector(".lockedSearch").hidden = !locked;
+    if (small.matches) historyTools?.revealCursor();
     renderQuickChips();
-    if (!locked) {
-      root.classList.remove("inputAttempt");
-      if ($("#pasteStatus").dataset.tone === "lock") {
-        clearTimeout(noticeTimer);
-        $("#pasteStatus").textContent = "";
-      }
+    const notice = $("#pasteStatus");
+    if (!locked && notice.dataset.tone === "lock") {
+      clearTimeout(noticeTimer);
+      notice.replaceChildren();
     }
   }
   let openDraftOnUnlock = false;
 
-  const lockedReply = root.querySelector(".lockedReply");
   const quickChips = root.querySelector(".quickChips");
   function renderQuickChips() {
     if (!quickChips) return;
@@ -1103,58 +1056,16 @@ function makePane(root) {
       };
     }
   }
-  if (lockedReply)
-    lockedReply.onclick = () => {
-      if (!root.classList.contains("inputLocked")) return;
-      openDraftOnUnlock = true;
-      $("#access").click();
-    };
-  $("#unlock").onclick = () => {
-    if (root.classList.contains("inputLocked")) $("#access").click();
-  };
   function showNotice(text, tone, duration) {
     clearTimeout(noticeTimer);
     const line = $("#pasteStatus");
-    root.classList.toggle("inputAttempt", tone === "lock");
     renderNotice(line, text, tone);
     noticeTimer = setTimeout(() => {
       line.replaceChildren();
-      root.classList.remove("inputAttempt");
     }, duration);
   }
-  function warnLocked(e) {
-    if (
-      !root.classList.contains("inputLocked") ||
-      active !== panel ||
-      page !== "panes"
-    )
-      return;
-    if (e.target !== document.body && !$("#screen").contains(e.target)) return;
-    if (
-      e.type === "keydown" &&
-      (e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        (e.key.length !== 1 &&
-          !["Enter", "Backspace", "Delete", "Process"].includes(e.key)))
-    )
-      return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.repeat) return;
-    showNotice(
-      small.matches
-        ? tr("当前只读，请先点击「开启输入」")
-        : tr("当前只读，按 {key} 开启输入").replace("{key}", unlockShortcut),
-      "lock",
-      2400,
-    );
-  }
-  const guardEvents = ["keydown", "beforeinput", "paste"];
-  for (const type of guardEvents)
-    document.addEventListener(type, warnLocked, true);
   function resetControls(keepDraft = false) {
-    panel.pendingWrite = false;
+    inputChannel = null;
     panel.syncInput = panel.cancelInput = panel.setParked = null;
     openDraftOnUnlock = false;
     showKeys(false);
@@ -1163,7 +1074,6 @@ function makePane(root) {
     window.closeTerminalDetails?.(panel);
     if (keepDraft) draft.enable(false);
     else draft.reset();
-    inputGuard(false);
     historyTools?.dispose();
     historyTools = null;
     feedback?.dispose();
@@ -1172,20 +1082,15 @@ function makePane(root) {
     $("#ime").value = "";
     $("#keybar").replaceChildren();
   }
-  function connect(target, enableInput = false, { attempt = 0, resume } = {}) {
+  function connect(target, { attempt = 0 } = {}) {
     disposeView?.();
     disposeView = null;
-    if (!enableInput) {
-      observeOnly.add(target);
-      resumeInput.delete(target);
-    } else observeOnly.delete(target);
     const same = samePane(target, current);
     if (!same) {
       connection = crypto.randomUUID();
       sentInput = false;
     }
     panel.owner = null;
-    panel.hostInstance = null;
     released = false;
     $("#welcome").hidden = true;
     $("#hint").hidden = true;
@@ -1224,7 +1129,6 @@ function makePane(root) {
     highlight();
     const { host, session_id, block_id, label } = target;
     panel.title();
-    $("#access").hidden = true;
     $("#pasteStatus").textContent = "";
     panel.hostAccessChanged = null;
     if (isHostTerminal(target)) {
@@ -1236,7 +1140,7 @@ function makePane(root) {
     if (!isTerminal(target) || denied) {
       panel.busy = () => false;
       if (denied) {
-        resumeInput.delete(target);
+        resumeDraft.delete(target);
         panel.transfer.bind(null);
         status("凭证被拒");
         recovery.show("credentials", () => openMachines(host));
@@ -1264,7 +1168,7 @@ function makePane(root) {
     // Old gateways ignore the option and still require an access exchange.
     url.searchParams.set("local_input", "1");
     const ws = (socket = new WebSocket(url));
-    panel.pendingWrite = true;
+    const channel = (inputChannel = terminalInputChannel(ws, target));
     ws.binaryType = "arraybuffer";
     // Overlap the shared download with the handshake and remote attach.
     // Mount owns error handling and can retry a failed speculative fetch.
@@ -1273,22 +1177,19 @@ function makePane(root) {
       loadTerminalEngine("ghostty").catch(() => {});
     let resizable = false,
       pasting = false,
-      imageSent = false,
-      grantEpoch = 0;
+      imageSent = false;
     let ready = false,
       failed = false,
       ended = false,
       chain = Promise.resolve();
     feedback = paneFeedback(ws, $("#latency"), draft, () => {
       if (id !== generation || ended || failed) return;
-      observeOnly.add(target);
-      resumeInput.delete(target);
+      resumeDraft.delete(target);
       if (parked.has(panel)) return dropParked(panel);
       // Retire this generation immediately. Waiting for a close handshake
       // on a silent connection could leave the pane accepting keystrokes.
-      connect(target, false, { attempt: attempt + 1 });
+      connect(target, { attempt: attempt + 1 });
     });
-    let attached = false, localInput = false, granted = false, pending = false;
     let keysBuilt = false;
     panel.cancelInput = () => {
       epoch++;
@@ -1298,18 +1199,14 @@ function makePane(root) {
       pasting = imageSent = false;
     };
     panel.setParked = (hidden) => {
-      if (!attached || id !== generation || ws.readyState !== 1) return;
-      if (localInput && isHostTerminal(target))
-        ws.send(JSON.stringify({ type: "visibility", visible: !hidden }));
-      else if (hidden && granted && !isHostTerminal(target))
-        ws.send(JSON.stringify({ type: "release" }));
-      // On return, permission() first applies any explicit read-only request.
-      if (hidden) panel.syncInput();
+      if (!channel.attached || id !== generation || ws.readyState !== 1) return;
+      channel.setParked(hidden);
+      panel.syncInput();
     };
     panel.busy = () => panel.transfer.busy || pasting || !$("#rename").hidden;
     function send(msg) {
       if (id !== generation || ws.readyState !== 1 || parked.has(panel)) return;
-      if (msg.type === "automatic" && localInput && attached && isHostTerminal(target)) {
+      if (msg.type === "automatic" && channel.automaticReplies) {
         ws.send(JSON.stringify(msg));
         return;
       }
@@ -1331,8 +1228,8 @@ function makePane(root) {
       if (id === generation) showNotice(msg, tone, duration);
     };
     function recovered() {
-      if (sentInput) note(tr("已恢复为只读，请核对断线前的输入"), "info", 6000);
-      else note(tr("输出已恢复，当前只读"));
+      if (sentInput) note(tr("连接已恢复，请核对断线前的输入"), "info", 6000);
+      else note(tr("输出已恢复"));
       sentInput = false;
     }
     let epoch = 0;
@@ -1480,7 +1377,6 @@ function makePane(root) {
       ready = false;
       const hostTerminal = isHostTerminal(target);
       resetControls(hostTerminal);
-      $("#access").hidden = true;
       if (term) term.options.disableStdin = true;
       panel.owner = null;
       panel.transfer.bind(null);
@@ -1488,7 +1384,7 @@ function makePane(root) {
       if (hostTerminal && missing) {
         // Missing on this host does not identify a process exit. Preserve
         // the address, frame and draft until the user closes this view.
-        resumeInput.delete(target);
+        resumeDraft.delete(target);
         status("此主机找不到原终端");
         recovery.show("missing", () => connect(target));
         panel.title();
@@ -1507,7 +1403,7 @@ function makePane(root) {
       // A completed hc check still has a readable capture. Keep its identity
       // until removed. A kill event may arrive before the destroy HTTP reply.
       if (hostTerminal) {
-        resumeInput.delete(target);
+        resumeDraft.delete(target);
         if (draft.hasDraft()) recovery.show("exited");
         panel.title();
         $("#hint").hidden = !!term;
@@ -1600,29 +1496,18 @@ function makePane(root) {
       }
       if (id === generation && snapshot) graphics.restoreImages(snapshot);
     }
-    // Remote capability and local intent have different lifetimes. An old
-    // reply may finish a handshake, but can never override the current lock.
     panel.syncInput = (initial = false) => {
-      if (!attached || id !== generation || ended || failed || ws.readyState !== 1) return;
-      const allowed = terminalInput.enabled && !observeOnly.has(target) && !parked.has(panel);
-      if (!localInput && !pending && granted !== allowed) {
-        pending = true;
-        ws.send(JSON.stringify({
-          type: "access", enabled: allowed, epoch: grantEpoch,
-          target: { host, session_id, block_id },
-        }));
+      if (!channel.attached || id !== generation || ended || failed || ws.readyState !== 1) return;
+      const next = channel.sync(terminalInput.enabled && !parked.has(panel));
+      const changed = initial || next !== ready;
+      if (changed) {
+        if (!next) panel.cancelInput();
+        ready = next;
+        term.options.disableStdin = !ready;
       }
-      const next = allowed && granted && !pending;
-      panel.pendingWrite = pending;
-      $("#access").disabled = pending;
-      showAccess(next, pending);
-      if (!initial && next === ready) return;
-      if (!next) panel.cancelInput();
-      ready = next;
-
-      term.options.disableStdin = !ready;
-      inputGuard(!ready);
-      $("#keys").hidden = !ready;
+      // The page lock can change while this stream is waiting or parked.
+      syncInputTools(ready, !terminalInput.enabled);
+      if (!changed) return;
       draft.enable(ready);
       if (ready && !keysBuilt) {
         setupInput();
@@ -1642,8 +1527,7 @@ function makePane(root) {
         } else queueFit();
       }
       window.refreshTerminalSize?.(panel);
-      status(ready ? "可输入" : "只读");
-      renderQuickChips();
+      status(channel.pending ? "同步中" : ready ? "可输入" : "");
       if (ready && openDraftOnUnlock && active === panel && page === "panes") {
         openDraftOnUnlock = false;
         draft.show();
@@ -1682,35 +1566,15 @@ function makePane(root) {
           ws.send(JSON.stringify({ type: "ports" }));
         panel.owner = m.owner;
         if (panel === active) window.syncTerminalDetails?.();
-        panel.hostInstance =
-          typeof m.host_instance === "string" && m.host_instance.length === 36
-            ? m.host_instance
-            : null;
         attempt = 0;
         feedback?.start();
         if (active === panel) rememberPane(target);
-        const access = $("#access");
         term.onSelectionChange(() => {
           if (id === generation && !ended)
             $("#copy").hidden = !term.hasSelection();
         });
         $("#copy").onclick = () => copyText(term.getSelection());
-        access.hidden = false;
-        access.disabled = false;
-        showAccess(false);
-        access.onclick = () => {
-          if (id !== generation || access.disabled) return;
-          if (ready) terminalInput.set(false);
-          else panel.enableInput();
-        };
-        attached = true;
-        localInput = m.local_input === true && m.writable === true;
-        granted = m.writable === true;
-        if (resume && (!panel.hostInstance || resume.instance !== panel.hostInstance)) {
-          observeOnly.add(target);
-          resumeInput.delete(target);
-          note(tr("无法确认原主机连接，请手动开启输入"), "lock", 6000);
-        }
+        channel.attach(m);
         resizable = m.resizable;
         if (isBlank()) {
           $("#hint").className = resizable ? "echo" : "";
@@ -1724,14 +1588,15 @@ function makePane(root) {
         }
         statusLine.dataset.ms = String(Math.round(performance.now() - start));
         panel.syncInput(true);
-        if (sentInput && !ready) recovered();
+        if (sentInput) recovered();
         else if (engine !== term.engine)
           note(tr("Ghostty 初始化失败，已改用 xterm.js"), "error", 6000);
       } else if (m.type === "access") {
-        if (!pending || !attached) return;
-        pending = false;
-        granted = m.writable === true;
-        if (m.reason) observeOnly.add(target);
+        if (!channel.acknowledge(m)) return;
+        if (m.reason && !m.writable) {
+          status("无法开启输入，请重新连接");
+          return;
+        }
         panel.syncInput(true);
       } else if (m.type === "ports") {
         panel.showPorts(m.count);
@@ -1741,32 +1606,18 @@ function makePane(root) {
         panel.owner = m.value;
         window.refreshTerminalSize?.(panel);
       } else if (m.type === "interrupted" || m.type === "resumed") {
-        resumeInput.delete(target);
-        observeOnly.add(target);
-        attached = granted = pending = false;
+        resumeDraft.delete(target);
+        channel.interrupt();
         ready = pasting = false;
-        panel.pendingWrite = false;
         epoch++;
         term.options.disableStdin = true;
-        inputGuard(true);
         draft.enable(false);
         $("#keys").hidden = true;
         $("#ime").value = "";
-        $("#access").disabled = m.type === "interrupted";
-        showAccess(false);
-        status(m.type === "interrupted" ? "正在恢复输出" : "只读");
+        status("正在恢复输出");
         if (m.type === "resumed") {
-          grantEpoch = m.epoch;
-          attached = true;
-          // Rex requires an ordered barrier after data-leg recovery. The
-          // local observation guard remains until the user confirms.
-          if (localInput) {
-            pending = true;
-            ws.send(JSON.stringify({
-              type: "access", enabled: true, epoch: grantEpoch,
-              target: { host, session_id, block_id },
-            }));
-          }
+          channel.resume(m.epoch);
+          if (!channel.pending) panel.syncInput(true);
           panel.owner = m.owner;
           recovered();
         }
@@ -1907,8 +1758,7 @@ function makePane(root) {
     };
     ws.onclose = async (event) => {
       if (id === generation) {
-        observeOnly.add(target);
-        resumeInput.delete(target);
+        resumeDraft.delete(target);
       }
       if (id === generation && parked.has(panel)) return dropParked(panel);
       await chain;
@@ -1919,7 +1769,6 @@ function makePane(root) {
       }
       ready = false;
       resetControls(true);
-      $("#access").hidden = true;
       panel.owner = null;
       if (term) term.options.disableStdin = true;
       $("#hint").hidden = true;
@@ -1930,7 +1779,7 @@ function makePane(root) {
       if (!machine(host)?.fixed) refreshDisconnectedFleet();
       function retry() {
         if (id === generation && machine(host)?.available)
-          connect(target, false, { attempt: attempt + 1 });
+          connect(target, { attempt: attempt + 1 });
       }
       if (isHostTerminal(target)) recovery.show("reconnecting", retry);
       cancelRetry = scheduleReconnect(attempt, retry);

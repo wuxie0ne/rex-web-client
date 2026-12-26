@@ -17,7 +17,6 @@ from tests.isolated import workspace
 from tests.ui import (
     browser_env,
     draft,
-    enable_restored,
     palette,
     part,
     ready,
@@ -76,7 +75,7 @@ async def rejected(pg, token, card, h, sid):
     await check.click()
     await expect(card.locator(".credentialHint")).to_be_hidden()
     await pg.click("#machineClose")
-    await ready(pg, sid, True)
+    await ready(pg, sid, False)
     await expect(session_button(pg, sid, h)).to_be_visible()
     await until(pg, "id => agentStore.hosts.get(id)?.online", h)
 
@@ -139,12 +138,11 @@ async def exercise(browser, registry, root, url, *, desktop_only):
                 await asyncio.sleep(0.025)
         await rejected(pg, Path(registry.ade[h].token_file), card, h, sid)
         await pg.reload()
-        await ready(pg, sid, True)
+        await ready(pg, sid, False)
         assert marker.read_text() == "x"
 
         await sign_in(manager, "zh-CN")
-        # Reconnecting after credential rejection protects only the original
-        # viewer. A second page starts with its own desktop or phone default.
+        # A second page starts with its own desktop or phone default.
         await ready(manager, sid, not desktop_only)
         await manager.evaluate('document.getElementById("machineOpen").click()')
         if not desktop_only:
@@ -165,7 +163,6 @@ async def exercise(browser, registry, root, url, *, desktop_only):
             else:
                 await button.tap()
 
-        await enable_restored(pg, sid)
         await part(pg, "draftOpen").click()
         await draft(pg).locator("textarea").fill("keep this draft")
         files = draft(pg).locator(".draftFiles")

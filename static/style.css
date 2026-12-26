@@ -590,7 +590,7 @@ article {
 .split article:not(.focused) nav {
   background: color-mix(in srgb, var(--hover) 65%, transparent);
 }
-.split article.focused:not(.inputLocked) {
+.split article.focused {
   box-shadow:
     var(--shade),
     inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
@@ -608,15 +608,6 @@ article[data-state="blocked"]::before {
   nav [data-part="latency"],
   nav [data-part="programTitle"] {
     display: none;
-  }
-  nav [data-part="access"] {
-    padding-inline: 6px;
-    font-size: 0;
-    gap: 0;
-  }
-  nav [data-part="access"] svg {
-    width: 15px;
-    height: 15px;
   }
 }
 #panes.zoomed article:not(.focused),
@@ -721,20 +712,9 @@ nav button {
 }
 [data-part="status"]:is(
   :empty,
-  [data-key="可输入"],
-  [data-key="只读"],
-  [data-key="只读 · "]
+  [data-key="可输入"]
 ) {
   display: none;
-}
-nav [data-part="access"] {
-  flex: none;
-  font-size: 12px;
-  color: var(--text);
-}
-article.inputLocked nav [data-part="access"] {
-  background: var(--frost);
-  color: var(--ice);
 }
 .paneGlyph {
   display: flex;
@@ -1396,9 +1376,6 @@ summary {
     gap: 0;
     padding: 8px;
   }
-  nav [data-part="access"] {
-    display: none;
-  }
   .split nav {
     height: 34px;
   }
@@ -1583,13 +1560,8 @@ summary {
   }
   /* Keep the primary touch targets in place when a selection adds Copy. */
   nav .phoneOverview,
-  nav [data-part="access"],
   nav [data-part="paneMenu"] {
     order: 1;
-  }
-  nav [data-part="access"] {
-    font-size: 0;
-    gap: 0;
   }
   .phoneBack {
     display: flex;
@@ -1686,6 +1658,7 @@ summary {
     width: 23px;
     height: 23px;
   }
+  .replyBar .lockedSearch,
   .replyBar [data-part="draftMobile"] {
     background: var(--card);
     box-shadow: var(--shade);
@@ -1696,12 +1669,14 @@ summary {
     font-size: 15px;
     justify-content: flex-start;
   }
+  .replyBar [data-part="draftMobile"] span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   .replyBar .hasDraft::after {
     right: 14px;
     top: calc(50% - 3px);
-  }
-  article [data-part="inputGuard"] {
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   [data-part="keybar"],
   [data-part="compose"] {
@@ -3109,78 +3084,10 @@ mark.diffWord {
   }
 }
 
-/* Keep the lock outside the terminal grid so selection and output stay visible. */
-article.inputLocked {
-  --ice: #146890;
-  --frost: #e4f3fc;
-}
-[data-theme="dark"] article.inputLocked {
-  --ice: #92d6fa;
-  --frost: #193345;
-}
-article.inputLocked::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1.5px solid color-mix(in srgb, var(--ice) 38%, transparent);
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 7;
-}
-[data-part="inputGuard"] {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  color: var(--ice);
-  background: var(--frost);
-  padding: 5px 11px;
-  font-size: 12px;
-  font-weight: 500;
-}
-[data-part="inputGuard"] span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-right: auto;
-}
-[data-part="inputGuard"] svg {
-  width: 15px;
-  height: 15px;
-}
-[data-part="unlock"] {
-  font-size: 12px;
-  padding: 4px 10px;
-  color: var(--frost);
-  background: var(--ice);
-  font-weight: 600;
-  border-radius: 6px;
-}
-[data-part="unlock"]:hover {
-  filter: brightness(1.1);
-  background: var(--ice);
-}
-article.inputAttempt::after {
-  border-color: var(--ice);
-}
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes unlock-pulse {
-    0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--ice) 55%, transparent);
-    }
-    100% {
-      box-shadow: 0 0 0 7px transparent;
-    }
-  }
-  article.inputAttempt [data-part="unlock"] {
-    animation: unlock-pulse 650ms ease-out 2;
-  }
-}
-article.inputAttempt [data-part="pasteStatus"] {
-  color: var(--ice);
-  background: var(--frost);
-  border-color: color-mix(in srgb, var(--ice) 35%, transparent);
+[data-part="pasteStatus"][data-tone="lock"]:not(:empty) {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 10%, var(--card));
+  border-color: color-mix(in srgb, var(--amber) 30%, transparent);
 }
 
 #nativeTransfer {
@@ -3606,6 +3513,7 @@ nav [data-part="historyBottom"] {
 @media (max-width: 760px), (pointer: coarse) and (max-width: 960px) {
   .lockedSearch {
     display: flex;
+    color: var(--text);
   }
   nav:has([data-part="historyBottom"]:not([hidden])) [data-part="latency"] {
     display: none;
@@ -3624,14 +3532,8 @@ nav [data-part="historyBottom"] {
   nav [data-part="historyOpen"] {
     display: none;
   }
-  article.inputLocked nav [data-part="access"] {
-    display: none;
-  }
 }
 
-.lockedReply {
-  display: none;
-}
 .quickChips {
   display: none;
 }
@@ -3850,25 +3752,54 @@ nav [data-part="historyBottom"] {
   color: var(--accent);
 }
 #terminalInputToggle {
+  flex: none;
   font-size: 0;
   gap: 0;
   margin-right: 3px;
+  font-weight: 500;
   color: var(--accent);
+  background: var(--tint);
 }
 #terminalInputToggle[aria-pressed="false"] {
   color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  background: color-mix(in srgb, var(--amber) 11%, transparent);
 }
-@container tab-bar (width >= 850px) {
+#terminalInputToggle:hover,
+#terminalInputToggle:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent);
+}
+@container tab-bar (width >= 680px) {
   #terminalInputToggle {
-    width: 108px;
+    width: 118px;
     font-size: 12px;
-    gap: 5px;
+    gap: 6px;
   }
 }
-.brand #terminalInputToggle {
+.brand #terminalInputToggle,
+.replyBar #terminalInputToggle {
   min-width: 44px;
+  min-height: 44px;
   margin: 0;
+}
+.replyBar #terminalInputToggle {
+  width: 108px;
+  padding-inline: 4px;
+  font-size: 12px;
+  gap: 5px;
+}
+.replyBar #terminalInputToggle svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 374px) {
+  .replyBar [data-part="draftMobile"] {
+    padding-inline: 8px;
+    font-size: 14px;
+    justify-content: center;
+  }
+  :lang(en) .replyBar [data-part="draftMobile"] svg {
+    display: none;
+  }
 }
 #terminalTabs {
   overflow-x: auto;

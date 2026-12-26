@@ -7,15 +7,10 @@ const hostSection = (id) => document.querySelector(
 );
 const displayHost = (id) => machine(id)?.label || tr("已移除");
 const activeHosts = () => fleet.hosts.filter((h) => h.available);
-// Evicted tabs still remember their input setting, but no longer have a
-// terminal socket that can observe an interruption on this host.
-function forgetHostInput(id) {
+function clearHostPreviews(id) {
   for (const target of parkedFrames.keys())
     if (target.host === id) takeParkedFrame(target);
-  for (const group of workspaces)
-    for (const tab of group.tabs)
-      for (const { target } of tabLeaves(tab.layout))
-        if (target?.host === id) observeOnly.add(target);
+
 }
 
 // A rejected credential pauses this page's automatic connections. Disabling
@@ -26,7 +21,7 @@ function setHostDenied(id, denied) {
   if (!form.hidden || !h?.available || h.runtime !== "ade" || deniedHosts.has(id) === denied) return;
   if (denied) {
     deniedHosts.add(id);
-    forgetHostInput(id);
+    clearHostPreviews(id);
     for (const p of parked.keys()) if (p.target.host === id) dropParked(p);
   } else deniedHosts.delete(id);
   for (const p of panels) if (p.target?.host === id) p.hostAccessChanged?.();
@@ -117,7 +112,7 @@ function setFleet(data) {
     const next = machine(prior.id);
     if (prior.runtime === "ade" && (next?.runtime !== prior.runtime || next.address !== prior.address)) {
       reviewNotes.forgetHost(prior.id);
-      forgetHostInput(prior.id);
+      clearHostPreviews(prior.id);
     }
   }
   // Resetting the pane above detaches its draft. A temporary disable keeps

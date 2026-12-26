@@ -10,7 +10,7 @@ from probe import cli
 from tests.git_fixture import git, repository
 from tests.isolated import run_scenarios
 from tests.local_checks import ADE, scenarios
-from tests.ui import draft, part, ready, select_session, sign_in, terminal_page, until
+from tests.ui import draft, ready, select_session, sign_in, terminal_page, until
 
 
 async def link(pg, title, goal):
@@ -99,6 +99,7 @@ read end"""
         await phone.tap("#inspectorClose")
         await ready(phone, waiting, True)
         await phone.tap("#contextTask")
+        await expect(phone.locator(".taskReply")).to_have_text("开启输入并回复")
         await phone.tap(".taskReply")
         await ready(phone, waiting, False)
         await expect(draft(phone).locator("textarea")).to_be_focused()
@@ -121,9 +122,9 @@ read end"""
     await pg.click(".taskArchive")
     await pg.click("#taskFilters [data-filter=done]")
     await pg.click(".taskTerminal .primary")
-    await ready(pg, waiting, True)
+    await ready(pg, waiting, False)
     await pg.reload()
-    await ready(pg, waiting, True)
+    await ready(pg, waiting, False)
     await expect(pg.locator("#contextTask")).to_contain_text("手机布局")
     print(
         "Inbox, snooze, phone draft, stale edit, reload and archive without closing Rex OK"
@@ -162,8 +163,6 @@ async def launch(pg, base):
     assert (checkout / "app.py").read_text() == "value = 1\n"
     assert (root / "app.py").read_text() == "value = 2\n"
     await pg.click(".taskTerminal .primary")
-    await ready(pg, record["targets"][0]["session_id"], True)
-    await part(pg, "unlock").click()
     await ready(pg, record["targets"][0]["session_id"], False)
     await pg.click("#contextGoal")
     await expect(draft(pg).locator("textarea")).to_have_value(record["goal"])

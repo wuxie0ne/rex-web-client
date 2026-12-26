@@ -350,7 +350,7 @@ async def exercise(pg):
     await toggle.click()
     await pg.reload()
     await expect(toggle).to_have_attribute("aria-pressed", "false")
-    await expect(part(pg, "inputGuard")).to_be_visible()
+    await until(pg, "active.reusable() && term.options.disableStdin")
     await expect(part(pg, "draftOpen")).to_be_hidden()
     await expect(part(pg, "draftMobile")).to_be_hidden()
     assert await pg.evaluate("""term.buffer.active.type==='alternate' &&
@@ -401,7 +401,7 @@ async def exercise(pg):
 
 async def mobile(pg):
     await pg.click("#terminalInputToggle")
-    await expect(part(pg, "inputGuard")).to_be_visible()
+    await until(pg, "active.reusable() && term.options.disableStdin")
     await expect(part(pg, "draftOpen")).to_be_hidden()
     await expect(part(pg, "draftMobile")).to_be_hidden()
     await pg.click("#machineOpen")

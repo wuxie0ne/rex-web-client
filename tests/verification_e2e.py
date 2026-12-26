@@ -7,7 +7,7 @@ import shlex
 from playwright.async_api import expect
 
 from probe import cli
-from tests.ui import draft, part, ready, select_session, sign_in, until
+from tests.ui import draft, ready, select_session, sign_in, until
 
 
 async def close_check(pg, row):
@@ -154,8 +154,6 @@ async def verification(browser, sockets, root):
         for i in range(3):
             await close_check(pg, results.nth(i))
         await pg.locator(".taskTerminal .primary").first.click()
-        await ready(pg, ids["B"], True)
-        await part(pg, "unlock").click()
         await ready(pg, ids["B"], False)
         await pg.click("#contextTargets")
         await pg.get_by_role("menuitem", name="Add check results to draft").click()
@@ -246,8 +244,6 @@ async def collaboration(browser, sockets, root):
         assert first["host"] == "B" and second["host"] == "C"
         assert first["label"] != second["label"]
         await pg.locator(".taskTerminal .primary").first.click()
-        await ready(pg, first["session_id"], True)
-        await part(pg, "unlock").click()
         await ready(pg, first["session_id"], False)
         await pg.click("#contextGoal")
         await expect(draft(pg).locator("textarea")).to_have_value(data["goal"])
@@ -262,7 +258,7 @@ async def collaboration(browser, sockets, root):
         await until(pg, "()=>panels.size===2&&[...panels].every(p=>p.reusable())")
         assert await pg.evaluate("[...panels].map(p=>p.term.options.disableStdin)") == [
             False,
-            True,
+            False,
         ]
         started, release = asyncio.Event(), asyncio.Event()
 
@@ -281,7 +277,7 @@ async def collaboration(browser, sockets, root):
         await pg.keyboard.press("ArrowDown")
         await pg.keyboard.press("ArrowDown")
         await pg.keyboard.press("Enter")
-        await ready(pg, second["session_id"], True)
+        await ready(pg, second["session_id"], False)
         release.set()
         await pg.evaluate("pendingQuote")
         await pg.unroute("**/B/cwd?**", hold_directory)
@@ -320,10 +316,10 @@ async def collaboration(browser, sockets, root):
             assert (root / "C" / "answer").read_text().strip() == "only-build"
             assert not (root / "B" / "answer").exists()
             await phone.reload()
-            await ready(phone, second["session_id"], True)
+            await ready(phone, second["session_id"], False)
             await phone.tap("#contextTargets")
             await phone.get_by_role("menuitem", name="Studio / " + first["label"]).tap()
-            await ready(phone, first["session_id"], True)
+            await ready(phone, first["session_id"], False)
             assert await phone.evaluate(
                 "()=>$('#taskContext').scrollWidth <= $('#taskContext').clientWidth+1"
             )
@@ -333,10 +329,10 @@ async def collaboration(browser, sockets, root):
         await pg.keyboard.press("Control+Shift+m")
         await expect(draft(pg).locator("textarea")).to_have_value(data["goal"])
         await pg.reload()
-        await ready(pg, first["session_id"], True)
+        await ready(pg, first["session_id"], False)
         await until(
             pg,
-            "()=>panels.size===2&&[...panels].every(p=>p.reusable()&&p.term.options.disableStdin)",
+            "()=>panels.size===2&&[...panels].every(p=>p.reusable()&&!p.term.options.disableStdin)",
         )
         assert not errors, errors
     print(

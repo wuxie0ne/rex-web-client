@@ -12,34 +12,6 @@ const unassigned = {
 };
 const workspaces = [unassigned];
 let currentWorkspace = unassigned;
-// Explicit observation and interrupted streams stay protected even while the
-// page permits typing. These exceptions are never shared with other clients.
-const observeOnly = (() => {
-  const saved = storedJSON(sessionStorage.rexObservers);
-  const keys = new Set(Array.isArray(saved) ? saved : []);
-  function store() {
-    if (keys.size) sessionStorage.rexObservers = JSON.stringify([...keys]);
-    else sessionStorage.removeItem("rexObservers");
-  }
-  return {
-    has: (target) => keys.has(paneKey(target)),
-    add(target) {
-      if (!isTerminal(target) || this.has(target)) return;
-      keys.add(paneKey(target));
-      store();
-    },
-    delete(target) {
-      if (keys.delete(paneKey(target))) store();
-    },
-    clear() {
-      keys.clear();
-      store();
-    },
-  };
-})();
-// Restore the draft surface and verify host identity after cache eviction.
-let resumeInput = new WeakMap();
-
 const paneKey = (t) => JSON.stringify([t.host, t.session_id, t.block_id]);
 function tabTitle(tab, target) {
   if (tab.name) return tab.name;
@@ -113,10 +85,14 @@ function mapLayout(node, change) {
     .filter(Boolean);
   return children.length === 2 ? { ...node, children } : children[0];
 }
+function locatePane(target, group = workspaceOf(target)) {
+  for (const tab of group.tabs) {
+    const leaf = tabLeaves(tab.layout).find((item) => samePane(item.target, target));
+    if (leaf) return { group, tab, leaf };
+  }
+}
 function tabForTarget(target, group = currentWorkspace) {
-  return group.tabs.find((tab) =>
-    tabLeaves(tab.layout).some((item) => samePane(item.target, target)),
-  );
+  return locatePane(target, group)?.tab;
 }
 // Session actions can target an unmounted tab even after cache eviction.
 function updateBackgroundTabs(matches, label) {
@@ -262,11 +238,6 @@ function restoreLayout(saved, live = false) {
   selectedTab = initial.selected;
   if (!live) navigate("panes");
   if (live && previous.layout === selectedTab.layout) return true;
-  // A remote layout update is never a local request to resume input.
-  if (live)
-    for (const leaf of tabLeaves(selectedTab.layout))
-      if (leaf.target && ![...panels].some((p) => samePane(p.target, leaf.target)))
-        observeOnly.add(leaf.target);
   unzoom();
   mountTab(selectedTab);
   return true;
@@ -298,9 +269,9 @@ function normalizeLegacyLayout() {
   }
 }
 
-// Keep the live terminal, draft and input grant together when moving a pane.
-// Only views leaving the visible layout go through the read-only cache.
-function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
+// Keep the live terminal and draft together when moving a pane.
+// Only views leaving the visible layout go through the cache.
+function mountTab(tab, { target: requested, focus, closing } = {}) {
   const leaves = tabLeaves(tab.layout);
   const mounted = new Map();
   const previous = [...panels];
@@ -343,7 +314,6 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     }
     if (!p) {
       const cached = [...parked.keys()].find((q) => samePane(q.target, target));
-      if (cached && cached.socket?.readyState !== 1) observeOnly.add(target);
       if (cached && !cached.reusable({ allowPending: true })) dropParked(cached);
       if (parked.has(cached)) {
         clearTimeout(parked.get(cached));
@@ -351,18 +321,12 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
         p = cached;
       } else p = makePane(clonePane());
       if (target && machine(target.host)?.available) {
-        const explicit = samePane(requested, target) && writable !== undefined;
-        const enable = explicit ? writable : !observeOnly.has(target);
-        const resume =
-          !explicit && isHostTerminal(target) ? resumeInput.get(target) : undefined;
-        if (explicit && !writable) resumeInput.delete(target);
-        if (explicit) target.label = requested.label;
+        if (samePane(requested, target)) target.label = requested.label;
         if (p === cached) {
           p.target.label = target.label;
           p.title();
           p.setParked(false);
-          p.permission(enable);
-        } else p.open(target, enable, { resume });
+        } else p.open(target);
       }
     }
     panels.add(p);
@@ -381,10 +345,10 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
   focusPane(next);
   trimParked(previous.length);
 }
-function openNewTab(target, writable) {
+function openNewTab(target) {
   const added = { layout: { target, active: true } };
   terminalTabs.push(added);
-  selectTab(added, { target, writable });
+  selectTab(added, { target });
 }
 
 function selectTab(tab, options = {}) {

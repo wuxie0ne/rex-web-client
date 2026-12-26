@@ -31,7 +31,8 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `workspaces.py`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |
 | `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
 | `static/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
-| `static/terminal.js`, `links.js`, `history.js` | Native draft and input, terminal path links, search, scrollback and touch navigation |
+| `static/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
+| `static/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
 | `static/files.js`, `changes.js`, `transfers.js`, `editor.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
 | `tests/test_*.py`, `tests/web_client.py` | Python unit tests and an authenticated HTTP client fixture |
 | `tests/local_checks.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable Rex fixtures |
@@ -49,6 +50,6 @@ Run `git diff --check` and choose the [local checks](docs/testing.md#local-check
 - For Ghostty changes, use `mise run check host` for independent hosts and `mise run check ghostty` for the Rex adapter. Add `input`, `clipboard` or `tui` for input handling and `display`, `image`, `links` or `rendering` for output.
 - For broad integration or release checks, `mise run check-local` already includes the build, Ruff, all unit tests and the local browser and protocol suites.
 
-Write documentation in English. Keep English and Simplified Chinese UI strings in sync. Check the affected desktop and phone interactions. For changes to terminal input or reconnection, cover input ownership, read-only recovery and isolation between sessions. Send input only to disposable test sessions and clean them up afterwards.
+Write documentation in English. Keep English and Simplified Chinese UI strings in sync. Check the affected desktop and phone interactions. For changes to terminal input or reconnection, cover page input settings, recovery in both modes and isolation between sessions. Send input only to disposable test sessions and clean them up afterwards.
 
 When reporting a problem, include the browser, gateway profile, host type, connection method and shortest steps to reproduce it. Include the core version on an independent host or the server version and API revision on a Rex host. Replace hostnames, private addresses, usernames and terminal output with examples. Keep personal configuration, keys, login codes, cookies and state files out of reports and commits.
