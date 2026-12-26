@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 from contextlib import asynccontextmanager, redirect_stdout
-from unittest.mock import patch
+from contextvars import ContextVar
 
 from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright
@@ -33,24 +33,23 @@ async def terminals(socket):
     return {"term:" + row["id"]: row for row in rows}
 
 
+# Scope browser helpers to the active disposable gateway, including nested fixtures.
+browser_logins = ContextVar("browser_logins")
+
+
 @asynccontextmanager
 async def workspace(registry):
-    with patch.multiple(
-        server,
-        codes={},
-        sessions={},
-        streams={},
-        secure=False,
-        cookie="rwp",
-    ):
-        with redirect_stdout(None):
-            app = TestServer(server.make_app(registry=registry), shutdown_timeout=1)
-            await app.start_server()
-        try:
-            with patch.object(server, "origin", str(app.make_url("/")).rstrip("/")):
-                yield server.origin
-        finally:
-            await app.close()
+    app = TestServer(server.make_app(registry=registry), shutdown_timeout=1)
+    with redirect_stdout(None):
+        await app.start_server()
+    logins = app.app[server.LOGINS]
+    logins.origin = str(app.make_url("/")).rstrip("/")
+    token = browser_logins.set(logins)
+    try:
+        yield logins.origin
+    finally:
+        browser_logins.reset(token)
+        await app.close()
 
 
 async def run_scenarios(cases, run, engine="chromium"):

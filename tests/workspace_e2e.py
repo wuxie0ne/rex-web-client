@@ -4,8 +4,7 @@ from pathlib import Path
 
 from playwright.async_api import expect
 
-import server
-from tests.isolated import terminals
+from tests.isolated import browser_logins, terminals
 from tests.local_checks import DESKTOP
 from tests.ui import assert_page_input, draft, part, session_button, sign_in, until
 
@@ -542,7 +541,7 @@ async def login_settings(pg, url):
     await pg.goto(url)
     await expect(pg.locator("#loginLanguage")).to_have_value("en")
     await expect(pg.locator("#login h1")).to_have_text("Connect to Rex")
-    initial, second = list(server.codes)[:2]
+    initial, second = list(browser_logins.get().codes)[:2]
     await pg.fill("#login input", initial)
     await pg.click("#login button")
     await expect(pg.locator("#machineOpen")).to_have_text("Settings")

@@ -42,7 +42,9 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(registry.rows), ["studio"])
             self.assertNotIn("httpsTargets", registry.view())
             self.assertEqual(profile["origin"], "http://127.0.0.1:17835")
-            self.assertEqual(profile["cookie"], "rwp-17835")
+            self.assertEqual(
+                listen.call_args.args[0][server.LOGINS].cookie, "rwp-17835"
+            )
             self.assertNotIn(profile["ADE_WEB_ORIGIN"], listen.call_args.args[0])
             self.assertEqual(listen.call_args.kwargs["host"], "127.0.0.1")
             self.assertEqual(listen.call_args.kwargs["port"], 17835)
@@ -78,7 +80,8 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                     app = listen.call_args.args[0]
                     self.assertEqual(profile["origin"], expected)
                     self.assertEqual(
-                        profile["cookie"], "rwp" if port == 80 else f"rwp-{port}"
+                        listen.call_args.args[0][server.LOGINS].cookie,
+                        "rwp" if port == 80 else f"rwp-{port}",
                     )
                     self.assertEqual(listen.call_args.kwargs["port"], port)
                     self.assertEqual(
@@ -121,7 +124,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 "ade_web_origin": remote["Origin"] + "/",
             }
             Path("config.json").write_text(json.dumps(settings))
-            profile = runpy.run_path(str(script), run_name="__main__")
+            runpy.run_path(str(script), run_name="__main__")
         app = listen.call_args.args[0]
         client = await self.enterAsyncContext(TestClient(TestServer(app)))
         for host in (
@@ -137,7 +140,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             (remote, local, "__Host-rwp-9443", True),
         ):
             self.assertEqual((await client.get("/", headers=site)).status, 200)
-            code = next(iter(profile["codes"]))
+            code = next(iter(app[server.LOGINS].codes))
             mixed = {**site, "Origin": other["Origin"]}
             denied = await client.post("/api/login", headers=mixed, data=code)
             self.assertEqual(denied.status, 403)
@@ -171,19 +174,23 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         headers = {"Host": "localhost:8080", "Origin": "http://localhost:8080"}
         address = "\0rex-web-test-" + server.secrets.token_hex(10)
         self.enterContext(patch.object(server.local_login, "ADDRESS", address))
-        self.enterContext(patch.object(server, "origin", headers["Origin"]))
-        self.enterContext(patch.object(server, "codes", {}))
-        self.enterContext(patch.object(server, "sessions", {}))
-        async with TestClient(TestServer(server.make_app(service=True))) as c:
-            self.assertFalse(server.codes)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        app = server.make_app(
+            service=True,
+            registry=server.Machines({}, root / "machines.json"),
+            origin=headers["Origin"],
+        )
+        logins = app[server.LOGINS]
+        async with TestClient(TestServer(app)) as c:
+            self.assertFalse(logins.codes)
             for expired in (True, False):
                 reader, writer = await asyncio.open_unix_connection(address)
                 code = (await reader.readline()).decode().strip()
                 writer.close()
                 await writer.wait_closed()
-                self.assertIn(code, server.codes)
+                self.assertIn(code, logins.codes)
                 if expired:
-                    server.codes[code] = time.monotonic() - 1
+                    logins.codes[code] = time.monotonic() - 1
                 for expected in (403 if expired else 200, 403):
                     response = await c.post("/api/login", headers=headers, data=code)
                     self.assertEqual(response.status, expected)
@@ -193,14 +200,14 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             return web.Response(status=204)
 
         app = web.Application(middlewares=[server.guard])
+        logins = app[server.LOGINS] = server.BrowserSessions("http://localhost:8080")
         app.router.add_post("/api/login", server.login)
         app.router.add_get("/api/C/terminal", allowed)
         async with TestClient(TestServer(app)) as c:
             headers = {"Host": "localhost:8080", "Origin": "http://localhost:8080"}
             with (
-                patch.object(server, "origin", headers["Origin"]),
-                patch.object(server, "codes", {"code": float("inf")}),
-                patch.object(server, "sessions", {}),
+                patch.object(logins, "codes", {"code": float("inf")}),
+                patch.object(logins, "sessions", {}),
             ):
                 route = "/api/C/terminal"
                 self.assertEqual((await c.get(route, headers=headers)).status, 401)
@@ -210,8 +217,8 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                     (await c.post("/api/login", headers=headers, data="code")).status,
                     403,
                 )
-                key = res.cookies[server.cookie].value
-                headers["Cookie"] = server.cookie + "=" + key
+                key = res.cookies[logins.cookie].value
+                headers["Cookie"] = logins.cookie + "=" + key
                 self.assertEqual((await c.get(route, headers=headers)).status, 204)
                 for name in ["Origin", "Host"]:
                     self.assertEqual(
@@ -222,7 +229,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                         ).status,
                         403,
                     )
-                server.sessions[key] = time.monotonic() - 1
+                logins.sessions[key] = time.monotonic() - 1
                 self.assertEqual((await c.get(route, headers=headers)).status, 401)
 
     async def test_logout_is_scoped_to_one_login(self):
@@ -236,6 +243,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             return ws
 
         app = web.Application(middlewares=[server.guard])
+        logins = app[server.LOGINS] = server.BrowserSessions("http://localhost:8080")
         app.router.add_get("/api/auth", server.auth)
         app.router.add_post("/api/logout", server.logout)
         app.router.add_get("/api/local/terminal", hold)
@@ -244,11 +252,11 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         async with TestClient(TestServer(app)) as c:
             url = str(c.make_url("/")).rstrip("/")
             with (
-                patch.object(server, "origin", url),
-                patch.object(server, "sessions", {"one": expires, "two": expires}),
+                patch.object(logins, "origin", url),
+                patch.object(logins, "sessions", {"one": expires, "two": expires}),
             ):
-                headers = {"Origin": url, "Cookie": server.cookie + "=one"}
-                other = {**headers, "Cookie": server.cookie + "=two"}
+                headers = {"Origin": url, "Cookie": logins.cookie + "=one"}
+                other = {**headers, "Cookie": logins.cookie + "=two"}
                 sockets = [
                     await c.ws_connect("/api/local/" + path, headers=headers)
                     for path in ("terminal", "files/write")
@@ -260,7 +268,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(res.status, 403)
                 res = await c.post("/api/logout", headers=headers)
                 self.assertEqual(res.status, 204)
-                self.assertEqual(res.cookies[server.cookie]["max-age"], "0")
+                self.assertEqual(res.cookies[logins.cookie]["max-age"], "0")
                 self.assertEqual(
                     (await c.get("/api/auth", headers=headers)).status, 401
                 )
@@ -269,7 +277,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                     for ws in sockets:
                         await ws.receive()
                         self.assertTrue(ws.closed)
-                self.assertIn("two", server.streams)
+                self.assertIn("two", logins.streams)
                 await second.close()
 
     async def test_stream_failure_is_sanitized(self):

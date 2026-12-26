@@ -211,7 +211,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_logout_during_profile_check_prevents_worktree_probe(self):
         async def logout(path):
             reply = await self.host.request(path)
-            server.sessions.clear()
+            self.client.server.app[server.LOGINS].sessions.clear()
             return reply
 
         self.remote.request.side_effect = logout
@@ -279,7 +279,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         self.registry.ade["studio"] = self.remote
 
         async def revoked(path, body):
-            server.sessions.clear()
+            self.client.server.app[server.LOGINS].sessions.clear()
             return await self.host.request(path, body)
 
         self.remote.request.side_effect = revoked
@@ -366,7 +366,7 @@ class TaskAgentTests(unittest.IsolatedAsyncioTestCase):
         async def revoked(path, body=None):
             reply = await self.host.request(path, body)
             if path == "worktree" and body["create"]:
-                server.sessions.clear()
+                self.client.server.app[server.LOGINS].sessions.clear()
             return reply
 
         self.remote.request.side_effect = revoked

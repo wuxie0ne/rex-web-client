@@ -425,7 +425,7 @@ class HostIntegration(unittest.IsolatedAsyncioTestCase):
 
         async def delayed(endpoint, *args, **kwargs):
             result = await original(endpoint, *args, **kwargs)
-            server.revoke("ok")
+            self.client.server.app[server.LOGINS].revoke("ok")
             return result
 
         with patch.object(Endpoint, "request", delayed):
@@ -560,7 +560,7 @@ os.write(1, f"input bytes {size}".encode())
             "/api/studio/terminal", headers=self.headers, params=ref
         )
         self.assertEqual((await ws.receive_json())["type"], "resize")
-        server.revoke("ok")
+        self.client.server.app[server.LOGINS].revoke("ok")
         async with asyncio.timeout(4):
             async for _ in ws:
                 pass

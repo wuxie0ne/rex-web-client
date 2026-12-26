@@ -48,7 +48,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
 
         async def read_then_logout(request, **kwargs):
             data = await read(request, **kwargs)
-            server.revoke("ok")
+            self.client.server.app[server.LOGINS].revoke("ok")
             return data
 
         with patch.object(web.Request, "json", read_then_logout):

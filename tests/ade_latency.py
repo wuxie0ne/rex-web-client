@@ -11,11 +11,10 @@ from pathlib import Path
 
 from aiohttp import ClientSession, WSMsgType
 
-import server
 from tests.ade_fixture import ade_registry, host_at
 from tests.hc_client import PAINT_END, HcClient
 from tests.hc_fixture import isolated_hc
-from tests.isolated import workspace
+from tests.isolated import browser_logins, workspace
 
 PROGRAM = r"""
 import os, tty
@@ -62,7 +61,7 @@ async def relayed(url, tid, *, compress=0):
         client.ws_connect(
             url + "/api/studio/terminal",
             params=params,
-            headers={"Origin": url, "Cookie": "rwp=probe"},
+            headers={"Origin": url, "Cookie": browser_logins.get().cookie + "=probe"},
             compress=compress,
         ) as ws,
     ):
@@ -113,7 +112,7 @@ async def measure(send, read):
 
 async def compare(root, path, registry, url):
     endpoint = registry.ade["studio"]
-    server.sessions["probe"] = time.monotonic() + 120
+    browser_logins.get().sessions["probe"] = time.monotonic() + 120
     results = {"direct": [], "relay": []}
     for trial in range(9):
         for kind in reversed(results) if trial % 2 else results:

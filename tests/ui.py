@@ -97,12 +97,12 @@ async def pause_uploads(pg, *, after_first=True):
 
 
 async def sign_in(pg, lang):
-    import server
+    from tests.isolated import browser_logins
 
-    await pg.goto(server.origin)
+    await pg.goto(browser_logins.get().origin)
     await pg.select_option("#loginLanguage", lang)
     code = secrets.token_urlsafe()
-    server.codes[code] = float("inf")
+    browser_logins.get().codes[code] = float("inf")
     await pg.fill("#login input", code)
     await pg.click("#login button")
     # Sign-in triggers an asynchronous reload. The new page can expose

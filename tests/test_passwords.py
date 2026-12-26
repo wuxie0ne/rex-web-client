@@ -20,24 +20,13 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.registry = Machines({}, self.root / "machines.json")
         self.origin = "https://workspace.test"
-        self.enterContext(
-            patch.multiple(
-                server,
-                origin=self.origin,
-                secure=True,
-                cookie="__Host-rwp",
-                sessions={},
-                idle_locks={},
-                codes={},
-                streams={},
-            )
-        )
         self.enterContext(patch("builtins.print"))
-        self.app = server.make_app(registry=self.registry)
+        self.app = server.make_app(registry=self.registry, origin=self.origin)
+        self.logins = self.app[server.LOGINS]
         self.client = await self.enterAsyncContext(TestClient(TestServer(self.app)))
         self.headers = {"Host": "workspace.test", "Origin": self.origin}
         self.store = self.app[PASSWORD]
-        self.code = next(iter(server.codes))
+        self.code = next(iter(self.logins.codes))
         self.auth = await self.sign_in(self.code)
 
     async def login(self, secret):
@@ -48,7 +37,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, 200)
         return {
             **self.headers,
-            "Cookie": server.cookie + "=" + res.cookies[server.cookie].value,
+            "Cookie": self.logins.cookie + "=" + res.cookies[self.logins.cookie].value,
         }
 
     async def change(self, password=FIRST, current="", headers=None):
@@ -60,18 +49,43 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             )
         ).status
 
+    async def test_two_gateways_share_neither_codes_nor_sessions(self):
+        # Deliberately use the same logical origin so cookie scoping alone
+        # cannot hide accidental process-wide authentication.
+        second = server.make_app(
+            registry=Machines({}, self.root / "second" / "machines.json"),
+            origin=self.origin,
+        )
+        async with TestClient(TestServer(second)) as other:
+            code = next(iter(self.logins.codes))
+            denied = await other.post("/api/login", data=code, headers=self.headers)
+            self.assertEqual(denied.status, 403)
+            self.assertIn(code, self.logins.codes)
+            self.assertEqual(
+                (await other.get("/api/auth", headers=self.auth)).status, 401
+            )
+            own = next(iter(second[server.LOGINS].codes))
+            response = await other.post("/api/login", data=own, headers=self.headers)
+            self.assertEqual(response.status, 200)
+            timers = [idle.timer for idle in second[server.LOGINS].idle_locks.values()]
+        self.assertTrue(timers and all(timer.cancelled() for timer in timers))
+        self.assertFalse(second[server.LOGINS].sessions)
+        self.assertEqual(
+            (await self.client.get("/api/auth", headers=self.auth)).status, 204
+        )
+
     async def test_second_https_port_keeps_the_first_login(self):
         origin = "https://workspace.test:8443"
         secure, cookie = server.login_cookie(origin)
         self.assertTrue(secure)
         self.assertTrue(cookie.startswith("__Host-"))
-        self.assertNotEqual(cookie, server.cookie)
+        self.assertNotEqual(cookie, self.logins.cookie)
         self.assertNotEqual(
             cookie, server.login_cookie("https://workspace.test:8444")[1]
         )
         headers = {"Host": "workspace.test:8443", "Origin": origin}
         client = self.client
-        with patch.multiple(server, origin=origin, secure=secure, cookie=cookie):
+        with patch.object(self.logins, "origin", origin):
             self.assertEqual((await client.get("/", headers=headers)).status, 200)
             self.assertEqual((await client.get("/", headers=self.headers)).status, 403)
             # A browser sends the first instance's cookie to this port too.
@@ -79,7 +93,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await client.get("/api/auth", headers=headers)).status, 401
             )
-            code = next(iter(server.codes))
+            code = next(iter(self.logins.codes))
             denied = await client.post(
                 "/api/login", headers={**headers, "Origin": self.origin}, data=code
             )
@@ -110,7 +124,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.change(bad), 400)
         self.assertFalse(self.store.path.exists())
         self.assertEqual(await self.change(), 204)
-        self.assertFalse(server.codes)
+        self.assertFalse(self.logins.codes)
         self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(FIRST, self.store.path.read_text())
         self.assertEqual(
@@ -121,7 +135,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         other = await self.sign_in(FIRST)
         key = other["Cookie"].split("=", 1)[1]
         held = asyncio.create_task(asyncio.sleep(60))
-        server.streams[key] = {held}
+        self.logins.streams[key] = {held}
         self.assertEqual(await self.change(SECOND), 403)
         self.assertEqual(await self.change(SECOND, FIRST), 204)
         await asyncio.sleep(0)
@@ -144,7 +158,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.login("wrong")).status, 403)
         self.assertEqual((await self.login(FIRST)).status, 429)
         self.assertEqual(await self.change(SECOND, FIRST), 429)
-        server.codes.update(
+        self.logins.codes.update(
             {"access": time.monotonic() + 30, "recover": time.monotonic() + 30}
         )
         await self.sign_in("access")
@@ -160,21 +174,21 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.path.read_bytes(), original)
         async with self.store.lock:
             self.assertEqual((await self.login(FIRST)).status, 429)
-        server.codes["reset"] = time.monotonic() + 30
+        self.logins.codes["reset"] = time.monotonic() + 30
         with patch(
             "server.asyncio.to_thread",
-            side_effect=lambda *args: server.sessions.clear(),
+            side_effect=lambda *args: self.logins.sessions.clear(),
         ):
             self.assertEqual(await self.change(SECOND, "reset"), 401)
         self.assertEqual(self.store.path.read_bytes(), original)
 
     async def test_idle_deadline(self):
         key = self.auth["Cookie"].split("=", 1)[1]
-        idle = server.idle_locks[key]
+        idle = self.logins.idle_locks[key]
         deadline = idle.timer.when()
         self.assertEqual(idle.minutes, 60)
-        self.assertLess(deadline, server.sessions[key])
-        other = await self.sign_in(next(iter(server.codes)))
+        self.assertLess(deadline, self.logins.sessions[key])
+        other = await self.sign_in(next(iter(self.logins.codes)))
 
         async def update(**data):
             res = await self.client.post(
@@ -190,7 +204,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await update(login="stale", lock=True), 409)
         self.assertEqual(idle.timer.when(), deadline)
         self.assertEqual(await update(minutes=0), 204)
-        self.assertEqual(idle.timer.when(), server.sessions[key])
+        self.assertEqual(idle.timer.when(), self.logins.sessions[key])
         self.assertEqual(await update(minutes=1), 204)
         self.assertLess(idle.timer.when(), deadline)
         self.assertEqual(await update(), 204)
@@ -198,13 +212,13 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         # Expire with an open stream, without waiting a minute or sending
         # another HTTP request to cause lazy expiration.
         held = asyncio.create_task(asyncio.sleep(30))
-        server.streams[key] = {held}
+        self.logins.streams[key] = {held}
         idle.last -= 61
         idle.update(1, 61)
         await asyncio.wait({held}, timeout=1)
         self.assertTrue(held.cancelled())
-        self.assertNotIn(key, server.sessions)
-        self.assertNotIn(key, server.idle_locks)
+        self.assertNotIn(key, self.logins.sessions)
+        self.assertNotIn(key, self.logins.idle_locks)
         self.assertEqual(await update(), 401)
         self.assertEqual(
             (await self.client.get("/api/auth", headers=other)).status, 204

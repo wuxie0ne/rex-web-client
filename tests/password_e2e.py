@@ -3,15 +3,13 @@
 import asyncio
 import secrets
 import tempfile
-from contextlib import asynccontextmanager, redirect_stdout
+from contextlib import asynccontextmanager
 from pathlib import Path
-from unittest.mock import patch
 
-from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright, expect
 
-import server
 from machines import Machines
+from tests.isolated import browser_logins, workspace
 from tests.ui import browser_env
 
 
@@ -23,18 +21,8 @@ async def instance(root):
         },
         root / "machines.json",
     )
-    with patch.multiple(
-        server, sessions={}, codes={}, streams={}, secure=False, cookie="rwp"
-    ):
-        with redirect_stdout(None):
-            app = TestServer(server.make_app(registry=registry), shutdown_timeout=1)
-            await app.start_server()
-        try:
-            origin = str(app.make_url("/")).rstrip("/")
-            with patch.object(server, "origin", origin):
-                yield origin
-        finally:
-            await app.close()
+    async with workspace(registry) as origin:
+        yield origin
 
 
 async def sign_in(pg, credential):
@@ -50,7 +38,7 @@ async def exercise(browser, root):
         pg = await browser.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
         await pg.goto(url)
-        await sign_in(pg, next(iter(server.codes)))
+        await sign_in(pg, next(iter(browser_logins.get().codes)))
         await pg.click("#machineOpen")
         await pg.click("#passwordSettings summary")
         await expect(pg.locator("#passwordForm button")).to_have_text("Set password")
@@ -66,7 +54,7 @@ async def exercise(browser, root):
         await expect(pg.locator("#passwordForm output")).to_have_text(
             "Password saved", timeout=15000
         )
-        assert not server.codes
+        assert not browser_logins.get().codes
         await pg.close()
     async with instance(root) as url:
         pg = await browser.new_page(viewport={"width": 360, "height": 800})

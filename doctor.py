@@ -6,7 +6,7 @@ import asyncio
 from aiohttp import web
 
 from machines import Machines
-from server import config
+from server import read_config
 
 
 async def check(machines, h):
@@ -43,4 +43,4 @@ async def main(machines):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
-    asyncio.run(main(Machines.gateway(config)))
+    asyncio.run(main(Machines.gateway(read_config())))

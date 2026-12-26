@@ -10,12 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-import server
 from tests.ade_fixture import ade_registry, host_at
 from tests.ade_latency import relayed, wait_ready
 from tests.hc_client import HcClient
 from tests.hc_fixture import isolated_hc
-from tests.isolated import workspace
+from tests.isolated import browser_logins, workspace
 
 LOG = r"""b''.join(
     f'\033[32m{n:06d}\033[0m src/component{n%73}/index.ts: test completed in {n%103} ms\r\n'.encode()
@@ -83,11 +82,11 @@ async def measure(link, url, tid, compress):
 
 
 async def compare(root, path, endpoint, url):
-    server.sessions["probe"] = time.monotonic() + 120
+    browser_logins.get().sessions["probe"] = time.monotonic() + 120
     link = Link(url)
     async with await asyncio.start_server(link.proxy, "127.0.0.1", 0) as gate:
         origin = f"http://127.0.0.1:{gate.sockets[0].getsockname()[1]}"
-        with patch.object(server, "origin", origin):
+        with patch.object(browser_logins.get(), "origin", origin):
             for compress in (0, 15, 15, 0):
                 terminal = await endpoint.request(
                     "terminals",

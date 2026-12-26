@@ -7,8 +7,7 @@ import secrets
 
 from PIL import Image
 
-import server
-from tests.isolated import display_workspace, launch_terminal
+from tests.isolated import browser_logins, display_workspace, launch_terminal
 from tests.ui import until
 
 # Draw a known pixel fixture. Split both the APC introducer and the payload.
@@ -51,7 +50,7 @@ async def run(browser, url, sid):
     pg = await browser.new_page()
     pg.set_default_timeout(8000)
     await pg.goto(url)
-    await pg.fill("#login input", next(iter(server.codes)))
+    await pg.fill("#login input", next(iter(browser_logins.get().codes)))
     await pg.click("#login button")
     await pg.click(f'[data-host=studio] button[data-session="{sid}"]')
     await until(

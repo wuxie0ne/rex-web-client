@@ -4,7 +4,7 @@ import secrets
 
 from playwright.async_api import expect
 
-import server
+from tests.isolated import browser_logins
 from tests.ui import (
     assert_page_input,
     draft,
@@ -100,7 +100,7 @@ async def exercise(browser, pg, first, second):
         await until(pg, "async()=> (await fetch('/api/auth')).status===401")
         await ready(other, first, False)
         code = secrets.token_urlsafe()
-        server.codes[code] = float("inf")
+        browser_logins.get().codes[code] = float("inf")
         await pg.fill("#login input", code)
         await pg.click("#login button")
         await ready(pg, second, False)

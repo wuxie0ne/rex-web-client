@@ -9,18 +9,15 @@ import server
 
 
 async def signed_in_client(case, registry):
-    case.enterContext(
-        patch.multiple(
-            server, sessions={"ok": time.monotonic() + 120}, codes={}, streams={}
-        )
-    )
     case.enterContext(patch("builtins.print"))
     client = await case.enterAsyncContext(
         TestClient(TestServer(server.make_app(registry=registry)))
     )
+    logins = client.server.app[server.LOGINS]
+    logins.sessions["ok"] = time.monotonic() + 120
     headers = {
-        "Host": server.urlsplit(server.origin).netloc,
-        "Origin": server.origin,
-        "Cookie": server.cookie + "=ok",
+        "Host": server.urlsplit(logins.origin).netloc,
+        "Origin": logins.origin,
+        "Cookie": logins.cookie + "=ok",
     }
     return client, headers

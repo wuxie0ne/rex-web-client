@@ -239,7 +239,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         return ws
 
     async def test_expired_upload(self):
-        server.sessions["ok"] = time.monotonic() + 0.8
+        self.client.server.app[server.LOGINS].sessions["ok"] = time.monotonic() + 0.8
         ws = await self.stage("expired")
         await asyncio.sleep(0.9)
         self.assertEqual((await self.get()).status, 401)

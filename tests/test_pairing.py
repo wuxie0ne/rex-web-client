@@ -444,7 +444,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         h, path, body = await self.check_request()
 
         async def logout():
-            server.sessions.clear()
+            self.client.server.app[server.LOGINS].sessions.clear()
 
         response = await self.interrupt_check(h, path, body, logout)
         self.assertEqual(response.status, 401)

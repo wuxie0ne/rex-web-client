@@ -2,7 +2,6 @@ import argparse
 import asyncio
 import json
 import secrets
-import time
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,21 +18,10 @@ import workspaces
 from ade import agents
 from ade.responses import compress_json
 from browser_assets import assets, prepare_asset
-from browser_session import AUTHORIZED, STREAM
+from browser_session import AUTHORIZED, LOGINS, STREAM, BrowserSessions, login_cookie
 from https_endpoint import HttpsEndpoint
 from machines import REGISTRY, Machines
 from passwords import PASSWORD
-
-
-def login_cookie(browser_origin):
-    # Browsers share cookies across ports. Use the public port, which can
-    # differ from the loopback listener behind an HTTPS reverse proxy.
-    site = urlsplit(browser_origin)
-    secure = site.scheme == "https"
-    name = "__Host-rwp" if secure else "rwp"
-    if site.port is not None:
-        name += f"-{site.port}"
-    return secure, name
 
 
 def ade_web_origin(value):
@@ -49,66 +37,26 @@ def ade_web_port(value):
     return value
 
 
-config = json.loads(
-    Path(
-        "config.json" if Path("config.json").exists() else "config.example.json"
-    ).read_text()
-)
-origin = "http://127.0.0.1:17835"
-secure, cookie = login_cookie(origin)
-sessions = {}
-idle_locks = {}
-streams = {}
-codes = {}
+def read_config():
+    path = Path("config.json")
+    return json.loads(
+        (path if path.exists() else Path("config.example.json")).read_text()
+    )
+
+
 SERVICE = web.AppKey("service", bool)
 ADE_WEB_ORIGIN = web.AppKey("ade_web_origin", str)
 LOGIN_COOKIE = web.RequestKey("login_cookie", tuple)
 LOGIN_KEY = web.RequestKey("login_key", str)
 
 
-class IdleLock:
-    """Only explicit browser activity can postpone the idle deadline."""
-
-    def __init__(self, key, minutes, host):
-        self.key = key
-        self.host = host
-        # A public generation marker keeps delayed updates from a previous
-        # login from changing a new login that shares the browser cookie.
-        self.tag = secrets.token_hex(12)
-        self.last = time.monotonic()
-        self.timer = None
-        self.update(minutes, 0)
-
-    def update(self, minutes, age):
-        if self.timer:
-            self.timer.cancel()
-        self.minutes = minutes
-        self.last = max(self.last, time.monotonic() - age)
-        deadline = sessions[self.key]
-        if minutes:
-            deadline = min(deadline, self.last + minutes * 60)
-        self.timer = asyncio.get_running_loop().call_at(deadline, revoke, self.key)
-
-    def headers(self):
-        return {
-            "X-Rex-Login": self.tag,
-            "X-Rex-Idle-Ms": str(int((time.monotonic() - self.last) * 1000)),
-            "X-Rex-Lock-Minutes": str(self.minutes),
-        }
-
-
-def authorized(key):
-    idle = idle_locks.get(key)
-    now = time.monotonic()
-    return sessions.get(key, 0) > now and (not idle or idle.timer.when() > now)
-
-
 @web.middleware
 async def guard(request, handler):
+    logins = request.app[LOGINS]
     # The proxy must preserve Host. Never derive an allowed origin from
     # forwarded headers or mix the HTTPS and loopback login contexts.
-    if request.host == urlsplit(origin).netloc:
-        expected, is_secure, name = origin, secure, cookie
+    if request.host == urlsplit(logins.origin).netloc:
+        expected, is_secure, name = logins.origin, *login_cookie(logins.origin)
     else:
         expected = request.app.get(ADE_WEB_ORIGIN)
         if not expected or request.host != urlsplit(expected).netloc:
@@ -123,20 +71,20 @@ async def guard(request, handler):
         request[LOGIN_COOKIE] = is_secure, name
         if request.path != "/api/login":
             key = request.cookies.get(name)
-            idle = idle_locks.get(key)
-            if not authorized(key) or (idle and idle.host != request.host):
+            idle = logins.idle_locks.get(key)
+            if not logins.authorized(key) or (idle and idle.host != request.host):
                 raise web.HTTPUnauthorized()
             request[LOGIN_KEY] = key
-            deadline = sessions[key]
+            deadline = logins.sessions[key]
             request[AUTHORIZED] = lambda: (
-                sessions.get(key) == deadline and authorized(key)
+                logins.sessions.get(key) == deadline and logins.authorized(key)
             )
     # Track long-lived transports by browser login, independently of the host.
     if request.path.startswith("/api/") and request.path.endswith(
         ("/terminal", "/write", "/events")
     ):
         task = asyncio.current_task()
-        connections = streams.setdefault(key, set())
+        connections = logins.streams.setdefault(key, set())
         connections.add(task)
         try:
             async with asyncio.timeout_at(deadline) as lease:
@@ -149,7 +97,7 @@ async def guard(request, handler):
         finally:
             connections.discard(task)
             if not connections:
-                streams.pop(key, None)
+                logins.streams.pop(key, None)
     else:
         response = await handler(request)
     # A slow host read can outlive a browser login. Streaming handlers have
@@ -175,23 +123,25 @@ async def guard(request, handler):
 
 
 async def auth(request):
-    idle = idle_locks.get(request[LOGIN_KEY])
+    logins = request.app[LOGINS]
+    idle = logins.idle_locks.get(request[LOGIN_KEY])
     return web.Response(status=204, headers=idle.headers() if idle else None)
 
 
 async def idle_activity(request):
+    logins = request.app[LOGINS]
     key = request[LOGIN_KEY]
     try:
         body = await request.json()
     except (ValueError, LookupError):
         raise web.HTTPBadRequest() from None
-    idle = idle_locks.get(key)
-    if not idle or not authorized(key):
+    idle = logins.idle_locks.get(key)
+    if not idle or not logins.authorized(key):
         raise web.HTTPUnauthorized()
     if not isinstance(body, dict) or body.get("login") != idle.tag:
         raise web.HTTPConflict()
     if body.get("lock") is True:
-        revoke(key)
+        logins.revoke(key)
     else:
         minutes = body.get("minutes", idle.minutes)
         age = body.get("age", 0)
@@ -206,11 +156,8 @@ async def idle_activity(request):
     return web.Response(status=204)
 
 
-def consume_code(value):
-    return codes.pop(value.strip(), 0) > time.monotonic()
-
-
 async def login(request):
+    logins = request.app[LOGINS]
     try:
         minutes = int(request.headers.get("X-Rex-Lock-Minutes", "60"))
         if not 0 <= minutes <= 480:
@@ -221,18 +168,14 @@ async def login(request):
         secret = (await request.read()).decode()
     except UnicodeError:
         raise web.HTTPBadRequest() from None
-    if not consume_code(secret):
+    if not logins.consume_code(secret):
         store = request.app.get(PASSWORD)
         if store is None:
             raise web.HTTPForbidden()
         async with store.acquire():
             await store.verify(secret)
-    for old, expiry in list(sessions.items()):
-        if expiry <= time.monotonic():
-            revoke(old)
     key = secrets.token_urlsafe()
-    sessions[key] = time.monotonic() + 8 * 3600
-    idle = idle_locks[key] = IdleLock(key, minutes, request.host)
+    idle = logins.issue(key, minutes, request.host)
     resp = web.json_response(True, headers=idle.headers())
     is_secure, name = request[LOGIN_COOKIE]
     resp.set_cookie(
@@ -241,15 +184,8 @@ async def login(request):
     return resp
 
 
-def revoke(key):
-    sessions.pop(key, None)
-    if idle := idle_locks.pop(key, None):
-        idle.timer.cancel()
-    for task in tuple(streams.get(key, ())):
-        task.cancel()
-
-
 async def password_settings(request):
+    logins = request.app[LOGINS]
     store = request.app[PASSWORD]
     if request.method == "GET":
         return web.json_response({"configured": store.configured()})
@@ -266,27 +202,28 @@ async def password_settings(request):
     key = request[LOGIN_KEY]
     async with store.acquire():
         current = data.get("current", "")
-        if store.configured() and not consume_code(current):
+        if store.configured() and not logins.consume_code(current):
             await store.verify(current)
         salt = secrets.token_bytes(16)
         digest = await asyncio.to_thread(passwords.derive, data["password"], salt)
         # The browser may have logged out while scrypt ran in a worker.
-        if not authorized(key):
+        if not logins.authorized(key):
             raise web.HTTPUnauthorized()
         try:
             store.save(salt, digest)
         except OSError:
             raise web.HTTPInternalServerError() from None
         store.failures.clear()
-        codes.clear()
-        for other in list(sessions):
+        logins.codes.clear()
+        for other in list(logins.sessions):
             if other != key:
-                revoke(other)
+                logins.revoke(other)
     return web.Response(status=204)
 
 
 async def logout(request):
-    revoke(request[LOGIN_KEY])
+    logins = request.app[LOGINS]
+    logins.revoke(request[LOGIN_KEY])
     resp = web.Response(status=204)
     is_secure, name = request[LOGIN_COOKIE]
     resp.del_cookie(name, secure=is_secure, httponly=True, samesite="Strict")
@@ -294,6 +231,7 @@ async def logout(request):
 
 
 async def setup(app):
+    codes = app[LOGINS].codes
     broker = await local_login.listen(codes) if app[SERVICE] else None
     for _ in range(0 if broker else 3):
         code = secrets.token_urlsafe(16)
@@ -302,16 +240,18 @@ async def setup(app):
     try:
         yield
     finally:
+        app[LOGINS].shutdown()
         if broker:
             broker.close()
             await broker.wait_closed()
 
 
-def make_app(*, service=False, registry=None):
+def make_app(*, service=False, registry=None, origin="http://127.0.0.1:17835"):
     app = web.Application(middlewares=[guard], client_max_size=2048)
+    app[LOGINS] = BrowserSessions(origin)
     app[SERVICE] = service
     app.cleanup_ctx.append(setup)
-    machines = registry or Machines.gateway(config)
+    machines = registry or Machines.gateway(read_config())
     app[REGISTRY] = machines
     layouts = workspaces.Workspaces(machines.state.with_name("workspaces.json"))
 
@@ -319,7 +259,7 @@ def make_app(*, service=False, registry=None):
         # Both snapshots are local. Never wait for remote probes or start a
         # session while answering the first authenticated browser request.
         workspaces.require_layout_support(request, layouts.snapshot["workspaces"])
-        idle = idle_locks.get(request[LOGIN_KEY])
+        idle = request.app[LOGINS].idle_locks.get(request[LOGIN_KEY])
         return web.json_response(
             {"layout": layouts.snapshot, "fleet": machines.view()},
             headers=idle.headers() if idle else None,
@@ -358,15 +298,17 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--service", action="store_true")
     args = p.parse_args()
+    config = read_config()
     try:
         config["port"] = ade_web_port(config.get("ade_web_port", 17835))
     except ValueError as exc:
         p.error(f"ade_web_port: {exc}")
     origin = f"http://127.0.0.1:{config['port']}".removesuffix(":80")
-    secure, cookie = login_cookie(origin)
     if args.service:
         print("Get a one-use login code with 'mise run ade-web-login'")
-    app = make_app(service=args.service, registry=Machines.gateway(config))
+    app = make_app(
+        service=args.service, registry=Machines.gateway(config), origin=origin
+    )
     if "ade_web_origin" in config:
         try:
             app[ADE_WEB_ORIGIN] = ade_web_origin(config["ade_web_origin"])
