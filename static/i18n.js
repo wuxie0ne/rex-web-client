@@ -696,6 +696,10 @@ const messages = {
     "Could not verify the ADE host. Check the HTTPS address, certificate and remote service.",
   "配对未完成，请检查远端服务和 WebSocket 代理，重新生成配对码":
     "Pairing failed. Check the remote service and WebSocket proxy, then generate a new code.",
+  "网关无法解析主机名，请检查 DNS 和 Tailscale 设备列表": "The gateway could not resolve this host. Check DNS and the Tailscale peer list.",
+  "访问代理要求验证，请重新登录后刷新主机列表。": "The access proxy requires authentication. Sign in again and refresh the host list.",
+  "未收到配对确认，请先刷新主机列表，再检查网关与远端的连接。": "Pairing is unconfirmed. Refresh the host list before checking the gateway connection to the remote host.",
+  "未收到网关的有效响应，请检查代理和网关。": "Invalid gateway response. Check the proxy and gateway.",
   "配对结果未确认，请先刷新主机列表再重试": "Pairing result unknown. Refresh the host list before trying again.",
   "移除会撤销此网关的访问权限，远端进程保留。要保留配对，请选择停用。":
     "Remove this gateway’s access and leave remote processes running. Choose Disable to keep the pairing.",

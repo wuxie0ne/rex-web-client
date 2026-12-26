@@ -84,7 +84,7 @@ async def tls_fixture(tmp, socket):
     port = listener.sockets[0].getsockname()[1]
     factory = aiohttp.TCPConnector
 
-    def connector():
+    def connector(*, resolver):
         return factory(ssl=client, resolver=TestResolver())
 
     async with listener:

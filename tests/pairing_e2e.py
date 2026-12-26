@@ -106,6 +106,21 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         await expect(pg.locator("#pairCode")).to_have_value("")
         await expect(pg.locator("#pairOpen")).to_be_focused()
         await pg.get_by_role("button", name="Add ADE host").click()
+
+        async def proxy_error(route):
+            await route.fulfill(
+                status=502,
+                content_type="text/html",
+                body="<!DOCTYPE html><title>proxy-internal</title>",
+            )
+
+        await pg.route("**/api/machines", proxy_error, times=1)
+        await enter(pg, url + " BBBB-BBBB-BBBB-BBBB")
+        result = pg.locator("#pairResult")
+        await expect(result).to_contain_text("Pairing is unconfirmed")
+        await expect(result).to_contain_text("HTTP 502")
+        await expect(result).not_to_contain_text("proxy-internal")
+        await expect(pg.locator("#pairCode")).to_have_value("")
         code = (await admin({}, root / "remote", {"origin": url}))["code"]
         wrong = ("B" if code[0] == "A" else "A") + code[1:]
         await enter(pg, url + " " + wrong)

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import secrets
+import socket
 import tempfile
 import unittest
 import uuid
@@ -21,6 +22,43 @@ from tests.hc_fixture import isolated_hc
 from tests.https_e2e import tls_fixture
 from tests.test_tasks import task
 from tests.web_client import signed_in_client
+
+
+class PeerDNS(unittest.IsolatedAsyncioTestCase):
+    async def test_exact_peer_fallback_keeps_tls_name(self):
+        name = "build.example.ts.net"
+        peer = {
+            "DNSName": name + ".",
+            "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7", "127.0.0.1"],
+        }
+        resolver = tailnet.PeerResolver()
+        with (
+            patch.object(
+                tailnet.ThreadedResolver, "resolve", side_effect=socket.gaierror
+            ),
+            patch.object(
+                tailnet, "status", return_value={"Peer": {"1": peer}}
+            ) as status,
+        ):
+            with self.assertRaises(socket.gaierror):
+                await resolver.resolve("build.example.com", 8443)
+            status.assert_not_called()
+            rows = await resolver.resolve(name, 8443, socket.AF_UNSPEC)
+            self.assertEqual(
+                [(r["hostname"], r["port"], r["host"]) for r in rows],
+                [(name, 8443, ip) for ip in peer["TailscaleIPs"][:2]],
+            )
+            with self.assertRaises(socket.gaierror):
+                await resolver.resolve("other.example.ts.net", 8443)
+            status.return_value["Peer"]["2"] = peer
+            with self.assertRaises(socket.gaierror):
+                await resolver.resolve(name, 8443)
+        with (
+            patch.object(tailnet.ThreadedResolver, "resolve", return_value=["system"]),
+            patch.object(tailnet, "status") as status,
+        ):
+            self.assertEqual(await resolver.resolve(name, 8443), ["system"])
+            status.assert_not_called()
 
 
 class HostInvitations(unittest.IsolatedAsyncioTestCase):
@@ -190,7 +228,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
         expected = self.registry.identity_path(h)
         expected.write_text(str(uuid.uuid4()))
         self.code = await self.issue()
-        await self.post(id=h, status=502)
+        await self.post(id=h, status=424)
         self.assertEqual(len(json.loads((self.host / "gateways.json").read_text())), 1)
         await self.post("check", id=h, status=502)
 
@@ -498,7 +536,7 @@ class Registration(unittest.IsolatedAsyncioTestCase):
 
     async def test_broken_stream_leaves_no_grant(self):
         with patch.object(Endpoint, "stream", side_effect=ConnectionError):
-            await self.post(status=502)
+            await self.post(status=424)
         self.assert_not_paired()
 
     async def test_revoke_cuts_an_open_remote_stream_but_keeps_local_access(self):

@@ -71,6 +71,10 @@ If installation succeeded but proxy setup failed, fix the proxy and run `~/.loca
 3. Choose **Verify and add**. The gateway checks the target, exchanges the code, verifies the server identity and receives a live WSS terminal snapshot before saving. The host appears without restarting the gateway.
 4. After closing the installation shell, choose **Test** on the host card or run `mise run ade-doctor` on the gateway. If the browser lost the reply, refresh the host list before issuing another invitation.
 
+The gateway resolves the execution host independently of the browser and its access proxy. If system DNS cannot resolve a `.ts.net` name, the gateway looks for one exact DNS name in the local Tailscale peer list and uses its Tailscale addresses. HTTPS and WSS still verify the original hostname. This also applies when reconnecting. The gateway does not change system DNS or retry a pairing submission.
+
+If the browser receives a proxy error page during pairing, refresh the host list before submitting another invitation. If the host is missing, check the gateway's ability to reach the remote service and generate a fresh code. Keep browser access controls enabled. An upstream pairing failure reported by ADE uses HTTP 424 so an intermediary is less likely to replace the diagnostic with a generic gateway error page.
+
 ### Use your own private proxy
 
 This route works without Tailscale. Reserve a private HTTPS origin with a certificate the gateway trusts. Route HTTP and WebSocket upgrades to the execution account's `~/.local/state/rex-web-ade/host/remote.sock`, adjusting for `state_dir`. Run the proxy with access to this private socket. Preserve paths, `Authorization` and `X-ADE-Host`. Avoid redirects, response buffering on streams and short idle timeouts. Keep `host.sock` and `hc.sock` private.

@@ -1,7 +1,12 @@
 """The zero-configuration path trusts exact Tailscale peer names on one port."""
 
+import asyncio
 import json
+import socket
 import subprocess
+from ipaddress import ip_address, ip_network
+
+from aiohttp.resolver import ThreadedResolver
 
 from .pairing import origin
 
@@ -56,3 +61,53 @@ def resolve(name):
     if len(matches) != 1:
         raise ValueError("expected exactly one known Tailscale machine")
     return matches[0]
+
+
+_TAILNET_V4 = ip_network("100.64.0.0/10")
+_TAILNET_V6 = ip_network("fd7a:115c:a1e0::/48")
+
+
+class PeerResolver(ThreadedResolver):
+    """Keep the HTTPS hostname for TLS, even when the hub opts out of MagicDNS."""
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        try:
+            return await super().resolve(host, port, family)
+        except socket.gaierror as error:
+            if not host.endswith(".ts.net"):
+                raise
+            try:
+                peers = (await asyncio.to_thread(status)).get("Peer") or {}
+                matches = [
+                    node
+                    for node in peers.values()
+                    if node.get("DNSName", "").rstrip(".").lower() == host
+                ]
+                if len(matches) != 1:
+                    raise
+                addresses = [
+                    ip_address(value)
+                    for value in matches[0].get("TailscaleIPs", [])
+                    if isinstance(value, str)
+                ]
+            except (RuntimeError, AttributeError, ValueError, TypeError):
+                raise error from None
+            results = []
+            for ip in addresses:
+                if ip not in _TAILNET_V4 and ip not in _TAILNET_V6:
+                    continue
+                kind = socket.AF_INET if ip.version == 4 else socket.AF_INET6
+                if family in (socket.AF_UNSPEC, kind):
+                    results.append(
+                        {
+                            "hostname": host,
+                            "host": str(ip),
+                            "port": port,
+                            "family": kind,
+                            "proto": socket.IPPROTO_TCP,
+                            "flags": socket.AI_NUMERICHOST | socket.AI_NUMERICSERV,
+                        }
+                    )
+            if not results:
+                raise
+            return results

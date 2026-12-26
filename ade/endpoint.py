@@ -12,6 +12,7 @@ from pathlib import Path
 import aiohttp
 
 from ade.settings import read_token
+from ade.tailnet import PeerResolver
 from https_endpoint import HttpsEndpoint, reject_redirect
 
 
@@ -103,7 +104,11 @@ class HostIdentity:
 
 
 def _connector(socket):
-    return aiohttp.UnixConnector(path=socket) if socket else aiohttp.TCPConnector()
+    return (
+        aiohttp.UnixConnector(path=socket)
+        if socket
+        else aiohttp.TCPConnector(resolver=PeerResolver())
+    )
 
 
 class _Pool:

@@ -44,11 +44,17 @@ async function machineRequest(body) {
     body
       ? {
           method: "POST",
+          redirect: "manual",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }
       : {},
   );
+  const contentType = res.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+  if (res.type === "opaqueredirect" || (contentType === "text/html" &&
+      [200, 401, 403].includes(res.status))) {
+    throw Error(tr("访问代理要求验证，请重新登录后刷新主机列表。"));
+  }
   if (res.status === 401) {
     login();
     throw Error(tr("登录已失效"));
@@ -58,7 +64,17 @@ async function machineRequest(body) {
     else if (res.headers.get("X-ADE-Error") === "credentials")
       setHostDenied(tested.id, true);
   }
-  if (!res.ok) throw Error(tr(await res.text()) || tr("请求失败"));
+  if (!res.ok && contentType === "text/plain") {
+    const message = (await res.text()).trim();
+    if (message && message.length <= 256 && !message.includes("<"))
+      throw Error(tr(message));
+  }
+  if (!res.ok || contentType !== "application/json") {
+    const reason = body?.action === "pair"
+      ? "未收到配对确认，请先刷新主机列表，再检查网关与远端的连接。"
+      : "未收到网关的有效响应，请检查代理和网关。";
+    throw Error(tr(reason) + " (HTTP " + res.status + ")");
+  }
   return res.json();
 }
 let requestNumber = 0;

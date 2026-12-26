@@ -25,7 +25,7 @@ async def resolve(value, targets):
         try:
             return await asyncio.to_thread(tailnet.resolve, value)
         except RuntimeError:
-            raise web.HTTPBadGateway(
+            raise web.HTTPFailedDependency(
                 text="无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets"
             ) from None
     if value.endswith(".ts.net"):
@@ -33,6 +33,8 @@ async def resolve(value, targets):
     raise ValueError
 
 
+# A reverse proxy can replace a 502 from the gateway with its own HTML.
+# A failed pairing dependency is an application error on a reachable gateway.
 async def check_target(url, targets):
     if targets is not None:
         # Pairing canonicalizes the default HTTPS port. Allow operators to
@@ -43,7 +45,7 @@ async def check_target(url, targets):
     try:
         trusted = await asyncio.to_thread(tailnet.is_peer, url)
     except RuntimeError:
-        raise web.HTTPBadGateway(
+        raise web.HTTPFailedDependency(
             text="无法读取网关的 Tailscale 设备列表，请检查 Tailscale 或配置 ade_pair_targets"
         ) from None
     if not trusted:
@@ -130,19 +132,23 @@ async def connect(endpoint, code, authorized):
                 ):
                     raise ValueError("Invalid ADE event stream")
     except IncompatibleHost:
-        raise web.HTTPBadGateway(
+        raise web.HTTPFailedDependency(
             text="主机身份或协议不匹配，请检查地址和 ADE Server 版本"
         ) from None
     except (aiohttp.ClientError, HostError, ValueError, OSError, TypeError) as exc:
         if stored:
-            raise web.HTTPBadGateway(
+            raise web.HTTPFailedDependency(
                 text="配对未完成，请检查远端服务和 WebSocket 代理，重新生成配对码"
+            ) from exc
+        if isinstance(exc, aiohttp.ClientConnectorDNSError):
+            raise web.HTTPFailedDependency(
+                text="网关无法解析主机名，请检查 DNS 和 Tailscale 设备列表"
             ) from exc
         if isinstance(exc, OSError) and not isinstance(
             exc, (aiohttp.ClientError, TimeoutError, ConnectionError)
         ):
             raise
-        raise web.HTTPBadGateway(
+        raise web.HTTPFailedDependency(
             text="无法验证 ADE 主机，请检查 HTTPS 地址、证书和远端服务"
         ) from exc
     else:
