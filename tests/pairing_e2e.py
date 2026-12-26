@@ -252,7 +252,7 @@ async def main(*, desktop_only=False):
                 "ade_pair_targets": [url],
             }
             async with (
-                workspace(root / "web", config, ca=root / "cert.pem"),
+                workspace(root / "web", config, ca=root / "cert.pem", probe=True),
                 async_playwright() as p,
                 await p.chromium.launch(env=browser_env()) as browser,
             ):

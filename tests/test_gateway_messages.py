@@ -7,7 +7,7 @@ from pathlib import Path
 
 class GatewayMessages(unittest.TestCase):
     def test_gateway_errors(self):
-        catalog = Path("static/i18n.js").read_text()
+        catalog = Path("frontend/i18n/messages.ts").read_text()
         codes = set(re.findall(r'"(portico\.\w+)":', catalog))
         sent = set()
         for module in Path("server/internal/web").rglob("*.go"):

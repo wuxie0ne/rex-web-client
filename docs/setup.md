@@ -57,7 +57,7 @@ Fixed commit comparisons require Git 2.41 or later on the execution host. Older 
 
 ## Run as a user service
 
-For a standalone executable, follow the [managed gateway guide](gateway.md). For a checkout service, run `mise run web-build` after each update. The resulting `dist/portico` includes the UI. Use `mise run serve` for development when editing existing public files.
+For a standalone executable, follow the [managed gateway guide](gateway.md). For a checkout service, run `mise run web-build` after each update. The resulting `dist/portico` includes the UI. Use `mise run serve` for development when editing existing public files. Run `mise exec -- npm run watch:app` in a second shell to rebuild `static/app.bundle.js` on changes under `frontend/`, then reload the page.
 
 The sample unit starts the Web gateway. Stop its foreground instance first. Adjust `WorkingDirectory` and `ExecStart` in [portico.service](../deploy/portico.service) to match your installation. Copy the unit to `~/.config/systemd/user/` and run the following commands.
 

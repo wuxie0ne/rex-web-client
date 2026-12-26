@@ -263,7 +263,10 @@ async def main():
         root = Path(tmp)
         async with isolated_hc() as path, host_at(root, path) as socket:
             endpoint = HostClient(socket)
-            async with studio_workspace(root, socket) as url, asyncio.timeout(60):
+            async with (
+                studio_workspace(root, socket, probe=args.browser) as url,
+                asyncio.timeout(60),
+            ):
                 await compare(root, path, endpoint, url, args)
 
 

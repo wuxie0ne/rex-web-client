@@ -48,7 +48,7 @@ def tls_gateway():
 
 
 @asynccontextmanager
-async def executable(state, config, broker, *, ca=None):
+async def executable(state, config, broker, *, ca=None, probe=False):
     # Never fall back to discovering the user's default host or tailnet.
     assert config["ade_hosts"]
     path = broker.parent / "config.json"
@@ -58,9 +58,15 @@ async def executable(state, config, broker, *, ca=None):
     if ca is not None:
         binary = await asyncio.to_thread(tls_gateway)
         env["SSL_CERT_FILE"] = str(ca)
+    # Only scenarios that inspect internal UI state override the app entry.
+    # The protocol and asset suites must exercise the embedded release bundle.
+    assets = ROOT / "dist" / "probe"
+    if probe and not (assets / "app.bundle.js").is_file():
+        raise RuntimeError("Missing browser probe. Run npm run build:probe first.")
     proc = await asyncio.create_subprocess_exec(
         str(binary),
         "serve",
+        *(["--assets", str(assets)] if probe else []),
         "--config",
         str(path),
         "--state-dir",
@@ -94,10 +100,10 @@ async def executable(state, config, broker, *, ca=None):
 
 
 @asynccontextmanager
-async def workspace(state, config, *, ca=None):
+async def workspace(state, config, *, ca=None, probe=False):
     with tempfile.TemporaryDirectory(prefix="gateway-", dir="/tmp") as directory:
         broker = Path(directory) / "login.sock"
-        async with executable(state, config, broker, ca=ca) as url:
+        async with executable(state, config, broker, ca=ca, probe=probe) as url:
             token = _active.set((url, broker))
             try:
                 yield url

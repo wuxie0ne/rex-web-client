@@ -20,12 +20,19 @@ npm run build
 depends = ["server-build", "web-build"]
 run = "python -m unittest -v"
 
-[tasks.e2e]
+[tasks.browser-build]
+description = "Build the disposable browser probe separately from the embedded UI"
 depends = ["server-build", "web-build"]
+sources = ["frontend/**/*.js", "frontend/**/*.ts", "frontend/*.json", "scripts/app-options.mjs", "scripts/build-app.mjs", "tests/browser-probe.js", "package.json", "package-lock.json"]
+outputs = ["dist/probe/app.bundle.js"]
+run = "npm run build:probe"
+
+[tasks.e2e]
+depends = ["browser-build"]
 run = "python -m tests.local_checks --only sequence host-return"
 
 [tasks.latency]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.latency"
 
 [tasks.serve]
@@ -87,46 +94,46 @@ depends = ["web-build"]
 run = "dist/portico doctor"
 
 [tasks.files-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.file_e2e"
 
 [tasks.write-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.write_e2e"
 
 [tasks.input-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.terminal_input_e2e"
 
 [tasks.mobile-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.local_checks --only mobile"
 
 [tasks.machines-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.local_checks --only appearance pairing"
 
 [tasks.render-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.rendering_e2e"
 
 [tasks.tools-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 description = "Exercise terminal tools on a private ADE server"
 run = "python -m tests.tools_e2e"
 
 [tasks.arrange-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 description = "Exercise pane and tab moves on a private ADE server"
 run = "python -m tests.arrange_e2e"
 
 [tasks.workspace-local]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 description = "Exercise desktop and mobile with two private ADE servers"
 run = "python -m tests.isolated"
 
 [tasks.check]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 description = "List isolated checks or run a selection with mise run check tabs reply"
 usage = 'arg "[checks]..." help="One or more case or group names. Omit to list them."'
 run = """
@@ -143,7 +150,7 @@ npm test
 
 [tasks.check-local]
 description = "Build and run unit, browser and terminal checks with disposable local ADE servers"
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = """
 git --attr-source=HEAD --version >/dev/null 2>&1 || {
   echo "Full review checks need Git 2.41+ on PATH. Use mise run check-ui for frontend models." >&2
@@ -158,34 +165,34 @@ python -m tests.local_checks
 """
 
 [tasks.workspace-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.local_checks --only desktop"
 
 [tasks.image-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.image_e2e"
 
 [tasks.build]
-sources = ["frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.js", "markdown.js", "package.json", "package-lock.json"]
-outputs = ["static/editor.bundle.js", "static/model.bundle.js"]
+sources = ["frontend/**/*.js", "scripts/app-options.mjs", "scripts/build-app.mjs", "frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.js", "markdown.js", "package.json", "package-lock.json"]
+outputs = ["static/editor.bundle.js", "static/app.bundle.js"]
 run = "npm run build"
 
 [tasks.motion-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.motion_e2e"
 
 [tasks.appearance-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.appearance_e2e"
 
 [tasks.password-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.password_e2e"
 
 [tasks.tui-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.tui_e2e"
 
 [tasks.display-test]
-depends = ["server-build", "web-build"]
+depends = ["browser-build"]
 run = "python -m tests.display_e2e"

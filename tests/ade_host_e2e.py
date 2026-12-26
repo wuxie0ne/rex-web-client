@@ -203,19 +203,14 @@ async def desktop(browser, pg, root):
     # A feed snapshot should decorate its changed tree once, with the new
     # activity, and leave unrelated host controls attached.
     await first.evaluate("""button => {
-      const paint = window.paintActivity;
       const header = button.closest("section").querySelector("h3");
-      window.titlePaints = 0;
-      window.paintActivity = host => {
-        if (host === "studio" && button.dataset.detail === "changed-title") {
-          window.titlePaints++;
-          queueMicrotask(() => {
-            window.paintActivity = paint;
-            window.keptHeader = header.isConnected;
-          });
-        }
-        paint(host);
-      };
+      const observer = new MutationObserver(records => {
+        if (button.dataset.detail !== "changed-title") return;
+        observer.disconnect();
+        window.titlePaints = records.filter(r => r.attributeName === "title").length;
+        window.keptHeader = header.isConnected;
+      });
+      observer.observe(button, {attributeFilter: ["data-detail", "title"]});
     }""")
     await second.hover()
     await pg.mouse.down()

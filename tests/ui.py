@@ -103,8 +103,7 @@ async def sign_in(pg, lang):
     code = await login_code()
     await pg.fill("#login input", code)
     await pg.click("#login button")
-    # Sign-in triggers an asynchronous reload. The new page can expose
-    # window.activePane before tabs.js has even defined layoutReady.
+    # Wait for the authenticated UI after the asynchronous sign-in reload.
     await pg.locator("main").wait_for(state="visible")
 
 

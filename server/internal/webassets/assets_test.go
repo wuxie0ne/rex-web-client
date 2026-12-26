@@ -12,9 +12,9 @@ import (
 
 func TestBundleAndCache(t *testing.T) {
 	base := fstest.MapFS{
-		"index.html": {Data: []byte(`<!-- bundle --><script src="/a.js"></script><script src="/b.js"></script><!-- /bundle -->`)},
-		"a.js":       {Data: []byte("one()")},
-		"b.js":       {Data: []byte("two()")},
+		"index.html": {Data: []byte(`<!-- bundle --><link rel="stylesheet" href="/a.css"><link rel="stylesheet" href="/b.css"><!-- /bundle -->`)},
+		"a.css":      {Data: []byte("p{color:red}")},
+		"b.css":      {Data: []byte("p{color:blue}")},
 	}
 	dev := fstest.MapFS{"config.json": {Data: []byte("private")}}
 	h, err := New(base, dev)
@@ -31,7 +31,7 @@ func TestBundleAndCache(t *testing.T) {
 		return w
 	}
 	bundle := func() string {
-		ref := regexp.MustCompile(`/a.js\?bundle=[a-f0-9]{24}`).FindString(get("/", "", "").Body.String())
+		ref := regexp.MustCompile(`/a.css\?bundle=[a-f0-9]{24}`).FindString(get("/", "", "").Body.String())
 		if ref == "" {
 			t.Fatal("no bundle")
 		}
@@ -45,13 +45,13 @@ func TestBundleAndCache(t *testing.T) {
 	}
 	defer z.Close()
 	b, err := io.ReadAll(z)
-	if err != nil || !strings.Contains(string(b), "one()\n;") || !strings.Contains(string(b), "two()") || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
+	if err != nil || !strings.Contains(string(b), "p{color:red}") || !strings.Contains(string(b), "p{color:blue}") || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Fatal("bad bundle")
 	}
 	if get(url, "If-None-Match", w.Header().Get("ETag")).Code != 304 || get(url, "Range", "bytes=0-1").Code != 206 {
 		t.Fatal("conditional transfer failed")
 	}
-	dev["b.js"] = &fstest.MapFile{Data: []byte("three()")}
+	dev["b.css"] = &fstest.MapFile{Data: []byte("p{color:green}")}
 	if bundle() == url || get(url, "", "").Header().Get("Cache-Control") != "no-cache" {
 		t.Fatal("stale version cached")
 	}

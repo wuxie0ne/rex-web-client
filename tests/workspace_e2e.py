@@ -618,7 +618,7 @@ async def run(case, pg, url, sockets, created, errors):
     if case == "dock":
         assert not any("/files/" in u for u in seen)
         assert not await pg.locator("dialog[open]").count()
-        assert not any(u.endswith("/editor.bundle.js") for u in seen)
+        assert not any(u.partition("?")[0].endswith("/editor.bundle.js") for u in seen)
     if case in ("dock", "restore"):
         await shell(pg, "C", created, verify=case == "restore")
         await pg.click("#splitX")

@@ -32,14 +32,30 @@ class Assets(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(image.content_type, "image/svg+xml")
         self.assertEqual(await image.read(), Path("static/portico.svg").read_bytes())
 
-        # Follow the real page and compare source order without depending on
-        # bundle counts, separator comments or a particular division of files.
+        self.assertEqual(html.count("<script"), 1)
+        self.assertRegex(
+            html,
+            r'<script type="module" src="/app\.bundle\.js\?v=[a-f0-9]{24}"></script>',
+        )
+        # The gateway only combines stylesheets. It fingerprints lazy imports
+        # inside the application module without changing its other bytes.
         bodies = []
         for url in re.findall(r'"/([a-z0-9.-]+\.(?:js|css)\?[^"]+)"', html):
             response = await self.get("/" + url)
             self.assertIn("immutable", response.headers["Cache-Control"])
             bodies.append(gzip.decompress(await response.read()))
         bundled = b"\n".join(bodies)
+        for name in (
+            b"ghostty-engine.js",
+            b"xterm-engine.js",
+            b"xterm.css",
+            b"editor.bundle.js",
+        ):
+            ref = re.search(rb"/" + re.escape(name) + rb"\?v=[a-f0-9]{24}", bundled)
+            self.assertIsNotNone(ref, name)
+            response = await self.get(ref[0].decode(), "identity")
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            await response.read()
         source = re.sub(rb"\?v=[0-9a-f]{24}", b"", bundled)
         offset = 0
         index = Path("static/index.html").read_bytes()
@@ -63,22 +79,29 @@ class Assets(unittest.IsolatedAsyncioTestCase):
 
     async def test_revalidate_on_one_connection(self):
         # Exercise real HTTP framing after a compressed response and a bodyless 304.
-        response = await self.get("/app.js")
+        response = await self.get("/app.bundle.js")
         self.assertEqual(response.headers["Vary"], "Accept-Encoding")
         self.assertIn("no-cache", response.headers["Cache-Control"])
         data = gzip.decompress(await response.read())
         cached = await self.get(
-            "/app.js", **{"If-None-Match": response.headers["ETag"]}
+            "/app.bundle.js", **{"If-None-Match": response.headers["ETag"]}
         )
         self.assertEqual(cached.status, 304)
         self.assertEqual(await cached.read(), b"")
-        plain = await self.get("/app.js", "gzip;q=0", **{"If-None-Match": '"old"'})
+        plain = await self.get(
+            "/app.bundle.js", "gzip;q=0", **{"If-None-Match": '"old"'}
+        )
         self.assertEqual(plain.status, 200)
         self.assertNotIn("Content-Encoding", plain.headers)
         self.assertEqual(await plain.read(), data)
 
     async def test_public_asset_policy_stays_out_of_private_routes(self):
-        for url in ("/config.json", "/config.json?v=any", "/app.js?bundle=any"):
+        for url in (
+            "/config.json",
+            "/config.json?v=any",
+            "/app.js",
+            "/app.bundle.js?bundle=any",
+        ):
             self.assertEqual((await self.get(url)).status, 404)
         private = await self.get("/api/machines")
         self.assertEqual(private.status, 200)

@@ -17,9 +17,9 @@ import (
 )
 
 var dependencies = map[string][]string{
-	"engines.js":        {"ghostty-engine.js", "ghostty.wasm"},
+	"app.bundle.js":     {"ghostty-engine.js", "ghostty.wasm", "xterm-engine.js", "xterm.css", "editor.bundle.js"},
 	"ghostty-engine.js": {"ghostty-web.js"},
-	"xterm-engine.js":   {"paint.js"},
+	"xterm-engine.js":   {"paint.js", "xterm.mjs", "addon-fit.mjs", "addon-search.mjs", "addon-webgl.mjs"},
 	"style.css":         {"mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"},
 }
 var (
@@ -129,14 +129,11 @@ func build(base map[string]*file) *assets {
 		}
 		first := string(refs[0][1])
 		var buf bytes.Buffer
-		for i, ref := range refs {
+		for _, ref := range refs {
 			name := string(ref[1])
 			f := a.files[name]
-			if f == nil {
+			if f == nil || !strings.HasSuffix(name, ".css") {
 				return group
-			}
-			if i > 0 && strings.HasSuffix(first, ".js") {
-				buf.WriteString("\n;")
 			}
 			fmt.Fprintf(&buf, "\n/* %s */\n", name)
 			buf.Write(f.data)
@@ -144,9 +141,6 @@ func build(base map[string]*file) *assets {
 		b := asset(buf.Bytes())
 		a.bundles[first] = b
 		url := "/" + first + "?bundle=" + b.version
-		if strings.HasSuffix(first, ".js") {
-			return []byte(`<script src="` + url + `"></script>`)
-		}
 		return []byte(`<link rel="stylesheet" href="` + url + `" />`)
 	})
 	html = references.ReplaceAllFunc(html, func(ref []byte) []byte {

@@ -10,10 +10,11 @@ import (
 
 func TestDynamicImportInvalidation(t *testing.T) {
 	base := fstest.MapFS{
-		"index.html":        {Data: []byte(`<script src="/engines.js"></script><script src="/other.js"></script>`)},
-		"engines.js":        {Data: []byte(`import("./ghostty-engine.js")`)},
+		"index.html":        {Data: []byte(`<script type="module" src="/app.bundle.js"></script><script src="/other.js"></script>`)},
+		"app.bundle.js":     {Data: []byte(`import("/ghostty-engine.js");import("/editor.bundle.js")`)},
 		"ghostty-engine.js": {Data: []byte(`import "./ghostty-web.js"`)},
 		"ghostty-web.js":    {Data: []byte("first")},
+		"editor.bundle.js":  {Data: []byte("editor")},
 		"other.js":          {Data: []byte("unrelated")},
 	}
 	dev := fstest.MapFS{}
@@ -33,7 +34,11 @@ func TestDynamicImportInvalidation(t *testing.T) {
 	ref := regexp.MustCompile(`/[a-z.-]+\.js\?v=[0-9a-f]{24}`)
 	chain := func() ([]string, string) {
 		t.Helper()
-		page := ref.FindAllString(get("/").Body.String(), -1)
+		html := get("/").Body.String()
+		if !strings.Contains(html, `<script type="module" src="/app.bundle.js?v=`) {
+			t.Fatal("missing module URL")
+		}
+		page := ref.FindAllString(html, -1)
 		if len(page) != 2 {
 			t.Fatal("missing script versions")
 		}
@@ -48,6 +53,9 @@ func TestDynamicImportInvalidation(t *testing.T) {
 		return paths, page[1]
 	}
 	before, other := chain()
+	if !strings.Contains(get(before[0]).Body.String(), "/editor.bundle.js?v=") {
+		t.Fatal("editor URL missing version")
+	}
 	dev["ghostty-web.js"] = &fstest.MapFile{Data: []byte("second")}
 	after, unchanged := chain()
 	if other != unchanged || get(after[2]).Body.String() != "second" {
@@ -58,5 +66,10 @@ func TestDynamicImportInvalidation(t *testing.T) {
 			!strings.Contains(get(after[i]).Header().Get("Cache-Control"), "immutable") {
 			t.Fatalf("stale dependency at %s", old)
 		}
+	}
+	dev["app.bundle.js"] = &fstest.MapFile{Data: []byte("export const probe = true")}
+	probe := ref.FindString(get("/").Body.String())
+	if get(probe).Body.String() != "export const probe = true" {
+		t.Fatal("development override did not replace the app module")
 	}
 }

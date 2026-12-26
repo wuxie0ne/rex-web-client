@@ -35,6 +35,10 @@ async def exercise(browser, root):
         pg.on("pageerror", lambda e: errors.append(str(e)))
         await pg.goto(url)
         await sign_in(pg, await login_code())
+        # This scenario uses the embedded release entry, without the test probe.
+        assert await pg.evaluate(
+            "['activePane', 'adeModel', 'loadEditorProbe'].every(name => !(name in window))"
+        )
         pending = await login_code()
         await pg.click("#machineOpen")
         await pg.click("#passwordSettings summary")
@@ -67,7 +71,9 @@ async def exercise(browser, root):
         await pg.click("#securitySettings summary")
         await expect(pg.locator("#securitySettings summary")).to_have_text("安全")
         await pg.fill("#idleScreen", "481")
-        assert not await pg.evaluate("idleForm.checkValidity()")
+        assert not await pg.locator("#idleForm").evaluate(
+            "form => form.checkValidity()"
+        )
         await pg.fill("#idleScreen", "0")
         await pg.fill("#idleInput", "3")
         await pg.click("#idleForm button")

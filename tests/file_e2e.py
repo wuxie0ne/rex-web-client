@@ -36,7 +36,7 @@ async def browse(browser):
         await pg.click("#edit")
         # A first text edit should leave syntax modes and Markdown unloaded.
         assert await pg.evaluate("""async () => {
-            const {load} = await import('/editor.bundle.js');
+            const {load} = await loadEditorProbe();
             const chunks = () => performance.getEntriesByType("resource")
                 .filter(r => r.name.includes("/editor-chunk-")).length;
             const before = chunks();
@@ -171,7 +171,7 @@ async def browse(browser):
             ).count()
             assert not await pg.evaluate("!!window.untrusted")
             assert await pg.evaluate("""async()=>{
-                const {load}=await import('/editor.bundle.js');
+                const {load}=await loadEditorProbe();
                 const lib=await load('readme.md');
                 const el=document.createElement("div"), paths=[];
                 lib.render(el,"[ok](../file) [bad](../../notes.txt) [bad2](%2e%2e/%2e%2e/note)", "/a/readme.md",p=>paths.push(p));

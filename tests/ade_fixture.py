@@ -80,19 +80,19 @@ def studio_config(socket):
     return {"ade_hosts": {"studio": {"socket": str(socket), "label": "Studio"}}}
 
 
-def studio_workspace(root, socket):
-    return workspace(root, studio_config(socket))
+def studio_workspace(root, socket, *, probe=False):
+    return workspace(root, studio_config(socket), probe=probe)
 
 
 @asynccontextmanager
-async def web_ade(profiles=None, *, fault=None):
+async def web_ade(profiles=None, *, fault=None, probe=True):
     with tempfile.TemporaryDirectory(prefix="ade-web-", dir="/tmp") as tmp:
         root = Path(tmp)
         async with (
             isolated_hc() as hc,
             host_at(root, hc, profiles) as socket,
             fault.between(socket) if fault else nullcontext(socket) as listener,
-            studio_workspace(root, listener) as url,
+            studio_workspace(root, listener, probe=probe) as url,
         ):
             yield root, url
 
@@ -114,7 +114,7 @@ async def paired_ade(studio_id="studio", build_id="build"):
                     build_id: {"socket": str(build), "label": "Build"},
                 },
             }
-            async with workspace(root, config) as url:
+            async with workspace(root, config, probe=True) as url:
                 yield root, url
 
 

@@ -60,7 +60,7 @@ async def main():
         isolated_hc() as core,
         HcClient(core) as hc,
         host_at(root := core.parent / "web", core, {}) as socket,
-        studio_workspace(root, socket),
+        studio_workspace(root, socket, probe=True),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
         await browser.new_page(viewport={"width": 1440, "height": 900}) as pg,

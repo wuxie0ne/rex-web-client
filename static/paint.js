@@ -44,7 +44,7 @@ export function terminalPaint(term, slowGraphics) {
     // drivers. Measure actual renderer work, never the application's FPS.
     const now = performance.now();
     if (
-      prefs.renderer === "auto" &&
+      term.renderMode === "auto" &&
       !service._renderer?.value?._rowFactory &&
       now - startTime > 16 &&
       end - start >= 3 &&
@@ -274,7 +274,7 @@ export function cursorGlide(term) {
     const f = flight;
     if (!f) return;
     if (
-      prefs.cursorMotion === "off" ||
+      term.cursorMotion === "off" ||
       reduced.matches ||
       term.options.disableStdin ||
       !screen.isConnected
@@ -285,7 +285,7 @@ export function cursorGlide(term) {
     }
     const dt = Math.max(0, t - f.time);
     f.time = t;
-    const spring = prefs.cursorMotion === "spring";
+    const spring = term.cursorMotion === "spring";
     const decay = (f.long ? 0.045 : 0.085) * (spring ? 0.76 : 1);
     const freq = spring ? decay * 1.1 : 0;
     const attenuation = Math.exp(-decay * dt);
@@ -373,7 +373,7 @@ export function cursorGlide(term) {
       longHide ||
       from.type !== to.type ||
       from.software !== to.software ||
-      prefs.cursorMotion === "off" ||
+      term.cursorMotion === "off" ||
       reduced.matches ||
       term.options.disableStdin ||
       !document.hasFocus() ||

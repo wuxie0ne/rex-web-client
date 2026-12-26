@@ -4,13 +4,13 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 
 ## Where to make changes
 
-The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go module and deploy independently. Gateway filenames below are relative to `server/internal/web/` unless otherwise specified. The [protocol](docs/protocol.md) defines the boundary between the two processes. Python is used for development tooling, test clients and simulated peers.
+The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go module and deploy independently. Browser controllers live under `frontend/app/`, styles under `static/` and editor sources at the root. Gateway filenames below are relative to `server/internal/web/` unless otherwise specified. The [protocol](docs/protocol.md) defines the boundary between the two processes. Python is used for development tooling, test clients and simulated peers.
 
 | Location | Responsibility |
 | --- | --- |
 | `server/cmd/portico`, `server/internal/webdeploy`, `gateway.go` | Gateway commands, installation, configuration and HTTP service |
 | `scripts/web-assets.mjs`, `server/internal/webassets`, `server/internal/api/compress.go` | Embedded browser assets, cache policy and negotiated transfer compression |
-| `auth.go`, `login.go`, `password.go`, `static/idle.js` | Sign-in, idle locking and session permissions |
+| `auth.go`, `login.go`, `password.go`, `frontend/app/idle.js` | Sign-in, idle locking and session permissions |
 | `machines.go`, `endpoint.go`, `pairing.go`, `tailnet.go` | Host registry, private connections, pairing and peer selection |
 | `routes.go`, `relay.go`, `terminal_activity.go`, `terminal_projection.go` | Browser API translation, streams, host events and session actions |
 | `server/cmd/ade-server`, `server/internal/host`, `server/internal/deploy`, `server/internal/access` | Go server, lifecycle, private listeners, enrollment and revocation |
@@ -18,29 +18,30 @@ The [gateway](docs/gateway.md) and [execution host](docs/host.md) share a Go mod
 | `server/internal/terminal` | herdr-core protocol, launch registry, observer and writer lifetime, screenshot paste |
 | `server/internal/disk` | Linux file operations, Git, worktrees and reviewed checks |
 | `server/internal/agent` | ACP processes, conversation recovery, permissions and delegation |
-| `frontend/index.ts`, `scripts/lint.mjs` | Typed model API and adapter checks |
+| `frontend/app/main.js`, `scripts/build-app.mjs`, `scripts/lint.mjs` | Page startup, ES module build and import checks |
+| `frontend/i18n/messages.ts`, `frontend/app/i18n.js` | Translation catalog, gateway codes and UI bindings |
 | `frontend/workspace/` | Target identity, split planning, workspace membership, shared layouts and local selection |
 | `frontend/terminal/`, `frontend/transport/` | Link sampling, background budgets, reconnects, revision feeds and transfers |
 | `frontend/agents/`, `frontend/files/` | Transcripts, tasks, review state, paths, file search and patch coordinates |
-| `static/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, plan progress and conversation |
-| `static/agent-reports.js`, `agent-fixed-review.js`, `agent-review-updates.js`, `agent-handoff.js` | Parallel reviews, follow-up comparisons, selected summaries and quoted drafts |
-| `static/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
+| `frontend/app/agents-store.js`, `agent-dialog.js`, `agent-plan.js`, `agents.js` | Agent actions, launch and recovery, plan progress and conversation |
+| `frontend/app/agent-reports.js`, `agent-fixed-review.js`, `agent-review-updates.js`, `agent-handoff.js` | Parallel reviews, follow-up comparisons, selected summaries and quoted drafts |
+| `frontend/app/views.js`, `resources.js` | Host-bound tree, preview and Git panes |
 | `files.go`, `resource.go` | File and Git routes, bounded response forwarding and upload acknowledgements |
 | `terminal.go` | Terminal directory reads and passive output capture |
-| `static/app.js`, `terminal-cache.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
-| `static/engines.js`, `ghostty-engine.js`, `images.js` | Per-pane terminal lifecycle, Ghostty adapter and Kitty images |
+| `frontend/app/pane.js`, `bootstrap.js`, `session-list.js`, `terminal-cache.js`, `workspace.js`, `sessions.js` | Terminal connection, splits, session actions and undo |
+| `frontend/app/engines.js`, `static/ghostty-engine.js`, `images.js` | Per-pane terminal lifecycle, Ghostty adapter and Kitty images |
 | `scripts/vendor_ghostty.py` | Rebuild the [pinned browser module and WASM](docs/architecture.md#sources-and-dependencies) |
-| `static/changes.js`, `git-status.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
-| `tasks.go`, `task_launch.go`, `shared.go`, `static/task-store.js` | Task records, isolated launches, atomic JSON storage and shared document notifications |
-| `static/source-preview.js`, `static/reference-reader.js`, `static/task-references.js` | Quick Look and explicit links to live files, patches and terminal excerpts from a task |
-| `task_checks.go`, `static/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |
-| `static/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
-| `layout.go`, `static/layout-sync.js` | Shared layout persistence, migration and synchronization |
-| `static/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
-| `static/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
-| `static/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
-| `static/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
-| `static/files.js`, `changes.js`, `transfers.js`, `editor.js`, `markdown.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
+| `frontend/app/changes.js`, `git-status.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
+| `tasks.go`, `task_launch.go`, `shared.go`, `frontend/app/task-store.js` | Task records, isolated launches, atomic JSON storage and shared document notifications |
+| `frontend/app/source-preview.js`, `frontend/app/reference-reader.js`, `frontend/app/task-references.js` | Quick Look and explicit links to live files, patches and terminal excerpts from a task |
+| `task_checks.go`, `frontend/app/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |
+| `frontend/app/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
+| `layout.go`, `frontend/app/layout-sync.js` | Shared layout persistence, migration and synchronization |
+| `frontend/app/tabs.js`, `workspaces.js`, `arrange.js` | Layout storage, tab switching, workspace membership, pane moves and tab merges |
+| `frontend/app/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
+| `frontend/app/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
+| `frontend/app/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
+| `frontend/app/files.js`, `changes.js`, `transfers.js`, `editor.js`, `markdown.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
 | `tests/test_*.py`, `tests/web_client.py` | Integration cases and explicit browser credentials for a disposable Go gateway |
 | `tests/host_client.py`, `tests/host_proxy.py`, `tests/task_fixture.py` | Direct Unix socket client, transport failures and controllable host replies |
 | `tests/local_checks.py`, `tests/gateway.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable ADE fixtures |
@@ -56,8 +57,8 @@ Run `git diff --check` and choose the [local checks](docs/testing.md#local-check
 - For gateway changes, run `mise run web-build` to stage the UI, then `mise exec -- go -C server test ./internal/web... ./cmd/portico`. Add regression tests beside the Go implementation.
 - For execution server changes, run `mise exec -- go -C server test ./internal/disk` or the relevant package. Rebuild with `mise run ade-setup` before exercising the new binary through the gateway.
 - For Python, run Ruff on the touched files and select a test module or method, for example `mise run test tests.test_files`.
-- For frontend models, run `mise run check-ui`. Put a focused Node test next to the module. Import dependencies from their owner. Expose only the operations needed by the remaining DOM scripts through [the adapter entry](frontend/index.ts).
-- For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Use `mise run serve` to edit existing static assets locally. Rebuild with `mise run web-build` and restart when changing filenames, TypeScript, editor source or dependencies.
+- For frontend models, run `mise run check-ui`. Put a focused Node test next to the module. Import dependencies from their owner. Keep imports safe without a document. Register page effects from [the entry module](frontend/app/main.js).
+- For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Use `mise run serve` with `mise exec -- npm run watch:app` in a second shell for application edits. Rebuild with `mise run web-build` and restart when changing public filenames, editor source or dependencies.
 - For Ghostty changes, use `mise run check host ghostty`. Add `input`, `clipboard` or `tui` for input handling and `display`, `image`, `links` or `rendering` for output.
 - For broad integration or release checks, `mise run check-local` already includes the build, ESLint, Ruff, all unit tests and the local browser and protocol suites.
 

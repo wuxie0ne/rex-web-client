@@ -191,7 +191,7 @@ async def main():
         async with (
             isolated_hc() as sibling,
             host_at(build, sibling, {}),
-            workspace(root, config),
+            workspace(root, config, probe=True),
             async_playwright() as p,
             await p.chromium.launch(env=browser_env()) as browser,
             await browser.new_page(viewport={"width": 1440, "height": 864}) as pg,

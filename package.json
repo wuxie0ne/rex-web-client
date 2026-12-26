@@ -35,8 +35,11 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "build": "npm run typecheck && esbuild frontend/index.ts --bundle --minify --format=iife --global-name=adeModel --outfile=static/model.bundle.js && npm run build:editor",
+    "build": "npm run typecheck && npm run build:app && npm run build:editor",
     "lint": "npm run typecheck && node scripts/lint.mjs",
+    "build:app": "node scripts/build-app.mjs",
+    "watch:app": "node scripts/build-app.mjs --watch",
+    "build:probe": "node scripts/build-app.mjs --probe",
     "build:editor": "esbuild editor.js --bundle --format=esm --minify --splitting --outdir=static --entry-names=editor.bundle --chunk-names=editor-chunk-[hash]",
     "typecheck": "tsc -p tsconfig.json",
     "test": "tsc -p frontend/tsconfig.tests.json && node --test \"frontend/**/*.test.ts\""

@@ -4,6 +4,26 @@ import { SearchAddon } from "./addon-search.mjs";
 import { WebglAddon } from "./addon-webgl.mjs";
 import { cursorGlide, terminalPaint } from "./paint.js";
 
+let accelerated;
+function hardwareWebGL() {
+  if (accelerated !== undefined) return accelerated;
+  accelerated = false;
+  try {
+    const gl = document
+      .createElement("canvas")
+      .getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (gl) {
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      accelerated =
+        !/SwiftShader|llvmpipe|software|Microsoft Basic Render/i.test(
+          gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+        );
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {}
+  return accelerated;
+}
+
 export function createTerminal(_module, { automaticReply, ...options }) {
   const term = new XtermTerminal({
     ...options,
@@ -48,11 +68,12 @@ class XtermTerminal extends Terminal {
     this.root.dataset.renderer = "dom";
   }
 
-  applyAppearance(options, root) {
+  applyAppearance(options, root, { renderer, cursorMotion }) {
+    this.cursorMotion = cursorMotion;
     this.root = root;
     if (options) this.options = options;
-    if (this.renderMode === prefs.renderer) return;
-    this.renderMode = prefs.renderer;
+    if (this.renderMode === renderer) return;
+    this.renderMode = renderer;
     this.useDOM();
     if (this.renderMode === "dom" || (this.renderMode === "auto" && !hardwareWebGL()))
       return;

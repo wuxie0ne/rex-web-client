@@ -114,7 +114,7 @@ async def run(root):
 
         socket = await restart()
         async with (
-            studio_workspace(root, socket),
+            studio_workspace(root, socket, probe=True),
             async_playwright() as p,
             await p.chromium.launch(env=browser_env()) as browser,
             await browser.new_page(viewport={"width": 1280, "height": 800}) as pg,

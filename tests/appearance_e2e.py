@@ -81,9 +81,9 @@ async def exercise(browser, root):
         assert await pg.evaluate("prefs.engine") == "ghostty"
         return pg
 
-    async with workspace(root, config):
+    async with workspace(root, config, probe=True):
         await desktop(await open_page(1366), lists, remote)
-    async with workspace(root, config):
+    async with workspace(root, config, probe=True):
         await phone(await open_page(360), remote)
     assert not errors, errors
     print(

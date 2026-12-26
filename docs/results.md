@@ -4,6 +4,22 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Application module startup · 2026-12-26
+
+[Startup check](../tests/ade_startup.py) with authenticated Chromium, a disposable read-only Ghostty terminal, 120 ms simulated latency and 250,000 bytes/s each way. The same driver alternated embedded production gateways in A–B–B–A order, with two fresh pages and a reload of each per run. Medians of four observations per build follow.
+
+| Measurement | Shared scripts at `0de8b06` | ES module entry |
+| --- | ---: | ---: |
+| Cold non-API resources, excluding navigation | 14 | 10 |
+| Cold transferred bytes, including navigation | 1,669,398 | 1,597,997 |
+| Cold DOMContentLoaded | 1,631 ms | 1,388 ms |
+| Cold restored terminal | 3,669 ms | 3,419 ms |
+| Cold fonts ready | 7,645 ms | 7,386 ms |
+| Reload restored terminal | 705 ms | 686 ms |
+| Reload transferred bytes | 300 | 300 |
+
+Restoration measures the next animation frame after the focused terminal reports a connection sample, the expected session is selected and page input is off. Resource totals exclude API calls and WebSocket traffic. Other tests ran on the machine during sampling. This small comparison measures startup under fixed shaping. It does not establish a difference in key echo, jitter tolerance or browser CPU use.
+
 ## Gateway test setup · 2026-12-26
 
 On Linux ARM64, run the following from a built checkout. These are single runs with the Go build cache populated. The comparison keeps all 40 original cases at `bc79201` and changes only the HTTPS fixture. Times cover the selected Python suite. CPU includes child processes.

@@ -7,6 +7,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 from tests.ade_fixture import studio_workspace
+from tests.gateway import ROOT
 from tests.ui import browser_env
 
 
@@ -59,8 +60,6 @@ async def exercise(root):
             content_type="text/html",
             body="""
             <link rel="stylesheet" href="/style.css">
-            <script src="/engines.js"></script>
-            <script src="/terminal.js"></script>
             <div data-part="screen" style="position:absolute;left:137px;top:53px"></div>""",
         )
 
@@ -71,8 +70,21 @@ async def exercise(root):
         browser = await p.chromium.launch(env=browser_env())
         page = await browser.new_page(device_scale_factor=2)
         await page.route(url + "/", index)
+
+        # Only these two application modules run on the isolated input page.
+        # Use the gateway's real adapters, runtime, WASM and fonts.
+        async def module(route):
+            await route.fulfill(
+                path=ROOT / "frontend" / "app" / Path(route.request.url).name,
+                content_type="text/javascript",
+            )
+
+        for name in ("engines.js", "terminal-input.js"):
+            await page.route(url + "/" + name, module)
         await page.goto(url)
         await page.evaluate("""async () => {
+          const {mountTerminal} = await import("/engines.js");
+          const {bindTerminalKeys, bindTerminalInput} = await import("/terminal-input.js");
           const module = await WebAssembly.compileStreaming(fetch("/ghostty.wasm"));
           const {Ghostty} = await import("/ghostty-web.js");
           const vt = new Ghostty(new WebAssembly.Instance(module)).createTerminal(80,24);
@@ -191,7 +203,9 @@ async def exercise(root):
 
         trace = []
         page.on("console", lambda msg: trace.append(msg.text))
-        await page.evaluate("traceTerminalIME()")
+        await page.evaluate(
+            "async () => (await import('/terminal-input.js')).traceTerminalIME(term)"
+        )
         # A voice hotkey can produce a non-229 keydown before native
         # compositionend. xterm normally flushes the draft on that key.
         for code, key, composing in [

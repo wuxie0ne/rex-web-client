@@ -7,11 +7,11 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
 const copy = (name, source = "static/" + name) => copyFileSync(source, out + "/" + name);
 const html = readFileSync("static/index.html", "utf8");
-for (const [, name] of html.matchAll(/(?:src|href)="\/([a-z0-9.-]+)"/g)) {
-  if (!name.endsWith(".woff2")) copy(name);
-}
+// The executable ships one application entry. Development and test overlays
+// may replace this public name, but never extend the embedded file list.
+for (const [, name] of html.matchAll(/href="\/([a-z0-9.-]+\.(?:svg|css))"/g)) copy(name);
 for (const name of [
-  "index.html", "xterm-engine.js", "paint.js", "ghostty-engine.js",
+  "index.html", "app.bundle.js", "xterm-engine.js", "paint.js", "ghostty-engine.js",
   "ghostty-web.js", "ghostty.wasm", "ghostty.LICENSE", "ghostty-web.LICENSE",
   "nerd.LICENSE", "nerd.woff2", "symbols.woff2",
 ]) copy(name);

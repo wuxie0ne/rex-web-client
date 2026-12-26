@@ -37,8 +37,9 @@ async def measure(browser, url, sid):
             else:
                 await pg.reload(wait_until="domcontentloaded")
             await pg.wait_for_function(
-                """sid => window.activePane && current?.session_id === sid &&
-                  active.reusable() && term.engine === "ghostty" && term.options.disableStdin""",
+                """sid => JSON.parse(sessionStorage.pane || "null")?.session_id === sid &&
+                  document.querySelector('article.focused[data-engine="ghostty"] [data-part="status"][data-ms]') &&
+                  document.querySelector('#terminalInputToggle[aria-pressed="false"]')""",
                 arg=sid,
             )
             timings = await pg.evaluate("""async () => {
@@ -63,16 +64,19 @@ async def measure(browser, url, sid):
 async def main():
 
     async with (
-        web_ade() as (_, url),
+        web_ade(probe=False) as (_, url),
         async_playwright() as p,
         await p.chromium.launch(env=browser_env()) as browser,
     ):
         async with await browser.new_page() as pg:
             await sign_in(pg, "en")
             await pg.click("#newSession")
-            await until(pg, "active?.term && !term.options.disableStdin")
-            sid = await pg.evaluate("current.session_id")
-            await until(pg, "layoutReady && active.owner === 'self'")
+            await until(
+                pg,
+                """() => document.querySelector('article.focused [data-part="status"][data-ms]') &&
+                sessionStorage.pane && sessionStorage.rexPendingRevision == null""",
+            )
+            sid = await pg.evaluate("JSON.parse(sessionStorage.pane).session_id")
         for _ in range(2):
             await measure(browser, url, sid)
 

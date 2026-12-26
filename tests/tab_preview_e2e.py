@@ -73,8 +73,11 @@ async def exercise(pg, root):
     await pg.evaluate("""() => {
         window.originalStream = active.socket;
         window.mounts = 0;
-        const load = mountTab;
-        mountTab = (...args) => { mounts++; load(...args); };
+        // A real mount replaces the pane tree. Hover and focus changes must not.
+        const observer = new MutationObserver(records => {
+            mounts += records.filter(record => record.removedNodes.length).length;
+        });
+        observer.observe(document.querySelector("#terminalPanel"), {childList: true});
     }""")
     layout = await pg.evaluate("JSON.stringify(terminalTabs)")
     grids = [(path / "sizes").read_text() for path in paths]

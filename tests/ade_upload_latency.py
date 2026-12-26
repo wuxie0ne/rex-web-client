@@ -52,7 +52,7 @@ async def main():
             }
             config = {"ade_hosts": {"studio": host}}
             async with (
-                workspace(root, config, ca=root / "cert.pem"),
+                workspace(root, config, ca=root / "cert.pem", probe=True),
                 async_playwright() as p,
                 await p.chromium.launch(env=browser_env()) as browser,
                 await browser.new_page() as page,
