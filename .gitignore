@@ -4,6 +4,7 @@ node_modules/
 config.json
 .ruff_cache/
 static/editor.bundle.js
+static/editor-chunk-*.js
 
 # Local credentials, machine registry and environment overrides
 .env

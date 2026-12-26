@@ -214,7 +214,7 @@ PUBLIC_ASSETS = {
 
 async def assets(request):
     name = request.match_info.get("name", "index.html")
-    if name in PUBLIC_ASSETS:
+    if name in PUBLIC_ASSETS or re.fullmatch(r"editor-chunk-[A-Z0-9]{8}\.js", name):
         return await initial_asset(request, name)
     if name in (
         "xterm.mjs",

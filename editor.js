@@ -10,94 +10,50 @@ import {
 } from "@codemirror/search";
 import { StreamLanguage } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { javascript } from "@codemirror/lang-javascript";
-import { python } from "@codemirror/lang-python";
-import { markdown } from "@codemirror/lang-markdown";
-import { css } from "@codemirror/lang-css";
-import { html } from "@codemirror/lang-html";
-import { json } from "@codemirror/lang-json";
-import { rust } from "@codemirror/lang-rust";
-import { yaml } from "@codemirror/lang-yaml";
-import { sql } from "@codemirror/lang-sql";
-import { go } from "@codemirror/lang-go";
-import { cpp } from "@codemirror/lang-cpp";
-import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { toml } from "@codemirror/legacy-modes/mode/toml";
-import MarkdownIt from "markdown-it";
 
-const md = new MarkdownIt({ html: false, linkify: false, maxNesting: 32 });
-// Never give the browser a local href. Project links are resolved against
-// the originating file and opened via the same host's confined file API.
-md.disable("image");
-const external = /^https?:\/\//i;
-md.validateLink = (url) =>
-  external.test(url) || !/^(?:[a-z][\w+.-]*:|[/\\#])/i.test(url);
-md.renderer.rules.link_open = (tokens, i, options, env, self) => {
-  const token = tokens[i],
-    href = token.attrGet("href");
-  if (external.test(href)) {
-    token.attrSet("rel", "noopener noreferrer");
-    token.attrSet("target", "_blank");
-  } else {
-    token.attrSet("data-project", href);
-    token.attrSet("href", "#");
-  }
-  return self.renderToken(tokens, i, options);
-};
-export function render(target, source, path, open) {
-  target.innerHTML = md.render(source);
-  target.onclick = (e) => {
-    const link = e.target.closest("a[data-project]");
-    if (!link) return;
-    e.preventDefault();
-    if (!path.startsWith("/")) return;
-    const parts = path.split("/").slice(1, -1);
-    let relative;
-    try {
-      relative = decodeURIComponent(link.dataset.project.split(/[?#]/)[0]);
-    } catch {
-      return;
-    }
-    if (!relative || relative.startsWith("/") || relative.includes("\\"))
-      return;
-    for (const part of relative.split("/")) {
-      if (part === "..") {
-        if (!parts.length) return;
-        parts.pop();
-      } else if (part && part !== ".") parts.push(part);
-    }
-    if (parts.length) open("/" + parts.join("/"));
-  };
-}
 const modes = [
   [
     /\.([cm]?[jt]sx?)$/i,
     "JS / TS",
-    (path) =>
-      javascript({
+    async (path) =>
+      (await import("@codemirror/lang-javascript")).javascript({
         typescript: /\.([cm]?ts|tsx)$/i.test(path),
         jsx: /x$/i.test(path),
       }),
   ],
-  [/\.pyw?$/i, "Python", python],
-  [/\.(md|markdown)$/i, "Markdown", markdown],
-  [/\.css$/i, "CSS", css],
-  [/\.html?$/i, "HTML", html],
-  [/\.json$/i, "JSON", json],
-  [/\.rs$/i, "Rust", rust],
-  [/\.ya?ml$/i, "YAML", yaml],
-  [/\.sql$/i, "SQL", sql],
-  [/\.go$/i, "Go", go],
-  [/\.(c|h|cpp|hpp|cc)$/i, "C / C++", cpp],
-  [/\.(sh|bash|zsh)$/i, "Shell", () => StreamLanguage.define(shell)],
-  [/\.toml$/i, "TOML", () => StreamLanguage.define(toml)],
+  [/\.pyw?$/i, "Python", async () => (await import("@codemirror/lang-python")).python()],
+  [/\.(md|markdown)$/i, "Markdown", async () => (await import("@codemirror/lang-markdown")).markdown()],
+  [/\.css$/i, "CSS", async () => (await import("@codemirror/lang-css")).css()],
+  [/\.html?$/i, "HTML", async () => (await import("@codemirror/lang-html")).html()],
+  [/\.json$/i, "JSON", async () => (await import("@codemirror/lang-json")).json()],
+  [/\.rs$/i, "Rust", async () => (await import("@codemirror/lang-rust")).rust()],
+  [/\.ya?ml$/i, "YAML", async () => (await import("@codemirror/lang-yaml")).yaml()],
+  [/\.sql$/i, "SQL", async () => (await import("@codemirror/lang-sql")).sql()],
+  [/\.go$/i, "Go", async () => (await import("@codemirror/lang-go")).go()],
+  [/\.(c|h|cpp|hpp|cc)$/i, "C / C++", async () => (await import("@codemirror/lang-cpp")).cpp()],
+  [/\.(sh|bash|zsh)$/i, "Shell", async () => StreamLanguage.define((await import("@codemirror/legacy-modes/mode/shell")).shell)],
+  [/\.toml$/i, "TOML", async () => StreamLanguage.define((await import("@codemirror/legacy-modes/mode/toml")).toml)],
 ];
-export function create(parent, path, text, changed, save) {
+// Finish imports before allocating a view so the caller can abandon a
+// closed tab or a superseded preview without leaving an editor behind.
+export async function load(path) {
   const [, language, mode] = modes.find(([re]) => re.test(path)) || [
     null,
     "文本",
     () => [],
   ];
+  const [extension, preview] = await Promise.all([
+    mode(path),
+    language === "Markdown" ? import("./markdown.js") : null,
+  ]);
+  return {
+    render: preview?.render,
+    create: (parent, text, changed, save) =>
+      create(parent, text, changed, save, language, extension),
+  };
+}
+
+function create(parent, text, changed, save, language, extension) {
   const access = new Compartment(),
     theme = new Compartment(),
     wrapping = new Compartment();
@@ -141,7 +97,7 @@ export function create(parent, path, text, changed, save) {
     doc: text,
     extensions: [
       basicSetup,
-      mode(path),
+      extension,
       theme.of([]),
       access.of(lock(true)),
       wrapping.of([]),

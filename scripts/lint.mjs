@@ -86,7 +86,7 @@ function check(files, sourceType) {
   }
 }
 check(scripts, "script");
-for (const file of ["editor.js", "static/ghostty-engine.js", "static/xterm-engine.js", "static/paint.js"])
+for (const file of ["editor.js", "markdown.js", "static/ghostty-engine.js", "static/xterm-engine.js", "static/paint.js"])
   check([file], "module");
 
 // index.html contains the original text for the runtime template bindings.

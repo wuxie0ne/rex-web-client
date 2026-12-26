@@ -739,10 +739,11 @@ window.resources = (() => {
       if (data.image || data.text == null) ready();
       if (data.image) return image(area, host, path, data, signal, state);
       if (data.text == null) return note(area, "二进制或非 UTF-8 文件，无法预览");
-      const lib = await import("/editor.bundle.js");
+      const { load } = await import("/editor.bundle.js");
+      const lib = await load(path);
       signal.throwIfAborted();
       const source = node(area, "div", "resourceSource");
-      const cm = lib.create(source, path, data.text, () => {}, () => {});
+      const cm = lib.create(source, data.text, () => {}, () => {});
       const theme = () => cm.dark(document.documentElement.dataset.theme === "dark");
       const observer = new MutationObserver(theme);
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });

@@ -4,6 +4,17 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults. Historical Rex-only measurements refer to the source and tests preserved at commit `be7729a`.
 
+## Cold text editor · 2026-12-26
+
+Chromium loaded the entry page of a disposable gateway on loopback in five fresh browser contexts per build. The timer ran from importing the editor to constructing a detached CodeMirror view containing `hello` for `example.txt`. Resource Timing totals cover editor scripts only. The [file check](../tests/file_e2e.py) also exercises loading Python after text and following a Markdown link.
+
+| Version | Requests | Encoded bytes | Decoded bytes | Median time (range) |
+| --- | ---: | ---: | ---: | ---: |
+| Single bundle at `809ebd5` | 1 | 371,497 | 1,047,380 | 122 ms (120–143) |
+| Lazy modes and Markdown | 4 | 138,847 | 420,039 | 73 ms (69–76) |
+
+These times exclude file reads, painting and typing. Additional module round trips can cost more on a distant gateway. Opening a new language incurs its own first load.
+
 ## Module boundaries and interactive cost · 2026-12-26
 
 The baseline was `7e79d6f` on Linux arm64. These are isolated comparisons of specific workloads during integration. They do not predict a whole-session speedup. No test used a live account or model.

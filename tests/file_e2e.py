@@ -34,6 +34,18 @@ async def browse(browser):
         )
         await tree.get_by_text("draft.txt", exact=True).click()
         await pg.click("#edit")
+        # A first text edit should leave syntax modes and Markdown unloaded.
+        assert await pg.evaluate("""async () => {
+            const {load} = await import('/editor.bundle.js');
+            const chunks = () => performance.getEntriesByType("resource")
+                .filter(r => r.name.includes("/editor-chunk-")).length;
+            const before = chunks();
+            const python = await load("example.py");
+            const cm = python.create(document.createElement("div"), "pass", () => {}, () => {});
+            const ok = cm.language === "Python" && !python.render && chunks() > before;
+            cm.destroy();
+            return ok;
+        }""")
         editor = pg.locator("#editor .cm-content")
         await editor.click()
         await pg.keyboard.press("Control+a")
@@ -159,7 +171,8 @@ async def browse(browser):
             ).count()
             assert not await pg.evaluate("!!window.untrusted")
             assert await pg.evaluate("""async()=>{
-                const lib=await import('/editor.bundle.js');
+                const {load}=await import('/editor.bundle.js');
+                const lib=await load('readme.md');
                 const el=document.createElement("div"), paths=[];
                 lib.render(el,"[ok](../file) [bad](../../notes.txt) [bad2](%2e%2e/%2e%2e/note)", "/a/readme.md",p=>paths.push(p));
                 el.querySelectorAll("a").forEach(a=>a.click());

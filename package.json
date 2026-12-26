@@ -33,7 +33,7 @@
     "globals": "17.15.1"
   },
   "scripts": {
-    "build": "esbuild editor.js --bundle --format=esm --minify --outfile=static/editor.bundle.js",
+    "build": "esbuild editor.js --bundle --format=esm --minify --splitting --outdir=static --entry-names=editor.bundle --chunk-names=editor-chunk-[hash]",
     "lint": "node scripts/lint.mjs"
   }
 }

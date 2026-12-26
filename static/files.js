@@ -393,12 +393,12 @@
       } else if (data.text === null)
         t.meta = () => size() + tr(" · 二进制或非 UTF-8，请下载查看");
       else {
-        const lib = await import("/editor.bundle.js");
+        const { load } = await import("/editor.bundle.js");
+        const lib = await load(t.path);
         if (signal.aborted) return;
         t.lib = lib;
         t.cm = lib.create(
           t.node,
-          t.path,
           data.text,
           (change) => {
             t.lineError = false;

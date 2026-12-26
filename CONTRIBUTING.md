@@ -32,7 +32,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `static/commands.js`, `file-finder.js`, `paths.js`, `terminal-tools.js`, `triage.js`, `overview.js` | Quick switch, Git file search, remote paths, terminal details, attention triage and activity |
 | `static/page-input.js`, `terminal.js`, `draft-target.js` | Page input switch, terminal transport readiness, drafts and context insertion |
 | `static/links.js`, `history.js` | Terminal path links, search, scrollback and touch navigation |
-| `static/files.js`, `changes.js`, `transfers.js`, `editor.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
+| `static/files.js`, `changes.js`, `transfers.js`, `editor.js`, `markdown.js` | File browser, Git changes/diff review, transfer queue and editor entry point |
 | `tests/test_*.py`, `tests/web_client.py` | Python unit tests and an authenticated HTTP client fixture |
 | `tests/local_checks.py`, `tests/ui.py`, `tests/isolated.py` | Selectable checks, shared browser interactions and disposable ADE fixtures |
 | `tests/hc_fixture.py`, `ade_fixture.py`, `fake_acp.py`, `fake_acp_history.py`, `fake_acp_provider.py` | Disposable independent hosts, model-free agents and adapter probes |
@@ -48,7 +48,7 @@ Run `git diff --check` and choose the [local checks](docs/testing.md#local-check
 - For Python, run Ruff on the touched files and select a test module or method, for example `mise run test tests.test_files`.
 - For browser work, `mise run check` lists the scenarios. Use `mise run check tabs drag` for tab movement or `mise run check reply` for phone replies. Rebuild with `mise run build` when the editor source or its dependencies change.
 - For Ghostty changes, use `mise run check host ghostty`. Add `input`, `clipboard` or `tui` for input handling and `display`, `image`, `links` or `rendering` for output.
-- For broad integration or release checks, `mise run check-local` already includes the build, Ruff, all unit tests and the local browser and protocol suites.
+- For broad integration or release checks, `mise run check-local` already includes the build, ESLint, Ruff, all unit tests and the local browser and protocol suites.
 
 Write documentation in English. Keep English and Simplified Chinese UI strings in sync. Check the affected desktop and phone interactions. For changes to terminal input or reconnection, cover page input settings, recovery in both modes and isolation between sessions. Send input only to disposable test sessions and clean them up afterwards.
 
