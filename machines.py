@@ -6,7 +6,6 @@ import os
 import re
 import secrets
 import socket
-import tempfile
 import time
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from ade import link, pairing
 from ade.endpoint import CredentialsRejected, Endpoint
 from ade.settings import default_dir
 from rexapi import HttpsEndpoint, RevisionError, Rex
+from state_file import write_json
 
 # Stable identifiers shared with the appearance picker. Never accept CSS or SVG.
 COLORS = (
@@ -368,18 +368,11 @@ class Machines:
 
     def save(self, rows):
         self.state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            dir=self.state.parent, delete_on_close=False, mode="w"
-        ) as f:
-            json.dump({**self.inactive, **rows}, f)
-            f.close()
-            if self.needs_backup:
-                try:
-                    os.link(self.state, self.state.with_suffix(".json.before-https"))
-                except FileExistsError:
-                    pass
-            os.replace(f.name, self.state)
-            self.needs_backup = False
+        backup = (
+            self.state.with_suffix(".json.before-https") if self.needs_backup else None
+        )
+        write_json(self.state, {**self.inactive, **rows}, backup=backup)
+        self.needs_backup = False
         self.rows = rows
         self.revision = secrets.token_hex(8)
 

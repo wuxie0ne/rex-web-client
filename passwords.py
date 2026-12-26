@@ -3,13 +3,13 @@
 import asyncio
 import hashlib
 import json
-import os
 import secrets
-import tempfile
 import time
 from collections import deque
 
 from aiohttp import web
+
+from state_file import write_json
 
 
 def derive(password, salt):
@@ -53,12 +53,9 @@ class Password:
 
     def save(self, salt, digest):
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            dir=self.path.parent, delete_on_close=False, mode="w"
-        ) as f:
-            json.dump({"version": 1, "salt": salt.hex(), "scrypt": digest.hex()}, f)
-            f.close()
-            os.replace(f.name, self.path)
+        write_json(
+            self.path, {"version": 1, "salt": salt.hex(), "scrypt": digest.hex()}
+        )
 
     def acquire(self):
         # Bound memory use and avoid a backlog of queued password guesses.

@@ -155,7 +155,7 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
     async def test_failure_and_revocation(self):
         self.assertEqual(await self.change(), 204)
         original = self.store.path.read_bytes()
-        with patch("passwords.os.replace", side_effect=OSError):
+        with patch("state_file.os.replace", side_effect=OSError):
             self.assertEqual(await self.change(SECOND, FIRST), 500)
         self.assertEqual(self.store.path.read_bytes(), original)
         async with self.store.lock:

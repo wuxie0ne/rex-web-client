@@ -20,6 +20,7 @@ FILES = (
     "files.py",
     "git_review.py",
     "https_endpoint.py",
+    "state_file.py",
     "worktrees.py",
     "ade/__init__.py",
     "ade/acp.py",

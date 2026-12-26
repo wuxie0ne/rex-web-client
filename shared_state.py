@@ -2,12 +2,11 @@
 
 import asyncio
 import json
-import os
-from tempfile import NamedTemporaryFile
 
 from aiohttp import web
 
 import files
+from state_file import write_json
 
 
 def supports_commit_ranges(request):
@@ -26,12 +25,7 @@ class SharedState:
         # event loop turn, even when a different browser initiated the write.
         revision = snapshot["revision"]
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with NamedTemporaryFile(
-            dir=self.path.parent, mode="w", delete_on_close=False
-        ) as f:
-            json.dump(snapshot, f)
-            f.close()
-            os.replace(f.name, self.path)
+        write_json(self.path, snapshot)
         self.snapshot = snapshot
         await asyncio.gather(
             *(ws.send_json(revision) for ws in self.clients), return_exceptions=True

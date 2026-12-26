@@ -395,6 +395,6 @@ class Management(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.assertEqual(sorted(r.status for r in results), [200, 409])
-        with patch("machines.os.replace", side_effect=OSError):
+        with patch("state_file.os.replace", side_effect=OSError):
             await self.post("rename", id="local", label="lost", status=500)
         self.assertEqual(self.m.rows, Machines(self.config, self.state).rows)

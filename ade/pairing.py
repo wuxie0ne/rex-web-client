@@ -3,10 +3,8 @@
 import asyncio
 import hashlib
 import json
-import os
 import re
 import secrets
-import tempfile
 import time
 from weakref import WeakKeyDictionary
 
@@ -14,6 +12,7 @@ from aiohttp import web
 
 import files
 from https_endpoint import HttpsEndpoint
+from state_file import write_json
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 LIFETIME = 300
@@ -67,12 +66,7 @@ class Pairing:
         self.code = None
 
     def save(self, grants):
-        with tempfile.NamedTemporaryFile(
-            mode="w", dir=self.path.parent, delete_on_close=False
-        ) as f:
-            json.dump(sorted(grants), f)
-            f.close()
-            os.replace(f.name, self.path)
+        write_json(self.path, sorted(grants))
         self.grants = grants
 
     def local_request(self, request):

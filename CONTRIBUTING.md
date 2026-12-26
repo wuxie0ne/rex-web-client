@@ -24,7 +24,7 @@ Read the [product direction](docs/direction.md) for the agreed priorities and op
 | `static/engines.js`, `ghostty-engine.js`, `images.js` | Per-pane terminal lifecycle, Ghostty adapter and Kitty images |
 | `scripts/vendor_ghostty.py` | Rebuild the [pinned browser module and WASM](docs/architecture.md#sources-and-dependencies) |
 | `git_review.py`, `static/changes.js` | Git status, task comparisons, per-terminal review comments and file checkpoints |
-| `tasks.py`, `shared_state.py`, `static/task-store.js` | Task records, isolated launches and shared document notifications |
+| `tasks.py`, `shared_state.py`, `state_file.py`, `static/task-store.js` | Task records, isolated launches, atomic JSON storage and shared document notifications |
 | `static/source-preview.js`, `static/reference-reader.js`, `static/task-references.js` | Quick Look and explicit links to live files, patches and terminal excerpts from a task |
 | `task_checks.py`, `static/task-checks.js`, `check-peek.js` | Explicit commands, retained check terminals and multi-host verification |
 | `static/tasks.js`, `task-form.js`, `task-panes.js`, `tasks.css` | Task board, inbox, terminal context and launch form |
