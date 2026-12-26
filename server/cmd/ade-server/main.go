@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"ade/server/internal/agent"
+	"ade/server/internal/bundle"
 	"ade/server/internal/deploy"
 	"ade/server/internal/disk"
 	"ade/server/internal/host"
@@ -44,7 +45,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "--help" {
-		fmt.Println("ade-server serve | pair | devices | revoke | status | doctor | version")
+		fmt.Println("ade-server install | update | rollback | uninstall | serve | pair | devices | revoke | status | doctor | version")
 		return nil
 	}
 	name := args[0]
@@ -63,12 +64,46 @@ func run(args []string) error {
 	if flags.NArg() != 0 && name != "revoke" {
 		return errors.New("unexpected arguments")
 	}
-	c, err := host.Load(*path)
+	config := *path
+	if config == "" {
+		config = deploy.ManagedConfig()
+	}
+	c, err := host.Load(config)
 	if err != nil {
 		return err
 	}
 	switch name {
+	case "install", "update", "rollback", "uninstall":
+		if *path != "" {
+			return errors.New("use ~/.config/ade-server/host.json for the managed service")
+		}
+		if *tail && *origin != "" {
+			return errors.New("choose --tailscale or --url")
+		}
+		if err = deploy.Install(name, c); err != nil {
+			return err
+		}
+		if name == "install" && (*tail || *origin != "") {
+			return deploy.Pair(c, *tail, *origin)
+		}
+		return nil
 	case "serve":
+		if c.Core == "" && c.Socket == "" {
+			if dev := os.Getenv("ADE_HC_BIN"); dev != "" {
+				c.Core = dev
+			} else {
+				if err = os.MkdirAll(c.State, 0700); err != nil {
+					return err
+				}
+				if err = host.Private(c.State, true); err != nil {
+					return err
+				}
+				c.Core, err = bundle.Extract(c.State)
+				if err != nil {
+					return err
+				}
+			}
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return host.Run(ctx, c, *remote, register)
