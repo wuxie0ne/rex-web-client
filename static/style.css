@@ -311,7 +311,7 @@ h3 button {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 #hosts {
-  flex: 1;
+  flex: 0 1 auto;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -503,6 +503,7 @@ nav .paneGlyph.hostBadge {
   stroke-width: 3;
 }
 #recent {
+  margin-top: auto;
   max-height: 112px;
   overflow: auto;
   border-top: 1px solid var(--rule);
@@ -1301,6 +1302,7 @@ summary {
     margin: 0;
   }
   body:is([data-placement="top"], [data-placement="bottom"]) #hosts {
+    flex: 1;
     display: flex;
     overflow-x: auto;
     overflow-y: hidden;
@@ -3824,7 +3826,7 @@ nav [data-part="historyBottom"] {
   box-shadow: var(--shade);
 }
 #workspaceList {
-  flex: 1;
+  flex: 0 1 auto;
   overflow: auto;
   scrollbar-width: thin;
   padding: 1px 2px;
@@ -3973,8 +3975,7 @@ aside:has(#workspaceList:not([hidden])) #recent {
   background: var(--hover);
 }
 .workspaceSession.active {
-  background: var(--card);
-  box-shadow: var(--shade);
+  background: var(--tint);
 }
 .workspaceSession.dragging {
   opacity: 0.5;
