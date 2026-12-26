@@ -132,7 +132,6 @@ async def desktop(browser, pg, root):
     await expect(pg.locator("#hosts > [data-host=studio] h3 .online")).to_be_visible()
     await pg.click("#machineOpen")
     await expect(pg.locator("#addMachine")).to_be_hidden()
-    await expect(pg.locator("#engine")).to_be_hidden()
     await expect(pg.locator("#adeHostHint")).to_contain_text("ADE hosts use Ghostty")
     card = pg.locator(".machineCard[data-host=studio]")
     await card.get_by_role("button", name="Test").click()
@@ -145,7 +144,6 @@ async def desktop(browser, pg, root):
     await until(
         pg, 'active?.term && !term.options.disableStdin && active.owner==="self"'
     )
-    assert await pg.evaluate("term.engine") == "ghostty"
     sid = await pg.evaluate("current.session_id")
     assert sid.startswith("term:")
     first = session_button(pg, sid, "studio")
@@ -238,18 +236,12 @@ async def desktop(browser, pg, root):
 
 
 async def presets(pg, root):
-    # An older terminal-only preset must still launch once in each directory.
     dest = root / "project"
     dest.mkdir()
+    await pg.evaluate("cwd => createSession('studio', {cwd})", str(root))
     await pg.evaluate(
-        """([cwd, project]) => {
-          localStorage.rexWorkspacePresets = JSON.stringify([{id: 'old', name: 'Pair',
-            slots: [{host: 'studio', cwd}, {host: 'studio', cwd: project, split: 'vertical'}]}]);
-          openPresetDialog();
-        }""",
-        [str(root), str(dest)],
+        "cwd => createSession('studio', {cwd, split: 'vertical'})", str(dest)
     )
-    await pg.click("#presetList .primary")
     await expect(pg.locator("#hosts button[data-session]")).to_have_count(2)
     await pg.wait_for_function(
         """cwd => panels.size === 2 && workInfo(current)?.cwd === cwd""", arg=str(dest)
@@ -306,7 +298,7 @@ async def presets(pg, root):
     await expect(pg.locator("#terminalTabs [role=tab]")).to_have_count(2)
     await expect(pg.locator("#hosts button[data-session]")).to_have_count(8)
     assert len(keys) == 5 and keys[1] == keys[2] and len(set(keys)) == 4
-    await until(pg, "panels.size === 3 && !sessionStorage.rexPendingRevision")
+    await until(pg, "panels.size === 3 && !sessionStorage.porticoPendingRevision")
     await pg.reload()
     await pg.select_option("#workspacePicker", label="Unassigned")
     await pg.evaluate("openPresetDialog()")

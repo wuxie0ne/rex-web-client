@@ -18,9 +18,8 @@ import (
 
 var dependencies = map[string][]string{
 	"portico.webmanifest": {"portico-192.png", "portico-512.png"},
-	"app.bundle.js":       {"ghostty-engine.js", "ghostty.wasm", "xterm-engine.js", "xterm.css", "editor.bundle.js"},
+	"app.bundle.js":       {"ghostty-engine.js", "ghostty.wasm", "editor.bundle.js"},
 	"ghostty-engine.js":   {"ghostty-web.js"},
-	"xterm-engine.js":     {"paint.js", "xterm.mjs", "addon-fit.mjs", "addon-search.mjs", "addon-webgl.mjs"},
 	"style.css":           {"mono.woff2", "bold.woff2", "symbols.woff2", "nerd.woff2"},
 }
 var (
@@ -177,7 +176,7 @@ func (a *assets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	data := f.data
 	ext := path.Ext(name)
 	switch ext {
-	case ".js", ".mjs":
+	case ".js":
 		h.Set("Content-Type", "text/javascript")
 	case ".wasm":
 		h.Set("Content-Type", "application/wasm")
@@ -196,7 +195,7 @@ func (a *assets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case ".LICENSE":
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	if ext == ".html" || ext == ".js" || ext == ".mjs" || ext == ".css" || ext == ".wasm" {
+	if ext == ".html" || ext == ".js" || ext == ".css" || ext == ".wasm" {
 		h.Set("Vary", "Accept-Encoding")
 		if r.Header.Get("Range") == "" {
 			header := r.Header.Get("Accept-Encoding")

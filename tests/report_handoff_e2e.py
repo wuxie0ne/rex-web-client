@@ -120,7 +120,7 @@ async def quote(pg, root):
     await expect(chat(pg).locator(".agentMode")).to_have_value("grant")
     await chat(pg).locator(".agentMode").select_option("prompt")
     await lead.click()
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
 
     writes = []
 

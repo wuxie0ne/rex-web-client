@@ -290,7 +290,7 @@ func (m *Registry) View() object {
 	defer m.mu.RUnlock()
 	rows := make([]object, 0, len(m.rows))
 	for _, r := range m.rows {
-		row := object{"id": r.id, "label": r.Label, "runtime": "ade", "enabled": r.Enabled, "icon": r.Icon, "color": r.Color, "fixed": r.Address == "", "files": true, "transport": "ade", "available": m.endpoints[r.id] != nil}
+		row := object{"id": r.id, "label": r.Label, "runtime": "ade", "enabled": r.Enabled, "icon": r.Icon, "color": r.Color, "fixed": r.Address == "", "files": true, "available": m.endpoints[r.id] != nil}
 		if r.Address != "" {
 			row["address"] = r.Address
 		}

@@ -179,9 +179,7 @@ A workspace groups related sessions and views across directories and hosts. Its 
 
 All browsers signed in to the same Portico instance share workspace names, session membership, tabs, tab order and splits. Hiding a terminal removes it from the shared layout and leaves the session running. Each browser tab keeps its own selection, focus and collapsed groups. If another device removes the selected tab, you may see a different terminal. Check the target before typing.
 
-On upgrade, open your preferred existing browser first. The first nonempty layout saved initializes the service. Other devices load it and keep their previous layout in local storage under `rexLayoutBeforeSync`. An empty new browser does not initialize the service until you start organizing or opening terminals.
-
-Changes sync automatically. If a save fails, keep the tab open while it retries. If another device saved a conflicting layout, the service copy wins. To inspect the previous local layout before closing the tab, look for `rexLayoutConflict` in the browser developer tools under Session Storage. Reapply any missing changes in the UI.
+Changes sync automatically. If a save fails, keep the tab open while it retries. If another device saved a conflicting layout, the service copy wins. To inspect the previous local layout before closing the tab, look for `porticoLayoutConflict` in the browser developer tools under Session Storage. Reapply any missing changes in the UI.
 
 Top and bottom session bars show hosts. Use side navigation for the grouped list.
 
@@ -230,7 +228,7 @@ Each terminal pane has a **…** menu for terminal details, fitting, reconnectin
 - **Merge with the keyboard** by focusing the destination tab, then holding Ctrl (Command on macOS) and pressing Left or Right to focus another tab while keeping the destination open. Press Shift+F10 and choose **Merge into current tab…**. Esc returns focus to the tab.
 - **Close a tab** with **×** or Delete in the tab bar. A single independent terminal asks before ending the process. Closing a split tab releases its views and keeps the programs running. Ending an agent is a separate action.
 
-Portico remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
+Portico remembers tabs, names and split ratios. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. All visible splits share the page input switch.
 
 If you return soon after a traffic or capacity eviction, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
 
@@ -278,7 +276,9 @@ If the pane disconnects during upload, check the destination and review the draf
 
 Choose English or Simplified Chinese at sign-in or in **Settings → Language**. Each browser remembers its choice. Switching languages preserves drafts and connections. Names, paths, program messages and terminal output stay in their original language.
 
-Ghostty renders terminal text on Canvas. The selected font determines row height. Changing terminal preferences leaves running programs on the server.
+Portico uses Ghostty for all terminals. The browser loads its WebAssembly runtime on demand and draws text on Canvas. Your font determines row height. Changing the font or theme leaves the remote program running.
+
+If a pane shows **Cannot start terminal** or **Cannot decode terminal**, choose **Retry** to reconnect that pane. It accepts no input while unavailable. Check the restored output before repeating a command. If startup keeps failing, copy any unsent drafts before reloading the page.
 
 In **Settings → Preferences**, choose navigation on any edge, comfortable or compact spacing, font, size and colors. Top and bottom session bars scroll horizontally. The font preview includes keyboard symbols and Nerd Fonts icons. Every font choice uses the same bundled symbols, so no client installation is needed. The choice controls the text face. JetBrains Mono ships locally for Latin text. Other scripts and color emoji use system fonts. The icon set loads in the background when you open a terminal or the preview.
 

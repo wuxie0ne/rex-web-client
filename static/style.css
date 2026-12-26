@@ -740,12 +740,6 @@ nav button {
   background: var(--card);
   text-decoration: underline;
 }
-[data-part="screen"] .xterm {
-  min-width: max-content;
-}
-[data-part="screen"] .xterm-rows {
-  font-variant-ligatures: none;
-}
 [data-part="welcome"],
 [data-part="hint"] {
   position: absolute;
@@ -1105,11 +1099,6 @@ details {
 .prefs select {
   width: 58%;
 }
-#engineHint {
-  align-self: center;
-  color: var(--sub);
-  font-size: 12px;
-}
 .fontPreview {
   grid-column: 1/-1;
   min-width: 0;
@@ -1199,9 +1188,6 @@ summary {
   #pairDialog input {
     font-size: 16px;
   }
-}
-.independent .prefs .rexSetting {
-  display: none;
 }
 #adeHostHint,
 #addMachine p,
@@ -1686,9 +1672,6 @@ summary {
   #fileTree button {
     min-height: 42px;
   }
-}
-.xterm .xterm-viewport {
-  background-color: var(--card);
 }
 .split {
   gap: 0;
@@ -3022,21 +3005,6 @@ mark.diffWord {
   color: var(--sub);
   cursor: help;
 }
-.cursorGlide {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  opacity: 0;
-  background: var(--accent);
-  z-index: 5;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cursorGlide {
-    display: none;
-  }
-}
-
 [data-part="pasteStatus"][data-tone="lock"]:not(:empty) {
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 10%, var(--card));
@@ -4121,7 +4089,7 @@ aside:has(#workspaceList:not([hidden])) #recent {
   }
 }
 
-/* Keep the drop target stable across xterm paints. WebKit cancels a title
+/* Keep the drop target stable across terminal repaints. WebKit cancels a title
    drag if the title is covered or stops receiving events at dragstart. */
 #panes.arranging article > :not(nav) {
   pointer-events: none;

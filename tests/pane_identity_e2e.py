@@ -96,7 +96,7 @@ async def conversations(pg, cwd):
     await expect(part(pg, "route")).not_to_have_attribute("role", "button")
     assert await pg.evaluate("id => current.block_id === id", first)
     assert await pg.evaluate("""() => {
-        const targets = JSON.parse(sessionStorage.layout).workspaces
+        const targets = JSON.parse(sessionStorage.porticoLayout).workspaces
           .flatMap(g => g.tabs).flatMap(t => adeModel.tabLeaves(t.layout))
           .map(n => n.target).filter(adeModel.isAgent);
         return targets.length === 2 && targets.every(t => t.label === 'Logic');

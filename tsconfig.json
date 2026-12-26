@@ -12,6 +12,6 @@
     "noUnusedParameters": true,
     "types": []
   },
-  "include": ["frontend/**/*.ts"],
-  "exclude": ["frontend/**/*.test.ts"]
+  "include": ["frontend/**/*.ts", "editor.ts", "markdown.ts", "static/ghostty-engine.ts"],
+  "exclude": ["frontend/app", "frontend/**/*.test.ts"]
 }

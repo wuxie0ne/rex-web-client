@@ -33,7 +33,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Split views, keyboard focus and references | `pane-start`, `pane-identity`, `pane-return`, `pane-history`, `tab-preview`, `inspector`, `file-finder`, `inline-comments`, `review-passage`, `task-focus`, `task-references`, `reference-reader`, `check-peek`, `attention`, `resources`, `tree-preview`, `commit-pane`, `targets` |
 | ACP, collaboration and recovery | `agents`, `prompt-receipt`, `permission-peek`, `reports`, `parallel-reports`, `fixed-review`, `review-updates`, `report-locations`, `review-checks`, `review-record`, `review-issue`, `report-handoff`, `quote-return`, `task-agent`, `agent-recovery`, `agent-draft-recovery` |
 | ADE inbox, task edits across browsers, phone replies, worktree launch, review and cross-host verification | `tasks`, `launch`, `review`, `collaboration`, `verification` (group `ade`) |
-| Workspace membership, cross-device sync and conflict recovery, tab order and migration, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `pane-identity`, `pane-return`, `sessions` |
+| Workspace membership, cross-device sync and conflict recovery, tab order and focus, quick switch, session undo | `workspaces`, `sync`, `tabs`, `navigation`, `pane-identity`, `pane-return`, `sessions` |
 | Drag and merge, keyboard placement, workspace transfer, moving a pane, tab overflow | `drag`, `keyboard`, `transfer`, `move`, `overflow` |
 | Phone progress, draft and send, extra keys and simulated IME, size ownership, workspace and split navigation | `overview`, `reply`, `keys`, `resize`, `phone-layout` |
 | Desktop cursor, context menu, file dock, sign-out and read-only restore | `cursor`, `clipboard`, `dock`, `restore` |
@@ -42,7 +42,7 @@ Start with the smallest scenario that exercises the change. After [setup](setup.
 | Appearance, password, idle locking, file browser and transfers | `appearance`, `password`, `idle`, `files`, `write` |
 | Display, images, animation, rendering, Vim and tmux | `display`, `image`, `motion`, `rendering`, `tui` |
 
-Run `mise run setup` and `mise run ade-setup` before running gateway tests. Rebuild the binary after Go changes. Use a disposable Git repository with Git 2.41 or later on the test process's PATH to exercise fixed comparisons. Install Chromium once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Loopback TLS fixtures also use OpenSSL.
+Run `mise run setup` and `mise run ade-setup` before running gateway tests. In a build-only checkout, add the test clients with `mise run setup-tests`. Rebuild the binary after Go changes. Use a disposable Git repository with Git 2.41 or later on the test process's PATH to exercise fixed comparisons. Install Chromium once with `mise exec -- .venv/bin/playwright install chromium --only-shell`. Loopback TLS fixtures also use OpenSSL.
 
 ```sh
 mise exec -- go -C server test ./internal/disk
@@ -51,9 +51,9 @@ mise run test tests.test_files tests.test_git_evidence tests.test_sessions
 mise run check host pairing host-return
 ```
 
-Run `mise run check-ui` for the frontend without building either service. It checks strict TypeScript, links ES imports, checks JavaScript scope per module and runs Node tests. For one module use `mise exec -- node --test frontend/workspace/sync.test.ts`. Production TypeScript compiles without Node globals. The test configuration adds Node types. The lint task checks literal translation calls and Chinese template labels against the English catalog. Dynamic messages still need browser coverage.
+Run `mise run check-ui` for the frontend without building either service. It checks the TypeScript model in strict mode, type-checks the browser UI, verifies ES imports and runs Node tests. For one module use `mise exec -- node --test frontend/workspace/sync.test.ts`. Production TypeScript compiles without Node globals. The test configuration adds Node types. The lint task checks literal translation calls and Chinese template labels against the English catalog. Dynamic messages still need browser coverage.
 
-`mise run check` builds the browser fixtures automatically. Before invoking browser modules directly, run `mise run browser-build` to refresh the production gateway and the separate `dist/probe/app.bundle.js` used by scenarios that inspect internal state. Startup measurements use the production entry. Keep probe access out of production code.
+`mise run check` builds the browser fixtures automatically. Before invoking browser modules directly, run `mise run browser-build` to refresh the production gateway and the separate `dist/probe/app.bundle.js` used by scenarios that inspect internal state. The isolated input page also loads `dist/probe/engines.js` and `dist/probe/terminal-input.js` with the embedded Ghostty adapter, fonts and WebAssembly runtime. Startup measurements use the production entry. Keep probe access out of production code.
 
 Use `mise run check-local` for broad changes and release verification. The [scenario registry](../tests/local_checks.py) maps each name to its fixture. Keep scenarios independent of earlier selections and share browser interactions in [tests/ui.py](../tests/ui.py). Tests must never target a live user's socket, checkout, paired gateway or model account. Use the [disposable server fixture](../tests/ade_fixture.py) and simulated ACP programs.
 
@@ -82,7 +82,7 @@ Keep the workload and network settings fixed across builds. Record interaction l
 
 ### Terminal focus and IME
 
-Use `mise run check input host`. The input scenario checks cursor visibility, blink scheduling, synchronized frames, focus report bytes and the textarea position at double pixel density. The host scenario uses two live shells. It switches via the title, margin and canvas, drags the divider, types a command and checks search, lock and reconnect.
+Use `mise run check ghostty input host`. The Ghostty scenario blocks the WebAssembly download, checks that the pane closes its socket and verifies that input during the failure never reaches the PTY after **Retry**. The input scenario checks cursor visibility, blink scheduling, synchronized frames, focus report bytes and the textarea position at double pixel density. The host scenario uses two live shells. It switches via the title, margin and canvas, drags the divider, types a command and checks search, lock and reconnect.
 
 For native validation, open a disposable shell, run a full-screen TUI such as Pi or Codex and start Chinese composition near the bottom. Move the insertion point horizontally, resize the pane and repeat. The underlined pinyin should update as you type and stay visible near the right edge. The candidate window should follow the insertion point even if the TUI hides the hardware cursor. Cancel once, commit once and check for missing or duplicated text. Simulated composition cannot verify a particular operating system's candidate popup.
 

@@ -428,7 +428,7 @@ async def presets(browser):
             .map(item => item.target.session_id))).size === 6"""
         )
         # Only the raw view descriptor is shared. Another locale can restore it.
-        await pg.evaluate("localStorage.rexLanguage='zh-CN'")
+        await pg.evaluate("localStorage.porticoLanguage='zh-CN'")
         await pg.reload()
         await expect(pg.locator("article.resourcePane")).to_have_count(3)
         assert await pg.evaluate(shape) == original

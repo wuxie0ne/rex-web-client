@@ -39,7 +39,7 @@ test("moving a session partitions only its own host and repairs selection in bot
       { tabs: [{ layout: split(keep, { target }) }, { id: "whole", layout: { target } }] },
       { name: "dst", tabs: [{ layout: {} }] },
     ], current: 1,
-  }, true);
+  });
   assert.ok(group);
   const whole = model.unassigned.tabs[1];
   model.transfer(target, group);
@@ -49,21 +49,4 @@ test("moving a session partitions only its own host and repairs selection in bot
   assert.ok(reorderTab(group.tabs, whole, 0));
   assert.equal(model.snapshot(group, group.selected).workspaces[1].selected, 1);
   assert.equal(model.workspaceOf(other.target), model.unassigned);
-});
-
-test("legacy cache prefers selected copy and rejects malformed trees", () => {
-  const model = createWorkspaceModel(() => {});
-  const duplicate = { target: agentTarget("one", "id") };
-  const layout = split(structuredClone(duplicate), { target: agentTarget("one", "other") });
-  const group = model.restore({
-    tabs: [
-      { layout: duplicate },
-      { name: "selected", layout },
-      { layout: [] },
-      { layout: { active: "false" } },
-    ], selected: 1,
-  }, false);
-  assert.equal(group?.tabs.length, 1);
-  assert.equal(group?.selected.name, "selected");
-  assert.deepEqual(group?.selected.layout, layout);
 });

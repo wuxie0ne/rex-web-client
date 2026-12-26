@@ -126,9 +126,10 @@ func TestTaskVersionsAndReferences(t *testing.T) {
 		body["source"] = changed
 		f.post(t, path, body, 400)
 	}
-	old := f.post(t, path, add, 200)
-	if len(taskList(old["references"])) != 0 {
-		t.Fatal("legacy client saw pinned comparison")
+	saved := f.post(t, path, add, 200)
+	refs := taskList(saved["references"])
+	if len(refs) != 1 || !reflect.DeepEqual(taskObject(refs[0])["source"], src) {
+		t.Fatal("response lost commit comparison")
 	}
 	add["version"] = 2
 	f.post(t, path, add, 409)

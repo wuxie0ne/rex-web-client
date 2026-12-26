@@ -100,7 +100,7 @@ func save(ctx context.Context, path, base string, data []byte) (result object, e
 	if err = file.Sync(); err != nil {
 		return nil, err
 	}
-	tmp := ".rex-save-" + rand.Text()
+	tmp := ".portico-save-" + rand.Text()
 	if err = publish(file, dir, tmp); err != nil {
 		return nil, err
 	}

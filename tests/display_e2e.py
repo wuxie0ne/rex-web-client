@@ -181,8 +181,7 @@ async def canvas_and_images(pg):
         const vt = new Ghostty(new WebAssembly.Instance(module)).createTerminal(80,24);
         const snapshot = vt.snapshot();
         vt.free();
-        const t = await mountTerminal(term.engine, root, {snapshot, cols:80, rows:24}, () => true);
-        if (t.engine !== "ghostty") throw Error("engine fallback");
+        const t = await mountTerminal(root, {snapshot, cols:80, rows:24}, () => true);
         const graphics = terminalImages(t);
         const encode = s => new TextEncoder().encode(s);
         const write = s => graphics.write(encode(s));

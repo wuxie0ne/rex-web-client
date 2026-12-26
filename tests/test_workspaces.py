@@ -18,11 +18,10 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             {"id": "unassigned", "members": [], "tabs": [{"id": "one", "layout": {}}]}
         ]
 
-    async def save(self, revision, groups, *, ranges=False):
+    async def save(self, revision, groups):
         return await self.client.post(
             "/api/workspaces",
-            headers=self.headers
-            | ({"X-ADE-Layout": "commit-ranges"} if ranges else {}),
+            headers=self.headers,
             json={"revision": revision, "workspaces": groups},
         )
 
@@ -58,9 +57,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 401)
         self.assertFalse(self.path.exists())
 
-    async def test_fixed_ranges_protect_reads_writes_and_conflict_snapshots(self):
+    async def test_fixed_ranges_survive_bootstrap_and_conflict_snapshots(self):
         path = "/api/workspaces"
-        updated = self.headers | {"X-ADE-Layout": "commit-ranges"}
         view = {"kind": "changes", "path": "/work", "base": "a" * 40, "head": "b" * 40}
         target = {
             "host": "studio",
@@ -79,26 +77,16 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 tabs=[*self.groups[0]["tabs"], {"id": "two", "layout": split}],
             )
         ]
-        self.assertEqual((await self.save(0, pinned)).status, 412)
-        self.assertEqual((await self.save(0, pinned, ranges=True)).status, 200)
-        # Legacy clients cannot read or overwrite a pinned comparison, even
-        # via bootstrap or a conflict response.
-        legacy = await self.client.get("/api/bootstrap", headers=self.headers)
-        self.assertEqual(legacy.status, 412)
-        for revision in (0, 1):
-            rejected = await self.save(revision, self.groups)
-            self.assertEqual(rejected.status, 412)
-            self.assertNotIn(view["head"], await rejected.text())
+        self.assertEqual((await self.save(0, pinned)).status, 200)
         snapshot = {"revision": 1, "workspaces": pinned}
-        current = await self.client.get("/api/bootstrap", headers=updated)
+        current = await self.client.get("/api/bootstrap", headers=self.headers)
         self.assertEqual((await current.json())["layout"], snapshot)
-        conflict = await self.save(0, self.groups, ranges=True)
+        conflict = await self.save(0, self.groups)
         self.assertEqual(conflict.status, 409)
         self.assertEqual(await conflict.json(), snapshot)
-        self.assertEqual((await self.save(1, self.groups, ranges=True)).status, 200)
-        self.assertEqual(
-            (await self.client.get(path, headers=self.headers)).status, 200
-        )
+        read = await self.client.get(path, headers=self.headers)
+        self.assertEqual(await read.json(), snapshot)
+        self.assertEqual((await self.save(1, self.groups)).status, 200)
 
     async def test_invalid_and_private_fields(self):
         tab = self.groups[0]["tabs"][0]

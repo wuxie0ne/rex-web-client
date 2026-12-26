@@ -120,10 +120,6 @@ async def workspace_tabs(pg, first, second):
     assert await pg.evaluate("localStorage.showSessions") == saved
     assert await stream.evaluate("socket => socket === active.socket")
     await stream.dispose()
-    # Upgrade a layout written by the single-workspace client.
-    await pg.evaluate("sessionStorage.layout=JSON.stringify(selectedTab.layout)")
-    await pg.reload()
-    await ready(pg, second, False)
     await pg.click("#terminalInputToggle")
     await ready(pg, second, True)
     await assert_page_input(pg, False, 2)
@@ -176,15 +172,8 @@ async def workspace_tabs(pg, first, second):
     await pg.get_by_role("menuitem", name="Open terminal", exact=True).click()
     await ready(pg, second, False)
     await assert_page_input(pg, True)
-    await pg.evaluate(
-        "sessionStorage.rexObservers = JSON.stringify([adeModel.paneKey(current)])"
-    )
     await pg.reload()
     await ready(pg, second, False)
-    assert await pg.evaluate("sessionStorage.getItem('rexObservers') === null")
-    await expect(
-        pg.locator('article [data-part="unlock"], article [data-part="access"]')
-    ).to_have_count(0)
     await expect(tabs.last).to_have_text("Build & logs")
     await tabs.first.click()
     await ready(pg, third, False)
@@ -204,7 +193,7 @@ async def workspace_tabs(pg, first, second):
     await ready(pg, third, False)
     await expect(tabs).to_have_count(1)
     await select_session(pg, first)
-    print("Workspace tab migration, reorder, split focus, undo and close OK")
+    print("Workspace tab reorder, split focus, undo and close OK")
 
 
 async def navigation(pg, first, second):
@@ -305,27 +294,16 @@ async def sessions(pg, path, first, base):
 
 
 async def sync(browser, pg, first):
-    # A blank device must not prevent an older browser from importing its layout.
-    await pg.evaluate("""()=>{
-        sessionStorage.layout=JSON.stringify({workspaces:[
-          {tabs:[{layout:{}}]},
-          {name:"Imported",members:[],tabs:[{layout:{},name:"Saved"}]}
-        ],current:1});
-    }""")
-    await pg.reload()
-    await expect(tab_buttons(pg)).to_have_text("Saved")
-    await expect(pg.locator("#workspacePicker option:checked")).to_have_text("Imported")
-    await pg.select_option("#workspacePicker", index=0)
     await select_session(pg, first)
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     async with terminal_page(browser) as other:
         await ready(other, first, False)
         await other.click("#terminalInputToggle")
         await ready(other, first, True)
         await ready(pg, first, False)
-        await expect(other.locator("#workspacePicker option")).to_have_count(2)
         await pg.click("#byWorkspace")
         await create_workspace(pg, "Shared")
-        await expect(other.locator("#workspacePicker option")).to_have_count(3)
+        await expect(other.locator("#workspacePicker option")).to_have_count(2)
         await ready(other, first, True)
         await expect(other.locator("#workspacePicker option:checked")).to_have_text(
             "Unassigned"
@@ -352,12 +330,12 @@ async def sync(browser, pg, first):
             other.get_by_text("Workspaces are out of sync.", exact=False)
         ).to_be_visible()
         await create_workspace(pg, "Winner")
-        await expect(other.locator("#workspacePicker option")).to_have_count(4)
+        await expect(other.locator("#workspacePicker option")).to_have_count(3)
         await expect(
             other.get_by_text("Workspace conflict.", exact=False)
         ).to_be_visible()
         assert await other.evaluate(
-            'sessionStorage.rexLayoutConflict.includes("Offline edit")'
+            'sessionStorage.porticoLayoutConflict.includes("Offline edit")'
         )
         await expect(tab_buttons(other).first).not_to_have_text("Offline edit")
         await ready(other, first, True)
@@ -366,24 +344,20 @@ async def sync(browser, pg, first):
         await pg.route("**/api/workspaces", lambda r: r.abort(), times=1)
         row = pg.locator(".workspaceSession").filter(has_text="fixture-a")
         await row.locator("button").first.drag_to(
-            pg.locator(".workspaceOpen").filter(has_text="Imported")
+            pg.locator(".workspaceOpen").filter(has_text="Winner")
         )
         await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
-            "Imported"
+            "Winner"
         )
         await ready(pg, first, False)
         await other.click("#byWorkspace")
-        await expect(other.locator("#workspaceList section").first).to_contain_text(
-            "fixture-a", timeout=8000
-        )
+        await expect(
+            other.locator("#workspaceList section").filter(has_text="Winner")
+        ).to_contain_text("fixture-a", timeout=8000)
         await expect(other.locator("#workspacePicker option:checked")).to_have_text(
             "Unassigned"
         )
-        await other.select_option("#workspacePicker", label="Imported")
-        await expect(tab_buttons(other)).to_have_count(2)
-        await tab_buttons(other).last.click()
+        await other.select_option("#workspacePicker", label="Winner")
         await ready(other, first, True)
         await ready(pg, first, False)
-    print(
-        "Legacy import, independent locks and selection, live sync and conflict recovery OK"
-    )
+    print("Independent locks and selection, live sync and conflict recovery OK")

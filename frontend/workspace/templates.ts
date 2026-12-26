@@ -1,4 +1,4 @@
-import { mapLayout, tabLeaves, type Layout, type Tab } from "./layout.ts";
+import { mapLayout, isSplit, tabLeaves, type Layout, type Tab } from "./layout.ts";
 import type { Group } from "./model.ts";
 import { isAgent, isResource, paneKey, record, validResource, type Target } from "./target.ts";
 
@@ -25,7 +25,7 @@ export function captureTemplate(tabs: Tab[], selected: Tab, directory: (t: Targe
     // before descending into either half of the split.
     const slots: Slot[] = [{ host: "" }];
     function collect(node: Layout, index: number) {
-      if (node.children) {
+      if (isSplit(node)) {
         const next = slots.length;
         slots.push({ host: "", parent: index, split: node.direction, ratio: node.ratio });
         collect(node.children[0], index);
@@ -54,11 +54,15 @@ export function validSlots(slots: unknown): slots is Slot[] {
       if (!record(slot) || typeof slot.host !== "string" || !slot.host) return false;
       if (slot.active !== undefined && typeof slot.active !== "boolean") return false;
       const parent = slot.parent;
-      if (parent !== undefined && (typeof parent !== "number" || !Number.isInteger(parent) ||
-        parent < 0 || parent >= index)) return false;
-      if (slot.split !== undefined && slot.split !== "horizontal" && slot.split !== "vertical") return false;
-      if (slot.ratio !== undefined && !((typeof slot.ratio === "number" || typeof slot.ratio === "string")
-        && Number(slot.ratio) > 0 && Number(slot.ratio) < 2)) return false;
+      if (index === 0) {
+        if (parent !== undefined || slot.split !== undefined || slot.ratio !== undefined) return false;
+      } else {
+        if (typeof parent !== "number" || !Number.isInteger(parent) || parent < 0 || parent >= index)
+          return false;
+        if (slot.split !== "horizontal" && slot.split !== "vertical") return false;
+        if (!(typeof slot.ratio === "number" || typeof slot.ratio === "string") ||
+          !(Number(slot.ratio) > 0 && Number(slot.ratio) < 2)) return false;
+      }
       const view = slot.view;
       if (view !== undefined) return record(view) && slot.cwd === undefined &&
         validResource(view.kind, view.path, view.base, view.head);
@@ -78,13 +82,12 @@ export function validTemplate(value: unknown): value is Template {
 // Expand the last split first. Earlier parent indices refer to the original
 // leaf even when that side was subsequently split again.
 export function templateTab(tab: TemplateTab, targets: Target[]): Tab {
-  // Legacy presets opened the final slot last, leaving the keyboard there.
   const focus = tab.slots.findIndex(slot => slot.active);
   const nodes: Layout[] = targets.map((target, i) =>
     ({ target, active: i === (focus < 0 ? targets.length - 1 : focus) }));
   for (let i = nodes.length - 1; i > 0; --i) {
-    const { parent = i - 1, split = "horizontal", ratio = 1 } = tab.slots[i]!;
-    nodes[parent] = { direction: split, ratio, children: [nodes[parent]!, nodes[i]!] };
+    const slot = tab.slots[i]!, parent = slot.parent!;
+    nodes[parent] = { direction: slot.split!, ratio: slot.ratio!, children: [nodes[parent]!, nodes[i]!] };
   }
   return { name: tab.name, layout: nodes[0]! };
 }

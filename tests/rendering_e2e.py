@@ -51,7 +51,6 @@ async def exercise(browser, sid):
     await sign_in(pg, "en")
     await pg.click(f'[data-host=studio] button[data-session="{sid}"]')
     await until(pg, "term && !term.options.disableStdin && term.cols>90")
-    assert await pg.evaluate("term.engine") == "ghostty"
     renderer = await pg.evaluate("active.root.dataset.renderer")
     sizes = [(1080, 780), (1440, 900)]
     for w, h in sizes:

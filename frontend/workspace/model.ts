@@ -1,5 +1,5 @@
-import { mapLayout, tabLeaves, validLayout, type Leaf, type Tab } from "./layout.ts";
-import { paneKey, record, sameSession, sessionKey, type Session } from "./target.ts";
+import { mapLayout, tabLeaves, validLayout, type Tab } from "./layout.ts";
+import { record, sameSession, sessionKey, type Session } from "./target.ts";
 
 export type Group = {
   id?: string;
@@ -89,35 +89,11 @@ export function createWorkspaceModel(onRemove: (tab: Tab) => void) {
     return source;
   }
 
-  // Select the visible copy when importing older caches with duplicate views.
-  function normalizeLegacyLayout() {
-    const seen = new Set<string>();
-    for (const group of workspaces) {
-      const unique = (item: Leaf) => {
-        if (!item.target) return item;
-        if (workspaceOf(item.target) !== group) return null;
-        const key = paneKey(item.target);
-        if (seen.has(key)) return null;
-        seen.add(key);
-        return item;
-      };
-      for (const tab of [group.selected, ...group.tabs.filter(t => t !== group.selected)]) {
-        const layout = mapLayout(tab.layout, unique);
-        if (layout) tab.layout = layout;
-        else remove(tab, group);
-      }
-      ensureSelection(group);
-    }
-  }
-
-  function restore(saved: unknown, live: boolean) {
-    if (!record(saved)) return;
-    const entries: unknown[] = Array.isArray(saved.workspaces)
-      ? saved.workspaces
-      : [Array.isArray(saved.tabs) ? saved : { tabs: [{ layout: saved }] }];
+  function restore(saved: unknown) {
+    if (!record(saved) || !Array.isArray(saved.workspaces)) return;
     let initial = unassigned;
     let restored = false;
-    for (const [index, entry] of entries.entries()) {
+    for (const [index, entry] of saved.workspaces.entries()) {
       if (!record(entry) || !Array.isArray(entry.tabs)) continue;
       const tabs = entry.tabs.flatMap(readTab);
       if (!tabs.length) continue;
@@ -143,7 +119,6 @@ export function createWorkspaceModel(onRemove: (tab: Tab) => void) {
       if (index === saved.current) initial = group;
     }
     if (!restored) return;
-    if (!live) normalizeLegacyLayout();
     return initial;
   }
 

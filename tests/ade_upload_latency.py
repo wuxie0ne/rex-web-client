@@ -47,7 +47,7 @@ async def main():
             await asyncio.start_server(Link(url).proxy, "127.0.0.1", 0) as gate,
         ):
             host = {
-                "url": f"https://rex.lab.test:{gate.sockets[0].getsockname()[1]}",
+                "url": f"https://portico.lab.test:{gate.sockets[0].getsockname()[1]}",
                 "token_file": str(token),
             }
             config = {"ade_hosts": {"studio": host}}

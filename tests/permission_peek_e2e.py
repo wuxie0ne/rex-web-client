@@ -25,7 +25,7 @@ async def exercise(pg, peer, root):
     await sign_in(pg, "en")
     await start(pg, "Planner", root)
     await chat(pg).locator("textarea").fill("Keep my draft")
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     await sign_in(peer, "en")
     await expect(chat(peer).locator(".agentMeta strong")).to_have_text("Idle")
     await select_session(pg, sessions[0], host="studio")
@@ -41,7 +41,7 @@ async def exercise(pg, peer, root):
     field = pg.locator(".diffCommentForm input[type=text]")
     await field.fill("Review this line")
     await field.evaluate("el => el.setSelectionRange(7, 11)")
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     before = activity(paths)
     requests = []
 

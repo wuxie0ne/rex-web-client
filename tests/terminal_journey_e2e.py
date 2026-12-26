@@ -79,7 +79,7 @@ async def split_grid(pg, paths):
         pg,
         """count => panels.size === count && [...panels].every(p => {
         const t = p.term, dims = t?.proposeDimensions();
-        return p.owner === "self" && t?.engine === "ghostty" && dims &&
+        return p.owner === "self" && dims &&
             t.cols === dims.cols && t.rows === dims.rows &&
             t.modes.bracketedPasteMode && t.buffer.active.type === "alternate";
     })""",

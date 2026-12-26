@@ -68,9 +68,8 @@ async def exercise(browser, root):
         await pg.route_web_socket("**/*", socket)
         await pg.add_init_script("""
             sessionStorage.recent = innerWidth > 500 ? "[" : '[null,{"host":"local"}]';
-            sessionStorage.pane = innerWidth > 500 ? '{"host":"local"}' : "bad";
-            localStorage.rexAppearance = innerWidth > 500
-              ? '{"obsolete":1,"family":{},"fontSize":999,"theme":"dark"}' : "{";
+            localStorage.porticoAppearance = innerWidth > 500
+              ? '{"family":{},"fontSize":999,"theme":"dark"}' : "{";
         """)
         await sign_in(pg, "en")
         await expect(pg.locator("#hosts [data-host=local] .tile")).to_be_visible()
@@ -78,7 +77,6 @@ async def exercise(browser, root):
             "prefs.fontSize === 15 && !active.target && !recent.length"
         )
         assert await pg.evaluate("prefs.theme") == ("dark" if width > 500 else "system")
-        assert await pg.evaluate("prefs.engine") == "ghostty"
         return pg
 
     async with workspace(root, config, probe=True):
@@ -168,7 +166,6 @@ async def phone(mobile, remote):
     await expect(mobile.locator("#shortcutHelp")).to_be_hidden()
     await mobile.select_option("#language", "zh-CN")
     await expect(mobile.locator(".fontPreview")).to_contain_text("内置 Nerd Fonts")
-    await expect(mobile.locator("#engineHint")).to_contain_text("重新连接")
     assert await mobile.locator(".settingsBody").evaluate(
         "el=>el.scrollWidth<=el.clientWidth+1"
     )

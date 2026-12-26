@@ -23,9 +23,9 @@ async def tls_fixture(tmp, socket):
             "-days",
             "1",
             "-subj",
-            "/CN=rex.lab.test",
+            "/CN=portico.lab.test",
             "-addext",
-            "subjectAltName=DNS:rex.lab.test",
+            "subjectAltName=DNS:portico.lab.test",
             "-keyout",
             key,
             "-out",
@@ -51,4 +51,4 @@ async def tls_fixture(tmp, socket):
     listener = await asyncio.start_server(proxy, "127.0.0.1", 0, ssl=tls)
     port = listener.sockets[0].getsockname()[1]
     async with listener:
-        yield f"https://rex.lab.test:{port}", peers
+        yield f"https://portico.lab.test:{port}", peers

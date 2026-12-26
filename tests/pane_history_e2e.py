@@ -68,7 +68,7 @@ async def exercise(pg, peer, root):
         "title", re.compile("Reviewer.*Studio.*Release")
     )
     await pg.evaluate("window.lockedStream = active.socket")
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
 
     # Reordering on a peer changes where to find the target, never its
     # position in this client's history. Hovering another tab is local too.

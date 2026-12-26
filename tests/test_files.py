@@ -214,7 +214,7 @@ class Files(unittest.IsolatedAsyncioTestCase):
         lock = await self.client.post(
             "/api/idle",
             headers=self.headers,
-            json={"login": auth.headers["X-Rex-Login"], "lock": True},
+            json={"login": auth.headers["X-Portico-Login"], "lock": True},
         )
         self.assertEqual(lock.status, 204)
         self.assertEqual((await self.get()).status, 401)

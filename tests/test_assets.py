@@ -65,8 +65,6 @@ class Assets(unittest.IsolatedAsyncioTestCase):
         bundled = b"\n".join(bodies)
         for name in (
             b"ghostty-engine.js",
-            b"xterm-engine.js",
-            b"xterm.css",
             b"editor.bundle.js",
         ):
             ref = re.search(rb"/" + re.escape(name) + rb"\?v=[a-f0-9]{24}", bundled)

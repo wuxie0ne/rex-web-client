@@ -14,7 +14,6 @@ import (
 type layoutSnapshot struct {
 	Revision int   `json:"revision"`
 	Groups   []any `json:"workspaces"`
-	pinned   bool
 }
 
 type layouts struct {
@@ -132,7 +131,7 @@ func (l *layoutSnapshot) valid() bool {
 				}
 				panes[key] = true
 				if _, ok := t["view"]; ok || strings.HasPrefix(key.id, "view:") {
-					if key.id != "view:"+key.block || !l.validView(t["view"]) {
+					if key.id != "view:"+key.block || !validLayoutView(t["view"]) {
 						return false
 					}
 				}
@@ -142,7 +141,7 @@ func (l *layoutSnapshot) valid() bool {
 	return len(l.Groups) > 0
 }
 
-func (l *layoutSnapshot) validView(v any) bool {
+func validLayoutView(v any) bool {
 	m := layoutFields(v, "kind", "path", "base", "head")
 	p := str(m["path"])
 	if !slices.Contains([]string{"files", "changes", "preview"}, str(m["kind"])) || !strings.HasPrefix(p, "/") || !resourcePath(p) {
@@ -155,7 +154,6 @@ func (l *layoutSnapshot) validView(v any) bool {
 		if !commitPattern.MatchString(str(head)) || len(str(head)) != len(str(m["base"])) {
 			return false
 		}
-		l.pinned = true
 	}
 	return true
 }
@@ -178,18 +176,11 @@ func (l *layouts) save(r *http.Request) (int, any) {
 	if !authorized(r) {
 		return 401, nil
 	}
-	ranges := r.Header.Get("X-ADE-Layout") == "commit-ranges"
-	if l.current.pinned && !ranges {
-		return 412, nil
-	}
 	if rev != l.current.Revision {
 		return 409, l.current
 	}
 	if !valid || next.Revision < 1 {
 		return 400, nil
-	}
-	if next.pinned && !ranges {
-		return 412, nil
 	}
 	if writeState(l.path, next) != nil {
 		return 500, nil
@@ -209,21 +200,16 @@ func (l *layouts) register(mux *http.ServeMux, hosts *Registry) {
 		}
 		writeJSON(w, status, value)
 	})
-	get := func(w http.ResponseWriter, r *http.Request) {
+	snapshot := func() layoutSnapshot {
 		l.mu.Lock()
-		current := l.current
-		l.mu.Unlock()
-		if current.pinned && r.Header.Get("X-ADE-Layout") != "commit-ranges" {
-			http.Error(w, "Reload to use commit comparisons", 412)
-			return
-		}
-		if r.URL.Path == "/api/bootstrap" {
-			loginHeaders(w, r)
-			writeJSON(w, 200, object{"layout": current, "fleet": hosts.View()})
-		} else {
-			writeJSON(w, 200, current)
-		}
+		defer l.mu.Unlock()
+		return l.current
 	}
-	mux.HandleFunc("GET /api/workspaces", get)
-	mux.HandleFunc("GET /api/bootstrap", get)
+	mux.HandleFunc("GET /api/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, snapshot())
+	})
+	mux.HandleFunc("GET /api/bootstrap", func(w http.ResponseWriter, r *http.Request) {
+		loginHeaders(w, r)
+		writeJSON(w, 200, object{"layout": snapshot(), "fleet": hosts.View()})
+	})
 }

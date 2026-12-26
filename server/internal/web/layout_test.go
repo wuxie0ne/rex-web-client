@@ -68,11 +68,8 @@ func TestLayoutFixedComparison(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := testAuth(t)
-	l.register(f.mux, nil)
-	cookie := f.signIn(t, localTestOrigin, f.code())
-	for _, method := range []string{"GET", "POST"} {
-		f.call(t, method, localTestOrigin+"/api/workspaces", localTestOrigin, cookie, data, 412)
+	if l.current.Revision != 2 {
+		t.Fatal("lost pinned layout revision")
 	}
 }
 
@@ -139,19 +136,18 @@ func TestResourceViewValidation(t *testing.T) {
 		object{"kind": "changes", "path": "/", "base": sha1, "head": "HEAD"},
 		object{"kind": "changes", "path": "/", "base": sha1, "head": sha256},
 	} {
-		if new(layoutSnapshot).validView(bad) {
+		if validLayoutView(bad) {
 			t.Errorf("accepted invalid view %v", bad)
 		}
 	}
 	for _, hash := range []string{sha1, sha256} {
 		view := object{"kind": "changes", "path": "/work", "base": hash}
-		var snapshot layoutSnapshot
-		if !snapshot.validView(view) || snapshot.pinned {
-			t.Fatal("working diff classified incorrectly")
+		if !validLayoutView(view) {
+			t.Fatal("rejected working diff")
 		}
 		view["head"] = hash
-		if !snapshot.validView(view) || !snapshot.pinned {
-			t.Fatal("commit comparison classified incorrectly")
+		if !validLayoutView(view) {
+			t.Fatal("rejected commit comparison")
 		}
 	}
 }

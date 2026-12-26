@@ -81,7 +81,9 @@ func newTasks(path string, hosts *Registry) (*Tasks, error) {
 }
 
 func (s *Tasks) register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/tasks", s.list)
+	mux.HandleFunc("GET /api/tasks", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.snapshot())
+	})
 	mux.HandleFunc("GET /api/sync/tasks/events", s.changes.events)
 	mux.HandleFunc("POST /api/tasks", s.handle(65536, s.edit))
 	mux.HandleFunc("POST /api/tasks/{task}/references", s.handle(32768, s.references))
@@ -144,9 +146,6 @@ func (s *Tasks) handle(limit int64, fn func(taskRequest, object) (object, *taskE
 				http.Error(w, http.StatusText(failure.status), failure.status)
 			}
 			return
-		}
-		if result["targets"] != nil {
-			result = visibleTask(r, result)
 		}
 		writeJSON(w, 200, result)
 	}
@@ -279,29 +278,6 @@ func validateTask(data object) *taskError {
 		seen[k] = true
 	}
 	return nil
-}
-
-func visibleTask(r *http.Request, task object) object {
-	refs := taskList(task["references"])
-	if len(refs) == 0 || r.Header.Get("X-ADE-Layout") == "commit-ranges" {
-		return task
-	}
-	output := maps.Clone(task)
-	output["references"] = slices.DeleteFunc(slices.Clone(refs), func(v any) bool {
-		return taskObject(taskObject(v)["source"])["head"] != nil
-	})
-	return output
-}
-
-func (s *Tasks) list(w http.ResponseWriter, r *http.Request) {
-	doc := s.snapshot()
-	if r.Header.Get("X-ADE-Layout") != "commit-ranges" {
-		doc.Tasks = maps.Clone(doc.Tasks)
-		for id, row := range doc.Tasks {
-			doc.Tasks[id] = visibleTask(r, row)
-		}
-	}
-	writeJSON(w, 200, doc)
 }
 
 func launchPending(row object) bool {

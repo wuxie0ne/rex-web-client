@@ -62,8 +62,8 @@ func (f authFixture) signIn(t *testing.T, origin, secret string) string {
 	if !c.HttpOnly || c.Path != "/" || c.MaxAge != 28800 || c.SameSite != http.SameSiteStrictMode || c.Secure != (origin == remoteTestOrigin) {
 		t.Fatal("cookie policy changed")
 	}
-	if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Rex-Lock-Minutes") != "60" ||
-		w.Header().Get("X-Rex-Login") == "" || w.Header().Get("X-Rex-Idle-Ms") == "" {
+	if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Portico-Lock-Minutes") != "60" ||
+		w.Header().Get("X-Portico-Login") == "" || w.Header().Get("X-Portico-Idle-Ms") == "" {
 		t.Fatal("missing browser lease headers")
 	}
 	return c.Name + "=" + c.Value
@@ -96,10 +96,10 @@ func TestAuthSitesAndBroker(t *testing.T) {
 	local := f.signIn(t, localTestOrigin, code+"\n")
 	f.call(t, "POST", localTestOrigin+"/api/login", localTestOrigin, "", code, 403)
 	remote := f.signIn(t, remoteTestOrigin, f.code())
-	if !strings.HasPrefix(local, "rwp-17835=") || !strings.HasPrefix(remote, "__Host-rwp-9443=") {
+	if !strings.HasPrefix(local, "portico-17835=") || !strings.HasPrefix(remote, "__Host-portico-9443=") {
 		t.Fatal("cookies must follow public ports")
 	}
-	copied := strings.Replace(local, "rwp-17835", "__Host-rwp-9443", 1)
+	copied := strings.Replace(local, "portico-17835", "__Host-portico-9443", 1)
 	f.call(t, "GET", remoteTestOrigin+"/api/auth", "", copied, "", 401)
 	f.call(t, "GET", localTestOrigin+"/api/auth", "", local, "", 204)
 	testAuth(t).call(t, "GET", localTestOrigin+"/api/auth", "", local, "", 401)
@@ -121,7 +121,7 @@ func TestAuthIdleAndLateResponse(t *testing.T) {
 	cookie := f.signIn(t, localTestOrigin, f.code())
 	other := f.signIn(t, localTestOrigin, f.code())
 	w := f.call(t, "GET", localTestOrigin+"/api/auth", "", cookie, "", 204)
-	tag := w.Header().Get("X-Rex-Login")
+	tag := w.Header().Get("X-Portico-Login")
 	idle := func(body string, status int) {
 		t.Helper()
 		f.call(t, "POST", localTestOrigin+"/api/idle", localTestOrigin, cookie, strings.Replace(body, "TAG", tag, 1), status)

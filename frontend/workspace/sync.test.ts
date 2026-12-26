@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasCommitRange, LayoutJournal, personalize, sharedLayout } from "./sync.ts";
+import { LayoutJournal, personalize, sharedLayout } from "./sync.ts";
 import { agentTarget, isResource, samePane, validTarget, type Target } from "./target.ts";
 import { tabLeaves, type Layout } from "./layout.ts";
 
@@ -21,7 +21,6 @@ test("shared layouts keep both revisions but exclude private state and localized
   assert.ok(isResource(target));
   assert.ok(!isResource({ ...target, host: undefined }));
   assert.ok(!validTarget({ ...agentTarget("host", "id"), view: 0 }));
-  assert.ok(hasCommitRange(saved));
   assert.ok(!validTarget({ ...target, view: { ...target.view, base: undefined } }));
   assert.ok(!samePane(target, { ...target, view: { kind: "changes", path: "/work", base } }));
   const encoded = sharedLayout(saved);

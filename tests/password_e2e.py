@@ -1,4 +1,4 @@
-"""Exercise password settings on loopback with a temporary state directory and no Rex."""
+"""Exercise sign-in and password settings with a disposable loopback gateway."""
 
 import asyncio
 import secrets
@@ -33,7 +33,15 @@ async def exercise(browser, root):
     async with instance(root) as url:
         pg = await browser.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        # A transient outage must not misrepresent the user as signed out.
+        await pg.route(
+            "**/api/bootstrap", lambda route: route.fulfill(status=503), times=1
+        )
         await pg.goto(url)
+        await expect(pg.locator("body > [role=status]")).to_contain_text("Retrying")
+        await expect(pg.locator("#login")).to_be_hidden()
+        await expect(pg.locator("main")).to_be_hidden()
+        await pg.evaluate("window.dispatchEvent(new Event('online'))")
         await sign_in(pg, await login_code())
         # This scenario uses the embedded release entry, without the test probe.
         assert await pg.evaluate(
@@ -112,7 +120,7 @@ async def exercise(browser, root):
         await expect(pg.locator("#idleScreen")).to_have_value("0")
         await expect(pg.locator("#idleInput")).to_have_value("3")
         assert await pg.evaluate(
-            """async()=> (await fetch('/api/auth')).headers.get('X-Rex-Lock-Minutes')==="0" """
+            """async()=> (await fetch('/api/auth')).headers.get('X-Portico-Lock-Minutes')==="0" """
         )
         await pg.close()
     assert not errors, errors

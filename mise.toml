@@ -32,8 +32,8 @@ run = "python -m unittest -v"
 [tasks.browser-build]
 description = "Build the disposable browser probe separately from the embedded UI"
 depends = ["server-build", "web-build"]
-sources = ["frontend/**/*.js", "frontend/**/*.ts", "frontend/*.json", "scripts/app-options.mjs", "scripts/build-app.mjs", "tests/browser-probe.js", "package.json", "package-lock.json"]
-outputs = ["dist/probe/app.bundle.js"]
+sources = ["frontend/**/*.ts", "frontend/*.json", "scripts/app-options.ts", "scripts/build-app.ts", "tests/browser-probe.ts", "package.json", "package-lock.json"]
+outputs = ["dist/probe/app.bundle.js", "dist/probe/terminal-input.js", "dist/probe/engines.js"]
 run = "npm run build:probe"
 
 [tasks.e2e]
@@ -51,10 +51,10 @@ run = "dist/portico serve --assets static"
 [tasks.web-build]
 description = "Embed browser assets in the independent Go gateway"
 depends = ["build"]
-sources = ["server/**/*.go", "server/go.mod", "server/go.sum", "static/*", "scripts/web-assets.mjs", "package-lock.json"]
+sources = ["server/**/*.go", "server/go.mod", "server/go.sum", "static/*", "scripts/web-assets.ts", "package-lock.json"]
 outputs = ["dist/portico", "server/cmd/portico/public/ui/index.html"]
 run = """
-node scripts/web-assets.mjs
+node scripts/web-assets.ts
 cd server
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o ../dist/portico ./cmd/portico
 """
@@ -186,8 +186,8 @@ depends = ["browser-build"]
 run = "python -m tests.image_e2e"
 
 [tasks.build]
-sources = ["frontend/**/*.js", "scripts/app-options.mjs", "scripts/build-app.mjs", "frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.js", "markdown.js", "package.json", "package-lock.json"]
-outputs = ["static/editor.bundle.js", "static/app.bundle.js"]
+sources = ["scripts/app-options.ts", "scripts/build-app.ts", "frontend/**/*.ts", "frontend/*.json", "tsconfig.json", "editor.ts", "markdown.ts", "static/ghostty-engine.ts", "static/ghostty-web.d.ts", "tsconfig.ui.json", "scripts/tsconfig.json", "tests/browser-probe.ts", "package.json", "package-lock.json"]
+outputs = ["static/ghostty-engine.js", "static/editor.bundle.js", "static/app.bundle.js"]
 run = "npm run build"
 
 [tasks.motion-test]

@@ -34,7 +34,7 @@ def activity(paths):
 
 async def inspect(pg, paths, index, label):
     await split_grid(pg, paths)
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     before = activity(paths)
     writes = []
 

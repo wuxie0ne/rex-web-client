@@ -51,7 +51,7 @@ async def exercise(pg, root):
     await pg.click("#splitX")
     await select_session(pg, sessions[1], host="build")
     await split_grid(pg, paths)
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     before = activity(paths)
     calls = []
 
@@ -161,7 +161,7 @@ async def exercise(pg, root):
     )
     await expect(pg.locator("article.resourcePane")).to_have_count(1)
     await expect(pg.locator("#filesDialog")).to_be_hidden()
-    await until(pg, "sessionStorage.rexPendingRevision == null")
+    await until(pg, "sessionStorage.porticoPendingRevision == null")
     assert "/api/workspaces" in calls
     await received(paths[0], b"a")
     await received(paths[1], b"b")

@@ -1,4 +1,4 @@
-import { layoutFocus, tabLeaves, validLayout, type Layout, type Tab } from "./layout.ts";
+import { layoutFocus, isSplit, tabLeaves, validLayout, type Layout, type Tab } from "./layout.ts";
 import { blankTab, type Group } from "./model.ts";
 import { isResource, samePane, type Target } from "./target.ts";
 
@@ -12,7 +12,7 @@ type Snapshot = { workspaces: StoredGroup[]; current?: number };
 
 // Whitelist shared fields. Never serialize pane state, grants, drafts or local focus.
 function sharedTree(node: Layout): Layout {
-  if (node.children)
+  if (isSplit(node))
     return {
       direction: node.direction,
       ratio: Number(node.ratio),
@@ -41,11 +41,6 @@ export function sharedLayout(snapshot: Snapshot) {
       id: tab.id, name: tab.name, layout: sharedTree(tab.layout),
     })),
   })));
-}
-
-export function hasCommitRange(snapshot: Snapshot) {
-  return snapshot.workspaces.some(group =>
-    group.tabs.some(tab => tabLeaves(tab.layout).some(leaf => leaf.target?.view?.head)));
 }
 
 // Reorders and renames preserve selection. Reuse unchanged trees so parked

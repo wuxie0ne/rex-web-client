@@ -4,6 +4,7 @@ node_modules/
 config.json
 .ruff_cache/
 static/app.bundle.js
+static/ghostty-engine.js
 static/editor.bundle.js
 static/editor-chunk-*.js
 

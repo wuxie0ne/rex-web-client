@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "useUnknownInCatchVariables": false,
+    "target": "ES2023",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "paths": {
+      "/editor.bundle.js": ["./editor.ts"],
+      "/ghostty-engine.js": ["./static/ghostty-engine.ts"]
+    }
+  },
+  "include": ["frontend/app/**/*.ts", "static/ghostty-engine.ts", "tests/browser-probe.ts"],
+  "exclude": []
+}

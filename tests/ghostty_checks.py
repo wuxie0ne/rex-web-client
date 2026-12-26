@@ -1,4 +1,4 @@
-"""Default engine contract on a real ADE snapshot and a raw, disposable PTY."""
+"""Ghostty contract on a real ADE snapshot and a raw, disposable PTY."""
 
 import asyncio
 import re
@@ -52,15 +52,13 @@ async def exercise(pg, first, second, base):
     await expect(part(pg, "programTitle")).to_have_text("Ghostty probe")
     assert await pg.evaluate(r"""() => {
         const b=term.buffer.active, row=n=>b.getLine(b.baseY+n);
-        return term.engine==="ghostty" && term.grid.querySelector("canvas") &&
+        return term.grid.querySelector("canvas") &&
           new TextDecoder().decode(term.snapshot().slice(0,8))==="GHOSTSNP" &&
           row(0).translateToString(true)==="✅X" &&
           row(0).getCell(0).getWidth()===2 &&
           row(1).translateToString(true)==="⌘C\uf120\u{f04c5}中文👩‍💻" &&
           [0,1,2,3].every(x=>row(1).getCell(x).getWidth()===1) &&
-          term.modes.bracketedPasteMode && term.modes.applicationCursorKeysMode &&
-          !performance.getEntriesByType("resource").some(r=>
-            /\/(xterm[.\-]|addon-|paint\.js|decode\.js)/.test(r.name));
+          term.modes.bracketedPasteMode && term.modes.applicationCursorKeysMode;
     }""")
     # The elected ADE renderer answers device queries separately from typed
     # input. Request one known cursor report, then type identical bytes.
@@ -94,9 +92,6 @@ async def exercise(pg, first, second, base):
     assert capture.read_bytes() == expected
 
     await pg.click("#machineOpen")
-    await expect(pg.locator("#engine")).to_have_value("ghostty")
-    await expect(pg.locator("#engineHint")).to_contain_text("Reconnect")
-    await expect(pg.locator("#renderer")).to_be_hidden()
     await pg.select_option("#fontSize", "16")
     await pg.click("#machineClose")
     assert await pg.evaluate("term.options.fontSize===16")
@@ -121,7 +116,7 @@ async def exercise(pg, first, second, base):
     assert capture.read_bytes() == expected + b"\r"
     await pg.click("#splitX")
     await select_session(pg, second)
-    await expect(pg.locator("article[data-engine=ghostty]")).to_have_count(2)
+    await expect(pg.locator("article .terminalGrid")).to_have_count(2)
     await pg.keyboard.type("other")
     await until(
         pg, "term.buffer.active.getLine(0)?.translateToString(true).includes('other')"
@@ -139,19 +134,25 @@ async def exercise(pg, first, second, base):
     assert capture.read_bytes() == expected + b"\r"
     print("Ghostty snapshot, graphemes, input origin, reconnect and split isolation OK")
 
-    # A failed Ghostty load must still mount the host VT redraw on this socket.
+    # An unavailable runtime must not leave a writable socket or queue input.
     await pg.route("**/ghostty.wasm*", lambda route: route.abort())
     await pg.reload()
     await session_button(pg, second).click()
+    failure = pg.locator("article.focused .paneRecovery")
+    await expect(failure).to_contain_text("Cannot start terminal")
+    await until(pg, "!term && active.socket.readyState === WebSocket.CLOSED")
+    await pg.keyboard.type("discarded")
+    await pg.unroute("**/ghostty.wasm*")
+    await failure.get_by_role("button", name="Retry").click()
     await ready(pg, second, False)
-    await until(pg, "term.engine === 'xterm'")
-    await until(
-        pg, "term.buffer.active.getLine(0)?.translateToString(true).includes('other')"
-    )
-    await pg.keyboard.type("fallback")
+    await expect(failure).to_be_hidden()
+    await pg.keyboard.type("resumed")
     await until(
         pg,
-        "term.buffer.active.getLine(0)?.translateToString(true).includes('fallback')",
+        "term.buffer.active.getLine(0)?.translateToString(true).includes('resumed')",
+    )
+    assert "discarded" not in await pg.evaluate(
+        "term.buffer.active.getLine(0).translateToString(true)"
     )
     assert capture.read_bytes() == expected + b"\r"
-    print("xterm fallback restores ADE VT and sends input only to its own pane")
+    print("Failed terminal load blocks input and recovers on explicit retry")

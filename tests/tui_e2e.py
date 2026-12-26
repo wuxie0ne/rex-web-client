@@ -68,8 +68,7 @@ async def run(tmp, browser, sid):
     keys = await pg.evaluate("keys.join('')")
     # Vim requests modifyOtherKeys. Both its legacy ESC and
     # extended Ctrl+[ leave insert mode, verified by :wq above.
-    if await pg.evaluate("term.engine === 'ghostty'"):
-        keys = keys.replace("\x1b[27;5;91~", "\x1b")
+    keys = keys.replace("\x1b[27;5;91~", "\x1b")
     assert (
         keys.replace("\x1b[200~", "").replace("\x1b[201~", "")
         == "\riHello World\x1byyp0\x16klxjA 测试\x1b:wq\r"
@@ -77,7 +76,7 @@ async def run(tmp, browser, sid):
     print("Vim block edit, Ctrl+Shift+V paste, Ctrl+[, :wq passed")
     await press("Enter")
     # tmux can paint its status bar before the shell starts reading.
-    await until(pg, "visible().includes('Rex test>')")
+    await until(pg, "visible().includes('Portico test>')")
     await pg.keyboard.type("sleep 15")
     await press("Enter")
     await until(pg, "visible().includes('sleep 15')")
@@ -150,7 +149,7 @@ read line
 vi -i NONE -n -u NONE -N --cmd 'set encoding=utf-8' example.txt || exit
 echo SAVED
 read line
-"$1" -f /dev/null -S "$PWD/mux" new-session -s probe env PS1='Rex test> ' /bin/sh -i
+"$1" -f /dev/null -S "$PWD/mux" new-session -s probe env PS1='Portico test> ' /bin/sh -i
 echo DETACHED
 exec cat
 """,

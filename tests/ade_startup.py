@@ -13,7 +13,7 @@ from tests.ui import browser_env, sign_in, until
 async def measure(browser, url, sid):
     async with await browser.new_page() as pg:
         # Keep the read-only workload used for the historical baseline.
-        await pg.add_init_script("sessionStorage.rexTerminalInput = 'false'")
+        await pg.add_init_script("sessionStorage.porticoTerminalInput = 'false'")
         pg.set_default_timeout(45000)
         response = await pg.request.post(
             url + "/api/login", data=await login_code(), headers={"Origin": url}
@@ -37,8 +37,8 @@ async def measure(browser, url, sid):
             else:
                 await pg.reload(wait_until="domcontentloaded")
             await pg.wait_for_function(
-                """sid => JSON.parse(sessionStorage.pane || "null")?.session_id === sid &&
-                  document.querySelector('article.focused[data-engine="ghostty"] [data-part="status"][data-ms]') &&
+                """sid => document.querySelector('#hosts .paneRow.active button[data-session]')?.dataset.session === sid &&
+                  document.querySelector('article.focused [data-part="status"][data-ms]') &&
                   document.querySelector('#terminalInputToggle[aria-pressed="false"]')""",
                 arg=sid,
             )
@@ -74,9 +74,12 @@ async def main():
             await until(
                 pg,
                 """() => document.querySelector('article.focused [data-part="status"][data-ms]') &&
-                sessionStorage.pane && sessionStorage.rexPendingRevision == null""",
+                document.querySelector('#hosts .paneRow.active button[data-session]') &&
+                sessionStorage.porticoPendingRevision == null""",
             )
-            sid = await pg.evaluate("JSON.parse(sessionStorage.pane).session_id")
+            sid = await pg.locator(
+                "#hosts .paneRow.active button[data-session]"
+            ).get_attribute("data-session")
         for _ in range(2):
             await measure(browser, url, sid)
 

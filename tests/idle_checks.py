@@ -34,7 +34,7 @@ async def exercise(browser, pg, first, second):
     await assert_page_input(pg, True)
     await part(pg, "draftOpen").click()
     await draft(pg).locator("textarea").fill("still here")
-    await until(pg, "!!localStorage.rexActivity")
+    await until(pg, "!!localStorage.porticoActivity")
     await advance(pg, 14)
     await expect(draft(pg)).to_be_visible()
     await pg.evaluate("new Promise(resolve=>term.write('background output', resolve))")
@@ -42,8 +42,8 @@ async def exercise(browser, pg, first, second):
     # Another tab reported activity during sleep. Only the shared screen
     # deadline moves forward, not this page's terminal input deadline.
     await pg.evaluate("""() => {
-        const {tag} = JSON.parse(localStorage.rexActivity);
-        localStorage.rexActivity = JSON.stringify({tag, at: Date.now()});
+        const {tag} = JSON.parse(localStorage.porticoActivity);
+        localStorage.porticoActivity = JSON.stringify({tag, at: Date.now()});
     }""")
     await advance(pg, 2)
     await expect(toggle).to_have_attribute("aria-pressed", "false")

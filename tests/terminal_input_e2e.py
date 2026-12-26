@@ -75,7 +75,7 @@ async def exercise(root):
         # Use the gateway's real adapters, runtime, WASM and fonts.
         async def module(route):
             await route.fulfill(
-                path=ROOT / "frontend" / "app" / Path(route.request.url).name,
+                path=ROOT / "dist" / "probe" / Path(route.request.url).name,
                 content_type="text/javascript",
             )
 
@@ -91,8 +91,7 @@ async def exercise(root):
           const snapshot = vt.snapshot();
           vt.free();
           const screen = document.querySelector('[data-part=screen]');
-          window.term = await mountTerminal('ghostty', screen, {snapshot}, () => true);
-          if (term.engine !== "ghostty") throw Error("Unexpected engine fallback");
+          window.term = await mountTerminal(screen, {snapshot}, () => true);
           term.focus();
           window.keys = [];
           window.epoch = 0;
@@ -207,7 +206,7 @@ async def exercise(root):
             "async () => (await import('/terminal-input.js')).traceTerminalIME(term)"
         )
         # A voice hotkey can produce a non-229 keydown before native
-        # compositionend. xterm normally flushes the draft on that key.
+        # compositionend. It must not flush the draft.
         for code, key, composing in [
             (252, "Unidentified", True),
             (252, "Unidentified", False),

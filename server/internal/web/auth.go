@@ -61,9 +61,9 @@ func newAuth(stateDir, loopbackOrigin, httpsOrigin string) *auth {
 		if err != nil || u.Host == "" {
 			continue
 		}
-		site := browserSite{origin, "rwp", u.Scheme == "https"}
+		site := browserSite{origin, "portico", u.Scheme == "https"}
 		if site.secure {
-			site.cookie = "__Host-rwp"
+			site.cookie = "__Host-portico"
 		}
 		// Browser cookies span ports, so use the public port of this site.
 		if u.Port() != "" {
@@ -140,9 +140,9 @@ func (l *browserLogin) updateLocked(minutes int, age time.Duration) {
 }
 
 func (l *browserLogin) headersLocked(h http.Header) {
-	h.Set("X-Rex-Login", l.tag)
-	h.Set("X-Rex-Idle-Ms", strconv.FormatInt(time.Since(l.last).Milliseconds(), 10))
-	h.Set("X-Rex-Lock-Minutes", strconv.Itoa(l.minutes))
+	h.Set("X-Portico-Login", l.tag)
+	h.Set("X-Portico-Idle-Ms", strconv.FormatInt(time.Since(l.last).Milliseconds(), 10))
+	h.Set("X-Portico-Lock-Minutes", strconv.Itoa(l.minutes))
 }
 
 func requestLogin(r *http.Request) *browserLogin {
@@ -264,7 +264,7 @@ func (s browserSite) setCookie(w http.ResponseWriter, key string) {
 
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	minutes := 60
-	if value := r.Header.Get("X-Rex-Lock-Minutes"); value != "" {
+	if value := r.Header.Get("X-Portico-Lock-Minutes"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 0 || n > 480 {
 			w.WriteHeader(http.StatusBadRequest)

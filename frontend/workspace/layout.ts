@@ -29,8 +29,12 @@ export function validLayout(layout: unknown): layout is Layout {
   return valid(layout, 0);
 }
 
+export function isSplit(node: Layout): node is Split {
+  return !!node.children;
+}
+
 export function tabLeaves(node: Layout): Leaf[] {
-  return node.children ? node.children.flatMap(tabLeaves) : [node];
+  return isSplit(node) ? node.children.flatMap(tabLeaves) : [node];
 }
 
 export function layoutFocus(layout: Layout): Leaf {
@@ -40,7 +44,7 @@ export function layoutFocus(layout: Layout): Leaf {
 
 // Collapsing a branch preserves the identity of surviving panes and their drafts.
 export function mapLayout(node: Layout, change: (leaf: Leaf) => Layout | null): Layout | null {
-  if (!node.children) return change(node);
+  if (!isSplit(node)) return change(node);
   const first = mapLayout(node.children[0], change);
   const second = mapLayout(node.children[1], change);
   if (!first || !second) return first ?? second;

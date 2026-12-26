@@ -174,7 +174,6 @@ async def settings(pg, label):
     await expect(pg.locator("#terminalHome")).to_have_accessible_name(
         "Return to workspace"
     )
-    await expect(pg.locator("#engine")).to_be_hidden()
     await pg.select_option("#latencyMode", "hide")
     assert await pg.evaluate(
         "Array.from(document.querySelectorAll('[data-part=latency]')).every(el=>el.hidden)"
@@ -371,7 +370,7 @@ async def restore(pg, second, errors, created, sockets):
       split.lastElementChild.style.flexGrow="1.2";
       saveLayout();
     }""")
-    layout = await pg.evaluate("localStorage.rexLayout")
+    layout = await pg.evaluate("localStorage.porticoLayout")
     await pg.click("#machineOpen")
     await expect(pg.locator("#logout")).to_have_text("退出登录")
     async with pg.expect_navigation(wait_until="domcontentloaded"):
@@ -379,7 +378,7 @@ async def restore(pg, second, errors, created, sockets):
     await expect(pg.locator("#login")).to_be_visible()
     await pg.wait_for_load_state("networkidle")
     assert await pg.evaluate("async()=> (await fetch('/api/auth')).status === 401")
-    assert await pg.evaluate("localStorage.rexLayout") == layout
+    assert await pg.evaluate("localStorage.porticoLayout") == layout
     # New tab, same browser profile, no sessionStorage inherited.
     new_page = await pg.context.new_page()
     await pg.close()

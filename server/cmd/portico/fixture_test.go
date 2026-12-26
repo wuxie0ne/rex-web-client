@@ -34,7 +34,7 @@ func fixtureDNS(context.Context, string, string) (net.Conn, error) {
 		if binary.Read(server, binary.BigEndian, &n) != nil {
 			return
 		}
-		const name = "\x03rex\x03lab\x04test\x00"
+		const name = "\x07portico\x03lab\x04test\x00"
 		const end = 12 + len(name)
 		q := make([]byte, n)
 		if _, err := io.ReadFull(server, q); err != nil || len(q) < end+4 || string(q[12:end]) != name {

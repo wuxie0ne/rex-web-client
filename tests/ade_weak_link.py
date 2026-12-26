@@ -186,7 +186,7 @@ async def browser_measure(link, origin, tid):
     ):
         await sign_in(pg, "en")
         await select_session(pg, sid)
-        await until(pg, "term.engine === 'ghostty' && active.owner === 'self'")
+        await until(pg, "term && active.owner === 'self'")
         assert link.stream is not None
         cdp = await pg.context.new_cdp_session(pg)
         await cdp.send("Performance.enable")

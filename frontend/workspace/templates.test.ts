@@ -30,13 +30,14 @@ test("capture skips conversations and empty tabs, preserving nested splits and t
   assert.deepEqual(snapshot.tabs[1].slots[1].view, view);
 });
 
-test("reject invalid plans before any shell is created, accepting legacy implicit parents", () => {
+test("reject invalid plans before any shell is created", () => {
   const first = {host: "studio", cwd: "/repo"};
-  assert.ok(validSlots([first, {...first, split: "vertical"}]));
-  assert.equal(validSlots(Array(5).fill(first)), false);
+  const second = {...first, parent: 0, split: "vertical", ratio: "1"};
+  assert.ok(validSlots([first, second]));
+  assert.equal(validSlots([first, ...Array(4).fill(second)]), false);
   for (const extra of [{ratio: 2}, {parent: 1}, {parent: -1}, {split: "diagonal"},
     {cwd: "relative"}, {view: {kind: "preview", path: "/"}}])
-    assert.equal(validSlots([first, {...first, ...extra}]), false);
+    assert.equal(validSlots([first, {...second, ...extra}]), false);
 });
 
 test("return uses original workspace, tab and pane identities even for matching labels and directories", () => {

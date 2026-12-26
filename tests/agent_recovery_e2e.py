@@ -102,7 +102,7 @@ async def desktop(pg, root):
     await expect(pane.locator("textarea")).to_be_focused()
     assert "session/prompt" not in (root / "calls").read_text()
     assert await pg.evaluate("""() =>
-        ![localStorage.rexLayout, sessionStorage.layout].some(
+        ![localStorage.porticoLayout, sessionStorage.porticoLayout].some(
           text => /Saved review|Checked|private-adapter/.test(text))""")
     await send(pg, "Continue")
     await expect(pane.locator("[data-kind=agent]").last).to_have_text("Echo: Continue")

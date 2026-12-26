@@ -6,7 +6,7 @@
 
 Use the [quick start](../README.md#quick-start) on Linux x86-64 or ARM64. The gateway serves the browser and stores the workspace. A Go execution server on each machine owns the terminals, files, Git operations and managed agents. Both components can run on one machine. Remote execution machines need only the [server distribution](host.md) and the tools that will run there.
 
-Review [mise.toml](../mise.toml) before trusting the checkout. It pins the build tools, including Go, Python, Node and uv.
+Review [mise.toml](../mise.toml) before trusting the checkout. Go and Node build both products. Python and uv support the test suite. Install curl and tar for the verified core download. The development core lives in `dist/ade-hc`.
 
 ```sh
 mise trust ./mise.toml
@@ -15,6 +15,8 @@ mise run setup
 mise run ade-setup
 mise run web-build
 ```
+
+For a build-only checkout use `mise run setup-ui` in place of `mise run setup`. The full setup also runs `mise run setup-tests` to install [test dependencies](../tests/requirements.txt).
 
 Use Git 2.41 or newer on the test process's PATH for the full suite. `mise run check-ui` needs only the pinned Node environment and dependencies from `npm ci --ignore-scripts`.
 
@@ -26,7 +28,7 @@ Run `mise run ade-host` on the execution machine. In a separate terminal on the 
 
 To open the workspace from another device, give the [Web gateway a private HTTPS address](#private-https-for-ade-web). To run terminals and agents on another machine, [connect its ADE host over HTTPS](host.md#connect-a-remote-host-over-https). These are separate addresses. Adding an execution host leaves the browser address unchanged.
 
-After updating the gateway, refresh old pages before working on a two-commit comparison. An older page can still use ordinary layouts and tasks. It cannot synchronize a workspace that contains a fixed comparison or see fixed comparisons in task references. Keep any unsent drafts before refreshing.
+Before upgrading, save edits and drafts and finish transfers. Reload all browser tabs after the upgrade and sign in again. The gateway and UI use the same current document format. The browser imports the previous release’s saved workspace, presets and review notes on first load. Ghostty requires WebAssembly.
 
 ### Private HTTPS for ade-web
 

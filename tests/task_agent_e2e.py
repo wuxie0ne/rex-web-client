@@ -246,7 +246,7 @@ async def review_checkout(browser):
         await expect(pg.locator("article.focused .resourceList")).to_have_count(0)
         await expect(pg.locator("article.focused .resourceNote")).to_have_count(1)
         await expect(diff).to_contain_text("+value = 3")
-        await until(pg, "sessionStorage.rexPendingRevision == null")
+        await until(pg, "sessionStorage.porticoPendingRevision == null")
         await pg.reload()
         await expect(comparison.locator(".resourceEntry")).to_contain_text("app.py")
         await expect(pg.locator(".resourceBody")).to_have_count(2)
