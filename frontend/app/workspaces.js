@@ -1,4 +1,3 @@
-import { mapLayout } from "../workspace/layout.ts";
 import { ensureSelection } from "../workspace/model.ts";
 import {
   isAgent,
@@ -6,24 +5,22 @@ import {
   paneKey,
   samePane,
   sessionKey,
-  validResource,
   validTarget,
 } from "../workspace/target.ts";
 import { agents } from "./agents.js";
 import { form } from "./auth.js";
-import { $, element, icon, storedJSON } from "./dom.js";
+import { $, element, icon } from "./dom.js";
 import { gitStatus } from "./git-status.js";
 import { tr } from "./i18n.js";
+import { bindLayoutPresets } from "./layout-presets.js";
 import { deniedHosts, displayHost, machine } from "./machines.js";
 import { terminalActivity, workInfo } from "./overview.js";
 import { routeName } from "./session-list.js";
-import { createSession, filterSessions, sessionActions, undoNotice } from "./sessions.js";
+import { filterSessions, sessionActions } from "./sessions.js";
 import {
   appendWorkspaceTab,
-  assignSession,
   currentWorkspace,
   layoutReady,
-  openNewTab,
   openPaneLabels,
   saveLayout,
   selectTab,
@@ -36,18 +33,14 @@ import {
   workspaceOf,
   workspaces,
 } from "./tabs.js";
-import { openResources, resourceInfo, resourceLabel, resourceRows, resourceTarget } from "./views.js";
+import { openResources, resourceInfo, resourceRows } from "./views.js";
 import {
-  active,
   confirmAction,
   contextActions,
   currentTarget,
-  focusPane,
   openPane,
-  panels,
   prefs,
   small,
-  splitPane,
 } from "./workspace.js";
 
 let openPresetDialog;
@@ -450,149 +443,7 @@ export function initWorkspaces() {
     if (!form.hidden || workspaceList.hidden) return;
     for (const { ui } of workspaces) if (ui?.directories) paintGitBadge(ui);
   });
-  (() => {
-    const dialog = $("#presetDialog"),
-      nameInput = $("#presetName"),
-      saveBtn = $("#presetSave"),
-      list = $("#presetList"),
-      empty = $("#presetEmpty");
-    function storedPresets(key) {
-      const value = storedJSON(localStorage[key]);
-      return Array.isArray(value) ? value : [];
-    }
-    function loadPresets() {
-      const items = storedPresets("rexWorkspacePresets");
-      for (const item of storedPresets("rexCommitPresets"))
-        items.splice(item.index, 0, item);
-      return items;
-    }
-    const pinnedPreset = (item) =>
-      Array.isArray(item?.slots) && item.slots.some((slot) => slot?.view?.head);
-    function savePresets(items) {
-      // Hide only incompatible presets from old pages. Keep the display
-      // order without changing the existing format for ordinary presets.
-      const plain = [], pinned = [];
-      items.forEach((item, index) => {
-        if (pinnedPreset(item)) pinned.push({ ...item, index });
-        else plain.push(item);
-      });
-      localStorage.rexWorkspacePresets = JSON.stringify(plain);
-      if (pinned.length) localStorage.rexCommitPresets = JSON.stringify(pinned);
-      else localStorage.removeItem("rexCommitPresets");
-    }
-    // Migrate presets saved before the two formats were separated.
-    if (storedPresets("rexWorkspacePresets").some(pinnedPreset)) savePresets(loadPresets());
-    function currentSlots() {
-      const layout = mapLayout(selectedTab.layout, (item) =>
-        item.target && !isAgent(item.target) ? item : null,
-      );
-      if (!layout) return [];
-      // Each split creates its right/bottom child first, then the two sides
-      // can be split independently. Never replay a process or an ACP turn.
-      const slots = [{}];
-      function collect(node, index) {
-        if (node.children) {
-          const next = slots.length;
-          slots.push({ parent: index, split: node.direction, ratio: node.ratio });
-          collect(node.children[0], index);
-          collect(node.children[1], next);
-          return;
-        }
-        const t = node.target;
-        slots[index].host = t.host;
-        if (isResource(t)) slots[index].view = t.view;
-        else slots[index].cwd = workInfo(t)?.cwd || "";
-      }
-      collect(layout, 0);
-      return slots;
-    }
-    async function applyPreset(preset) {
-      dialog.close();
-      if (!preset?.slots?.length || small.matches || !layoutReady) return;
-      if (preset.slots.some(({host, view}) => !machine(host)?.available ||
-        (view && (!machine(host).files || !validResource(view.kind, view.path, view.base, view.head)))))
-        return undoNotice(tr("预设中的机器或路径不可用"), null, 4000);
-      const group = currentWorkspace, opened = [];
-      for (const [index, slot] of preset.slots.entries()) {
-        if (currentWorkspace !== group || small.matches || !layoutReady || !form.hidden)
-          return;
-        const { host, view, ratio } = slot;
-        const split = index ? slot.split || "horizontal" : undefined;
-        if (index) {
-          const parent = opened[slot.parent ?? index - 1];
-          const panel = [...panels].find((p) => samePane(p.target, parent));
-          if (!panel || panels.size >= 4) return;
-          focusPane(panel);
-        }
-        if (view) {
-          const target = resourceTarget(host, view.kind, view.path, view.base, view.head);
-          assignSession(group, target);
-          if (split) splitPane(active, split, false, false, ratio);
-          if (!index && panels.size > 1) openNewTab(target);
-          else openPane(target);
-          opened.push(target);
-        } else {
-          const target = await createSession(host, {
-            cwd: slot.cwd || undefined, split, ratio, newTab: !index,
-          });
-          if (!target) return;
-          opened.push(target);
-        }
-      }
-    }
-    function render() {
-      const items = loadPresets();
-      list.replaceChildren();
-      empty.hidden = items.length > 0;
-      for (const preset of items) {
-        const row = element("div", "", list);
-        row.className = "presetRow";
-        const meta = element("div", "", row);
-        element("b", preset.name, meta);
-        element(
-          "small",
-          preset.slots
-            .map((s) => [
-              displayHost(s.host), s.view ? resourceLabel(s.view, true) : tr("终端"), s.cwd,
-            ].filter(Boolean).join(" · "))
-            .join("  /  "),
-          meta,
-        );
-        const apply = element("button", tr("应用"), row);
-        apply.type = "button";
-        apply.className = "primary";
-        apply.onclick = () => applyPreset(preset);
-        const del = element("button", "", row);
-        del.type = "button";
-        del.title = tr("删除");
-        del.setAttribute("aria-label", del.title);
-        icon(del, "trash");
-        del.onclick = () => {
-          savePresets(loadPresets().filter((p) => p.id !== preset.id));
-          render();
-        };
-      }
-    }
-    saveBtn.onclick = () => {
-      const name = nameInput.value.trim();
-      const slots = currentSlots();
-      if (!name || !slots.length) return;
-      const items = loadPresets();
-      items.unshift({ id: crypto.randomUUID(), name, slots });
-      savePresets(items.slice(0, 20));
-      nameInput.value = "";
-      render();
-    };
-    dialog.querySelector(".closeTool").onclick = () => dialog.close();
-    openPresetDialog = (group) => {
-      if (group && workspaces.includes(group)) switchWorkspace(group);
-      render();
-      nameInput.value = "";
-      saveBtn.disabled = !currentSlots().length;
-      dialog.showModal();
-      nameInput.focus();
-    };
-  })();
+  openPresetDialog = bindLayoutPresets({ workspaceLabel, showWorkspaceList });
 }
 
 export { openPresetDialog, workspaceLabel, movingSession, groupedRows };

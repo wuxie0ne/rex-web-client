@@ -179,6 +179,16 @@ Changes sync automatically. If a save fails, keep the tab open while it retries.
 
 Top and bottom session bars show hosts. Use side navigation for the grouped list.
 
+### Reopen a workspace from a template
+
+On desktop, choose **Layout presets…** from a named workspace menu or search the command palette for **Workspace layout presets**. Enter a name and choose **Save workspace template**. The template keeps tab names and order, selected tab, pane focus, split proportions, hosts, shell directories and file views, including pinned Git comparisons. Empty panes and agent conversations are skipped. An unknown directory uses the host default.
+
+- **Open new workspace** creates a separate workspace with fresh shells. If the name is taken, Portico adds a number. It never replays commands or starts agents. Check the hosts and directories in the list before opening.
+- **Return to open workspace** switches back without starting anything. This browser tab remembers the last successful launch across reloads while the original tabs and panes remain together.
+- **Retry** repeats the interrupted request using the same launch key, then continues with the remaining panes. Closing the dialog stops the next request. Check **Hosts** for shells already created or still starting before you launch again.
+
+Templates stay in this browser. The workspace they create syncs like other workspaces. Deleting a template leaves its workspaces and sessions intact.
+
 ### Arrange tabs and panes
 
 A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view.

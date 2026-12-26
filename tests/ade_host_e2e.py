@@ -273,6 +273,66 @@ async def presets(pg, root):
         arg=[str(root), str(dest)],
     )
 
+    # Save both tabs, then lose the second shell's reply after the host
+    # accepted it. Retry must not restart the batch or create another PTY.
+    await pg.evaluate("openPresetDialog()")
+    await pg.fill("#presetName", "Development")
+    await pg.get_by_role("button", name="Save workspace template").click()
+    keys = []
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def interrupt(route):
+        request = route.request
+        if request.method != "POST":
+            return await route.continue_()
+        keys.append(request.post_data_json["key"])
+        if len(keys) == 2:
+            response = await route.fetch()
+            assert response.ok
+            return await route.abort()
+        if len(keys) == 6:
+            response = await route.fetch()
+            held.set()
+            await release.wait()
+            return await route.fulfill(response=response)
+        await route.continue_()
+
+    await pg.route("**/api/studio/sessions", interrupt)
+    await pg.get_by_role("button", name="Open new workspace").click()
+    await pg.locator("#presetDialog").get_by_role("button", name="Retry").click()
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+        "Development"
+    )
+    await expect(pg.locator("#terminalTabs [role=tab]")).to_have_count(2)
+    await expect(pg.locator("#hosts button[data-session]")).to_have_count(8)
+    assert len(keys) == 5 and keys[1] == keys[2] and len(set(keys)) == 4
+    await until(pg, "panels.size === 3 && !sessionStorage.rexPendingRevision")
+    await pg.reload()
+    await pg.select_option("#workspacePicker", label="Unassigned")
+    await pg.evaluate("openPresetDialog()")
+    await pg.get_by_role("button", name="Return to open workspace").click()
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+        "Development"
+    )
+    assert len(keys) == 5
+
+    # Stop during an outstanding create. Its terminal survives without
+    # replacing the workspace or sending the remaining launch requests.
+    await pg.evaluate("openPresetDialog()")
+    await pg.get_by_role("button", name="Open new workspace").click()
+    try:
+        await asyncio.wait_for(held.wait(), 5)
+        await pg.keyboard.press("Escape")
+        await expect(pg.locator("#presetDialog")).to_be_hidden()
+    finally:
+        release.set()
+    await expect(pg.locator("#hosts button[data-session]")).to_have_count(9)
+    await expect(pg.locator("#workspacePicker option:checked")).to_have_text(
+        "Development"
+    )
+    assert len(keys) == 6
+    await pg.unroute("**/api/studio/sessions", interrupt)
+
 
 async def main():
     async with (

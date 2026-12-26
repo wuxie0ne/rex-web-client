@@ -10,6 +10,17 @@ export const messages = Object.freeze({
   "成功重连": "Reconnects",
   "上次恢复耗时": "Last recovery",
   "流量为本次连接的未压缩消息大小。重连统计仅限当前窗格和终端。": "Traffic counts uncompressed messages on this connection. Reconnects apply to this terminal in this pane.",
+  // Workspace templates
+  "无法在此浏览器中保存模板，请检查存储空间。": "Cannot save the template. Check browser storage.",
+  "保存工作区模板": "Save workspace template",
+  "预设或模板名称": "Preset or template name",
+  "新开工作区": "Open new workspace",
+  "返回已开工作区": "Return to open workspace",
+  "主机默认目录": "Host default directory",
+  "正在打开布局": "Opening layout",
+  "仅重试当前终端，已创建的终端会保留。": "Retry this terminal only. Already created terminals stay open.",
+  "启动已停止，已创建的终端可在主机列表中查看。": "Launch stopped. Check Hosts for any terminals already created.",
+
   // Shared controls
   "返回工作区": "Return to workspace",
   "核对授权": "Review permission",

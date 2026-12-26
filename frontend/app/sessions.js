@@ -149,6 +149,11 @@ function nextTerminalLabel() {
   while (labels.has(prefix + n)) n++;
   return prefix + n;
 }
+// A template can prepare several shells before mounting any tab. Let the
+// host choose distinct default labels when launching a batch.
+export async function createShell(host, key, cwd, label) {
+  return sessionRequest(host, { action: "create", label, key, cwd });
+}
 export async function createSession(
   host = lastHost,
   {
@@ -189,12 +194,7 @@ export async function createSession(
   try {
     if (target && !cwd) cwd = await terminalDirectory(target);
     if (!unchanged()) return;
-    const { cwd_verified, ...item } = await sessionRequest(host, {
-      action: "create",
-      label,
-      key,
-      cwd,
-    });
+    const { cwd_verified, ...item } = await createShell(host, key, cwd, label);
     if (!form.hidden || !machine(host)?.available) return;
     if (workspaces.includes(group)) {
       assignSession(group, { host, ...item });
