@@ -132,6 +132,13 @@ func (s *Service) act(d object) (*conversation, *rejection) {
 		}
 		delete(s.agents, a.id)
 		s.order = slices.DeleteFunc(s.order, func(id string) bool { return id == a.id })
+		// An automatic report can stay queued while its lead is busy.
+		// Preserve delivery but remove the worker from the lead's visible targets.
+		for _, lead := range s.agents {
+			if lead.outgoing[a.id] != nil {
+				lead.changed(false)
+			}
+		}
 		a.changed(false)
 	default:
 		return nil, bad

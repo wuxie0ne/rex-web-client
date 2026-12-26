@@ -103,3 +103,37 @@ func BenchmarkAgentList(b *testing.B) {
 		})
 	}
 }
+
+func TestRemovingWorkerInvalidatesLeadWithQueuedReport(t *testing.T) {
+	dir, err := pin(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.file.Close()
+	s := &Service{changed: make(chan struct{}), order: []string{"lead", "worker"}}
+	lead := &conversation{s: s, id: "lead", state: "running", outgoing: map[string]*delegation{}, dir: dir, send: make(chan object, 1)}
+	worker := &conversation{s: s, id: "worker", state: "idle", dir: dir, send: make(chan object, 1), cancel: func() {}}
+	s.agents = map[string]*conversation{"lead": lead, "worker": worker}
+	if err := lead.delegate(worker, "check", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	worker.incoming.collect("result", true)
+	if !worker.finish(object{"stopReason": "end_turn"}) {
+		t.Fatal("worker completion")
+	}
+	before := lead.summary()
+	if before.DelegatedTo == nil || *before.DelegatedTo != "worker" {
+		t.Fatal("expected queued report")
+	}
+	for _, action := range []string{"end", "remove"} {
+		if _, err := s.act(object{"action": action, "id": "worker", "turn": float64(worker.turn)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := lead.summary(); after.DelegatedTo != nil || after.Revision <= before.Revision {
+		t.Fatal("removed worker still in lead summary")
+	}
+	if !lead.finish(object{"stopReason": "end_turn"}) || len(lead.send) != 1 {
+		t.Fatal("queued report lost")
+	}
+}
