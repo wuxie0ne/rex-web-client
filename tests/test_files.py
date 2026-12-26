@@ -159,14 +159,15 @@ class Files(unittest.IsolatedAsyncioTestCase):
         await self.change("rename", folder, identity=items["dir"], name=renamed.name)
         (renamed / "nested").mkdir()
         (renamed / "nested" / "link").symlink_to(self.root.parent)
+        entries = set(self.root.iterdir())
         deleted = await self.delete(renamed, items["dir"])
         self.assertFalse(renamed.exists())
         self.assertEqual((await deleted.json())["path"], str(renamed))
         self.assertEqual(target.read_text(), "external edit")
-        self.assertFalse((self.root / ".rex-web-trash").exists())
+        self.assertEqual(set(self.root.iterdir()), entries - {renamed})
         await self.delete(target, (await self.identities())["draft"])
         self.assertFalse(target.exists())
-        self.assertFalse((self.root / ".rex-web-trash").exists())
+        self.assertEqual(set(self.root.iterdir()), entries - {renamed, target})
 
     async def test_methods(self):
         url = "/api/studio/files/tree"

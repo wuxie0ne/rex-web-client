@@ -54,7 +54,12 @@ Fixed commit comparisons require Git 2.41 or later on the execution host. Older 
 
 ## Move an existing installation to Portico
 
-The gateway and server use only `~/.local/state/portico`. Before starting either new binary, finish active terminal and agent work, stop both services and shut down the old terminal core. Move the entire previous `~/.local/state/rex-web-ade` directory to `~/.local/state/portico` on each upgraded machine. If both exist, stop and reconcile them before continuing. Never merge registries or overwrite an existing identity. Update explicit socket paths, service working directories and private proxy targets. For Tailscale Serve, replace the old mapping with `sudo tailscale serve --bg --https=8443 "unix:$HOME/.local/state/portico/host/remote.sock"` only if that route belongs to this host. Verify the server before starting the gateway. Keep the previous gateway and server stopped.
+The default state root is now `~/.local/state/portico`. Neither component looks for old paths. The terminal core derives its session name from the host path, so a move requires downtime. Upgrade each machine separately.
+
+1. Save drafts and terminal work, finish agent conversations and stop the gateway. Back up both state directories privately. For a managed Go host using the old default, run the old `~/.local/bin/ade-server uninstall` before switching binaries. This retains the host state. Otherwise stop the foreground host. Shut down the corresponding terminal core.
+2. Move `~/.local/state/rex-web-ade` to `~/.local/state/portico` as one directory. If both exist, stop and reconcile them first. Never overwrite an identity or combine registries. Update explicit paths in host configuration, gateway settings and service units.
+3. Install the new [host binary](host.md) or start the updated foreground host. If this host owns the private Tailscale Serve route on 8443, update it with `sudo tailscale serve --bg --https=8443 "unix:$HOME/.local/state/portico/host/remote.sock"`. Update any custom proxy to the new socket.
+4. Verify the host with `~/.local/bin/ade-server doctor --remote` for a managed installation. Start the updated gateway and check each saved connection with **Test**. If recovery is necessary, stop the new processes and restore the matching binaries, state and proxy configuration together.
 
 ## Run as a user service
 
