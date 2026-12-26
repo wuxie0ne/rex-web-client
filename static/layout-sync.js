@@ -18,12 +18,14 @@ function sharedTree(node) {
   }
   return { target };
 }
+// Normalize server and local snapshots identically. JSON object order may
+// change across gateways and must never trigger a conflicting write.
 function sharedLayout(snapshot) {
   return JSON.stringify(
     snapshot.workspaces.map(({ id, name, members, tabs }) => ({
       id,
       name,
-      members,
+      members: members.map(({ host, session_id }) => ({ host, session_id })),
       tabs: tabs.map((tab) => ({
         id: tab.id,
         name: tab.name,
@@ -122,7 +124,7 @@ const layoutSync = (() => {
       const snapshot = initial ?? await request();
       revision = snapshot.revision;
       if (snapshot.workspaces) {
-        base = JSON.stringify(snapshot.workspaces);
+        base = sharedLayout(snapshot);
         if (saved?.workspaces && sessionStorage.rexPendingRevision != null) {
           if (Number(sessionStorage.rexPendingRevision) === revision)
             return saved;
@@ -151,7 +153,7 @@ const layoutSync = (() => {
 
   function accept(snapshot) {
     revision = snapshot.revision;
-    const incoming = JSON.stringify(snapshot.workspaces);
+    const incoming = sharedLayout(snapshot);
     if (incoming === desired) {
       base = desired;
       return;
