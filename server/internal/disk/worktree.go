@@ -45,7 +45,7 @@ func (s *service) worktree(_ http.ResponseWriter, r *http.Request) (object, erro
 		return nil, httpError(400)
 	}
 	ctx := r.Context()
-	if code, _ := s.run(ctx, 5, gitLimit, nil, "check-ref-format", "--branch", branch); code != 0 {
+	if code, _ := s.command(ctx, source, "check-ref-format", "--branch", branch); code != 0 {
 		return nil, httpError(400)
 	}
 	repo, err := s.repository(ctx, source)

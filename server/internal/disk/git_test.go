@@ -110,6 +110,10 @@ func TestFixedRange(t *testing.T) {
 }
 
 func TestWorktree(t *testing.T) {
+	// A gateway may launch the server from an unrelated, broken checkout.
+	cwd := t.TempDir()
+	put(t, cwd+"/.git", "gitdir: missing\n")
+	t.Chdir(cwd)
 	mux, root, base, head := repository(t)
 	repo := call(t, mux, "files/task-repo?path="+root+"/app.py", nil, 200)
 	if repo["root"] != root || repo["base"] != head {
