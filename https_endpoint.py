@@ -1,4 +1,4 @@
-"""Server-configured HTTPS origins for both host transports."""
+"""HTTPS origins for paired and operator-managed ADE hosts."""
 
 import re
 from dataclasses import dataclass

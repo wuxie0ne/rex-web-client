@@ -139,7 +139,8 @@ async def run():
             )
 
         async def preedit(text):
-            await page.evaluate("""text => {
+            await page.evaluate(
+                """text => {
               const preview = term.grid.querySelector(".ime-preedit");
               if (!text) {
                 if (preview?.textContent) throw Error("Stale IME preview");
@@ -153,7 +154,9 @@ async def run():
               if (box.width < area.width || Math.abs(box.top - area.top) > 1 ||
                   Math.abs(box.left - Math.min(area.left, canvas.right - box.width)) > 1)
                 throw Error("IME preview is misplaced");
-            }""", text)
+            }""",
+                text,
+            )
 
         # Full-screen TUIs can hide the hardware cursor while still positioning
         # it for IMEs. The browser needs the anchor before composition starts.

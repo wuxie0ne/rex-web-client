@@ -1,4 +1,4 @@
-"""Read-only compatibility checks for the selected gateway's hosts."""
+"""Compatibility and identity checks for the selected gateway's hosts."""
 
 import argparse
 import asyncio
@@ -14,7 +14,17 @@ async def check(machines, h):
         try:
             async with asyncio.timeout(15):
                 result = await machines.check({"id": h})
-            print(h, "ADE host, herdr-core", result["version"], "OK")
+            print(
+                h,
+                "ADE Server",
+                result["server_version"],
+                result["arch"],
+                "protocol",
+                result["revision"],
+                "herdr-core",
+                result["version"],
+                "OK",
+            )
             return True
         except (web.HTTPException, TimeoutError):
             print(h, "ADE host unavailable. Check the private connection and core.")

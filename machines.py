@@ -60,7 +60,7 @@ class HttpsTargets:
 
     def __init__(self, rules):
         if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
-            raise ValueError("https_targets must be an array of HTTPS origins")
+            raise ValueError("ade_pair_targets must be an array of HTTPS origins")
         # A bare wildcard is shorthand for HTTPS only. Keep literal origins explicit.
         self.rules = list(
             dict.fromkeys(
