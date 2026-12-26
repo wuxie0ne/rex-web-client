@@ -10,7 +10,7 @@ from browser_session import AUTHORIZED, STREAM
 from machines import REGISTRY
 from resource_paths import COMMIT, validate_path
 
-slots = asyncio.Semaphore(4)
+UPLOAD_SLOTS = web.AppKey("upload_slots", asyncio.Semaphore)
 
 
 def check_query(request, action):
@@ -54,6 +54,7 @@ async def file_request(request):
 
 async def upload(request):
     endpoint = selected(request)
+    slots = request.app[UPLOAD_SLOTS]
     if slots.locked():
         raise web.HTTPTooManyRequests()
     ws = web.WebSocketResponse(max_msg_size=262145, compress=False)
@@ -74,7 +75,8 @@ async def upload(request):
     try:
         async with slots:
             await ws.prepare(request)
-            await write(ws, endpoint, authorized)
+            if authorized():
+                await write(ws, endpoint, authorized)
     finally:
         clients.discard(ws)
         if ws.prepared:
@@ -83,6 +85,7 @@ async def upload(request):
 
 
 def register(app):
+    app[UPLOAD_SLOTS] = asyncio.Semaphore(4)
     prefix = "/api/{host}/files/"
     app.router.add_get(prefix + "write", upload, allow_head=False)
     app.router.add_get(

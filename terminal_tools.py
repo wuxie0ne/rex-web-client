@@ -10,7 +10,7 @@ from ade.proxy import forward
 from ade.selection import recheck, selected
 from resource_paths import validate_path
 
-SLOTS = asyncio.Semaphore(4)
+SLOTS = web.AppKey("terminal_tool_slots", asyncio.Semaphore)
 
 
 async def handle(request):
@@ -19,10 +19,11 @@ async def handle(request):
     bid = request.query.get("block_id", "")
     action = request.match_info["action"]
     tid = gateway.terminal_id(sid, bid)
-    if SLOTS.locked():
+    slots = request.app[SLOTS]
+    if slots.locked():
         raise web.HTTPTooManyRequests()
     try:
-        async with SLOTS:
+        async with slots:
             if action == "capture" and request.query.get("format", "text") == "text":
                 data = await gateway.capture(endpoint, tid)
                 recheck(request, endpoint)
@@ -55,3 +56,12 @@ async def handle(request):
             raise web.HTTPBadRequest()
     except (OSError, ClientError, RuntimeError, ValueError, KeyError):
         raise web.HTTPBadGateway()
+
+
+def register(app):
+    app[SLOTS] = asyncio.Semaphore(4)
+    app.router.add_get(
+        "/api/{host}/terminal/{action:tree|preview|download|capture}",
+        handle,
+        allow_head=False,
+    )

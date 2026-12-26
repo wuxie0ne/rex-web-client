@@ -250,7 +250,9 @@ class Files(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(ws.receive(), 2)
         self.assertTrue(ws.closed)
         self.assertFalse((self.root / "expired").exists())
-        self.assertEqual(files.slots._value, 4)
+        slots = self.client.server.app[files.UPLOAD_SLOTS]
+        async with asyncio.timeout(1), slots, slots, slots, slots:
+            self.assertTrue(slots.locked())
 
     async def test_upload(self):
         ws = await self.write("mkdir", "新目录")

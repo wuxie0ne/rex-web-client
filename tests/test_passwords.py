@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
+import files
 import server
+import terminal_tools
 from machines import Machines
 from passwords import PASSWORD
 
@@ -56,6 +58,8 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
             registry=Machines({}, self.root / "second" / "machines.json"),
             origin=self.origin,
         )
+        for key in (files.UPLOAD_SLOTS, terminal_tools.SLOTS):
+            self.assertIsNot(second[key], self.app[key])
         async with TestClient(TestServer(second)) as other:
             code = next(iter(self.logins.codes))
             denied = await other.post("/api/login", data=code, headers=self.headers)
