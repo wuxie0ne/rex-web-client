@@ -21,7 +21,8 @@ def git(root, *args):
 
 def repository(root):
     root.mkdir()
-    git(root, "init", "-q", "-b", "main")
+    git(root, "init", "-q", "--template=", "-b", "main")
+    (root / ".git/info").mkdir(exist_ok=True)
     git(root, "config", "user.name", "Fixture")
     git(root, "config", "user.email", "fixture@example.com")
     (root / "app.py").write_text("value = 1\n")
