@@ -180,7 +180,12 @@ func describe(tool, prior object, c child) (string, string) {
 		fields[k] = v
 	}
 	if len(fields) > 0 {
-		data, _ := json.Marshal(fields)
+		// Unknown permission arguments are shown verbatim. Keep them readable
+		// without sacrificing approval of proposals that fit in compact form.
+		data, _ := json.MarshalIndent(fields, "", "  ")
+		if utf8.RuneCount(data) > 8192 {
+			data, _ = json.Marshal(fields)
+		}
 		detail = string(data)
 	}
 	return clip(title, 512), clip(detail, 8192)

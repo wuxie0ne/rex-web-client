@@ -128,6 +128,12 @@ func TestProjection(t *testing.T) {
 	if len(h.permission(p)["options"].([]object)) != 2 {
 		t.Fatal("missing reviewable permission")
 	}
+	// Whitespace alone must not push a complete permission over the limit.
+	tool["rawInput"] = object{"value": strings.Repeat("x", 8160)}
+	h.tool(tool, c)
+	if len(h.permission(p)["options"].([]object)) != 2 {
+		t.Fatal("formatting hid a complete proposal")
+	}
 	tool["rawInput"] = object{"value": strings.Repeat("x", 9000)}
 	h.tool(tool, c)
 	if len(h.permission(p)["options"].([]object)) != 1 {

@@ -402,6 +402,7 @@ window.agents = (() => {
     } };
   }
 
+  // Use the review order here, independent of JSON key order on the wire.
   const inputNames = {
     path: "文件路径", filePath: "文件路径", file_path: "文件路径",
     cwd: "工作目录", command: "命令行", args: "参数列表",
@@ -427,11 +428,13 @@ window.agents = (() => {
     } catch {
       // Partial proposals are displayed verbatim and cannot be approved.
     }
-    const entries = Object.entries(input || {});
-    if (!entries.length || entries.some(([key]) => !Object.hasOwn(inputNames, key)))
+    const keys = Object.keys(input || {});
+    if (!keys.length || keys.some((key) => !Object.hasOwn(inputNames, key)))
       return node(card, "pre", "", detail);
     const fields = node(card, "dl");
-    for (const [key, value] of entries) {
+    for (const key of Object.keys(inputNames)) {
+      if (!Object.hasOwn(input, key)) continue;
+      const value = input[key];
       node(fields, "dt", "", tr(inputNames[key])).title = key;
       node(fields, "dd", "", typeof value === "string" && value.trim()
         ? value : JSON.stringify(value));
