@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright, expect
 
 from tests.ade_fixture import web_ade
 from tests.ade_host_e2e import command
-from tests.ui import browser_env, draft, part, ready, sign_in, until
+from tests.ui import browser_env, draft, part, ready, session_button, sign_in, until
 
 
 async def exercise(pg, root):
@@ -18,7 +18,6 @@ async def exercise(pg, root):
     silent = None
     messages = []
     probes = []
-    grant = asyncio.Event()
 
     def intercept(ws):
         nonlocal first, dials
@@ -44,13 +43,7 @@ async def exercise(pg, root):
             elif dial != silent:
                 peer.send(data)
 
-        async def downstream(data):
-            if (
-                dial == 2
-                and isinstance(data, str)
-                and json.loads(data)["type"] == "access"
-            ):
-                await grant.wait()
+        def downstream(data):
             # Also stall one new stream before its first paint.
             if dial != silent and dial != 3:
                 ws.send(data)
@@ -73,15 +66,17 @@ async def exercise(pg, root):
     await sign_in(pg, "en")
     await pg.click("#newSession")
     await until(pg, "active.socket?.readyState === 1 && !active.term")
+    button = session_button(pg, first, "studio")
+    await button.click()
+    assert await pg.evaluate("generation === 1")
     # An idle lock while the first paint is pending must override even an
     # access grant that travelled with ready. Do not fit or send any input.
-    await pg.evaluate("active.lockInput(); releaseFonts()")
+    await pg.evaluate("terminalInput.set(false); releaseFonts()")
     await ready(pg, first, True)
     assert (1, "fit") not in messages and (1, "input") not in messages
-    await part(pg, "unlock").click()
-    await until(
-        pg, 'active?.term && !term.options.disableStdin && active.owner==="self"'
-    )
+    await pg.click("#terminalInputToggle")
+    await ready(pg, first, False)
+    assert (1, "access") not in messages
     await pg.evaluate("""() => {
         window.left = active;
         prefs.latencyMode = "hide";
@@ -117,13 +112,10 @@ async def exercise(pg, root):
     await ready(pg, first, True)
     assert "Check your last input" not in await part(pg, "pasteStatus").inner_text()
     await part(pg, "unlock").click()
-    await expect(part(pg, "unlock")).to_have_text("Enabling input…")
-    await expect(part(pg, "unlock")).to_be_disabled()
-    await expect(part(pg, "access")).to_have_attribute("aria-busy", "true")
-    assert await pg.evaluate("term.options.disableStdin")
-    grant.set()
     await ready(pg, first, False)
-    await expect(part(pg, "access")).to_have_attribute("aria-busy", "false")
+    await button.click()
+    assert await pg.evaluate("generation === 2")
+    assert (2, "access") not in messages
 
     await pg.evaluate("prefs.latencyMode = 'show'; left.style()")
     hint = part(pg, "draftOpen").locator(".localEdit")

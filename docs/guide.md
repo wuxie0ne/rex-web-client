@@ -101,11 +101,11 @@ From a task comparison or a fixed two-commit comparison, choose **Open working t
 
 ## Open a terminal
 
-On desktop, click a session to open its pane and enable input. To watch without typing, right-click the session or use **… → Open read-only**. The menu appears on hover, focus or selection. [Phones](#check-progress-and-reply-on-a-phone) keep the menu visible.
+**Input on** and **Input locked** control terminal typing across all hosts, workspaces, tabs and splits on this page. Desktop pages start with input on. Phones start locked. Click the control in the tab bar or phone session list to switch modes. Refreshing retains the page setting. Other pages and devices can change their own settings independently. The switch leaves file editing and agent conversations alone.
 
-Each connection starts read-only. Only the host, session and block you choose receive the input request. A blue border, lock and **Enable input** button mark read-only panes. If you type or paste while locked, enable input and try again. **Refreshing or reconnecting restores read-only mode and never replays input.** If the connection drops while typing, check the last command before sending it again.
+Select a terminal from the sidebar, tab strip or quick switcher. Only the focused terminal receives your keys. To watch a particular terminal, use **… → Open read-only**. This exception survives a page refresh. **Enable input** in a protected pane turns on page input and clears that pane's exception. It leaves other protected panes read-only. Locking keeps drafts and cancels pending sends. Keys pressed while locked are discarded.
 
-Switching between tabs normally restores input where you left it. On an independent host, a returning tab stays read-only if the host restarted or another browser can already type there. Select **Enable input** to type together. Releasing control of the terminal size leaves input enabled.
+Multiple devices can type in one terminal. Their keystrokes can interleave. Check the focused terminal before typing. Only one client controls the grid. Locking input leaves the grid unchanged. Use **Terminal details → Release control** to give up control. **After an interrupted connection or detected host restart**, check the last command and select **Enable input** in that pane to continue. Rex Web never replays uncertain input.
 
 On an independent host the pane keeps the last screen while reconnecting. **View draft** lets you copy unsent text or save attached files without enabling input, even after a process exits. If the host no longer lists that terminal, **Retry** checks the same host and terminal ID. **Close view** releases the last screen. **Undo** reopens the same address and restores its draft in this tab. None of these actions starts a shell. A process that exited normally can still show its last output and exit code.
 
@@ -132,12 +132,12 @@ When two ACP conversations on a host have the same name, a short ID distinguishe
 
 ### Automatic locking
 
-Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. All tabs using the same login share activity, while other browsers and devices keep their own timers.
+Open **Settings → Security** and enter whole minutes from 0 to 480. Choose **Save**. Setting either value to 0 disables that timer. The settings stay in this browser. The input timer tracks this page. The screen timer uses activity across all pages sharing the login.
 
 | Default idle time | Effect | How to resume |
 | --- | --- | --- |
-| 15 minutes | All terminal panes become read-only. Output remains visible. | Select **Enable input** or press Ctrl+Shift+Enter (Command+Shift+Enter on macOS) in the intended pane. |
-| 60 minutes | Rex Web hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Terminals reopen read-only. |
+| 15 minutes | All terminal panes on this page become read-only. Output remains visible. | Select **Enable input** or press Ctrl+Shift+Enter (Command+Shift+Enter on macOS) in the intended pane. |
+| 60 minutes | Rex Web hides the workspace and expires this login. | Sign in with a password or fresh one-time code. Check the page input setting before typing. |
 
 Both timers count from your last interaction. Typing, pointer movement, scrolling and touch count. Terminal output, agent progress and reconnects do not. If the screen timer is shorter, the screen locks first. Each login still lasts at most eight hours.
 
@@ -156,14 +156,14 @@ Click the shortcut at the right end of the session search field. To open the com
 | Alt+N / Alt+Shift+N | Jump to the next or previous waiting pane |
 | Alt+Shift+Arrows / Alt+1–4 | Move focus between split panes in the current tab |
 | Alt+Z | Maximize or restore the focused pane |
-| Ctrl+Shift+Enter | Enable input in the focused pane. Pressing it again keeps input enabled and sends no newline. |
+| Ctrl+Shift+Enter | Enable page input and clear the focused pane’s read-only exception. Pressing it again keeps input enabled and sends no newline. |
 | Ctrl+Shift+M | Open or close the docked message composer for a writable pane |
 | Ctrl+Shift+P | Run a command in the current workspace |
 | Alt+PageUp / Alt+PageDown | Switch to the previous or next terminal tab |
 | Alt+Backquote | Return to the previous pane, including an open resource view |
 | Ctrl+Shift+Period | Insert paths into a writable terminal |
 
-Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. A newly opened terminal starts read-only. Shift+Enter enables terminal input. Focusing a terminal already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
+Type several words to narrow the results. Use the **Programs** tab or prefix the query with `@` for foreground programs. Use **Commands** or `>` for actions. The palette shows commands available for the current pane. Use the arrow keys to select, Enter to open and Esc to cancel. Enter follows the page input setting. Shift+Enter enables page input and opens the selected terminal for typing. Focusing a terminal already on screen keeps its current access. Your browser or desktop may reserve some shortcuts.
 
 ![The program filter shows Codex sessions on two example hosts](assets/quick-switch.png)
 
@@ -189,7 +189,7 @@ Top and bottom session bars show hosts. Use side navigation for the grouped list
 
 ### Arrange tabs and panes
 
-A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. Each block keeps its own input lock. Closing a view leaves the session running.
+A terminal, conversation or resource can sit beside any other kind of pane. Opening the same terminal again takes you to its existing view. A Rex session can have several terminal blocks. You can arrange those blocks in different tabs within the same workspace. In that case, labels such as **#1** and **#2 Logs** identify blocks in Rex layout order. You can open an individual block read-only. Closing a view leaves the session running.
 
 To put an existing log stream beside a build, open the build and drag the log session from either sidebar view to the right edge of the build pane. Release when **Split right** appears. You can also click **Split left and right** on the tab bar, then click the log session to fill the empty pane. This works even if the logs are already open in another tab.
 
@@ -209,10 +209,10 @@ The controls at the right end of the tab bar split or maximize the focused pane.
 
 Click the terminal or the empty part of its title bar to type there. Dragging a divider keeps keyboard focus. Only the focused writable Ghostty terminal shows a cursor. An application can still hide it or choose a steady cursor. Opening search, drafting a message or leaving the browser hides the terminal cursor until focus returns.
 
-Each terminal pane has its own input lock and **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
+Each terminal pane has a **…** menu for terminal details, fitting, reconnecting, file transfers and layout actions. The copy button appears when you select text.
 
 - **Open a new shell** with **+** on the tab bar. Run **New terminal here**, **Split right here** or **Split below here** to use the foreground program's directory. A folder's context menu offers **Open terminal here**. If the host reports a different starting directory, check it before enabling input.
-- **Switch** by clicking a tab or pressing Alt+PageUp or Alt+PageDown. If the tabs overflow, use the mouse wheel over the tab bar to browse them. Switching tabs or workspaces restores each pane's previous input setting. Wait for the lock to clear before typing. Reloading, signing in again or recovering from a connection loss starts read-only.
+- **Switch** by clicking a tab or pressing Alt+PageUp or Alt+PageDown. If the tabs overflow, use the mouse wheel over the tab bar to browse them. A connected terminal follows the page switch immediately. Wait for synchronization before typing in a newly attached terminal.
 - **Retrace your steps** with the two arrows beside the sidebar toggle. For example, leave a Git comparison to edit an agent reply, then check a terminal on another host. Go back twice to return to the comparison. Go forward to finish the reply. The commands **Go back to pane** and **Go forward to pane** show the destination and work even when the bar is too narrow for the arrows. Alt+Backquote still switches between the two most recent panes.
 - **History** follows open panes across tabs and workspaces in this browser page. Closing or hiding a view removes it from history. A new visit after going back starts a new path. The arrows leave the browser's own navigation and terminal key bindings alone.
 - **Name a tab** by double-clicking its title. Right-click to restore its automatic title. A split tab uses its first pane for the automatic title, so moving focus leaves the name stable.
@@ -224,12 +224,12 @@ Each terminal pane has its own input lock and **…** menu for terminal details,
 
 Rex Web remembers tabs, names and split ratios. Older single-workspace layouts open in **Unassigned**. Clearing site data resets local preferences and signs you out. The shared layout returns after sign-in. The browser loads other tabs on demand. It keeps up to three hidden panes on desktop, or four when leaving a four-pane tab. Narrow screens keep one. They stream read-only for up to 90 seconds. To save bandwidth, a hidden ADE viewer may disconnect sooner after 128 KiB of full-screen redraws or 512 KiB of ordinary output. The program keeps running. Returning requests the latest screen and up to 1,000 recent rows, so older local history may disappear. Scrolling up, selecting text or leaving terminal search open exempts that pane from the traffic limit. The time and pane limits still apply. Visible splits retain their input settings.
 
-If you return soon after a traffic cutoff, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
+If you return soon after a traffic or capacity eviction, **Syncing** may show the last known screen while the terminal reconnects. This preview is a still image of the text grid kept in this page for up to 90 seconds. It can omit image overlays. Wait for input access before typing. Keys pressed while reconnecting are never replayed.
 
 ## Check progress and reply on a phone
 
 1. Tap **Overview** in the session list or the activity icon at the top of a terminal. An amber dot means a task needs attention. Tap a task to inspect its output. Opening a new view from Overview starts read-only.
-2. Tap the terminal name at the top left to return to the session list. Tap a session to switch to it. An existing view keeps its input setting. A new view opened from the list requests input. Viewing progress leaves the software keyboard closed.
+2. Tap the terminal name at the top left to return to the session list. Tap a session to switch to it. Terminals follow the page switch unless opened read-only. Viewing progress leaves the software keyboard closed.
 3. To reply, tap **Enable input** if locked, then **Write a message**. Check the host and terminal above the draft. **Insert only** pastes the text. **Send with Enter** also submits it and can run a shell command. Close the box to keep a draft, then tap **Continue editing draft** when you return.
 
 <p>

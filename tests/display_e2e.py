@@ -18,7 +18,7 @@ from playwright.async_api import async_playwright, expect
 import server
 from machines import Machines
 from probe import cli
-from tests.ui import browser_env, part, session_button, until
+from tests.ui import browser_env, part, select_session, until
 
 
 async def run(tmp, registry, sid):
@@ -37,8 +37,7 @@ async def run(tmp, registry, sid):
                 await pg.goto(origin)
                 await pg.fill("#login input", next(iter(server.codes)))
                 await pg.click("#login button")
-                await session_button(pg, sid).click()
-                await expect(pg.locator("#access")).to_have_text("Disable input")
+                await select_session(pg, sid)
                 await terminal_symbols(pg)
                 await draft_input(pg)
                 await canvas_and_images(pg)
@@ -347,14 +346,17 @@ async def exercise(pg):
     assert pixels[2] == pixels[3] != pixels[0], pixels
 
     # libghostty exposes only the active buffer. Check primary history on return.
+    toggle = pg.locator("#terminalInputToggle")
+    await toggle.click()
     await pg.reload()
-    await expect(pg.locator("#access")).to_have_text("Enable input")
+    await expect(toggle).to_have_attribute("aria-pressed", "false")
+    await expect(part(pg, "inputGuard")).to_be_visible()
     await expect(part(pg, "draftOpen")).to_be_hidden()
     await expect(part(pg, "draftMobile")).to_be_hidden()
     assert await pg.evaluate("""term.buffer.active.type==='alternate' &&
         term.buffer.active.getLine(0).translateToString(true).startsWith('END-color')""")
-    await pg.click("#access")
-    await expect(pg.locator("#access")).to_have_text("Disable input")
+    await toggle.click()
+    await expect(pg.locator(".terminalInput")).to_be_focused()
     await press("Enter")
     await until(pg, "term.buffer.active.type==='normal'")
     await until(
@@ -398,8 +400,8 @@ async def exercise(pg):
 
 
 async def mobile(pg):
-    await pg.click("#access")
-    await expect(pg.locator("#access")).to_have_text("Enable input")
+    await pg.click("#terminalInputToggle")
+    await expect(part(pg, "inputGuard")).to_be_visible()
     await expect(part(pg, "draftOpen")).to_be_hidden()
     await expect(part(pg, "draftMobile")).to_be_hidden()
     await pg.click("#machineOpen")

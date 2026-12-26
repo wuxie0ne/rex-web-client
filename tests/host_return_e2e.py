@@ -154,7 +154,9 @@ async def exercise(pg, registry, studio, build, core):
         assert not (studio / "0/keys").exists()
         assert await pg.evaluate("active.owner === 'free' && term.options.disableStdin")
         await enable_restored(pg, sessions[0])
-        assert "access" in writes
+        await pg.keyboard.press("d")
+        await received(studio / "0", b"d")
+        assert "access" not in writes
         await part(pg, "draftOpen").click()
         await expect(draft(pg).locator("textarea")).to_have_value("draft 0")
 

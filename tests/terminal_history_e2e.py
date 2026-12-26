@@ -138,7 +138,7 @@ async def exercise(pg, root):
     expected = b"spma\x06\x16\x1bOAq"
     assert keys.read_bytes() == expected
 
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await pg.click("#machineOpen")
     await pg.select_option("#language", "zh-CN")

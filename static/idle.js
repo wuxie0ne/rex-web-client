@@ -1,11 +1,11 @@
-// Tabs share a login cookie, so they share its activity clock. Only the
-// random public login marker and a timestamp cross tabs, never event data.
+// Tabs sharing a login share the screen lock deadline. Activity in another
+// tab cannot keep this page's terminal input enabled.
 window.idleLock = (() => {
   const settings = $("#idleForm");
   const result = settings.querySelector("output");
   const save = settings.querySelector("button");
   const minute = 60000;
-  let tag, last, timer, reportTimer, shareTimer, inputLocked;
+  let tag, last, localLast, timer, reportTimer, shareTimer, inputExpired;
   function preferences() {
     const saved = storedJSON(localStorage.rexIdle);
     const valid = (n) => Number.isInteger(n) && n >= 0 && n <= 480;
@@ -67,30 +67,26 @@ window.idleLock = (() => {
     if (!tag) return;
     clearTimeout(timer);
     timer = null;
+    const now = Date.now();
     const shared = storedJSON(localStorage.rexActivity);
-    if (shared?.tag === tag && shared.at > last && shared.at <= Date.now()) {
+    if (shared?.tag === tag && shared.at > last && shared.at <= now)
       last = shared.at;
-      inputLocked = false;
-    }
-    const age = Date.now() - last;
     if (
       localStorage.rexLocked === tag ||
-      (limits.screen && age >= limits.screen * minute)
+      (limits.screen && now - last >= limits.screen * minute)
     ) {
       lock();
       return;
     }
-    if (!inputLocked && limits.input && age >= limits.input * minute) {
-      inputLocked = true;
-      resumeInput = new WeakMap();
-      for (const pane of panels) pane.lockInput?.();
-      for (const pane of parked.keys()) pane.lockInput?.();
+    if (!inputExpired && limits.input && now - localLast >= limits.input * minute) {
+      inputExpired = true;
+      terminalInput.set(false);
     }
     const next = Math.min(
-      !inputLocked && limits.input ? limits.input : Infinity,
-      limits.screen || Infinity,
+      !inputExpired && limits.input ? localLast + limits.input * minute : Infinity,
+      limits.screen ? last + limits.screen * minute : Infinity,
     );
-    if (Number.isFinite(next)) timer = setTimeout(check, next * minute - age);
+    if (Number.isFinite(next)) timer = setTimeout(check, next - now);
   }
 
   function start(res) {
@@ -99,9 +95,10 @@ window.idleLock = (() => {
     tag = res.headers.get("X-Rex-Login");
     $("#securitySettings").hidden = !tag;
     if (!tag) return;
-    last = Date.now() - Number(res.headers.get("X-Rex-Idle-Ms"));
+    localLast = Date.now();
+    last = localLast - Number(res.headers.get("X-Rex-Idle-Ms"));
     limits.screen = Number(res.headers.get("X-Rex-Lock-Minutes"));
-    inputLocked = false;
+    inputExpired = false;
     display();
     check();
   }
@@ -122,9 +119,9 @@ window.idleLock = (() => {
     )
       return;
     const now = Date.now();
-    // Timers can be suspended while a laptop sleeps. Check the previous
-    // deadline before the first returning keystroke can reach xterm.
-    const returning = now - last >= minute;
+    // Timers can be suspended while a laptop sleeps. Check both deadlines
+    // before the first returning keystroke can reach a terminal.
+    const returning = now - Math.min(localLast, last) >= minute;
     if (returning) {
       check();
       if (!tag) {
@@ -135,8 +132,8 @@ window.idleLock = (() => {
       }
     }
     const gap = now - last;
-    last = now;
-    inputLocked = false;
+    last = localLast = now;
+    inputExpired = false;
     // Report immediately after a pause, including just before expiry.
     // During a burst, coalesce events and include the last event's age.
     if (gap >= 5000) {
@@ -163,8 +160,8 @@ window.idleLock = (() => {
     const screen = $("#idleScreen").valueAsNumber;
     save.disabled = true;
     const generation = tag;
-    last = Date.now();
-    inputLocked = false;
+    last = localLast = Date.now();
+    inputExpired = false;
     const ok = await report({ minutes: screen });
     if (generation !== tag) return;
     save.disabled = false;

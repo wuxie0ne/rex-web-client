@@ -1397,17 +1397,7 @@ summary {
     padding: 8px;
   }
   nav [data-part="access"] {
-    margin-inline: 4px;
-    padding-inline: 8px;
-    background: var(--hover);
-  }
-  nav [data-part="access"]:hover {
-    color: var(--accent);
-    background: var(--tint);
-  }
-  .split nav [data-part="access"] {
-    font-size: 0;
-    gap: 0;
+    display: none;
   }
   .split nav {
     height: 34px;
@@ -1426,10 +1416,6 @@ summary {
     nav {
       gap: 1px;
       padding-inline: 6px;
-    }
-    nav [data-part="access"] {
-      font-size: 0;
-      gap: 0;
     }
   }
   @container (max-width:520px) {
@@ -3862,6 +3848,27 @@ nav [data-part="historyBottom"] {
 .layoutActions [aria-pressed="true"] {
   background: var(--tint);
   color: var(--accent);
+}
+#terminalInputToggle {
+  font-size: 0;
+  gap: 0;
+  margin-right: 3px;
+  color: var(--accent);
+}
+#terminalInputToggle[aria-pressed="false"] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+}
+@container tab-bar (width >= 850px) {
+  #terminalInputToggle {
+    width: 108px;
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+.brand #terminalInputToggle {
+  min-width: 44px;
+  margin: 0;
 }
 #terminalTabs {
   overflow-x: auto;

@@ -14,7 +14,6 @@ from tests.ui import (
     browser_env,
     delayed,
     palette,
-    part,
     ready,
     select_session,
     sign_in,
@@ -189,7 +188,7 @@ async def exercise(pg, root):
 
     await pg.keyboard.press("Alt+1")
     await ready(pg, sid, False)
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await palette(pg, ">Terminal details")
     await expect(facts).to_contain_text("Origin TUI")

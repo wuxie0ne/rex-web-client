@@ -12,8 +12,32 @@ const unassigned = {
 };
 const workspaces = [unassigned];
 let currentWorkspace = unassigned;
-// Remember which input to return to on this exact target. A grant never
-// survives authentication, a transport interruption or a page reload.
+// Explicit observation and interrupted streams stay protected even while the
+// page permits typing. These exceptions are never shared with other clients.
+const observeOnly = (() => {
+  const saved = storedJSON(sessionStorage.rexObservers);
+  const keys = new Set(Array.isArray(saved) ? saved : []);
+  function store() {
+    if (keys.size) sessionStorage.rexObservers = JSON.stringify([...keys]);
+    else sessionStorage.removeItem("rexObservers");
+  }
+  return {
+    has: (target) => keys.has(paneKey(target)),
+    add(target) {
+      if (!isTerminal(target) || this.has(target)) return;
+      keys.add(paneKey(target));
+      store();
+    },
+    delete(target) {
+      if (keys.delete(paneKey(target))) store();
+    },
+    clear() {
+      keys.clear();
+      store();
+    },
+  };
+})();
+// Restore the draft surface and verify host identity after cache eviction.
 let resumeInput = new WeakMap();
 
 const paneKey = (t) => JSON.stringify([t.host, t.session_id, t.block_id]);
@@ -241,7 +265,8 @@ function restoreLayout(saved, live = false) {
   // A remote layout update is never a local request to resume input.
   if (live)
     for (const leaf of tabLeaves(selectedTab.layout))
-      resumeInput.delete(leaf.target);
+      if (leaf.target && ![...panels].some((p) => samePane(p.target, leaf.target)))
+        observeOnly.add(leaf.target);
   unzoom();
   mountTab(selectedTab);
   return true;
@@ -292,7 +317,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     else if (
       !closing &&
       p.term &&
-      p.reusable() &&
+      p.reusable({ allowPending: true }) &&
       tabForTarget(p.target, workspaceOf(p.target))
     )
       park(p);
@@ -318,8 +343,8 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
     }
     if (!p) {
       const cached = [...parked.keys()].find((q) => samePane(q.target, target));
-      if (cached && cached.socket?.readyState !== 1) resumeInput.delete(target);
-      if (cached && !cached.reusable()) dropParked(cached);
+      if (cached && cached.socket?.readyState !== 1) observeOnly.add(target);
+      if (cached && !cached.reusable({ allowPending: true })) dropParked(cached);
       if (parked.has(cached)) {
         clearTimeout(parked.get(cached));
         parked.delete(cached);
@@ -327,7 +352,7 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
       } else p = makePane(clonePane());
       if (target && machine(target.host)?.available) {
         const explicit = samePane(requested, target) && writable !== undefined;
-        const enable = explicit ? writable : resumeInput.has(target);
+        const enable = explicit ? writable : !observeOnly.has(target);
         const resume =
           !explicit && isHostTerminal(target) ? resumeInput.get(target) : undefined;
         if (explicit && !writable) resumeInput.delete(target);
@@ -335,7 +360,8 @@ function mountTab(tab, { target: requested, writable, focus, closing } = {}) {
         if (p === cached) {
           p.target.label = target.label;
           p.title();
-          p.permission(enable, resume);
+          p.setParked(false);
+          p.permission(enable);
         } else p.open(target, enable, { resume });
       }
     }

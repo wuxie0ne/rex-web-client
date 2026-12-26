@@ -109,11 +109,17 @@ async def exercise(pg, rex):
 
     await pane_action(pg, "Rex actions…")
     await choose.select_option("scratch")
-    await pg.evaluate("active.permission(false)")
+    # An idle lock can arrive while the chooser is open. The local switch
+    # must invalidate this selection even with a writable connection.
+    await pg.evaluate("terminalInput.set(false)")
     await ready(pg, first, True)
     await run.click()
     await expect(status).to_contain_text("Close and check again")
     await pg.keyboard.press("Escape")
+    await pg.click("#terminalInputToggle")
+    await ready(pg, first, False)
+    await pg.evaluate("active.permission(false)")
+    await ready(pg, first, True)
     await pane_action(pg, "Rex actions…")
     await expect(dialog).to_have_count(0)
     await expect(part(pg, "pasteStatus")).to_contain_text("Enable input")

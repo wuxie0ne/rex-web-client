@@ -15,7 +15,7 @@ function forgetHostInput(id) {
   for (const group of workspaces)
     for (const tab of group.tabs)
       for (const { target } of tabLeaves(tab.layout))
-        if (target?.host === id) resumeInput.delete(target);
+        if (target?.host === id) observeOnly.add(target);
 }
 
 // A rejected credential pauses this page's automatic connections. Disabling

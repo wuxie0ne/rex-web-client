@@ -8,7 +8,15 @@ from tests.ade_fixture import web_ade
 from tests.ade_host_e2e import command
 from tests.agents_e2e import chat, start
 from tests.arrange_e2e import drag
-from tests.ui import browser_env, pane_action, part, ready, sign_in, until
+from tests.ui import (
+    browser_env,
+    observe_current,
+    pane_action,
+    part,
+    ready,
+    sign_in,
+    until,
+)
 
 
 async def terminals(pg, cwd):
@@ -20,7 +28,7 @@ async def terminals(pg, cwd):
         await ready(pg, target["session_id"], False)
         await command(pg, f"role={label}")
         if not split:
-            await part(pg, "access").click()
+            await observe_current(pg)
             await ready(pg, target["session_id"], True)
     await until(
         pg,

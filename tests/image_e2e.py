@@ -68,12 +68,13 @@ async def run(browser, url, sid):
         "C streamed Kitty PNG, split header and payload, cursor and pixels OK",
         flush=True,
     )
+    await pg.click("#terminalInputToggle")
     await pg.reload()
-    await pg.wait_for_selector("#access")
+    await pg.wait_for_selector("#unlock")
     assert await pg.evaluate("term.options.disableStdin")
     await verify(pg, "canvas")
     print("C read-only GHOSTSNP image position and pixels OK", flush=True)
-    await pg.click("#access")
+    await pg.click("#terminalInputToggle")
     await until(pg, "!term.options.disableStdin")
     await pg.keyboard.press("c")
     await until(

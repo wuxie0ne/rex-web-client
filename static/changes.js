@@ -230,7 +230,7 @@
     if (!target || !items.length || owner !== identity(target) ||
         items.some((item) => item.host !== target.host || notes.editing(item))) return;
     if (!acceptsDraft(pane)) {
-      if (pane.reusable()) pane.permission(true);
+      if (pane.reusable()) pane.enableInput();
       return;
     }
     const key = owner, generation = pane.generation;

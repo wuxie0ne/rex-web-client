@@ -64,7 +64,7 @@ async def phone_reply(browser, pg, sid, root):
         assert await pg.evaluate('active.owner==="self" && !term.options.disableStdin')
         await phone.reload()
         await phone.wait_for_function("() => window.activePane && layoutReady")
-        await ready(phone, sid, True)
+        await ready(phone, sid, False)
         assert await phone.evaluate("[term.cols,term.rows]") == grid
         assert not errors, errors
 
@@ -104,8 +104,9 @@ async def split_focus(pg, left, right):
     await other.locator("[data-part=viewport]").click(position={"x": 60, "y": 2})
     await ready(pg, right, False)
     await cursors(True)
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, right, True)
+    assert await pg.evaluate("[...panels].every(p => p.term.options.disableStdin)")
     await cursors(False)
     await part(pg, "unlock").click()
     await ready(pg, right, False)
@@ -166,7 +167,7 @@ async def desktop(browser, pg, root):
     assert await pg.evaluate(
         "!term.renderer.lastCursorShown && !Number.isFinite(term.renderer.nextCursorBlink)"
     )
-    await part(pg, "access").click()
+    await part(pg, "unlock").click()
     await ready(pg, sid, False)
     await command(pg, "printf 'LEFT-%s\\n' PANE")
     await until(pg, "visible().includes('LEFT-PANE')")

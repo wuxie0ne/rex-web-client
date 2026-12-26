@@ -4,6 +4,20 @@
 
 These spot checks cover several builds on Linux with Chromium unless stated otherwise. Mobile checks used browser viewports. Physical phones and Windows desktops were not tested. Older measurements describe the named engines and transports at the time of each experiment. See [architecture](architecture.md) for the current defaults.
 
+## Local input switching · 2026-12-26
+
+With two warm disposable ADE terminals in Chromium, six sidebar switches and six tab clicks each produced six grants and six revocations per route before the change. Delaying just the browser delivery of access replies by 150 ms raised median click-to-writable time from 18 ms (sidebar) and 17 ms (tabs) to 170 ms for both. With local input the same delayed-reply probe saw zero access frames and 14 ms for both routes. This measures client readiness, excluding PTY echo. The delay isolates the cost of permission replies and does not model all network traffic.
+
+A 50 ms return during a 300 ms reply delay previously opened one extra connection. It now opens zero. The [parallel input check](../tests/parallel_input_e2e.py) also alternates warm terminals five times in one browser task and verifies the first keys at the PTY while another client controls its grid.
+
+## Sidebar switching · 2026-12-26
+
+In [the host check](../tests/ade_host_e2e.py), one shell changes its title while the mouse is down on another session. Replacing the list lost the click. With stable buttons, releasing the mouse selects the requested terminal and focuses its input. A Chromium spot check with six disposable ADE sessions replayed 80 changes to the final title through `list`, reading the host section height after each update. Against `b9a5302`, removed session rows fell from 480 to zero and median synchronous refresh time fell from 2.7 to 1.3 ms. These figures exclude network and paint.
+
+Cycling through six terminals exceeded the live cache on every switch. In four batches of 12 sidebar clicks with the capacity preview enabled, disabled, disabled and enabled, median time to the second animation callback was 26, 92, 91 and 28 ms. Median time to observe a writable pane was 110, 99, 98 and 107 ms. Showing the previous frame gives earlier visual feedback at a small cost to writable return on loopback. Animation callbacks are a proxy for display timing. All four batches opened 12 sockets each.
+
+In a separate loopback check, a returning terminal connection was held for 11 seconds after capacity eviction. Chromium selected the tab immediately, kept the last screen marked as syncing, and reused the same connection on a second click. A key pressed before attachment reached none of the six PTYs. This simulated delay tests recovery behavior. It does not reproduce a spontaneous ten-second stall.
+
 ## Terminal delivery · 2026-12-25
 
 For the [1 MiB relay burst](../tests/ade_latency.py), merging adjacent data already queued after the initial paint reduced median WebSocket binary messages from 171 to 116 across nine trials per variant. Local key echo p95 was 0.58 and 0.57 ms respectively. Throughput was 36.9 and 37.5 MiB/s and Python CPU time was 22.1 and 22.4 ms. On the [120 ms RTT, 2 Mbit/s link](../tests/ade_weak_link.py), the four compressed log bursts per variant took 241–242 ms before and 239–240 ms after, including the following key echo. Idle echo stayed near 123 ms. The useful difference here is fewer browser deliveries. Neither test measures browser paint.

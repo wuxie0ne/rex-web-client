@@ -26,7 +26,7 @@ from machines import Machines
 from probe import cli
 from rexapi import HttpsEndpoint
 from tests.native_files_probe import fixture
-from tests.ui import draft, pane_action, part, pause_uploads, phone_back, until
+from tests.ui import draft, pane_action, part, pause_uploads, phone_back, ready, until
 
 
 class TestResolver(aiohttp.abc.AbstractResolver):
@@ -208,7 +208,7 @@ async def native_attachment(pg, host):
             )
 
     await pg.click("#unlock")
-    await expect(pg.locator("#access")).to_have_text("Disable input")
+    await until(pg, "!term.options.disableStdin")
     await part(pg, "draftOpen").click()
     dialog = draft(pg)
     await dialog.locator("textarea").fill("")
@@ -323,7 +323,7 @@ async def revoke_image(pg):
                     """()=>Array.from({length:term.rows},(_,i)=>
                     term.buffer.active.getLine(i)?.translateToString(true)).join("").includes("test-during-paste")""",
                 )
-                await pg.click("#access")
+                await pg.click("#terminalInputToggle")
                 await expect(pg.locator("#inputGuard")).to_be_visible()
             finally:
                 resume.set()
@@ -436,7 +436,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
                     "Path-only download without a terminal and automatic tree on session creation OK"
                 )
             await pg.click(f'#{h} button[data-session="{sid}"]')
-            await expect(pg.locator("#access")).to_have_text("Disable input")
+            await ready(pg, sid, False)
             await pg.keyboard.type("wss-marker")
             await until(
                 pg,
@@ -457,7 +457,7 @@ async def exercise(browser, tmp, url, peers, sid, live_files=None, pane_root=Non
             )
             await expect(pg.locator("#inputGuard")).to_be_visible()
             await pg.click("#unlock")
-            await expect(pg.locator("#access")).to_have_text("Disable input")
+            await ready(pg, sid, False)
             await part(pg, "draftOpen").click()
             await pg.fill(".terminalDraft textarea", "expires-unsent")
             await pg.keyboard.press("Escape")

@@ -18,7 +18,6 @@ from tests.ui import (
     create_workspace,
     palette,
     pane_action,
-    part,
     ready,
     select_session,
     sign_in,
@@ -63,7 +62,7 @@ async def exercise(pg, peer, root):
     field = pg.locator("article.focused .agentInput")
     await field.evaluate("el => el.setSelectionRange(2,7,'backward')")
     await select_session(pg, sid, host="build")
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await expect(back).to_have_attribute(
         "title", re.compile("Reviewer.*Studio.*Release")
@@ -121,7 +120,7 @@ async def exercise(pg, peer, root):
     await expect(field).to_have_value("stXdraft ")
     await expect(forward).to_be_enabled()
     await tab_buttons(peer).first.click()
-    await ready(peer, sid, True)
+    await ready(peer, sid, False)
     await pane_action(peer, "Hide and keep running")
     await expect(forward).to_be_disabled()
     await back.click()

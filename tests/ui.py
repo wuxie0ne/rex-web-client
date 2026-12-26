@@ -54,6 +54,12 @@ async def select_session(pg, sid, *, host="local", locked=False):
     await ready(pg, sid, locked)
 
 
+async def observe_current(pg):
+    """Open just the active terminal read-only, leaving the page switch on."""
+    await pg.locator("#hosts .paneRow.active .more").click()
+    await pg.get_by_role("menuitem", name="Open read-only").click()
+
+
 async def create_workspace(pg, name):
     await pg.click("#createWorkspace")
     await pg.fill("#workspaceName", name)

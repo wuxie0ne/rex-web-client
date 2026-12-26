@@ -143,7 +143,7 @@ Run `mise run ade-doctor` and check for `OK` beside the remote ID. Restart the g
 
 | Event | What to expect |
 | --- | --- |
-| Hide a terminal or close the browser | The shell keeps running. Reopen it from the host, workspace or switcher. Reconnecting starts read-only. |
+| Hide a terminal or close the browser | The shell keeps running. Reopen it from the host, workspace or switcher. Normal switches follow this page’s input setting. |
 | Return to a terminal in another workspace tab | The browser can resume input on the same host process if no other Web viewer has input enabled. Older hosts without instance IDs require **Enable input** on return. |
 | End a terminal | Confirm the displayed host and terminal. The host ends its PTY and removes the retained terminal. Detached services and files may remain. |
 | Stop the Web gateway | Terminals and agents continue on their hosts. Use a new login code when the gateway starts again. |

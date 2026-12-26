@@ -96,6 +96,49 @@ const parked = new Map();
 const parkedFrames = new Map();
 let active,
   page = "panes";
+// A local preference for this browser page, independent of the login shared
+// by other tabs. A change of viewport must never unlock a running terminal.
+const terminalInput = (() => {
+  const button = $("#terminalInputToggle");
+  let enabled = sessionStorage.rexTerminalInput == null
+    ? !small.matches
+    : sessionStorage.rexTerminalInput === "true";
+  function place() {
+    if (small.matches) $("#refresh").after(button);
+    else $("#inspectorActions").before(button);
+  }
+  function render() {
+    button.title = tr(enabled ? "锁定本页终端输入" : "开启本页终端输入");
+    button.setAttribute("aria-pressed", String(enabled));
+    button.textContent = tr(enabled ? "允许输入" : "输入锁定");
+    icon(button, enabled ? "unlock" : "lock");
+    button.setAttribute("aria-label", tr("本页终端输入"));
+  }
+  function set(value) {
+    if (enabled === value) return;
+    enabled = value;
+    sessionStorage.rexTerminalInput = String(enabled);
+    render();
+    for (const pane of panels) pane.syncInput?.();
+    for (const pane of parked.keys()) pane.syncInput?.();
+  }
+  button.onclick = () => set(!enabled);
+  place();
+  render();
+  small.addEventListener("change", place);
+  window.addEventListener("rex-language", render);
+  return {
+    get enabled() {
+      return enabled;
+    },
+    set,
+    reset() {
+      sessionStorage.removeItem("rexTerminalInput");
+      enabled = !small.matches;
+      render();
+    },
+  };
+})();
 const defaults = {
   placement: "left",
   density: "normal",
@@ -267,6 +310,7 @@ function toggleSidebar(show) {
   $("#sidebar").setAttribute("aria-expanded", show);
   if (!small.matches) localStorage.showSessions = String(show);
   if (small.matches && show) {
+    if (page === "panes") active?.cancelInput?.();
     if (page === "taskBoard") window.ade?.leave();
     page = "home";
     document
@@ -289,7 +333,10 @@ function canAutoFocusTerminal() {
   );
 }
 function navigate(id) {
-  if (id !== "panes") tabPreview.hide();
+  if (id !== "panes") {
+    active?.cancelInput?.();
+    tabPreview.hide();
+  }
   if (id !== "machines") $("#passwordSettings").open = false;
   if (page === "taskBoard" && id !== page) window.ade?.leave();
   page = id;
@@ -367,7 +414,10 @@ function focusPane(p) {
   const changed = active !== p;
   // A pointer action or a layout change can select a pane without moving DOM
   // focus. Never leave the old terminal listening for the next keystroke.
-  if (changed) active?.term?.blur();
+  if (changed) {
+    active?.cancelInput?.();
+    active?.term?.blur();
+  }
   active = p;
   window.followFiles?.();
   for (const el of panels) el.root.classList.toggle("focused", el === p);
@@ -500,7 +550,7 @@ function closePane(p) {
 const template = $("article");
 template.querySelectorAll("[id]").forEach((el) => (el.dataset.part = el.id));
 const original = template.cloneNode(true);
-// A traffic eviction can make even a quick return wait for a new paint.
+// A cache eviction can make even a quick return wait for a new paint.
 // Cache only pixels against the exact in-memory target, never VT state.
 function takeParkedFrame(target) {
   const frame = parkedFrames.get(target);
@@ -551,7 +601,7 @@ function clearParked() {
   for (const p of parked.keys()) dropParked(p);
 }
 function park(p) {
-  if (!p.term.options.disableStdin)
+  if (!observeOnly.has(p.target))
     resumeInput.set(p.target, {
       surface: p.draft.surface(),
       instance: p.hostInstance,
@@ -568,14 +618,17 @@ function park(p) {
     p,
     setTimeout(() => dropParked(p), 90000),
   );
-  p.permission(false);
+  p.setParked(true);
 }
 function trimParked(previousCount) {
   // The maximum split is four panes. Do not evict one of them just
   // because the user briefly visited another tab.
   const limit = small.matches ? 1 : Math.max(3, previousCount);
-  while (parked.size > limit)
-    dropParked(parked.keys().next().value);
+  while (parked.size > limit) {
+    const oldest = parked.keys().next().value;
+    if (isHostTerminal(oldest.target)) rememberParkedFrame(oldest);
+    dropParked(oldest);
+  }
 }
 function samePane(a, b) {
   return (
@@ -591,6 +644,7 @@ function samePane(a, b) {
   );
 }
 function visitPane(target, writable = false) {
+  if (writable && isTerminal(target)) terminalInput.set(true);
   const shown = [...panels].find((p) => samePane(p.target, target));
   if (!writable && shown?.reusable()) {
     focusPane(shown);
@@ -615,43 +669,45 @@ function chooseSession(target) {
       }
     }
   }
-  openPane(target, true);
+  openPane(target);
 }
-function openPane(target, writable = false) {
+function openPane(target, writable) {
   const match = [...panels].find((p) => samePane(p.target, target));
   if (!match && fillEmptySplit(target, writable)) return;
-  if (match) focusPane(match);
+  // selectTab handles navigation and inspector sync for every tab switch.
+  if (!match) {
+    const owner = workspaceOf(target);
+    const switching = owner !== currentWorkspace;
+    useWorkspace(owner);
+    const tab = tabForTarget(target);
+    if (tab) return selectTab(tab, { target, writable });
+    if (switching) {
+      const [first] = terminalTabs;
+      if (terminalTabs.length === 1 && !first.layout.children && !first.layout.target) {
+        first.layout = { target, active: true };
+        return selectTab(first, { target, writable });
+      }
+      return openNewTab(target, writable);
+    }
+    if (active.target || (small.matches && panels.size > 1))
+      return openNewTab(target, writable);
+  } else focusPane(match);
   navigate("panes");
   window.revealTerminal?.();
+  if (!match) return active.open(target, writable ?? true);
+  // Repeated clicks during attachment or an explicit grant must not restart
+  // the handshake. A read-only request can still cancel a pending write.
+  if (writable !== false && match.pendingWrite && match.socket?.readyState <= 1)
+    return match.focus();
   // A pending paste, transfer or rename prevents reusing a pane for a new
   // connection. Returning to the same live pane must keep its grant and stream.
-  if (match?.socket?.readyState === 1 && match.busy()) return match.focus();
-  if (match && match.reusable()) {
+  if (match.socket?.readyState === 1 && match.busy()) return match.focus();
+  if (match.reusable()) {
     match.permission(writable);
     match.focus();
     return;
   }
-  if (match) return match.open(target, writable);
-  const owner = workspaceOf(target);
-  if (owner !== currentWorkspace) {
-    useWorkspace(owner);
-    const found = tabForTarget(target);
-    if (found) return selectTab(found, { target, writable });
-    if (
-      terminalTabs.length === 1 &&
-      !terminalTabs[0].layout.children &&
-      !terminalTabs[0].layout.target
-    ) {
-      terminalTabs[0].layout = { target, active: true };
-      return selectTab(terminalTabs[0], { target, writable });
-    }
-    return openNewTab(target, writable);
-  }
-  const tab = tabForTarget(target);
-  if (tab) return selectTab(tab, { target, writable });
-  if (!active.target && (!small.matches || panels.size === 1))
-    return active.open(target, writable);
-  openNewTab(target, writable);
+  match.open(target, writable ?? !observeOnly.has(match.target));
 }
 for (const key of ["term", "current", "generation", "socket"]) {
   Object.defineProperty(window, key, {

@@ -15,6 +15,7 @@ from tests.terminal_journey_e2e import launch, received
 from tests.ui import (
     browser_env,
     draft,
+    observe_current,
     part,
     ready,
     select_session,
@@ -43,7 +44,7 @@ async def exercise(pg, root):
     pg.on("websocket", watch)
     await sign_in(pg, "en")
     await select_session(pg, readonly, host="studio")
-    await part(pg, "access").click()
+    await observe_current(pg)
     await ready(pg, readonly, True)
     await pg.click("#splitX")
     await select_session(pg, writer, host="studio")

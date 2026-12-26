@@ -143,7 +143,9 @@ async def exercise(browser, registry, root, url, *, desktop_only):
         assert marker.read_text() == "x"
 
         await sign_in(manager, "zh-CN")
-        await ready(manager, sid, True)
+        # Reconnecting after credential rejection protects only the original
+        # viewer. A second page starts with its own desktop or phone default.
+        await ready(manager, sid, not desktop_only)
         await manager.evaluate('document.getElementById("machineOpen").click()')
         if not desktop_only:
             await manager.get_by_role("button", name="添加 ADE 主机").tap()

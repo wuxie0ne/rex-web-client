@@ -7,7 +7,6 @@ from playwright.async_api import expect
 from probe import cli
 from tests.ui import (
     draft,
-    enable_restored,
     pane_action,
     part,
     phone_back,
@@ -28,11 +27,17 @@ async def open_test(browser, sid, errors, *, restored=False):
     pg.set_default_timeout(8000)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     await sign_in(pg, "zh-CN")
+    toggle = pg.locator("#terminalInputToggle")
+    await expect(toggle).to_have_attribute("aria-pressed", "false")
     if restored:
-        await enable_restored(pg, sid)
+        await pg.wait_for_selector("article.inputLocked")
     else:
+        await expect(toggle).to_be_visible()
         await session_button(pg, sid, "C").tap()
-        await ready(pg, sid, False)
+    await ready(pg, sid, True)
+    await part(pg, "unlock").tap()
+    await ready(pg, sid, False)
+    await expect(toggle).to_have_attribute("aria-pressed", "true")
     return pg
 
 
@@ -159,6 +164,9 @@ async def overview(pg, sid, reported):
     await pg.tap("#machineOpen")
     await pg.select_option("#language", "en")
     await pg.tap("#machineClose")
+    await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+        "title", "Lock terminal input on this page"
+    )
     await expect(
         pg.locator(f'#B button[data-session="{reported}"] .activity')
     ).to_have_text("Blocked")
@@ -170,6 +178,14 @@ async def overview(pg, sid, reported):
     await expect(pg.locator("#tabBar")).to_be_hidden()
     await expect(phone_back(pg)).to_be_visible()
     await pg.set_viewport_size({"width": 390, "height": 844})
+    await phone_back(pg).tap()
+    await session_button(pg, sid, "C").tap()
+    await ready(pg, sid, False)
+    await pg.reload()
+    await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    await ready(pg, sid, False)
     print("Overview, host status, language and landscape navigation OK")
 
 
@@ -234,7 +250,11 @@ async def resize(browser, pg, sid, errors):
     assert await other.evaluate("term.cols") == old
     await pg.tap("#access")
     await until(pg, "term.options.disableStdin")
-    await expect(pg.locator("#access")).to_have_text("开启输入")
+    assert await pg.evaluate("active.owner === 'self'")
+    await pane_action(pg, "终端详情")
+    await pg.get_by_role("button", name="交还尺寸").tap()
+    await until(pg, "active.owner !== 'self'")
+    await pg.tap("#terminalDetails .closeTool")
     await pane_action(other, "适应窗口")
     await until(other, "previous=>term.cols>previous", old)
     new = await other.evaluate("term.cols")

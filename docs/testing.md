@@ -111,7 +111,7 @@ To reproduce the [earlier ARM64 interruption test](results.md#remote-and-restart
 - The `stall` scenario drops frames on one independent terminal WebSocket without closing it. It covers a stalled first paint, delayed probes during output and sleep, read-only recovery, draft retention and continued keyboard focus in the other pane.
 - The `terminal-missing` scenario restarts a host with its original core and then an empty core while another host remains active. It checks the retained frame, input isolation, draft recovery and retrying the original address.
 - The [host-return scenario](../tests/host_return_e2e.py) parks and evicts terminal views on two private hosts. It checks a verified outage, a failed refresh, a restart missed while the page is hidden and draft recovery after a manual unlock.
-- [Parallel input](../tests/parallel_input_e2e.py) checks warm and evicted tab returns while another browser has input, including after it releases grid control. Both browsers can still type after an explicit unlock.
+- [Parallel input](../tests/parallel_input_e2e.py) checks simultaneous typing, independent size control and rapid warm returns without new sockets or access requests. It also delays legacy access replies while switching. The `mixed` check toggles both transports with socket sends intercepted and verifies the local lock across reload.
 - The `reconnect` scenario cuts aiohttp's underlying test transport. Recheck that fault injection on aiohttp upgrades. The `notifications` scenario simulates permission and tab visibility.
 - To compare attach plus data connect against bootstrap, run `mise exec -- python -m tests.bootstrap_probe`. See [the benchmark results](results.md#terminal-connection-setup--2026-12-21) for the workload and limits.
 

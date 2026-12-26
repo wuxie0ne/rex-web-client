@@ -169,17 +169,19 @@ async def check_theme(pg):
     with patch.object(Rex, "call", observe):
         await pg.click("#machineOpen")
         await pg.uncheck("#syncTheme")
+        await pg.select_option("#theme", "light")
         await pg.select_option("#theme", "dark")
         await pg.click("#machineClose")
         await pane_action(pg, "Fit to window")
-        await pg.click("#access")
+        await pg.click("#terminalInputToggle")
         await until(pg, "active.reusable() && term.options.disableStdin")
         assert not palette_changes, palette_changes
+        assert await pg.evaluate("active.owner === 'self'")
         await pg.click("#machineOpen")
         await pg.check("#syncTheme")
         await pg.select_option("#theme", "light")
         await pg.click("#machineClose")
-        await pg.click("#unlock")
+        await pg.click("#terminalInputToggle")
         await until(pg, "active.reusable() && !term.options.disableStdin")
         await pane_action(pg, "Fit to window")
         async with asyncio.timeout(5):
@@ -335,6 +337,8 @@ read wait
 printf '\033]7501;state=blocked:kind=question:app=fixture:id=sub\007'
 read duplicate
 printf '\033]7501;state=blocked:kind=question:app=fixture:id=sub:progress=48\007'
+read another
+printf '\033]7501;state=blocked:kind=question:app=fixture:id=sub:progress=49\007'
 read done
 printf '\033]9;4;0\007\033]7501;state=done:app=fixture:id=sub\007'
 read bell
@@ -398,12 +402,29 @@ read end"""
         await expect(pg.locator("#overviewGrid")).to_contain_text("Unassigned")
         await pg.click('#activityGroup [data-group="priority"]')
         await expect(pg.locator("#overviewGrid")).to_contain_text("By priority")
-        await pg.click("#overviewGrid .overviewPreview")
+        # A progress frame arrives while the user is opening the preview.
+        await pg.locator("#overviewGrid .overviewPreview").hover()
+        await pg.mouse.down()
+        try:
+            await advance()
+            await expect(pg.locator("#overviewGrid")).to_contain_text("48%")
+        finally:
+            await pg.mouse.up()
         await expect(pg.locator("#overviewDetail")).to_be_visible()
+        await expect(pg.locator(".overviewDetailRecords")).to_contain_text("48%")
         await pg.click('#activityGroup [data-group="host"]')
-        await advance()
         await expect(pg.locator("#overviewGrid")).to_contain_text("48%")
         assert await pg.evaluate("reports.length===1")
+        # The host view must keep the main button usable during updates too.
+        await pg.locator("#overviewGrid .overviewName b").hover()
+        await pg.mouse.down()
+        try:
+            await advance()
+            await expect(pg.locator("#overviewGrid")).to_contain_text("49%")
+        finally:
+            await pg.mouse.up()
+        await ready(pg, sid, True)
+        await pg.click("#overviewOpen")
         await pg.click("#nextWaiting")
         await ready(pg, sid, True)
         await expect(pg.locator("#triageWaiting")).to_be_visible()
@@ -528,6 +549,11 @@ async def run(case, browser, root, path):
     async with terminal_page(browser) as pg:
         if case == "sync":
             return await tab_checks.sync(browser, pg, first)
+        if case == "theme":
+            # Locking keeps size ownership, so the initial applied theme
+            # must differ from the one we expect after the manual fit.
+            await pg.emulate_media(color_scheme="dark")
+            await until(pg, 'document.documentElement.dataset.theme === "dark"')
         await select_session(pg, first)
         if case == "idle":
             await idle_checks.exercise(browser, pg, first, second)

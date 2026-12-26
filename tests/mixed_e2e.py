@@ -51,6 +51,25 @@ async def exercise(pg, root):
     await expect(pg.locator("#overviewGrid")).to_contain_text("herdr-core")
     await expect(pg.locator("#overviewGrid")).to_contain_text("API 31")
     await pg.click("#terminalHome")
+    # A single synchronous click must work on both transports even when
+    # neither socket can send. A local lock never queues a blocked key.
+    assert await pg.evaluate("""() => {
+        const streams = [...panels].map(p => p.socket);
+        const frames = [];
+        const toggle = document.getElementById("terminalInputToggle");
+        try {
+            for (const ws of streams) ws.send = () => frames.push(1);
+            for (const locked of [true, false, true]) {
+                toggle.click();
+                if (![...panels].every(p => p.term.options.disableStdin === locked))
+                    return false;
+                if (locked) term.input("x");
+            }
+            return !frames.length;
+        } finally {
+            for (const ws of streams) delete ws.send;
+        }
+    }""")
     await pg.reload()
     await ready(pg, ade, True)
     await until(
@@ -63,7 +82,7 @@ async def exercise(pg, root):
     await expect(session_button(pg, ade, "agents")).to_have_count(0)
     await ready(pg, rex, True)
     await expect(part(pg, "hidePane")).to_be_hidden()
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, rex, False)
     await command(pg, f'printf "%s" "$WORKER" >>{marker}')
     async with asyncio.timeout(5):

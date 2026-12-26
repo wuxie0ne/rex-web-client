@@ -174,7 +174,7 @@
           text: [title, detail, host.id, ...programs, btn.dataset.detail],
           recentIndex: isCurrent ? -1 : index,
           rank,
-          run: (enable) => visitPane(t, enable),
+          run: (enable) => enable ? visitPane(t, true) : chooseSession(t),
         });
       }
     }
@@ -371,7 +371,7 @@
         }
         add("适应窗口", "fit", writable && (() => pane.setSizeControl("fit")));
         add(
-          writable ? "关闭输入" : "开启输入",
+          writable ? "锁定本页终端输入" : "开启输入",
           writable ? "eye" : "terminal",
           connected &&
             !part("access").disabled &&
@@ -740,7 +740,7 @@
         // Reserve repeats even after the grant so Enter never reaches the PTY.
         if (!active.term || !active.reusable()) return;
         if (e.target === selectedTab.button) e.target.blur();
-        if (active.term.options.disableStdin) active.permission(true);
+        if (active.term.options.disableStdin) active.enableInput();
         else active.focus();
       } else if (composer) {
         active.draft.toggle();

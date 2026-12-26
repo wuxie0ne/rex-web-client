@@ -697,6 +697,7 @@ function terminalDraft(pane, writableTerminal) {
   }
   return {
     enable,
+    cancelSend,
     show,
     update,
     surface() {

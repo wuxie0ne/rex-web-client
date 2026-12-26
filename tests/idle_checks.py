@@ -21,21 +21,32 @@ async def advance(pg, minutes, *, wake=True):
 
 
 async def exercise(browser, pg, first, second):
+    toggle = pg.locator("#terminalInputToggle")
+    await expect(toggle).to_have_attribute("aria-pressed", "true")
     await pg.click("#splitX")
     await select_session(pg, second)
     await expect(pg.locator("article.inputLocked")).to_have_count(0)
     await part(pg, "draftOpen").click()
     await draft(pg).locator("textarea").fill("still here")
+    await until(pg, "!!localStorage.rexActivity")
     await advance(pg, 14)
     await expect(draft(pg)).to_be_visible()
     await pg.evaluate("new Promise(resolve=>term.write('background output', resolve))")
     await pg.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key:'a'}))")
+    # Another tab reported activity during sleep. Only the shared screen
+    # deadline moves forward, not this page's terminal input deadline.
+    await pg.evaluate("""() => {
+        const {tag} = JSON.parse(localStorage.rexActivity);
+        localStorage.rexActivity = JSON.stringify({tag, at: Date.now()});
+    }""")
     await advance(pg, 2)
+    await expect(toggle).to_have_attribute("aria-pressed", "false")
     await expect(pg.locator("article.inputLocked")).to_have_count(2)
     await ready(pg, second, True)
     await pg.keyboard.press("Control+Shift+Enter")
     await ready(pg, second, False)
-    await expect(pg.locator("article.inputLocked")).to_have_count(1)
+    await expect(toggle).to_have_attribute("aria-pressed", "true")
+    await expect(pg.locator("article.inputLocked")).to_have_count(0)
     await pg.evaluate(
         "window.inputBytes = 0; term.onData(data=>window.inputBytes+=data.length)"
     )
@@ -60,14 +71,18 @@ async def exercise(browser, pg, first, second):
     await advance(pg, 1)
     await expect(draft(pg)).to_be_visible()
     async with terminal_page(browser) as other:
-        await ready(other, first, True)
-        await part(other, "unlock").click()
         await ready(other, first, False)
         async with pg.context.expect_page() as new_page:
             await pg.evaluate("window.open('/', '_blank', 'noopener')")
         sibling = await new_page.value
-        await sibling.wait_for_selector("article.inputLocked")
+        await sibling.wait_for_selector("#terminalInputToggle")
+        await ready(sibling, second, False)
+        await sibling.locator("#terminalInputToggle").press("Space")
         await ready(sibling, second, True)
+        await sibling.reload()
+        await sibling.wait_for_selector("#terminalInputToggle")
+        await ready(sibling, second, True)
+        await ready(pg, second, False)
         async with pg.expect_response("**/api/idle"):
             await advance(pg, 2)
         await expect(pg.locator("#idleMessage")).to_be_visible()
@@ -90,7 +105,8 @@ async def exercise(browser, pg, first, second):
         await expect(draft(pg).locator("textarea")).to_have_value("still here")
         await pg.keyboard.press("Escape")
         await pg.reload()
-        await ready(pg, second, True)
+        await pg.wait_for_selector("#terminalInputToggle")
+        await ready(pg, second, False)
         await expect(pg.locator("#idleInput")).to_have_value("0")
         await expect(pg.locator("#idleScreen")).to_have_value("2")
     print(

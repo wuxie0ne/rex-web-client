@@ -29,6 +29,7 @@ async def main():
                 page,
                 "term.buffer.active.getLine(0).translateToString(true).startsWith('012')",
             )
+            await page.click("#terminalInputToggle")
             await page.reload()
             await until(
                 page,

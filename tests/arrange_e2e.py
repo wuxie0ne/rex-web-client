@@ -79,11 +79,13 @@ async def dragging(pg, ids):
     await part(pg, "draftOpen").click()
     await pg.fill("article.focused .terminalDraft textarea", "keep this draft")
     await pg.keyboard.press("Escape")
-    await part(pg, "access").click()
+    toggle = pg.locator("#terminalInputToggle")
+    await toggle.click()
     await ready(pg, ids["logs"], True)
     await drag(pg, panes.last.locator(".paneTitle"), panes.first, "Swap panes")
     await layout(pg, "logs", "build")
     await ready(pg, ids["logs"], True)
+    await expect(pg.locator("article.inputLocked")).to_have_count(2)
     await pg.click("#unlock")
     await ready(pg, ids["logs"], False)
     await expect(panes.first.locator(".terminalDraft textarea")).to_have_value(
@@ -143,6 +145,7 @@ async def dragging(pg, ids):
     await expect(pg.locator("article:visible")).to_have_count(1)
     await pg.click("#zoom")
     await expect(pg.locator("article:visible")).to_have_count(4)
+    await toggle.click()
     await pg.reload()
     await ready(pg, ids["tests"], True)
     await layout(pg, "build", "tests", "logs", "tasks")
@@ -176,7 +179,7 @@ async def phone_layout(pg, ids):
     await select_session(pg, ids["tests"])
     await layout(pg, "build", "tests", "logs", "tasks")
     await pg.reload()
-    await ready(pg, ids["tests"], True)
+    await ready(pg, ids["tests"], False)
     await select_session(pg, ids["build"])
 
     await pg.set_viewport_size({"width": 375, "height": 760})
@@ -192,9 +195,13 @@ async def phone_layout(pg, ids):
     await groups.first.locator(".workspaceOpen").click()
     await expect(row).to_be_visible()
     await pg.click("#byHost")
-    await select_session(pg, ids["shell"], locked=True)
+    await select_session(pg, ids["shell"])
     await phone_back(pg).click()
-    await select_session(pg, ids["build"])
+    toggle = pg.locator(".brand #terminalInputToggle")
+    await expect(toggle).to_have_attribute("aria-pressed", "true")
+    assert await toggle.evaluate("el => el.offsetWidth >= 44 && el.offsetHeight >= 44")
+    await toggle.click()
+    await select_session(pg, ids["build"], locked=True)
     await expect(pg.locator("article:visible")).to_have_count(1)
     await phone_back(pg).click()
     await session_button(pg, ids["logs"]).click()
@@ -219,6 +226,10 @@ async def phone_layout(pg, ids):
     await pg.set_viewport_size({"width": 1280, "height": 800})
     await layout(pg, "build", "tests", "logs", "tasks")
     await expect(pg.locator("article:visible")).to_have_count(4)
+    await expect(pg.locator("article.inputLocked")).to_have_count(0)
+    await expect(pg.locator("#tabBar #terminalInputToggle")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     print("Phone workspace browsing, tab switch, isolated reply and restored split OK")
 
 
@@ -391,14 +402,20 @@ async def move_to_tab(pg, ids):
         sessionStorage.layout=JSON.stringify({tabs:[{layout:duplicate},{layout:selectedTab.layout}],selected:1});
     }""")
     await pg.reload()
-    await ready(pg, ids["logs"], True)
+    await ready(pg, ids["logs"], False)
     await layout(pg, "build", "logs")
     await expect(tabs).to_have_count(1)
     print("Move to background tab and restore one view per terminal OK")
     await expect(pg.locator("#recent")).to_be_hidden()
     await part(pg, "closePane").click()
     await expect(pg.locator("#recent button")).to_have_count(1)
-    await pg.click("#recent button")
+    # A background activity event refreshes both the tab strip and recent views.
+    await pg.locator("#recent button").hover()
+    await pg.mouse.down()
+    try:
+        await pg.evaluate("renderTabs()")
+    finally:
+        await pg.mouse.up()
     await ready(pg, ids["logs"], True)
     await expect(pg.locator("#recent")).to_be_hidden()
     await pg.click("#unlock")
@@ -439,7 +456,8 @@ async def native_blocks(pg, sid, build):
     await expect(rows.last).to_contain_text("#2 Logs")
     await rows.first.click()
     await ready(pg, sid, False)
-    await pg.click("#access")
+    await rows.first.click(button="right")
+    await pg.get_by_role("menuitem", name="Open read-only").click()
     await ready(pg, sid, True)
     await rows.last.click()
     await ready(pg, sid, False)
@@ -457,7 +475,7 @@ async def native_blocks(pg, sid, build):
     await groups.first.locator(".workspaceSession button").first.click()
     await ready(pg, build, False)
     # Move the requested block into the split, bringing its sibling tab
-    # into the same workspace without taking its input lock away.
+    # into the same workspace without enabling the read-only sibling.
     second = groups.last.locator(".workspaceSession").filter(has_text="native #2 Logs")
     await drag(
         pg, second.locator("button").first, pg.locator("article"), "Split right", x=0.9
@@ -479,10 +497,13 @@ async def native_blocks(pg, sid, build):
     await ready(pg, sid, False)
     await expect(part(pg, "route")).to_contain_text("native #2 Logs")
     await pg.reload()
-    await ready(pg, sid, True)
+    await ready(pg, sid, False)
     await layout(pg, "build", "native")
     await expect(tabs).to_have_text(["build", "native #1"])
-    print("Distinct native block titles, group membership and independent locks OK")
+    await tabs.last.click()
+    await ready(pg, sid, True)
+    await expect(part(pg, "route")).to_contain_text("native #1")
+    print("Distinct native block titles, group membership and read-only view OK")
 
 
 async def overflowing_tabs(pg, ids):

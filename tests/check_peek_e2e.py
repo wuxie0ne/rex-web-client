@@ -129,7 +129,7 @@ async def exercise(pg, root):
     assert await pg.evaluate("""() => stream === active.socket && active === sourcePane &&
         !sent.some(type => ["access","input","resize","paste"].includes(type))""")
     # No automatic takeover, even when a ready result is visible beside a locked terminal.
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await button.click()
     await expect(peek.locator(".primary")).to_be_disabled()

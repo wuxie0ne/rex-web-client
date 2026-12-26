@@ -212,7 +212,9 @@ async def settings(pg, label):
     await pg.evaluate("window.testSocket=socket")
     await pg.click("#machineOpen")
     await pg.select_option("#language", "en")
-    await expect(part(pg, "access")).to_have_text("Disable input")
+    await expect(pg.locator("#terminalInputToggle")).to_have_attribute(
+        "title", "Lock terminal input on this page"
+    )
     await expect(pg.locator("#terminalHome")).to_have_text("Terminal")
     await pg.select_option("#engine", "xterm")
     await expect(pg.locator("#cursorMotion option:checked")).to_have_text("Smooth")
@@ -427,11 +429,18 @@ async def restore(pg, second, errors, created, sockets):
     await pg.goto(url)
     await pg.fill("#login input", second)
     await pg.click("#login button")
-    await expect(pg.locator("article.inputLocked")).to_have_count(2)
+    toggle = pg.locator("#terminalInputToggle")
+    await expect(toggle).to_be_visible()
+    await expect(toggle).to_have_attribute("aria-pressed", "true")
+    await until(
+        pg,
+        "panels.size===2 && [...panels].every(p=>p.reusable() && !p.term.options.disableStdin)",
+    )
     assert await pg.evaluate("sessionStorage.layout") == layout
     screen = pg.locator("article.focused .terminalGrid")
     actions = pg.locator("#contextActions")
-    print("Sign out, new tab, split ratio, focus and read-only sign in OK")
+    print("Sign out, new tab, split ratio, focus and desktop input default OK")
+    await toggle.click()
     await pg.reload()
     await expect(pg.locator("#cursorMotion")).to_have_value("spring")
     await expect(pg.locator("article.inputLocked")).to_have_count(2)
@@ -482,6 +491,7 @@ async def restore(pg, second, errors, created, sockets):
     print(
         "Four placements, nested splits, close view, refresh read-only, appearance OK"
     )
+    await toggle.click()
     await pg.evaluate("window.oldPane = active")
     first = await pg.evaluate("current.host")
     other = "C" if first == "B" else "B"

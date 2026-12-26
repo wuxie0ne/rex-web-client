@@ -13,7 +13,6 @@ from tests.ui import (
     browser_env,
     palette,
     pane_action,
-    part,
     ready,
     select_session,
     sign_in,
@@ -101,7 +100,9 @@ async def split(pg, work, sid):
     await expect(pg.locator(".resourcePatch")).to_be_visible()
     await palette(pg, "Review fixture")
     await expect(pg.locator(".terminalInput")).to_be_focused()
-    assert await pg.evaluate("active.busy() && !term.options.disableStdin")
+    # Leaving the pane cancels the pending read even if focus returns before
+    # the clipboard promise resolves.
+    assert await pg.evaluate("!active.busy() && !term.options.disableStdin")
     await pg.keyboard.press("Alt+Backquote")
     await expect(pg.locator(".resourceArea")).to_be_focused()
     await pg.evaluate("finishRead()")
@@ -112,7 +113,7 @@ async def split(pg, work, sid):
     assert (work / "input").stat().st_size == 1
 
     await pending_paste(pg)
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sid, True)
     await pg.evaluate("finishRead()")
     await pg.keyboard.press("Alt+2")

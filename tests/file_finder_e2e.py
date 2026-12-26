@@ -14,7 +14,6 @@ from tests.ui import (
     browser_env,
     delayed,
     palette,
-    part,
     ready,
     select_session,
     sign_in,
@@ -155,7 +154,7 @@ async def exercise(pg, root):
 
     # A read-only terminal remains read-only. Only the explicit request to
     # keep the file as a pane may resize the grid or update the shared layout.
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await ready(pg, sessions[0], True)
     locked = activity(paths)
     await palette(pg, "#auth/token:52")

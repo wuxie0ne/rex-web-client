@@ -98,8 +98,9 @@ async def run(pg, sid, host, endpoint, agent):
             break
     else:
         raise AssertionError("Visual marker not returned")
+    await pg.click("#terminalInputToggle")
     await pg.reload()
-    await expect(pg.locator("#access")).to_be_visible()
+    await expect(pg.locator("#unlock")).to_be_visible()
     assert await pg.evaluate("term.options.disableStdin")
 
 

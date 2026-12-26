@@ -266,8 +266,8 @@ const messages = {
   安全: "Security",
   "因长时间未操作，工作台已锁定。请重新登录。":
     "Locked due to inactivity. Sign in again to continue.",
-  "同一浏览器的标签页共用计时。终端输出不会延长时间。设为 0 可关闭对应功能。":
-    "Tabs in this browser share the timer. Terminal output does not reset it. Set either value to 0 to turn it off.",
+  "各页面独立计算输入空闲时间，同一登录共用锁屏计时。终端输出不会延长时间。设为 0 可关闭对应功能。":
+    "Each page has its own input timer. Pages sharing a login share the screen lock timer. Terminal output does not reset either timer. Set a value to 0 to turn it off.",
   "空闲后关闭所有终端输入（分钟）":
     "Disable input in all terminals after inactivity (minutes)",
   "空闲后锁屏并要求重新登录（分钟）":
@@ -598,6 +598,11 @@ const messages = {
   仅插入: "Insert only",
   发送并回车: "Send with Enter",
   终端输入: "Terminal input",
+  本页终端输入: "Terminal input on this page",
+  锁定本页终端输入: "Lock terminal input on this page",
+  开启本页终端输入: "Enable terminal input on this page",
+  允许输入: "Input on",
+  输入锁定: "Input locked",
   插入: "Insert",
   粘贴: "Paste",
   活动总览: "Activity overview",
@@ -755,7 +760,6 @@ const messages = {
   只读打开: "Open read-only",
   "● 离线": "● Offline",
   "未能读取机器，请刷新": "Could not load hosts. Refresh to retry.",
-  "只读接回 ": "Reconnect read-only to ",
   项目文件: "Project files",
   复制: "Copy",
   全选: "Select all",

@@ -89,6 +89,7 @@ async def main():
         expected = [base + "END", base + "\nEND", base[:-1] + " 中文"]
         await pg.keyboard.press("w")
         assert await selections(pg) == expected
+        await pg.click("#terminalInputToggle")
         await pg.reload()
         await ready(pg, sid, True)
         replay = await selections(pg)

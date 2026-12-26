@@ -8,7 +8,14 @@ from tests.ade_fixture import web_ade
 from tests.ade_host_e2e import command
 from tests.arrange_e2e import drag
 from tests.git_fixture import repository
-from tests.ui import browser_env, pane_action, part, ready, sign_in, tab_buttons
+from tests.ui import (
+    browser_env,
+    observe_current,
+    pane_action,
+    ready,
+    sign_in,
+    tab_buttons,
+)
 
 
 async def exercise(pg, cwd):
@@ -47,7 +54,7 @@ async def exercise(pg, cwd):
 
     # The preview occupies a separate tab here. Back in the split, move the
     # original read-only requester away from the Git pane before closing it.
-    await part(pg, "access").click()
+    await observe_current(pg)
     await ready(pg, tests, True)
     await pane_action(pg, "Open Git changes in pane")
     await pg.locator(".resourceEntry").filter(has_text="app.py").click()

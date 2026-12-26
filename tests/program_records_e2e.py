@@ -48,6 +48,7 @@ async def exercise(writer, reader, root):
     await select_session(writer, sid, host="studio")
     await writer.evaluate("window.originalStream = active.socket")
     await sign_in(reader, "en")
+    await reader.click("#terminalInputToggle")
     badge = session_button(reader, sid, "studio").locator(".activity")
     await expect(badge).to_have_text("37%")
     await expect(reader.locator(".attentionRow")).to_have_count(0)

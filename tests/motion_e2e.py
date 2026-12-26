@@ -9,7 +9,7 @@ import secrets
 import server
 from probe import cli
 from tests.isolated import display_workspace
-from tests.ui import part, until
+from tests.ui import until
 
 PAYLOAD = "项目-1234567890 " * 4096
 PROGRAM = r"""
@@ -105,13 +105,14 @@ async def exercise(browser, url, sid):
     )
     # Reattach at the fitted size. The prompt must stay on row 0 and the
     # first input on row 8 rather than overwriting the scrollback.
+    await pg.click("#terminalInputToggle")
     await pg.reload()
     await until(pg, "term && term.options.disableStdin && term.buffer.active.baseY>0")
     assert await pg.evaluate("""()=>{
       const b=term.buffer.active;
       return b.getLine(b.baseY).translateToString(true)==='READY' && b.cursorY===8;
     }""")
-    await part(pg, "access").click()
+    await pg.click("#terminalInputToggle")
     await until(pg, "!term.options.disableStdin")
     await pg.evaluate("term.focus()")
     await pg.wait_for_timeout(400)

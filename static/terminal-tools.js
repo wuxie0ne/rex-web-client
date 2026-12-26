@@ -215,7 +215,7 @@ function downloadCapture(data, target, format) {
       );
       element("span", description, size);
     }
-    if (!pane.term.options.disableStdin) {
+    if (!pane.term.options.disableStdin || pane.owner === "self") {
       const role =
         pane.owner === "self"
           ? "release"

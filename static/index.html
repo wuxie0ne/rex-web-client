@@ -106,6 +106,7 @@
             <button id="addTab" data-icon="plus" title="新建终端"></button>
             <button id="triageWaiting" hidden data-icon="next" title="下一个待处理"></button>
             <div class="layoutActions">
+              <button id="terminalInputToggle" aria-label="本页终端输入"></button>
               <div id="inspectorActions" role="group" aria-label="检查器">
                 <button id="paneChanges" data-icon="branch" title="查看当前窗格的 Git 变更" aria-controls="filesDialog" disabled></button>
               </div>
@@ -679,7 +680,7 @@
             <details id="securitySettings" hidden>
               <summary>安全</summary>
               <form id="idleForm">
-                <p>同一浏览器的标签页共用计时。终端输出不会延长时间。设为 0 可关闭对应功能。</p>
+                <p>各页面独立计算输入空闲时间，同一登录共用锁屏计时。终端输出不会延长时间。设为 0 可关闭对应功能。</p>
                 <label>空闲后关闭所有终端输入（分钟）<input
                   id="idleInput" type="number" min="0" max="480" required
                   inputmode="numeric" /></label>
