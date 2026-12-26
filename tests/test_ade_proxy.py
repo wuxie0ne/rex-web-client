@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aiohttp import ClientPayloadError, web
+from aiohttp import ClientPayloadError, UnixConnector, web
 from aiohttp.test_utils import TestClient, TestServer
 
 from ade import proxy, selection
@@ -41,7 +41,12 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         socket = self.root / "host.sock"
         await web.UnixSite(runner, str(socket)).start()
-        endpoint = Endpoint.from_config({"socket": str(socket)})
+        with patch(
+            "ade.endpoint._connector",
+            side_effect=lambda path: UnixConnector(path=path, limit=1),
+        ):
+            endpoint = Endpoint.from_config({"socket": str(socket)}).pooled()
+        self.addAsyncCleanup(endpoint.close)
         self.remote = self.enterContext(
             patch.object(selection, "_lookup", return_value=endpoint)
         )
@@ -67,6 +72,28 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         app.router.add_route("*", "/{action}", forward)
         self.client = await self.enterAsyncContext(TestClient(TestServer(app)))
         self.addCleanup(self.resume.set)
+
+    async def test_pool_wait_is_bounded_before_forwarding(self):
+        seen = []
+
+        async def waiting(request):
+            seen.append(request.path)
+            self.started.set()
+            await self.resume.wait()
+            return web.json_response({})
+
+        self.reply = waiting
+        async with asyncio.timeout(3):
+            occupied = asyncio.create_task(self.client.get("/tree"))
+            try:
+                await self.started.wait()
+                with patch.object(proxy, "_CONNECT_TIMEOUT", 0.05):
+                    blocked = await self.client.post("/save", json={})
+                    self.assertEqual(blocked.status, 502)
+            finally:
+                self.resume.set()
+                self.assertEqual((await occupied).status, 200)
+            self.assertEqual(seen, ["/v1/files/tree"])
 
     async def test_compressed_and_plain_downloads_preserve_exact_bytes(self):
         raw = b"abc " * 30000

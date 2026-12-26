@@ -15,6 +15,8 @@ _ERRORS = {400, 403, 404, 409, 412, 413, 422, 429, 507, 503}
 
 # Bound decoded metadata, including compressed directories and diffs.
 _MAX_METADATA = 16 << 20
+# Include time spent waiting for a slot shared with persistent streams.
+_CONNECT_TIMEOUT = 5
 
 
 async def forward(request, endpoint, action, *, params=None):
@@ -45,7 +47,9 @@ async def forward(request, endpoint, action, *, params=None):
     if action in {"git-status", "git-diff"} and "head" in request.query:
         route += "commits/"
     timeout = aiohttp.ClientTimeout(
-        total=None, sock_connect=5, sock_read=130 if action == "delete" else 35
+        total=None,
+        connect=_CONNECT_TIMEOUT,
+        sock_read=130 if action == "delete" else 35,
     )
 
     response = None
